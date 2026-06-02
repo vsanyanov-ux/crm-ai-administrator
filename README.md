@@ -34,6 +34,59 @@
 
 ---
 
+## 📊 Архитектура системы
+
+Ниже представлена схема взаимодействия компонентов системы от пользовательского ввода до отправки данных в CRM-системы:
+
+```mermaid
+graph TD
+    %% Actors and Interfaces
+    WebClient["Веб-интерфейс (Сайт)"]
+    TGClient["Пользователь Telegram"]
+    
+    %% Backend FastAPI
+    subgraph FastAPI ["FastAPI Backend (main.py)"]
+        ChatEP["/api/chat (Чат-виджет)"]
+        WebhookEP["/api/telegram/webhook (Telegram)"]
+        SessionMgr["Управление сессиями (sessions)"]
+        Parser["Парсер и Валидатор заказов"]
+    end
+    
+    %% AI Processing
+    subgraph AI ["Интеллектуальная обработка"]
+        YGPT["YandexGPT Bridge (yandex_gpt.py)"]
+    end
+    
+    %% CRM Integrations
+    subgraph CRM_Bridge ["CRM Интеграции"]
+        AlfaAPI["AlfaCRM API Client (alfacrm_api.py)"]
+        FrontpadAPI["Frontpad API Client (frontpad_api.py)"]
+    end
+    
+    %% External CRMs
+    AlfaCRM["AlfaCRM Cloud (Филиал №4)"]
+    Frontpad["Frontpad CRM"]
+
+    %% Connections
+    WebClient --> ChatEP
+    TGClient --> WebhookEP
+    
+    ChatEP --> SessionMgr
+    WebhookEP --> SessionMgr
+    
+    SessionMgr <--> YGPT
+    
+    YGPT -- "Сырой текст + [ORDER_JSON]" --> Parser
+    
+    Parser -- "Валидный Лид (Кибершкола)" --> AlfaAPI
+    Parser -- "Валидный Заказ (Пиццерия)" --> FrontpadAPI
+    
+    AlfaAPI -- "Авторизация + POST /customer/create" --> AlfaCRM
+    FrontpadAPI -- "POST new_order" --> Frontpad
+```
+
+---
+
 ## 🛠️ Структура проекта
 
 * `main.py` — основной веб-сервер на FastAPI. Обрабатывает диалоги через веб-интерфейс и вебхуки Telegram.
