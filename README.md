@@ -120,6 +120,7 @@ ALFACRM_EMAIL=email_администратора_в_crm
 ALFACRM_API_KEY=api_ключ_из_профиля_alfacrm
 ALFACRM_BRANCH_ID=4
 ALFACRM_LEAD_SOURCE_ID=
+MAX_CONCURRENT_LESSONS=1
 ```
 
 > [!NOTE]
@@ -147,14 +148,12 @@ docker-compose up --build -d
 
 ## 🤖 Настройка Telegram-бота (Вебхук)
 
-1. Запустите сервер (локально или в Docker).
-2. Пробросьте локальный порт наружу с помощью ngrok или localtunnel:
+Для быстрого запуска и привязки вебхука к Telegram-боту используется автоматизированный скрипт:
+1. Запустите сервер разработки FastAPI (на порту `8000`).
+2. Запустите скрипт автоматизации `ngrok`:
    ```bash
-   npx localtunnel --port 8000
+   python setup_ngrok.py <ВАШ_NGROK_AUTHTOKEN>
    ```
-3. Скопируйте полученный HTTPS-адрес (например, `https://clever-lands-win.loca.lt`).
-4. Зарегистрируйте вебхук в Telegram, выполнив запрос в браузере или через curl:
-   ```text
-   https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook?url=<ВАШ_HTTPS_АДРЕС>/api/telegram/webhook
-   ```
-5. Перейдите в Telegram, найдите бота и отправьте `/start`. Диалог начнется автоматически!
+   *(Скрипт автоматически применит токен, поднимет туннель, получит публичный адрес и зарегистрирует его в Telegram API в качестве вебхука).*
+3. Перейдите в Telegram, найдите своего бота и отправьте ему `/start`. Бот готов к работе!
+

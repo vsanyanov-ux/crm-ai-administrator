@@ -19,7 +19,7 @@ import yandex_gpt
 logger.info(f"YANDEX_GPT MODULE IMPORTED FROM: {yandex_gpt.__file__}")
 from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text
 from frontpad_api import send_to_frontpad
-from alfacrm_api import send_to_alfacrm
+from alfacrm_api import send_to_alfacrm, get_lessons_for_date, create_lesson
 
 app = FastAPI(title="ИИ-Администратор Мульти-Бизнес")
 
@@ -45,6 +45,200 @@ ALFACRM_LEAD_SOURCE_ID = int(lead_source_str) if lead_source_str.strip().isdigit
 sessions = {}
 # База данных заказов для имитации FrontPad
 orders_db = []
+
+DEFAULT_SLOTS = ["10:00", "12:00", "14:00", "16:00", "18:00"]
+MAX_CONCURRENT_LESSONS = int(os.getenv("MAX_CONCURRENT_LESSONS", "1") or "1")
+
+def get_busy_and_free_slots(lessons: list) -> list[str]:
+    """
+    Анализирует список занятий из AlfaCRM за день и возвращает список свободных слотов.
+    Временные интервалы занятий проверяются на пересечение с нашими слотами.
+    """
+    free_slots = []
+    for slot in DEFAULT_SLOTS:
+        # Предполагаем длительность урока 60 минут
+        slot_start = slot
+        try:
+            h, m = map(int, slot.split(":"))
+            slot_end = f"{h+1:02d}:{m:02d}"
+        except Exception:
+            slot_end = slot
+            
+        count = 0
+        for lesson in lessons:
+            time_from_raw = lesson.get("time_from", "")
+            time_to_raw = lesson.get("time_to", "")
+            if not time_from_raw or not time_to_raw:
+                continue
+                
+            # Извлекаем чистое время HH:MM (убираем дату, если она присутствует)
+            t_from = ":".join(time_from_raw.split()[-1].split(":")[:2])
+            t_to = ":".join(time_to_raw.split()[-1].split(":")[:2])
+            
+            # Проверяем пересечение интервалов:
+            # t_from < slot_end AND slot_start < t_to
+            if t_from < slot_end and slot_start < t_to:
+                count += 1
+                
+        if count < MAX_CONCURRENT_LESSONS:
+            free_slots.append(slot)
+            
+    return free_slots
+
+
+def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_type: str) -> str:
+    """
+    Проверяет, содержит ли ответ ИИ запрос на проверку слота [CHECK_SLOT].
+    Если содержит, запрашивает расписание из AlfaCRM, добавляет системное уведомление в историю
+    и делает повторный запрос к YandexGPT, возвращая новый ответ.
+    В противном случае возвращает исходный ответ, добавив его в историю.
+    """
+    import re
+    import json
+    
+    match_slot = re.search(r"\[CHECK_SLOT\](.*?)\[/CHECK_SLOT\]", ai_raw_reply, re.DOTALL | re.IGNORECASE)
+    if match_slot and business_type == "cyberschool":
+        try:
+            slot_info = json.loads(match_slot.group(1).strip())
+            req_date = slot_info.get("date")  # YYYY-MM-DD
+            req_time = slot_info.get("time")  # HH:MM
+            
+            lessons = get_lessons_for_date(
+                hostname=ALFACRM_HOSTNAME,
+                email=ALFACRM_EMAIL,
+                api_key=ALFACRM_API_KEY,
+                branch_id=ALFACRM_BRANCH_ID,
+                date_str=req_date  # Используем YYYY-MM-DD напрямую, так как AlfaCRM API ожидает именно его
+            )
+            
+            # Нормализуем запрашиваемое время и рассчитываем его конец (60 минут)
+            req_time_norm = req_time.strip()
+            if len(req_time_norm) == 4 and req_time_norm[1] == ':':
+                req_time_norm = "0" + req_time_norm
+                
+            try:
+                h, m = map(int, req_time_norm.split(":"))
+                req_end = f"{h+1:02d}:{m:02d}"
+            except Exception:
+                req_end = req_time_norm
+                
+            # Подсчитываем пересечения с уроками
+            count = 0
+            for lesson in lessons:
+                time_from_raw = lesson.get("time_from", "")
+                time_to_raw = lesson.get("time_to", "")
+                if not time_from_raw or not time_to_raw:
+                    continue
+                t_from = ":".join(time_from_raw.split()[-1].split(":")[:2])
+                t_to = ":".join(time_to_raw.split()[-1].split(":")[:2])
+                
+                # Пересекаются ли?
+                if t_from < req_end and req_time_norm < t_to:
+                    count += 1
+                    
+            is_free = count < MAX_CONCURRENT_LESSONS
+            free_slots = get_busy_and_free_slots(lessons)
+            
+            if is_free:
+                system_feedback = f"Результат проверки расписания: выбранное время {req_time} на дату {req_date} свободно. Пожалуйста, сообщи об этом клиенту и предложи продолжить запись."
+            else:
+                alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон"
+                system_feedback = f"Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже занято. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон."
+            
+            # Очищаем исходный ответ от тега CHECK_SLOT перед записью в историю
+            cleaned_raw = re.sub(r"\[CHECK_SLOT\].*?\[/CHECK_SLOT\]", "", ai_raw_reply, flags=re.DOTALL | re.IGNORECASE).strip()
+            if not cleaned_raw:
+                cleaned_raw = "Минутку, сейчас проверю расписание..."
+            
+            # Записываем очищенный ответ ассистента в историю
+            sessions[session_id].append({"role": "assistant", "text": cleaned_raw})
+            # Записываем системный ответ в историю
+            sessions[session_id].append({"role": "user", "text": system_feedback})
+            
+            logger.info(f"Сессия {session_id}. CHECK_SLOT перехвачен. Повторный запрос к YandexGPT с результатами расписания.")
+            history = sessions[session_id][-15:]
+            new_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
+            logger.info(f"Сессия {session_id}. Повторный ответ ИИ после CHECK_SLOT: {new_reply}")
+            
+            # Записываем новый ответ ассистента в историю
+            sessions[session_id].append({"role": "assistant", "text": new_reply})
+            return new_reply
+            
+        except Exception as e:
+            logger.exception("Ошибка при обработке CHECK_SLOT")
+            
+    # Если проверки слота не было или произошла ошибка, просто сохраняем исходный ответ
+    sessions[session_id].append({"role": "assistant", "text": ai_raw_reply})
+    return ai_raw_reply
+
+def check_booking_slot_availability(session_id: str, order_data: dict, business_type: str) -> tuple[bool, str | None]:
+    """
+    Проверяет, свободно ли время в заказе/записи перед окончательным оформлением.
+    Возвращает (is_free, system_feedback_if_busy).
+    """
+    if business_type != "cyberschool" or not order_data:
+        return True, None
+        
+    trial_time = order_data.get("trial_time", "")
+    if not trial_time:
+        return True, None
+        
+    import re
+    # Извлекаем дату YYYY-MM-DD и время HH:MM
+    match_date = re.search(r"(\d{4}-\d{2}-\d{2})", trial_time)
+    match_time = re.search(r"(\d{1,2}:\d{2})", trial_time)
+    
+    if not match_date or not match_time:
+        return True, None
+        
+    req_date = match_date.group(1)
+    req_time = match_time.group(1)
+    
+    # Нормализуем к "HH:MM" и рассчитываем его конец
+    if len(req_time) == 4 and req_time[1] == ':':
+        req_time = "0" + req_time
+        
+    try:
+        h, m = map(int, req_time.split(":"))
+        req_end = f"{h+1:02d}:{m:02d}"
+    except Exception:
+        req_end = req_time
+        
+    try:
+        lessons = get_lessons_for_date(
+            hostname=ALFACRM_HOSTNAME,
+            email=ALFACRM_EMAIL,
+            api_key=ALFACRM_API_KEY,
+            branch_id=ALFACRM_BRANCH_ID,
+            date_str=req_date
+        )
+        
+        count = 0
+        for lesson in lessons:
+            time_from_raw = lesson.get("time_from", "")
+            time_to_raw = lesson.get("time_to", "")
+            if not time_from_raw or not time_to_raw:
+                continue
+            t_from = ":".join(time_from_raw.split()[-1].split(":")[:2])
+            t_to = ":".join(time_to_raw.split()[-1].split(":")[:2])
+            
+            # Пересекаются ли?
+            if t_from < req_end and req_time < t_to:
+                count += 1
+                
+        is_free = count < MAX_CONCURRENT_LESSONS
+        
+        if is_free:
+            return True, None
+        else:
+            free_slots = get_busy_and_free_slots(lessons)
+            alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон"
+            system_feedback = f"Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже занято. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон."
+            return False, system_feedback
+            
+    except Exception as e:
+        logger.exception("Ошибка проверки занятости времени при бронировании")
+        return True, None
 
 class ChatRequest(BaseModel):
     message: str
@@ -212,11 +406,41 @@ async def chat_endpoint(request: ChatRequest):
     ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
     logger.info(f"Бизнес: {business_type}. Сессия {session_id}. Ответ ИИ: {ai_raw_reply}")
     
-    sessions[session_id].append({"role": "assistant", "text": ai_raw_reply})
+    ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type)
     
     order_data = extract_order_json(ai_raw_reply)
     order_data = normalize_order_keys(order_data, business_type)
-    cleaned_reply = clean_response_text(ai_raw_reply)
+    
+    # Дополнительная проверка на занятость слота в полученном ORDER_JSON
+    if order_data and business_type == "cyberschool":
+        import re
+        is_free, system_feedback = check_booking_slot_availability(session_id, order_data, business_type)
+        if not is_free:
+            logger.warning(f"Сессия {session_id}. Попытка записаться на занятое время. Блокируем.")
+            # Очищаем тег ORDER_JSON из исходного ответа
+            cleaned_raw = re.sub(r"\[ORDER_JSON\].*?\[/ORDER_JSON\]", "", ai_raw_reply, flags=re.DOTALL | re.IGNORECASE).strip()
+            if not cleaned_raw:
+                cleaned_raw = "Минутку, сейчас проверю расписание..."
+            
+            # Записываем очищенный ответ ассистента в историю
+            sessions[session_id].append({"role": "assistant", "text": cleaned_raw})
+            # Записываем системный ответ в историю
+            sessions[session_id].append({"role": "user", "text": system_feedback})
+            
+            # Запрашиваем YandexGPT заново
+            history = sessions[session_id][-15:]
+            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
+            logger.info(f"Сессия {session_id}. Повторный ответ ИИ после блокировки занятого слота: {ai_raw_reply}")
+            
+            sessions[session_id].append({"role": "assistant", "text": ai_raw_reply})
+            # Переопределяем order_data и cleaned_reply из нового ответа
+            order_data = extract_order_json(ai_raw_reply)
+            order_data = normalize_order_keys(order_data, business_type)
+            cleaned_reply = clean_response_text(ai_raw_reply)
+        else:
+            cleaned_reply = clean_response_text(ai_raw_reply)
+    else:
+        cleaned_reply = clean_response_text(ai_raw_reply)
     
     # Валидация на основе текущего типа бизнеса
     if order_data:
@@ -424,11 +648,41 @@ async def telegram_webhook(update: dict):
         send_telegram_message(chat_id, "Извините, сервис ИИ-ассистента временно недоступен. Пожалуйста, попробуйте написать позже.")
         return {"status": "ok"}
         
-    sessions[session_id].append({"role": "assistant", "text": ai_raw_reply})
+    ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type)
     
     order_data = extract_order_json(ai_raw_reply)
     order_data = normalize_order_keys(order_data, business_type)
-    cleaned_reply = clean_response_text(ai_raw_reply)
+    
+    # Дополнительная проверка на занятость слота в полученном ORDER_JSON
+    if order_data and business_type == "cyberschool":
+        import re
+        is_free, system_feedback = check_booking_slot_availability(session_id, order_data, business_type)
+        if not is_free:
+            logger.warning(f"Сессия Telegram {session_id}. Попытка записаться на занятое время. Блокируем.")
+            # Очищаем тег ORDER_JSON из исходного ответа
+            cleaned_raw = re.sub(r"\[ORDER_JSON\].*?\[/ORDER_JSON\]", "", ai_raw_reply, flags=re.DOTALL | re.IGNORECASE).strip()
+            if not cleaned_raw:
+                cleaned_raw = "Минутку, сейчас проверю расписание..."
+            
+            # Записываем очищенный ответ ассистента в историю
+            sessions[session_id].append({"role": "assistant", "text": cleaned_raw})
+            # Записываем системный ответ в историю
+            sessions[session_id].append({"role": "user", "text": system_feedback})
+            
+            # Запрашиваем YandexGPT заново
+            history = sessions[session_id][-15:]
+            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
+            logger.info(f"Сессия Telegram {session_id}. Повторный ответ ИИ после блокировки занятого слота: {ai_raw_reply}")
+            
+            sessions[session_id].append({"role": "assistant", "text": ai_raw_reply})
+            # Переопределяем order_data и cleaned_reply из нового ответа
+            order_data = extract_order_json(ai_raw_reply)
+            order_data = normalize_order_keys(order_data, business_type)
+            cleaned_reply = clean_response_text(ai_raw_reply)
+        else:
+            cleaned_reply = clean_response_text(ai_raw_reply)
+    else:
+        cleaned_reply = clean_response_text(ai_raw_reply)
     
     # Валидация данных заказа в диалоге
     if order_data:
@@ -481,8 +735,63 @@ async def telegram_webhook(update: dict):
             logger.info(f"Сессия Telegram {session_id}. Результат AlfaCRM: {crm_result}")
             
             # Дополняем текстовый ответ статусом отправки в CRM
+            lesson_created = False
             if crm_result.get("result") == "success":
                 status_suffix = "\n\n🤖 <i>Заявка успешно внесена в AlfaCRM.</i>"
+                
+                # Попробуем создать урок (запись в календаре)
+                customer_id = None
+                if crm_result.get("mock"):
+                    customer_id = crm_result.get("customer_id")
+                elif crm_result.get("data") and isinstance(crm_result["data"], dict):
+                    customer_id = crm_result["data"].get("model", {}).get("id")
+                    
+                if customer_id:
+                    # Определяем ID предмета
+                    subject_id = 149  # Дефолт (Робототехника)
+                    SUBJECT_MAP = {
+                        101: 5,   # Scratch
+                        102: 60,  # Minecraft
+                        103: 1,   # Робототехника
+                        104: 56,  # Python
+                        105: 53,  # Создание сайтов
+                        106: 4,   # Unity
+                    }
+                    products = order_data.get("products", [])
+                    if products and isinstance(products, list):
+                        sku = products[0].get("sku")
+                        if sku in SUBJECT_MAP:
+                            subject_id = SUBJECT_MAP[sku]
+                            
+                    # Парсим дату и время
+                    import re
+                    match_date = re.search(r"(\d{4}-\d{2}-\d{2})", trial_time)
+                    match_time = re.search(r"(\d{1,2}:\d{2})", trial_time)
+                    
+                    if match_date and match_time:
+                        req_date = match_date.group(1)
+                        req_time = match_time.group(1)
+                        
+                        logger.info(f"Сессия Telegram {session_id}. Создание урока в календаре для клиента {customer_id}, предмет {subject_id}...")
+                        lesson_res = create_lesson(
+                            hostname=ALFACRM_HOSTNAME,
+                            email=ALFACRM_EMAIL,
+                            api_key=ALFACRM_API_KEY,
+                            branch_id=ALFACRM_BRANCH_ID,
+                            date_str=req_date,
+                            time_str=req_time,
+                            customer_id=customer_id,
+                            subject_id=subject_id,
+                            lesson_type_id=3  # Пробный
+                        )
+                        logger.info(f"Сессия Telegram {session_id}. Результат создания урока: {lesson_res}")
+                        if lesson_res.get("result") == "success":
+                            lesson_created = True
+                            
+                if lesson_created:
+                    status_suffix += "\n📅 <i>Запись добавлена в календарь AlfaCRM.</i>"
+                else:
+                    status_suffix += "\n⚠️ <i>Не удалось создать запись в календаре (создан только лид).</i>"
             else:
                 status_suffix = "\n\n⚠️ <i>Заявка сохранена локально (ошибка отправки в API).</i>"
                 
