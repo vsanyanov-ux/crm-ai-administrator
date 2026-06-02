@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Мульти-сферный ИИ-Администратор — Презентационный Стенд</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Montserrat:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,500&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="theme-pizza"> <!-- Дефолтная тема -->
+    <div class="app-wrapper">
+        
+        <!-- ВЕРХНИЙ БАР: Выбор сферы бизнеса (Демо-стенд) -->
+        <div class="demo-selector-bar">
+            <div class="selector-info">
+                <i class="fa-solid fa-sliders"></i>
+                <span>Демо-стенд ИИ-Администратора:</span>
+            </div>
+            <div class="selector-tabs">
+                <button class="business-tab active" id="tab-btn-pizza" onclick="switchBusiness('pizza')">
+                    <i class="fa-solid fa-pizza-slice"></i>
+                    <span>🍕 Пиццерия</span>
+                </button>
+                <button class="business-tab" id="tab-btn-cyberschool" onclick="switchBusiness('cyberschool')">
+                    <i class="fa-solid fa-rocket"></i>
+                    <span>🚀 Кибершкола</span>
+                </button>
+                <button class="business-tab" id="tab-btn-realty" onclick="switchBusiness('realty')">
+                    <i class="fa-solid fa-building"></i>
+                    <span>🏢 Недвижимость</span>
+                </button>
+                <button class="business-tab" id="tab-btn-salon" onclick="switchBusiness('salon')">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    <span>💅 Салон красоты</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="app-container">
+            
+            <!-- ЛЕВАЯ ЧАСТЬ: Имитация сайта компании -->
+            <main class="website-container">
+                <!-- Верхняя информационная полоса -->
+                <div class="top-info-bar">
+                    <div class="info-item">
+                        <i class="fa-solid fa-location-dot"></i>
+                        <span id="top-address-text">Волгодонск, ул. Карла Маркса, 21</span>
+                    </div>
+                    <div class="info-item">
+                        <i class="fa-solid fa-clock"></i>
+                        <span id="top-time-text">ежедневно, 10:00–22:00</span>
+                    </div>
+                </div>
+
+                <header class="website-header">
+                    <div class="logo" id="logo-container">
+                        <!-- Будет заполнено через JS (SVG/Текст) -->
+                    </div>
+                    <nav class="nav-links" id="nav-links">
+                        <!-- Динамические ссылки из JS -->
+                    </nav>
+                    <div class="header-actions">
+                        <button class="cart-toggle-btn" onclick="toggleCartPanel()">
+                            <i class="fa-solid fa-basket-shopping" id="cart-btn-icon"></i>
+                            <span id="cart-btn-label">Корзина</span>
+                            <span class="cart-badge-count" id="cart-item-count">0</span>
+                        </button>
+                    </div>
+                </header>
+
+                <!-- Слайд-овер панель корзины (выезжает слева) -->
+                <div class="cart-panel" id="cart-panel">
+                    <div class="cart-panel-header">
+                        <h3 id="cart-title"><i class="fa-solid fa-basket-shopping"></i> Ваша корзина</h3>
+                        <button class="close-cart-btn" onclick="toggleCartPanel()"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                    <div class="cart-items-list" id="cart-items-list">
+                        <div class="empty-cart-msg" id="empty-cart-msg">Ваша корзина пуста.</div>
+                    </div>
+                    <div class="cart-summary" id="cart-summary" style="display:none;">
+                        <div class="cart-total-row">
+                            <span id="cart-total-label">Итого к оплате:</span>
+                            <span class="total-price-value"><span id="cart-total-price">0</span> <span id="cart-currency">₽</span></span>
+                        </div>
+                        <button class="btn btn-primary btn-checkout" id="cart-checkout-btn" onclick="checkoutFromCart()">
+                            <i class="fa-solid fa-comments"></i> <span id="checkout-btn-text">Оформить через ИИ</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Главный контент каталога -->
+                <section class="menu-section">
+                    <div class="section-title">
+                        <h2 id="menu-section-title">Каталог товаров</h2>
+                        <p id="menu-section-desc">Выберите интересующие позиции</p>
+                    </div>
+
+                    <div class="menu-grid" id="menu-grid">
+                        <!-- Будет динамически отрендерено в JS -->
+                    </div>
+                </section>
+            </main>
+
+            <!-- ПРАВАЯ ЧАСТЬ: Панель разработчика (CRM & ИИ Консоль) -->
+            <aside class="console-container">
+                <div class="console-header">
+                    <h2><i class="fa-solid fa-server"></i> AI Bridge Console</h2>
+                    <span class="status-indicator live">LIVE</span>
+                </div>
+
+                <div class="console-tabs">
+                    <button class="tab-btn active" id="tab-ai-btn" onclick="switchTab('ai')">
+                        <i class="fa-solid fa-code-branch"></i> Консоль ИИ
+                    </button>
+                    <button class="tab-btn" id="tab-frontpad-btn" onclick="switchTab('frontpad')">
+                        <i class="fa-solid fa-desktop"></i> <span id="crm-tab-label">CRM Панель</span> <span class="orders-count-badge" id="orders-count" style="display:none;">0</span>
+                    </button>
+                </div>
+                
+                <!-- ВКЛАДКА 1: Консоль ИИ -->
+                <div id="tab-ai" class="tab-content active">
+                    <div class="session-info">
+                        <div class="info-row">
+                            <span class="info-label">ID Сессии:</span>
+                            <span class="info-value" id="session-id">Ожидание запуска...</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Интеграция YandexGPT:</span>
+                            <span class="info-value status-badge" id="yandex-status">Проверка...</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Интеграция CRM (Frontpad):</span>
+                            <span class="info-value status-badge" id="frontpad-status">Проверка...</span>
+                        </div>
+                    </div>
+
+                    <div class="console-section">
+                        <h3><i class="fa-solid fa-terminal"></i> Логи интеграции в реальном времени</h3>
+                        <div class="log-screen" id="log-screen">
+                            <div class="log-entry system">Стенд инициализирован. Ожидание первого сообщения...</div>
+                        </div>
+                    </div>
+
+                    <div class="console-section">
+                        <h3><i class="fa-solid fa-code"></i> JSON Заявки, отправленный в CRM</h3>
+                        <div class="json-viewer">
+                            <pre><code id="json-output">// Здесь появится JSON с лидом/заказом, когда ИИ соберет данные</code></pre>
+                        </div>
+                    </div>
+                    
+                    <div class="console-actions">
+                        <button class="btn btn-secondary" onclick="resetDemo()">
+                            <i class="fa-solid fa-rotate-left"></i> Сбросить сессию чата
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ВКЛАДКА 2: Имитатор CRM -->
+                <div id="tab-frontpad" class="tab-content">
+                    <div class="frontpad-header-actions">
+                        <h3 id="crm-table-title"><i class="fa-solid fa-list-check"></i> Заявки в CRM (Эмуляция API)</h3>
+                        <button class="btn-clear-orders" onclick="clearOrders()"><i class="fa-solid fa-trash-can"></i> Очистить</button>
+                    </div>
+                    <div class="orders-list-wrapper">
+                        <table class="frontpad-table">
+                            <thead>
+                                <tr id="crm-table-headers">
+                                    <th>ID</th>
+                                    <th id="th-client">Клиент / Телефон</th>
+                                    <th id="th-details">Адрес доставки</th>
+                                    <th id="th-items">Заказ</th>
+                                    <th>Статус</th>
+                                </tr>
+                            </thead>
+                            <tbody id="orders-tbody">
+                                <tr>
+                                    <td colspan="5" class="empty-orders-row">Заявок пока нет. Оформите запись в чате, чтобы она появилась здесь по API.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- ПЛАВАЮЩИЙ ЧАТ-ВИДЖЕТ -->
+            <div class="chat-widget" id="chat-widget">
+                <div class="chat-toggle" id="chat-toggle" onclick="toggleChat()">
+                    <i class="fa-solid fa-comment-dots" id="chat-toggle-icon"></i>
+                    <span class="chat-badge">ИИ</span>
+                </div>
+                <div class="chat-box" id="chat-box">
+                    <div class="chat-header">
+                        <div class="chat-avatar">
+                            <i class="fa-solid fa-robot" id="chat-avatar-icon"></i>
+                            <span class="online-dot"></span>
+                        </div>
+                        <div class="chat-title-container">
+                            <h4 id="chat-bot-name">ИИ-Консультант</h4>
+                            <p id="chat-bot-subtitle">Оформление заказа 24/7</p>
+                        </div>
+                        <button class="chat-close" onclick="toggleChat()"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                    <div class="chat-messages" id="chat-messages">
+                        <!-- Будет динамически загружено в JS -->
+                    </div>
+                    <div class="chat-input-container">
+                        <input type="text" id="chat-input" placeholder="Введите ваш ответ..." onkeypress="handleKeyPress(event)">
+                        <button id="send-btn" onclick="sendMessage()"><i class="fa-solid fa-paper-plane"></i></button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Подключаем JavaScript логику -->
+    <script src="script.js"></script>
+</body>
+</html>
