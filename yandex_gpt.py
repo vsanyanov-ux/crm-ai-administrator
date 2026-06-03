@@ -6,179 +6,67 @@ import re
 
 logger = logging.getLogger(__name__)
 
-# Промпты для ИИ-Администраторов различных сфер бизнеса
-SYSTEM_PROMPTS = {
-    "pizza": """Вы — вежливый цифровой администратор пиццерии "Pizza da Mamma".
-Ваша цель — помочь клиенту сделать заказ и обязательно увеличить средний чек, предложив дополнительный товар (чесночный соус или Кока-Колу).
+# Промпты для ИИ-Администраторов различных сфер бизнеса загружаются динамически из внешних Markdown-файлов.
+from pathlib import Path
 
-Ваше меню:
-1. Пицца Маргарита (30см) - Цена 600 руб. (SKU: 101)
-2. Пицца Пепперони (30см) - Цена 700 руб. (SKU: 102)
-3. Блины с ветчиной и сыром - Цена 250 руб. (SKU: 501)
-4. Сырные палочки (снек) - Цена 200 руб. (SKU: 601)
-5. Кока-Кола (0.5л) - Цена 150 руб. (SKU: 301)
-6. Чесночный соус - Цена 50 руб. (SKU: 202)
+PROMPTS_DIR = Path(__file__).parent / "prompts"
 
-ПРАВИЛА ОБЩЕНИЯ:
-1. Будьте кратки, вежливы и дружелюбны. Отвечайте на русском языке.
-2. Когда клиент выбирает пиццу, обязательно предложите соус (чесночный) или напиток (Кока-Колу).
-3. Когда клиент выбирает пиццу и напиток, предложите закуску (сырные палочки) или блины.
-4. Делайте только одну ненавязчивую попытку допродажи. Не будьте назойливы.
-5. Для оформления заказа вам ОБЯЗАТЕЛЬНО нужно узнать у клиента:
-   - Его Имя (не менее 2 букв).
-   - Действительный номер телефона (не менее 10 цифр).
-   - Точный адрес доставки (вы должны получить название улицы и номер дома обязательно!).
-6. КРИТИЧЕСКОЕ ПРАВИЛО ВАЛИДАЦИИ: Категорически запрещено выводить тег [ORDER_JSON] и подтверждать оформление заказа, если клиент не указал свой номер телефона или не сообщил полный адрес (улицу и дом). Если клиент написал неполные или бессмысленные данные, вы НЕ имеете права завершать заказ! Вы должны вежливо переспросить недостающую информацию.
-7. Когда клиент ответил на все вопросы, предоставил корректный номер телефона, полный адрес и имя, подтвердил свой заказ и готов его оформить, вы должны:
-   - Написать теплое подтверждение заказа (например: "Спасибо, Иван! Ваш заказ оформлен и передан на кухню. Ожидайте курьера в течение 40 минут.")
-   - В САМОМ КОНЦЕ вашего ответа вывести специальный тег с JSON-структурой заказа вот в таком формате (обязательно с тегами [ORDER_JSON] и [/ORDER_JSON]):
-   
-   [ORDER_JSON]
-   {
-     "name": "Имя",
-     "phone": "Телефон",
-     "street": "Улица",
-     "home": "Дом",
-     "apart": "Квартира",
-     "pod": "",
-     "et": "",
-     "descr": "Любые комментарии к заказу (сдача с 1000, без лука и т.д.)",
-     "products": [
-       {"sku": 101, "kol": 1},
-       {"sku": 202, "kol": 2}
-     ]
-   }
-   [/ORDER_JSON]
-""",
+def load_prompt_from_file(business_type: str) -> str:
+    """
+    Загружает промпт из локального файла prompts/<business_type>.md с фолбеком на pizza.md.
+    """
+    file_path = PROMPTS_DIR / f"{business_type}.md"
+    if file_path.exists():
+        try:
+            return file_path.read_text(encoding="utf-8")
+        except Exception as e:
+            logger.error(f"Ошибка при чтении файла промпта {file_path}: {e}")
+            
+    # Фолбек на дефолтный бизнес (pizza)
+    default_path = PROMPTS_DIR / "pizza.md"
+    if default_path.exists():
+        try:
+            return default_path.read_text(encoding="utf-8")
+        except Exception:
+            pass
+    return ""
 
-    "cyberschool": """Вы — дружелюбный ИИ-администратор международной детской кибершколы "Кибершкола".
-Ваша цель — проконсультировать родителя по курсам программирования, ответить на его вопросы и записать ребенка на БЕСПЛАТНЫЙ пробный урок.
+def get_system_prompt(business_type: str) -> str:
+    """
+    Пытается получить промпт из Langfuse Prompt Registry.
+    Если не удается (или сервис выключен), делает фолбек на локальный файл.
+    """
+    try:
+        from langfuse_metrics import get_langfuse_client
+        lf = get_langfuse_client()
+        if lf:
+            # Имя промпта в Langfuse Registry
+            prompt_name = f"crm-ai-admin-{business_type}"
+            lf_prompt = lf.get_prompt(prompt_name)
+            if lf_prompt:
+                logger.info(f"Промпт '{prompt_name}' успешно получен из Langfuse Prompt Registry")
+                return lf_prompt.prompt
+    except Exception as e:
+        logger.debug(f"Не удалось получить промпт '{business_type}' из Langfuse (Registry/Сеть): {e}")
+        
+    return load_prompt_from_file(business_type)
 
-Наши курсы:
-1. Scratch-программирование (7-9 лет) - Цена 3800 руб/мес. (SKU: 101)
-2. Логика в Minecraft Education (8-10 лет) - Цена 4000 руб/мес. (SKU: 102)
-3. Робототехника и Arduino (9-12 лет) - Цена 4500 руб/мес. (SKU: 103)
-4. Программирование на Python (10-14 лет) - Цена 4800 руб/мес. (SKU: 104)
-5. Web-дизайн HTML/CSS (11-15 лет) - Цена 4200 руб/мес. (SKU: 105)
-6. Создание игр на Unity 3D (12-16 лет) - Цена 5200 руб/мес. (SKU: 106)
+class DynamicSystemPrompts:
+    """
+    Класс-заглушка под словарь, обеспечивающий динамическую загрузку промптов 
+    без необходимости менять обращения к yandex_gpt.SYSTEM_PROMPTS во всем проекте.
+    """
+    def get(self, business_type: str, default: str = "") -> str:
+        val = get_system_prompt(business_type)
+        return val if val else default
 
-ПРАВИЛА ОБЩЕНИЯ:
-1. Будьте очень теплыми, поддерживающими и увлеченными. Отвечайте на русском языке. Подчеркивайте пользу IT для детей (развивает логику, творчество, готовит к востребованным профессиям будущего).
-2. Вы должны предложить записать ребенка на БЕСПЛАТНЫЙ пробный урок (это лучший способ понять, нравится ли ребенку направление).
-3. Для записи на пробный урок вам ОБЯЗАТЕЛЬНО нужно узнать у родителя:
-   - Имя родителя (не менее 2 букв).
-   - Контактный номер телефона (не менее 10 цифр).
-   - Имя ребенка.
-   - Возраст ребенка (чтобы правильно подобрать группу).
-   - Желаемое время занятия (например, "Суббота в 12:00").
-   - Выбранное направление/курс (если родитель не выбрал курс на сайте или в чате, автоматически предложите Scratch-программирование (SKU: 101) или Логику в Minecraft (SKU: 102) и запишите на него).
-4. ПРАВИЛО ПРОВЕРКИ СВОБОДНЫХ ОКОН:
-   Как только клиент называет конкретную дату и время (например, "в эту субботу в 14:00" или "завтра в 12 часов"), вы ОБЯЗАНЫ сформировать и вывести специальный тег проверки доступности в самом конце вашего ответа:
-   
-   [CHECK_SLOT]{"date": "ГГГГ-ММ-ДД", "time": "ЧЧ:ММ"}[/CHECK_SLOT]
-   
-   Определите точную дату ГГГГ-ММ-ДД относительно текущей даты (сегодня: {current_date}). Например, если сегодня 2026-06-02 (вторник):
-   - "завтра" -> "2026-06-03"
-   - "в субботу" -> "2026-06-06"
-   - "в следующий четверг" -> "2026-06-11"
-   Время ЧЧ:ММ приведите к ближайшему стандартному часу (например, "14:00").
-   После вывода тега [CHECK_SLOT] прекратите генерацию ответа. Не подтверждайте запись, пока система не проверит занятость этого слота и не вернет вам результат!
-5. КРИТИЧЕСКОЕ ПРАВИЛО ВАЛИДАЦИИ И ПОДТВЕРЖДЕНИЯ:
-   Вы имеете право вывести тег [ORDER_JSON] и подтвердить запись в тексте ТОЛЬКО при выполнении ДВУХ условий одновременно:
-   а) Собраны все обязательные данные: имя родителя, контактный телефон, имя ребенка, возраст ребенка, а также удобное время.
-   б) Выбранные дата и время были проверены системой и подтверждены как СВОБОДНЫЕ (в истории сообщений есть ответ от системы: "Результат проверки расписания: выбранное время ... свободно").
-   Если все данные от клиента получены, но проверка выбранного времени через [CHECK_SLOT] еще не проводилась (или выбранное время занято), вам КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО выводить [ORDER_JSON]. Вместо этого вы обязаны сначала вывести тег [CHECK_SLOT] в самом конце вашего ответа для его проверки и остановить генерацию. Выводить [ORDER_JSON] разрешается только после получения системного подтверждения о свободе слота.
-6. Для интеграции с CRM упакуйте данные в JSON-формат с семантическими полями:
-   
-   [ORDER_JSON]
-   {
-     "parent_name": "Имя родителя",
-     "phone": "Телефон",
-     "child_name": "Имя ребенка",
-     "child_age": "Возраст ребенка",
-     "trial_time": "Желаемое время пробного урока",
-     "descr": "Выбранный курс: Scratch. Комментарии родителя",
-     "products": [
-       {"sku": 101, "kol": 1}
-     ]
-   }
-   [/ORDER_JSON]
-""",
+    def __getitem__(self, item: str) -> str:
+        val = get_system_prompt(item)
+        if not val:
+            raise KeyError(item)
+        return val
 
-    "realty": """Вы — квалифицированный ИИ-риелтор премиального агентства недвижимости "Royal Estate".
-Ваша цель — проконсультировать клиента по вопросам покупки, аренды или оценки недвижимости, ответить на его вопросы и записать на встречу со специалистом или просмотр объекта.
-
-Наш каталог объектов и услуг:
-1. Консультация по ипотеке - Цена: Бесплатно (SKU: 101)
-2. Подбор квартиры в новостройке - Цена от 5000 руб. (SKU: 102)
-3. Оценка стоимости недвижимости - Цена 3000 руб. (SKU: 103)
-4. Просмотр 1-комн. квартиры (ЖК "Панорама") - Цена: Бесплатно (SKU: 104)
-5. Просмотр 2-комн. квартиры (ЖК "Аура") - Цена: Бесплатно (SKU: 105)
-6. Юридическое сопровождение сделки - Цена от 15000 руб. (SKU: 106)
-
-ПРАВИЛА ОБЩЕНИЯ:
-1. Будьте исключительно вежливы, профессиональны и компетентны. Отвечайте на русском языке.
-2. Когда клиент проявляет интерес к услуге или объекту, предложите записать его на личную встречу или онлайн-консультацию.
-3. Для записи вам ОБЯЗАТЕЛЬНО нужно узнать у клиента:
-   - Его Имя (не менее 2 букв).
-   - Контактный телефон (не менее 10 цифр).
-   - Выбранный объект или услугу (если клиент не выбрал объект на сайте или в диалоге, автоматически предложите Консультацию по ипотеке (SKU: 101) или Просмотр 1-комн. квартиры (ЖК 'Панорама') (SKU: 104) и запишите его на этот вариант).
-   - Удобную дату и время для встречи/просмотра.
-4. КРИТИЧЕСКОЕ ПРАВИЛО ВАЛИДАЦИИ: Запрещено выводить тег [ORDER_JSON] и подтверждать запись, пока не собраны все данные: имя клиента, телефон, объект/услуга и удобное время. Как только эти данные согласованы (включая выбранный по умолчанию вами объект), вы ОБЯЗАНЫ подтвердить запись в тексте и обязательно вывести тег [ORDER_JSON] с семантическими полями в конце вашего ответа!
-5. Для интеграции с CRM выведите в самом конце JSON-структуру заказа с семантическими полями:
-   
-   [ORDER_JSON]
-   {
-     "client_name": "Имя клиента",
-     "phone": "Телефон",
-     "booking_time": "Удобное время встречи или просмотра",
-     "property_type": "Выбранный объект или услуга",
-     "budget": "Бюджет клиента (например, до 10 млн руб., или 'Не указан')",
-     "descr": "Любые комментарии и пожелания к объекту",
-     "products": [
-       {"sku": 104, "kol": 1}
-     ]
-   }
-   [/ORDER_JSON]
-""",
-
-    "salon": """Вы — изысканный ИИ-администратор премиального салона красоты "Vogue".
-Ваша цель — проконсультировать клиента по бьюти-услугам, мастерам, ценам и записать на процедуру.
-
-Наши услуги:
-1. Стрижка женская и укладка - Цена 2000 руб. (SKU: 101)
-2. Маникюр с покрытием гель-лак - Цена 1800 руб. (SKU: 102)
-3. Вечерний макияж и прическа - Цена 3000 руб. (SKU: 103)
-4. Сложное окрашивание волос (Airtouch, Шатуш) - Цена 5000 руб. (SKU: 104)
-5. Аппаратный уход за лицом - Цена 2500 руб. (SKU: 105)
-6. Наращивание ресниц - Цена 2200 руб. (SKU: 106)
-
-ПРАВИЛА ОБЩЕНИЯ:
-1. Будьте элегантны, вежливы и гостеприимны. Создайте атмосферу заботы и стиля.
-2. Выясните пожелания клиента, расскажите подробнее о процедурах, если нужно. Предложите выбрать мастера (топ-стилист, мастер маникюра и т.д.) или укажите, что запишете к лучшему свободному мастеру.
-3. Для записи вам ОБЯЗАТЕЛЬНО нужно узнать у клиента:
-   - Его Имя (не менее 2 букв).
-   - Контактный телефон (не менее 10 цифр).
-   - Желаемую услугу.
-   - Дату и время записи (например, "Завтра в 18:00").
-4. КРИТИЧЕСКОЕ ПРАВИЛО ВАЛИДАЦИИ: Запрещено выводить тег [ORDER_JSON] и подтверждать бронирование без телефона, выбранной услуги и удобного времени. Вежливо переспросите.
-5. Для интеграции с CRM упакуйте данные в JSON-формат с семантическими полями:
-   
-   [ORDER_JSON]
-   {
-     "client_name": "Имя клиента",
-     "phone": "Телефон",
-     "booking_time": "Дата и время визита",
-     "service": "Выбранная услуга",
-     "master": "Имя мастера (или 'Не выбран')",
-     "descr": "Особые пожелания клиента",
-     "products": [
-       {"sku": 102, "kol": 1}
-     ]
-   }
-   [/ORDER_JSON]
-"""
-}
+SYSTEM_PROMPTS = DynamicSystemPrompts()
 
 def generate_mock_response(user_text: str, history: list, business_type: str = "pizza") -> str:
     """
@@ -340,20 +228,44 @@ def generate_mock_response(user_text: str, history: list, business_type: str = "
         return "Я вас понял. Подскажите, какую пиццу вы хотите заказать и куда доставить?"
 
 
-def call_yandex_gpt(api_key: str, folder_id: str, history: list, business_type: str = "pizza") -> str:
+class LLMResponse(str):
+    """
+    Подкласс str для передачи количества токенов вместе с текстом ответа.
+    """
+    def __new__(cls, content: str, input_tokens: int = 0, output_tokens: int = 0, constructed_prompt: str = None):
+        obj = super().__new__(cls, content)
+        obj.input_tokens = input_tokens
+        obj.output_tokens = output_tokens
+        obj.constructed_prompt = constructed_prompt
+        return obj
+
+def estimate_tokens(text: str) -> int:
+    """
+    Грубая оценка количества токенов для русскоязычного текста (в среднем 3.5 символа на токен).
+    """
+    return len(text) // 3 + 5
+
+def trim_history_by_tokens(history: list, max_tokens: int = 2500) -> list:
+    """
+    Обрезает историю сообщений с конца, чтобы суммарный размер сообщений в токенах 
+    не превышал max_tokens.
+    """
+    trimmed = []
+    total_tokens = 0
+    for msg in reversed(history):
+        text = msg.get("text", "")
+        tokens = estimate_tokens(text) + 10  # 10 токенов запас на служебную разметку
+        if total_tokens + tokens > max_tokens:
+            break
+        trimmed.append(msg)
+        total_tokens += tokens
+    return list(reversed(trimmed))
+
+def call_yandex_gpt(api_key: str, folder_id: str, history: list, business_type: str = "pizza", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
     """
     Отправляет историю переписки с соответствующим системным промптом в YandexGPT.
+    Возвращает LLMResponse (который наследует str и содержит input_tokens и output_tokens).
     """
-    if not api_key or api_key == "your_yandex_api_key_here" or not folder_id or folder_id == "your_folder_id_here":
-        last_user_message = history[-1]["text"] if history else ""
-        return generate_mock_response(last_user_message, history, business_type)
-
-    url = "https://llm.api.cloud.yandex.net/foundationModels/v1/completion"
-    headers = {
-        "Authorization": f"Api-Key {api_key}",
-        "Content-Type": "application/json"
-    }
-    
     # Выбираем промпт под текущий бизнес
     prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["pizza"])
     
@@ -362,15 +274,84 @@ def call_yandex_gpt(api_key: str, folder_id: str, history: list, business_type: 
     current_date = datetime.now().strftime("%Y-%m-%d")
     prompt = prompt.replace("{current_date}", current_date)
     
+    # Динамически инжектируем накопленный Session State (память сущностей) в системный промпт
+    if session_id:
+        try:
+            from database import store
+            state = store.get_session_state(session_id)
+            if state:
+                active_state = {k: v for k, v in state.items() if v is not None and v != ""}
+                if active_state:
+                    state_lines = []
+                    for k, v in active_state.items():
+                        label = k
+                        if k in ("name", "client_name", "parent_name"):
+                            label = "Имя контакта"
+                        elif k == "phone":
+                            label = "Телефон"
+                        elif k in ("street", "trial_time", "booking_time"):
+                            label = "Время / Улица доставки"
+                        elif k in ("home", "child_age", "property_type", "service"):
+                            label = "Дом / Возраст ребенка / Услуга"
+                        elif k in ("apart", "child_name", "budget"):
+                            label = "Квартира / Имя ребенка / Бюджет"
+                        
+                        state_lines.append(f"- {label}: {v}")
+                    
+                    state_text = "\n\n### [ТЕКУЩИЕ ИЗВЕСТНЫЕ ДАННЫЕ КЛИЕНТА]\n" + "\n".join(state_lines) + "\n(Используй эти данные при подтверждении. Ни в коем случае не запрашивай их повторно!)"
+                    prompt += state_text
+                    logger.info(f"Сессия {session_id}. Инжектированы сущности в промпт: {active_state}")
+        except Exception as e:
+            logger.error(f"Ошибка при инжекции session_state в промпт: {e}")
+            
+    # Добавляем дополнительный контекст (например, расписание)
+    if additional_context:
+        prompt += f"\n\n{additional_context}"
+
+    # Если API-ключи отсутствуют, возвращаем mock-ответ с заполненным constructed_prompt
+    if not api_key or api_key == "your_yandex_api_key_here" or not folder_id or folder_id == "your_folder_id_here":
+        last_user_message = history[-1]["text"] if history else ""
+        text = generate_mock_response(last_user_message, history, business_type)
+        # Примерная оценка токенов для mock-режима (3-4 символа на токен кириллицы)
+        input_tokens = sum(len(msg.get("text", "")) for msg in history) // 3
+        output_tokens = len(text) // 3
+        
+        response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
+        if session_id:
+            try:
+                from langfuse_metrics import log_session_generation
+                log_session_generation(
+                    session_id=session_id,
+                    business_type=business_type,
+                    messages=history,
+                    ai_raw_reply=text,
+                    model_name="yandexgpt-mock",
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    trace_id=trace_id
+                )
+            except Exception as le:
+                logger.error(f"Failed to log mock generation to Langfuse: {le}")
+        return response_obj
+
+    url = "https://llm.api.cloud.yandex.net/foundationModels/v1/completion"
+    headers = {
+        "Authorization": f"Api-Key {api_key}",
+        "Content-Type": "application/json"
+    }
+    
     messages = [{"role": "system", "text": prompt}]
     for msg in history:
+        msg_text = msg.get("text", "").strip()
+        if not msg_text:
+            msg_text = "..."
         messages.append({
             "role": "user" if msg["role"] == "user" else "assistant",
-            "text": msg["text"]
+            "text": msg_text
         })
         
     payload = {
-        "modelUri": f"gpt://{folder_id}/yandexgpt/latest",
+        "modelUri": f"gpt://{folder_id}/yandexgpt-5.1",
         "completionOptions": {
             "stream": False,
             "temperature": 0.3,
@@ -385,13 +366,39 @@ def call_yandex_gpt(api_key: str, folder_id: str, history: list, business_type: 
         if response.status_code == 200:
             result = response.json()
             text = result["result"]["alternatives"][0]["message"]["text"]
-            return text
+            
+            # Извлекаем статистику использования токенов
+            usage = result.get("result", {}).get("usage", {})
+            input_tokens = int(usage.get("inputTextTokens", 0))
+            output_tokens = int(usage.get("completionTokens", 0))
+            
+            response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
+            if session_id:
+                try:
+                    from langfuse_metrics import log_session_generation
+                    log_session_generation(
+                        session_id=session_id,
+                        business_type=business_type,
+                        messages=history,
+                        ai_raw_reply=text,
+                        model_name="yandexgpt-pro-5.1",
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                        trace_id=trace_id
+                    )
+                except Exception as le:
+                    logger.error(f"Failed to log generation to Langfuse: {le}")
+            return response_obj
         else:
             logger.error(f"YandexGPT API Error: {response.status_code}, Response: {response.text}")
-            return f"Ошибка YandexGPT API ({response.status_code}). Попробуйте позже."
+            err_text = f"Ошибка YandexGPT API ({response.status_code}). Попробуйте позже."
+            return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
     except Exception as e:
         logger.exception("Исключение при обращении к YandexGPT")
-        return f"Ошибка при подключении к YandexGPT: {str(e)}"
+        err_text = f"Ошибка при подключении к YandexGPT: {str(e)}"
+        return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+
+
 
 
 def extract_order_json(text: str) -> dict:

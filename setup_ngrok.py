@@ -5,7 +5,17 @@ import urllib.request
 import json
 import time
 
-bot_token = "8645407029:AAF4uO34-PkxQYMt7qo3xyO_PjB5hRb-UVw"
+from dotenv import load_dotenv
+
+# Загрузка переменных окружения из .env
+load_dotenv()
+
+bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
+
+if not bot_token or "your_telegram" in bot_token:
+    print("Error: TELEGRAM_BOT_TOKEN not configured in .env file!")
+    sys.exit(1)
+
 
 # По умолчанию используем глобальный ngrok из PATH
 ngrok_path = "ngrok"

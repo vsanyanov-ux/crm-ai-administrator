@@ -2,11 +2,13 @@ import os
 import uuid
 import logging
 import requests
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header, Depends, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from dotenv import load_dotenv
+from datetime import datetime, timedelta
+from langfuse_metrics import run_ragas_evaluation
 
 # Загрузка переменных окружения
 load_dotenv()
@@ -15,9 +17,21 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
+# Хранилище (SQLite/Redis)
+from database import store
+
+# Ключ администрирования
+ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "")
+
+def verify_admin_key(x_admin_api_key: str | None = Header(None)):
+    if not ADMIN_API_KEY:
+        raise HTTPException(status_code=500, detail="Административный API-ключ не настроен на сервере.")
+    if x_admin_api_key != ADMIN_API_KEY:
+        raise HTTPException(status_code=401, detail="Неверный заголовок X-Admin-API-Key.")
+
 import yandex_gpt
 logger.info(f"YANDEX_GPT MODULE IMPORTED FROM: {yandex_gpt.__file__}")
-from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text
+from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
 from frontpad_api import send_to_frontpad
 from alfacrm_api import send_to_alfacrm, get_lessons_for_date, create_lesson
 
@@ -41,10 +55,73 @@ ALFACRM_BRANCH_ID = int(os.getenv("ALFACRM_BRANCH_ID", "1") or "1")
 lead_source_str = os.getenv("ALFACRM_LEAD_SOURCE_ID", "")
 ALFACRM_LEAD_SOURCE_ID = int(lead_source_str) if lead_source_str.strip().isdigit() else None
 
-# Внутриигровая база данных сессий (в памяти для MVP)
-sessions = {}
-# База данных заказов для имитации FrontPad
-orders_db = []
+
+def sanitize_user_input(text: str) -> str:
+    """
+    Экранирует XML-теги во входящих сообщениях пользователя для предотвращения Prompt Injection.
+    """
+    if not text:
+        return text
+    return text.replace("<", "&lt;").replace(">", "&gt;")
+
+
+def update_session_state(session_id: str, order_data: dict):
+    """
+    Обновляет накопленные в сессии сущности на основе извлеченного JSON заказа.
+    """
+    if not order_data:
+        return
+    try:
+        state = store.get_session_state(session_id)
+        for k, v in order_data.items():
+            if v is not None and v != "":
+                state[k] = v
+        store.save_session_state(session_id, state)
+        logger.info(f"Сессия {session_id}. Обновлен Session State: {state}")
+    except Exception as e:
+        logger.error(f"Ошибка при обновлении session_state: {e}")
+
+
+import time
+_slots_cache = {}
+CACHE_TTL_SECONDS = 300  # 5 минут
+
+def get_free_slots_cached(date_str: str) -> list[str]:
+    """
+    Возвращает список свободных слотов для даты YYYY-MM-DD из кэша (TTL 5 мин) или AlfaCRM.
+    """
+    now = time.time()
+    if date_str in _slots_cache:
+        cached_time, slots = _slots_cache[date_str]
+        if now - cached_time < CACHE_TTL_SECONDS:
+            logger.info(f"Получены свободные слоты для {date_str} из кэша.")
+            return slots
+            
+    try:
+        lessons = get_lessons_for_date(
+            hostname=ALFACRM_HOSTNAME,
+            email=ALFACRM_EMAIL,
+            api_key=ALFACRM_API_KEY,
+            branch_id=ALFACRM_BRANCH_ID,
+            date_str=date_str
+        )
+        slots = get_busy_and_free_slots(lessons)
+        _slots_cache[date_str] = (now, slots)
+        logger.info(f"Получены свободные слоты для {date_str} из API AlfaCRM и сохранены в кэш.")
+        return slots
+    except Exception as e:
+        logger.error(f"Ошибка при получении свободных слотов для {date_str}: {e}")
+        return []
+
+def get_upcoming_saturday_str(today_dt) -> str:
+    """
+    Возвращает строку даты YYYY-MM-DD для ближайшей субботы.
+    """
+    days_ahead = 5 - today_dt.weekday()
+    if days_ahead < 0:
+        days_ahead += 7
+    return (today_dt + timedelta(days=days_ahead)).strftime("%Y-%m-%d")
+
 
 DEFAULT_SLOTS = ["10:00", "12:00", "14:00", "16:00", "18:00"]
 MAX_CONCURRENT_LESSONS = int(os.getenv("MAX_CONCURRENT_LESSONS", "1") or "1")
@@ -86,7 +163,7 @@ def get_busy_and_free_slots(lessons: list) -> list[str]:
     return free_slots
 
 
-def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_type: str) -> str:
+def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_type: str, trace_id: str = None, additional_context: str = None) -> str:
     """
     Проверяет, содержит ли ответ ИИ запрос на проверку слота [CHECK_SLOT].
     Если содержит, запрашивает расписание из AlfaCRM, добавляет системное уведомление в историю
@@ -95,6 +172,9 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
     """
     import re
     import json
+    
+    # Загружаем историю сообщений из базы данных
+    messages = store.get_session_messages(session_id)
     
     match_slot = re.search(r"\[CHECK_SLOT\](.*?)\[/CHECK_SLOT\]", ai_raw_reply, re.DOTALL | re.IGNORECASE)
     if match_slot and business_type == "cyberschool":
@@ -140,10 +220,10 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
             free_slots = get_busy_and_free_slots(lessons)
             
             if is_free:
-                system_feedback = f"Результат проверки расписания: выбранное время {req_time} на дату {req_date} свободно. Пожалуйста, сообщи об этом клиенту и предложи продолжить запись."
+                system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} свободно. Пожалуйста, сообщи об этом клиенту и предложи продолжить запись.</system_feedback>"
             else:
                 alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон"
-                system_feedback = f"Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже занято. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон."
+                system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже занято. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон.</system_feedback>"
             
             # Очищаем исходный ответ от тега CHECK_SLOT перед записью в историю
             cleaned_raw = re.sub(r"\[CHECK_SLOT\].*?\[/CHECK_SLOT\]", "", ai_raw_reply, flags=re.DOTALL | re.IGNORECASE).strip()
@@ -151,25 +231,28 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
                 cleaned_raw = "Минутку, сейчас проверю расписание..."
             
             # Записываем очищенный ответ ассистента в историю
-            sessions[session_id].append({"role": "assistant", "text": cleaned_raw})
+            messages.append({"role": "assistant", "text": cleaned_raw})
             # Записываем системный ответ в историю
-            sessions[session_id].append({"role": "user", "text": system_feedback})
+            messages.append({"role": "user", "text": system_feedback})
             
             logger.info(f"Сессия {session_id}. CHECK_SLOT перехвачен. Повторный запрос к YandexGPT с результатами расписания.")
-            history = sessions[session_id][-15:]
-            new_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
+            history = trim_history_by_tokens(messages)
+            new_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
             logger.info(f"Сессия {session_id}. Повторный ответ ИИ после CHECK_SLOT: {new_reply}")
             
             # Записываем новый ответ ассистента в историю
-            sessions[session_id].append({"role": "assistant", "text": new_reply})
+            messages.append({"role": "assistant", "text": new_reply})
+            store.save_session_messages(session_id, messages)
             return new_reply
             
         except Exception as e:
             logger.exception("Ошибка при обработке CHECK_SLOT")
             
     # Если проверки слота не было или произошла ошибка, просто сохраняем исходный ответ
-    sessions[session_id].append({"role": "assistant", "text": ai_raw_reply})
+    messages.append({"role": "assistant", "text": ai_raw_reply})
+    store.save_session_messages(session_id, messages)
     return ai_raw_reply
+
 
 def check_booking_slot_availability(session_id: str, order_data: dict, business_type: str) -> tuple[bool, str | None]:
     """
@@ -233,7 +316,7 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
         else:
             free_slots = get_busy_and_free_slots(lessons)
             alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон"
-            system_feedback = f"Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже занято. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон."
+            system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже занято. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон.</system_feedback>"
             return False, system_feedback
             
     except Exception as e:
@@ -251,17 +334,18 @@ class ResetRequest(BaseModel):
 
 @app.get("/api/orders")
 async def get_orders():
-    return orders_db
+    return store.get_all_orders()
 
-@app.get("/api/debug/sessions")
+@app.get("/api/debug/sessions", dependencies=[Depends(verify_admin_key)])
 async def debug_sessions():
-    return sessions
+    return store.get_all_sessions()
 
-@app.post("/api/orders/clear")
+@app.post("/api/orders/clear", dependencies=[Depends(verify_admin_key)])
 async def clear_orders():
-    orders_db.clear()
+    store.clear_orders()
     logger.info("База заказов FrontPad очищена.")
     return {"status": "success"}
+
 
 def validate_order_data(order_data: dict, business_type: str) -> tuple[bool, str]:
     """
@@ -370,46 +454,87 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
     return order_data
 
 @app.post("/api/chat")
-async def chat_endpoint(request: ChatRequest):
+async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks):
     session_id = request.session_id
     business_type = request.business_type
 
     if not session_id:
         session_id = str(uuid.uuid4())
         
+    trace_id = uuid.uuid4().hex
+    
+    # Подготавливаем проактивный контекст свободных слотов AlfaCRM для cyberschool
+    additional_context = None
+    if business_type == "cyberschool":
+        try:
+            today_dt = datetime.now()
+            today_str = today_dt.strftime("%Y-%m-%d")
+            tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
+            
+            slots_today = get_free_slots_cached(today_str)
+            slots_tomorrow = get_free_slots_cached(tomorrow_str)
+            
+            lines = [
+                f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
+                f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
+            ]
+            
+            # Если сегодня не пятница и не суббота, добавим ближайшую субботу
+            if today_dt.weekday() not in (4, 5):
+                sat_str = get_upcoming_saturday_str(today_dt)
+                slots_sat = get_free_slots_cached(sat_str)
+                lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
+                
+            additional_context = (
+                "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
+                + "\n".join(lines) +
+                "\n(Если клиент спрашивает о свободных часах/слотах, обязательно предлагай ему время из этого списка!)"
+            )
+        except Exception as e:
+            logger.error(f"Ошибка при вычислении проактивного расписания: {e}")
+
+    session_messages = store.get_session_messages(session_id)
+    
     # Специфический лог сброса/инициализации для разных бизнесов
-    if session_id not in sessions or request.message == "Инициализация чата с корзиной":
-        sessions[session_id] = []
+    if not session_messages or request.message == "Инициализация чата с корзиной":
+        session_messages = []
         if request.cart:
             cart_items_desc = ", ".join([f"{item.get('name')} (SKU: {item.get('sku')}) — {item.get('kol')} шт." for item in request.cart])
             
             if business_type == "pizza":
-                prompt_init = f"[Системное уведомление: Я уже добавил в корзину на сайте следующие товары: {cart_items_desc}. Поприветствуй меня, назови товары из моей корзины и помоги быстро оформить доставку, предложив соус или напиток]"
+                prompt_init = f"<system_feedback>Я уже добавил в корзину на сайте следующие товары: {cart_items_desc}. Поприветствуй меня, назови товары из моей корзины и помоги быстро оформить доставку, предложив соус или напиток</system_feedback>"
             elif business_type == "cyberschool":
-                prompt_init = f"[Системное уведомление: Я интересуюсь следующими курсами: {cart_items_desc}. Поприветствуй меня, назови эти направления и предложи записать ребенка на бесплатное пробное занятие, спросив имя ребенка, возраст и удобное время]"
+                prompt_init = f"<system_feedback>Я интересуюсь следующими курсами: {cart_items_desc}. Поприветствуй меня, назови эти направления и предложи записать ребенка на бесплатное пробное занятие, спросив имя ребенка, возраст и удобное время</system_feedback>"
             elif business_type == "realty":
-                prompt_init = f"[Системное уведомление: Я хочу записаться на просмотр или консультацию по объектам: {cart_items_desc}. Поприветствуй меня, назови выбранные объекты/услуги и спроси о моих предпочтениях и бюджете, а также когда мне будет удобно встретиться или прийти на просмотр]"
+                prompt_init = f"<system_feedback>Я хочу записаться на просмотр или консультацию по объектам: {cart_items_desc}. Поприветствуй меня, назови выбранные объекты/услуги и спроси о моих предпочтениях и бюджете, а также когда мне будет удобно встретиться или прийти на просмотр</system_feedback>"
             else: # salon
-                prompt_init = f"[Системное уведомление: Я хочу записаться на процедуры: {cart_items_desc}. Поприветствуй меня, подтверди выбранные процедуры и спроси, к какому мастеру я хочу записаться, а также желаемые дату и время]"
+                prompt_init = f"<system_feedback>Я хочу записаться на процедуры: {cart_items_desc}. Поприветствуй меня, подтверди выбранные процедуры и спроси, к какому мастеру я хочу записаться, а также желаемые дату и время</system_feedback>"
                 
-            sessions[session_id].append({
+            session_messages.append({
                 "role": "user", 
                 "text": prompt_init
             })
         
-    if request.message and (not request.cart or len(sessions[session_id]) > 1 or request.message != "Инициализация чата с корзиной"):
-        sessions[session_id].append({"role": "user", "text": request.message})
+    if request.message and (not request.cart or len(session_messages) > 1 or request.message != "Инициализация чата с корзиной"):
+        session_messages.append({"role": "user", "text": sanitize_user_input(request.message)})
 
-    history = sessions[session_id][-15:]
+    # Сохраняем перед вызовом ИИ
+    store.save_session_messages(session_id, session_messages)
+
+    history = trim_history_by_tokens(session_messages)
     
     logger.info(f"Бизнес: {business_type}. Сессия {session_id}. Запрос к ИИ: {request.message}")
-    ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
+    ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
     logger.info(f"Бизнес: {business_type}. Сессия {session_id}. Ответ ИИ: {ai_raw_reply}")
     
-    ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type)
+    ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type, trace_id=trace_id, additional_context=additional_context)
+    
+    session_messages = store.get_session_messages(session_id)
     
     order_data = extract_order_json(ai_raw_reply)
     order_data = normalize_order_keys(order_data, business_type)
+    if order_data:
+        update_session_state(session_id, order_data)
     
     # Дополнительная проверка на занятость слота в полученном ORDER_JSON
     if order_data and business_type == "cyberschool":
@@ -423,19 +548,24 @@ async def chat_endpoint(request: ChatRequest):
                 cleaned_raw = "Минутку, сейчас проверю расписание..."
             
             # Записываем очищенный ответ ассистента в историю
-            sessions[session_id].append({"role": "assistant", "text": cleaned_raw})
-            # Записываем системный ответ в историю
-            sessions[session_id].append({"role": "user", "text": system_feedback})
+            if session_messages:
+                session_messages[-1] = {"role": "assistant", "text": cleaned_raw}
+            else:
+                session_messages.append({"role": "assistant", "text": cleaned_raw})
+            session_messages.append({"role": "user", "text": system_feedback})
             
             # Запрашиваем YandexGPT заново
-            history = sessions[session_id][-15:]
-            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
+            history = trim_history_by_tokens(session_messages)
+            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
             logger.info(f"Сессия {session_id}. Повторный ответ ИИ после блокировки занятого слота: {ai_raw_reply}")
             
-            sessions[session_id].append({"role": "assistant", "text": ai_raw_reply})
+            session_messages.append({"role": "assistant", "text": ai_raw_reply})
+            store.save_session_messages(session_id, session_messages)
             # Переопределяем order_data и cleaned_reply из нового ответа
             order_data = extract_order_json(ai_raw_reply)
             order_data = normalize_order_keys(order_data, business_type)
+            if order_data:
+                update_session_state(session_id, order_data)
             cleaned_reply = clean_response_text(ai_raw_reply)
         else:
             cleaned_reply = clean_response_text(ai_raw_reply)
@@ -447,21 +577,25 @@ async def chat_endpoint(request: ChatRequest):
         is_valid, err_msg = validate_order_data(order_data, business_type)
         if not is_valid:
             logger.warning(f"Сессия {session_id}. Валидация для {business_type} провалена: {err_msg}")
-            sessions[session_id][-1]["text"] = cleaned_reply
-            sessions[session_id].append({
+            if session_messages:
+                session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
+            session_messages.append({
                 "role": "user", 
-                "text": f"[Системное уведомление: Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON]! Пожалуйста, вежливо переспросите у клиента недостающие данные.]"
+                "text": f"<system_feedback>Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON]! Пожалуйста, вежливо переспросите у клиента недостающие данные.</system_feedback>"
             })
             
             logger.info(f"Сессия {session_id}. Повторный запрос к YandexGPT для уточнения данных.")
-            history = sessions[session_id][-15:]
-            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
+            history = trim_history_by_tokens(session_messages)
+            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
             logger.info(f"Сессия {session_id}. Повторный ответ ИИ: {ai_raw_reply}")
             
-            sessions[session_id].append({"role": "assistant", "text": ai_raw_reply})
+            session_messages.append({"role": "assistant", "text": ai_raw_reply})
+            store.save_session_messages(session_id, session_messages)
             
             order_data = extract_order_json(ai_raw_reply)
             order_data = normalize_order_keys(order_data, business_type)
+            if order_data:
+                update_session_state(session_id, order_data)
             cleaned_reply = clean_response_text(ai_raw_reply)
             
     order_created = False
@@ -534,7 +668,6 @@ async def chat_endpoint(request: ChatRequest):
                 customer_name = order_data.get("client_name", "Клиент")
                 
             mock_order = {
-                "id": len(orders_db) + 1001,
                 "business_type": business_type,
                 "name": customer_name,
                 "phone": order_data.get("phone", ""),
@@ -543,7 +676,9 @@ async def chat_endpoint(request: ChatRequest):
                 "descr": fp_descr,
                 "status": status_text
             }
-            orders_db.append(mock_order)
+            order_id = store.add_order(mock_order)
+            mock_order["id"] = order_id
+
             
             if crm_result.get("result") == "success" and not crm_result.get("mock"):
                 order_created = True
@@ -551,6 +686,15 @@ async def chat_endpoint(request: ChatRequest):
             else:
                 order_created = False
                 logger.info(f"Сессия {session_id}. Запись сохранена в локальном эмуляторе CRM.")
+
+    # Запускаем фоновую оценку RAGAS
+    background_tasks.add_task(
+        run_ragas_evaluation,
+        trace_id=trace_id,
+        question=request.message,
+        answer=cleaned_reply,
+        context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
+    )
 
     return {
         "session_id": session_id,
@@ -560,14 +704,14 @@ async def chat_endpoint(request: ChatRequest):
         "crm_result": crm_result
     }
 
+
 @app.post("/api/reset")
 async def reset_endpoint(request: ResetRequest):
     session_id = request.session_id
-    if session_id in sessions:
-        sessions[session_id] = []
-        logger.info(f"История сессии {session_id} очищена.")
-        return {"status": "success", "message": "Сессия очищена"}
-    raise HTTPException(status_code=404, detail="Сессия не найдена")
+    store.clear_session(session_id)
+    logger.info(f"История сессии {session_id} очищена.")
+    return {"status": "success", "message": "Сессия очищена"}
+
 
 def send_telegram_message(chat_id: int, text: str):
     """
@@ -594,7 +738,7 @@ def send_telegram_message(chat_id: int, text: str):
         logger.exception("Исключение при отправке сообщения в Telegram")
 
 @app.post("/api/telegram/webhook")
-async def telegram_webhook(update: dict):
+async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
     """
     Вебхук для обработки сообщений из Telegram-бота.
     """
@@ -617,11 +761,41 @@ async def telegram_webhook(update: dict):
         return {"status": "ignored"}
         
     session_id = f"tg_{chat_id}"
+    trace_id = uuid.uuid4().hex
     business_type = "cyberschool" # Бот работает в режиме кибершколы
+    
+    # Подготавливаем проактивный контекст свободных слотов AlfaCRM для cyberschool
+    additional_context = None
+    try:
+        today_dt = datetime.now()
+        today_str = today_dt.strftime("%Y-%m-%d")
+        tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
+        
+        slots_today = get_free_slots_cached(today_str)
+        slots_tomorrow = get_free_slots_cached(tomorrow_str)
+        
+        lines = [
+            f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
+            f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
+        ]
+        
+        # Если сегодня не пятница и не суббота, добавим ближайшую субботу
+        if today_dt.weekday() not in (4, 5):
+            sat_str = get_upcoming_saturday_str(today_dt)
+            slots_sat = get_free_slots_cached(sat_str)
+            lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
+            
+        additional_context = (
+            "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
+            + "\n".join(lines) +
+            "\n(Если клиент спрашивает о свободных часах/слотах, обязательно предлагай ему время из этого списка!)"
+        )
+    except Exception as e:
+        logger.error(f"Ошибка при вычислении проактивного расписания Telegram: {e}")
     
     # Сброс и приветствие при команде /start
     if text.lower() == "/start":
-        sessions[session_id] = []
+        store.clear_session(session_id)
         welcome_text = (
             f"Здравствуйте, {first_name}! Вас приветствует ИИ-ассистент кибершколы 'Кибершкола'. 🚀\n"
             "Я помогу вам подобрать подходящий курс программирования для вашего ребенка, "
@@ -631,27 +805,33 @@ async def telegram_webhook(update: dict):
         send_telegram_message(chat_id, welcome_text)
         return {"status": "ok"}
         
-    if session_id not in sessions:
-        sessions[session_id] = []
+    session_messages = store.get_session_messages(session_id)
         
     # Добавляем сообщение в историю
-    sessions[session_id].append({"role": "user", "text": text})
-    history = sessions[session_id][-15:]
+    session_messages.append({"role": "user", "text": sanitize_user_input(text)})
+    store.save_session_messages(session_id, session_messages)
+    history = trim_history_by_tokens(session_messages)
     
     logger.info(f"Сессия Telegram {session_id}. Запрос к ИИ: {text}")
-    ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
+    ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
     logger.info(f"Сессия Telegram {session_id}. Ответ ИИ: {ai_raw_reply}")
     
     if "Ошибка" in ai_raw_reply or not ai_raw_reply.strip():
         # Если ИИ выдал ошибку соединения, убираем запрос из истории и пишем пользователю
-        sessions[session_id].pop()
+        if session_messages:
+            session_messages.pop()
+            store.save_session_messages(session_id, session_messages)
         send_telegram_message(chat_id, "Извините, сервис ИИ-ассистента временно недоступен. Пожалуйста, попробуйте написать позже.")
         return {"status": "ok"}
         
-    ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type)
+    ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type, trace_id=trace_id, additional_context=additional_context)
+    
+    session_messages = store.get_session_messages(session_id)
     
     order_data = extract_order_json(ai_raw_reply)
     order_data = normalize_order_keys(order_data, business_type)
+    if order_data:
+        update_session_state(session_id, order_data)
     
     # Дополнительная проверка на занятость слота в полученном ORDER_JSON
     if order_data and business_type == "cyberschool":
@@ -665,19 +845,24 @@ async def telegram_webhook(update: dict):
                 cleaned_raw = "Минутку, сейчас проверю расписание..."
             
             # Записываем очищенный ответ ассистента в историю
-            sessions[session_id].append({"role": "assistant", "text": cleaned_raw})
-            # Записываем системный ответ в историю
-            sessions[session_id].append({"role": "user", "text": system_feedback})
+            if session_messages:
+                session_messages[-1] = {"role": "assistant", "text": cleaned_raw}
+            else:
+                session_messages.append({"role": "assistant", "text": cleaned_raw})
+            session_messages.append({"role": "user", "text": system_feedback})
             
             # Запрашиваем YandexGPT заново
-            history = sessions[session_id][-15:]
-            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
+            history = trim_history_by_tokens(session_messages)
+            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
             logger.info(f"Сессия Telegram {session_id}. Повторный ответ ИИ после блокировки занятого слота: {ai_raw_reply}")
             
-            sessions[session_id].append({"role": "assistant", "text": ai_raw_reply})
+            session_messages.append({"role": "assistant", "text": ai_raw_reply})
+            store.save_session_messages(session_id, session_messages)
             # Переопределяем order_data и cleaned_reply из нового ответа
             order_data = extract_order_json(ai_raw_reply)
             order_data = normalize_order_keys(order_data, business_type)
+            if order_data:
+                update_session_state(session_id, order_data)
             cleaned_reply = clean_response_text(ai_raw_reply)
         else:
             cleaned_reply = clean_response_text(ai_raw_reply)
@@ -689,20 +874,24 @@ async def telegram_webhook(update: dict):
         is_valid, err_msg = validate_order_data(order_data, business_type)
         if not is_valid:
             logger.warning(f"Сессия Telegram {session_id}. Валидация провалена: {err_msg}")
-            sessions[session_id][-1]["text"] = cleaned_reply
-            sessions[session_id].append({
+            if session_messages:
+                session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
+            session_messages.append({
                 "role": "user", 
-                "text": f"[Системное уведомление: Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON]! Пожалуйста, вежливо переспросите у клиента недостающие данные.]"
+                "text": f"<system_feedback>Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON]! Пожалуйста, вежливо переспросите у клиента недостающие данные.</system_feedback>"
             })
             
             logger.info(f"Сессия Telegram {session_id}. Повторный запрос к ИИ для уточнения.")
-            history = sessions[session_id][-15:]
-            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type)
+            history = trim_history_by_tokens(session_messages)
+            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
             logger.info(f"Сессия Telegram {session_id}. Повторный ответ ИИ: {ai_raw_reply}")
             
-            sessions[session_id].append({"role": "assistant", "text": ai_raw_reply})
+            session_messages.append({"role": "assistant", "text": ai_raw_reply})
+            store.save_session_messages(session_id, session_messages)
             order_data = extract_order_json(ai_raw_reply)
             order_data = normalize_order_keys(order_data, business_type)
+            if order_data:
+                update_session_state(session_id, order_data)
             cleaned_reply = clean_response_text(ai_raw_reply)
             
     # Отправляем лид в AlfaCRM, если все данные валидны
@@ -795,12 +984,31 @@ async def telegram_webhook(update: dict):
             else:
                 status_suffix = "\n\n⚠️ <i>Заявка сохранена локально (ошибка отправки в API).</i>"
                 
+            # Запускаем фоновую оценку RAGAS
+            background_tasks.add_task(
+                run_ragas_evaluation,
+                trace_id=trace_id,
+                question=text,
+                answer=cleaned_reply,
+                context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
+            )
+            
             send_telegram_message(chat_id, cleaned_reply + status_suffix)
             return {"status": "ok"}
             
+    # Запускаем фоновую оценку RAGAS
+    background_tasks.add_task(
+        run_ragas_evaluation,
+        trace_id=trace_id,
+        question=text,
+        answer=cleaned_reply,
+        context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
+    )
+
     # Обычный текстовый ответ
     send_telegram_message(chat_id, cleaned_reply)
     return {"status": "ok"}
+
 
 # Подключаем статические файлы фронтенда
 static_dir = os.path.join(os.path.dirname(__file__), "static")
