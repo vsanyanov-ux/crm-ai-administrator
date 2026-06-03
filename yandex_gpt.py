@@ -269,9 +269,19 @@ def call_yandex_gpt(api_key: str, folder_id: str, history: list, business_type: 
     # Выбираем промпт под текущий бизнес
     prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["pizza"])
     
-    # Динамически подставляем текущую дату
+    # Динамически подставляем текущую дату с указанием дня недели
     from datetime import datetime
-    current_date = datetime.now().strftime("%Y-%m-%d")
+    now_dt = datetime.now()
+    weekdays_ru = {
+        0: "понедельник",
+        1: "вторник",
+        2: "среда",
+        3: "четверг",
+        4: "пятница",
+        5: "суббота",
+        6: "воскресенье"
+    }
+    current_date = f"{now_dt.strftime('%Y-%m-%d')} ({weekdays_ru[now_dt.weekday()]})"
     prompt = prompt.replace("{current_date}", current_date)
     
     # Динамически инжектируем накопленный Session State (память сущностей) в системный промпт
