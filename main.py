@@ -221,9 +221,23 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
             
             if is_free:
                 system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} свободно. Пожалуйста, сообщи об этом клиенту и предложи продолжить запись.</system_feedback>"
+                try:
+                    state = store.get_session_state(session_id)
+                    state["checked_date"] = req_date
+                    state["checked_time"] = req_time
+                    store.save_session_state(session_id, state)
+                except Exception as se:
+                    logger.error(f"Ошибка сохранения проверенного слота в session_state: {se}")
             else:
                 alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон"
                 system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже занято. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон.</system_feedback>"
+                try:
+                    state = store.get_session_state(session_id)
+                    state.pop("checked_date", None)
+                    state.pop("checked_time", None)
+                    store.save_session_state(session_id, state)
+                except Exception as se:
+                    logger.error(f"Ошибка сброса проверенного слота в session_state: {se}")
             
             # Очищаем исходный ответ от тега CHECK_SLOT перед записью в историю
             cleaned_raw = re.sub(r"\[CHECK_SLOT\].*?\[/CHECK_SLOT\]", "", ai_raw_reply, flags=re.DOTALL | re.IGNORECASE).strip()
@@ -271,11 +285,18 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
     match_date = re.search(r"(\d{4}-\d{2}-\d{2})", trial_time)
     match_time = re.search(r"(\d{1,2}:\d{2})", trial_time)
     
-    if not match_date or not match_time:
-        return True, None
+    req_date = None
+    req_time = None
+    if match_date and match_time:
+        req_date = match_date.group(1)
+        req_time = match_time.group(1)
+    else:
+        state = store.get_session_state(session_id)
+        req_date = state.get("checked_date")
+        req_time = state.get("checked_time")
         
-    req_date = match_date.group(1)
-    req_time = match_time.group(1)
+    if not req_date or not req_time:
+        return True, None
     
     # Нормализуем к "HH:MM" и рассчитываем его конец
     if len(req_time) == 4 and req_time[1] == ':':
@@ -957,9 +978,17 @@ async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
                     match_date = re.search(r"(\d{4}-\d{2}-\d{2})", trial_time)
                     match_time = re.search(r"(\d{1,2}:\d{2})", trial_time)
                     
+                    req_date = None
+                    req_time = None
                     if match_date and match_time:
                         req_date = match_date.group(1)
                         req_time = match_time.group(1)
+                    else:
+                        state = store.get_session_state(session_id)
+                        req_date = state.get("checked_date")
+                        req_time = state.get("checked_time")
+                        
+                    if req_date and req_time:
                         
                         logger.info(f"Сессия Telegram {session_id}. Создание урока в календаре для клиента {customer_id}, предмет {subject_id}...")
                         lesson_res = create_lesson(
