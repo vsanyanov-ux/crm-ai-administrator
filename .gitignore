@@ -30,3 +30,5 @@ step59.txt
 *.db
 *.sqlite
 
+# Отладочные скрипты
+scratch/

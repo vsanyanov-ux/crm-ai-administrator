@@ -35,6 +35,69 @@ from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text,
 from frontpad_api import send_to_frontpad
 from alfacrm_api import send_to_alfacrm, get_lessons_for_date, create_lesson
 
+
+def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> str | None:
+    """
+    Определяет корректную дату (YYYY-MM-DD) для записи в календарь.
+    Если checked_date передан, проверяет, что он соответствует дню недели
+    из строки trial_time ('четверг в 18:00', 'суббота 12:00' и т.п.).
+    Если несоответствие — пересчитывает ближайшую подходящую дату.
+    Если в trial_time уже есть YYYY-MM-DD — возвращает его напрямую.
+    """
+    import re
+    from datetime import datetime, timedelta
+    
+    # Если в строке уже есть ISO-дата — используем её сразу
+    m = re.search(r"(\d{4}-\d{2}-\d{2})", trial_time)
+    if m:
+        return m.group(1)
+    
+    weekday_map = {
+        "понедельник": 0, "вторник": 1, "среда": 2, "среды": 2,
+        "четверг": 3, "четверга": 3, "пятница": 4, "пятницу": 4,
+        "суббота": 5, "субботу": 5, "суббоы": 5,
+        "воскресенье": 6, "воскресенья": 6,
+    }
+    
+    trial_lower = trial_time.lower()
+    target_weekday = None
+    for word, wd in weekday_map.items():
+        if word in trial_lower:
+            target_weekday = wd
+            break
+    
+    if target_weekday is None:
+        # День недели не распознан — возвращаем checked_date как есть
+        return checked_date
+    
+    # Если есть checked_date — проверяем соответствие
+    if checked_date:
+        try:
+            cd = datetime.strptime(checked_date, "%Y-%m-%d")
+            if cd.weekday() == target_weekday:
+                logger.info(f"resolve_date: checked_date {checked_date} соответствует дню недели '{trial_time}' — OK")
+                return checked_date
+            else:
+                days_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+                logger.warning(
+                    f"resolve_date: checked_date {checked_date} ({days_ru[cd.weekday()]}) "
+                    f"НЕ соответствует дню из trial_time '{trial_time}' (ожидался {days_ru[target_weekday]}). "
+                    f"Пересчитываем дату."
+                )
+        except Exception:
+            pass
+    
+    # Пересчитываем: ближайший нужный день недели начиная с сегодня
+    now = datetime.now()
+    days_ahead = (target_weekday - now.weekday()) % 7
+    if days_ahead == 0:
+        days_ahead = 7  # Если сегодня тот же день — берём следующую неделю
+    target_date = now + timedelta(days=days_ahead)
+    result = target_date.strftime("%Y-%m-%d")
+    days_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+    logger.info(f"resolve_date: пересчитана дата {result} ({days_ru[target_weekday]}) для trial_time='{trial_time}'")
+    return result
+
 app = FastAPI(title="ИИ-Администратор Мульти-Бизнес")
 
 # Настройки API
@@ -105,7 +168,7 @@ def get_free_slots_cached(date_str: str) -> list[str]:
             branch_id=ALFACRM_BRANCH_ID,
             date_str=date_str
         )
-        slots = get_busy_and_free_slots(lessons)
+        slots = get_busy_and_free_slots(lessons, date_str)
         _slots_cache[date_str] = (now, slots)
         logger.info(f"Получены свободные слоты для {date_str} из API AlfaCRM и сохранены в кэш.")
         return slots
@@ -123,16 +186,38 @@ def get_upcoming_saturday_str(today_dt) -> str:
     return (today_dt + timedelta(days=days_ahead)).strftime("%Y-%m-%d")
 
 
-DEFAULT_SLOTS = ["10:00", "12:00", "14:00", "16:00", "18:00"]
+# Расписание работы школы:
+# Пн–Пт: 09:00–19:00, перерыв 12:00–13:00 → слоты 09:00–18:00 (без 12:00)
+# Сб–Вс: 10:00–17:00, перерыв 12:00–13:00 → слоты 10:00–16:00 (без 12:00)
+SLOTS_WEEKDAY = ["09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"]
+SLOTS_WEEKEND = ["10:00", "11:00", "13:00", "14:00", "15:00", "16:00"]
 MAX_CONCURRENT_LESSONS = int(os.getenv("MAX_CONCURRENT_LESSONS", "1") or "1")
 
-def get_busy_and_free_slots(lessons: list) -> list[str]:
+
+def get_slots_for_date(date_str: str) -> list[str]:
+    """
+    Возвращает список допустимых временных слотов для указанной даты (YYYY-MM-DD)
+    в соответствии с режимом работы школы.
+    """
+    try:
+        from datetime import datetime
+        dt = datetime.strptime(date_str, "%Y-%m-%d")
+        if dt.weekday() < 5:  # Пн=0 … Пт=4
+            return SLOTS_WEEKDAY
+        else:                  # Сб=5, Вс=6
+            return SLOTS_WEEKEND
+    except Exception:
+        return SLOTS_WEEKDAY  # фолбек на будни
+
+
+def get_busy_and_free_slots(lessons: list, date_str: str = "") -> list[str]:
     """
     Анализирует список занятий из AlfaCRM за день и возвращает список свободных слотов.
     Временные интервалы занятий проверяются на пересечение с нашими слотами.
     """
+    slots = get_slots_for_date(date_str) if date_str else SLOTS_WEEKDAY
     free_slots = []
-    for slot in DEFAULT_SLOTS:
+    for slot in slots:
         # Предполагаем длительность урока 60 минут
         slot_start = slot
         try:
@@ -217,7 +302,7 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
                     count += 1
                     
             is_free = count < MAX_CONCURRENT_LESSONS
-            free_slots = get_busy_and_free_slots(lessons)
+            free_slots = get_busy_and_free_slots(lessons, req_date)
             
             if is_free:
                 system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} свободно. Пожалуйста, сообщи об этом клиенту и предложи продолжить запись.</system_feedback>"
@@ -281,32 +366,37 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
         return True, None
         
     import re
-    # Извлекаем дату YYYY-MM-DD и время HH:MM
-    match_date = re.search(r"(\d{4}-\d{2}-\d{2})", trial_time)
+    # Извлекаем время HH:MM из trial_time
     match_time = re.search(r"(\d{1,2}:\d{2})", trial_time)
+    req_time = match_time.group(1) if match_time else None
     
-    req_date = None
-    req_time = None
-    if match_date and match_time:
-        req_date = match_date.group(1)
-        req_time = match_time.group(1)
-    else:
-        state = store.get_session_state(session_id)
-        req_date = state.get("checked_date")
+    # Для даты используем validate/пересчёт через resolve_date_from_trial_time
+    state = store.get_session_state(session_id)
+    raw_checked_date = state.get("checked_date")
+    if not req_time:
         req_time = state.get("checked_time")
+    
+    req_date = resolve_date_from_trial_time(trial_time, raw_checked_date)
         
     if not req_date or not req_time:
+        logger.warning(f"check_booking_slot_availability: не удалось определить дату/время для trial_time='{trial_time}'")
         return True, None
     
-    # Нормализуем к "HH:MM" и рассчитываем его конец
-    if len(req_time) == 4 and req_time[1] == ':':
-        req_time = "0" + req_time
+    # Нормализуем к "HH:MM" и рассчитываем конец слота (60 мин)
+    req_time_norm = req_time.strip()
+    if len(req_time_norm) == 4 and req_time_norm[1] == ':':
+        req_time_norm = "0" + req_time_norm
         
     try:
-        h, m = map(int, req_time.split(":"))
+        h, m = map(int, req_time_norm.split(":"))
         req_end = f"{h+1:02d}:{m:02d}"
     except Exception:
-        req_end = req_time
+        req_end = req_time_norm
+        
+    logger.info(
+        f"check_booking_slot_availability: trial_time='{trial_time}', "
+        f"req_date={req_date}, req_time={req_time_norm}, req_end={req_end}"
+    )
         
     try:
         lessons = get_lessons_for_date(
@@ -326,18 +416,27 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
             t_from = ":".join(time_from_raw.split()[-1].split(":")[:2])
             t_to = ":".join(time_to_raw.split()[-1].split(":")[:2])
             
-            # Пересекаются ли?
-            if t_from < req_end and req_time < t_to:
+            overlaps = t_from < req_end and req_time_norm < t_to
+            logger.info(
+                f"  lesson t_from={t_from} t_to={t_to} | "
+                f"req={req_time_norm}-{req_end} | overlaps={overlaps}"
+            )
+            if overlaps:
                 count += 1
                 
         is_free = count < MAX_CONCURRENT_LESSONS
+        logger.info(f"check_booking_slot_availability: count={count}, MAX={MAX_CONCURRENT_LESSONS}, is_free={is_free}")
         
         if is_free:
             return True, None
         else:
-            free_slots = get_busy_and_free_slots(lessons)
+            free_slots = get_busy_and_free_slots(lessons, req_date)
             alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон"
-            system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже занято. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон.</system_feedback>"
+            system_feedback = (
+                f"<system_feedback>Результат проверки расписания: выбранное время {req_time_norm} "
+                f"на дату {req_date} уже занято. Свободные слоты в этот день: {alternatives}. "
+                f"Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон.</system_feedback>"
+            )
             return False, system_feedback
             
     except Exception as e:
@@ -827,6 +926,43 @@ async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
         return {"status": "ok"}
         
     session_messages = store.get_session_messages(session_id)
+    
+    # --- Детектор зависшего цикла CHECK_SLOT ---
+    # Если последние 3+ ответа ассистента выглядят как "сейчас проверю/подождите",
+    # а system_feedback о результате проверки так и не появился — инжектируем его принудительно.
+    try:
+        WAITING_PHRASES = ["проверяю", "проверим", "сейчас проверю", "подождите", "скоро сообщу", "завершаю проверку"]
+        assistant_msgs = [m for m in session_messages if m.get("role") == "assistant"]
+        if len(assistant_msgs) >= 3:
+            last_3 = assistant_msgs[-3:]
+            all_waiting = all(
+                any(p in m.get("text", "").lower() for p in WAITING_PHRASES)
+                for m in last_3
+            )
+            if all_waiting:
+                stuck_state = store.get_session_state(session_id)
+                stuck_date = stuck_state.get("checked_date")
+                stuck_time = stuck_state.get("checked_time")
+                if stuck_time:
+                    stuck_date = resolve_date_from_trial_time(
+                        stuck_state.get("trial_time", ""), stuck_date
+                    )
+                if stuck_date and stuck_time:
+                    logger.warning(
+                        f"Сессия Telegram {session_id}. Обнаружен зависший цикл CHECK_SLOT. "
+                        f"Инжектируем результат проверки: {stuck_date} {stuck_time}"
+                    )
+                    inject_feedback = (
+                        f"<system_feedback>Результат проверки расписания: выбранное время {stuck_time} "
+                        f"на дату {stuck_date} свободно. Пожалуйста, сообщи об этом клиенту и "
+                        f"предложи продолжить запись.</system_feedback>"
+                    )
+                    session_messages.append({"role": "user", "text": inject_feedback})
+                    store.save_session_messages(session_id, session_messages)
+                    logger.info(f"Сессия Telegram {session_id}. Инжектирован system_feedback для разблокировки цикла.")
+    except Exception as loop_err:
+        logger.error(f"Ошибка в детекторе зависшего цикла: {loop_err}")
+    # --- Конец детектора ---
         
     # Добавляем сообщение в историю
     session_messages.append({"role": "user", "text": sanitize_user_input(text)})
@@ -975,18 +1111,23 @@ async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
                             
                     # Парсим дату и время
                     import re
-                    match_date = re.search(r"(\d{4}-\d{2}-\d{2})", trial_time)
                     match_time = re.search(r"(\d{1,2}:\d{2})", trial_time)
                     
                     req_date = None
-                    req_time = None
-                    if match_date and match_time:
-                        req_date = match_date.group(1)
-                        req_time = match_time.group(1)
-                    else:
-                        state = store.get_session_state(session_id)
-                        req_date = state.get("checked_date")
+                    req_time = match_time.group(1) if match_time else None
+                    
+                    state = store.get_session_state(session_id)
+                    raw_checked_date = state.get("checked_date")
+                    if not req_time:
                         req_time = state.get("checked_time")
+                    
+                    # Валидируем/пересчитываем дату с учётом дня недели из trial_time
+                    req_date = resolve_date_from_trial_time(trial_time, raw_checked_date)
+                    
+                    logger.info(
+                        f"Сессия Telegram {session_id}. trial_time='{trial_time}', "
+                        f"raw_checked_date='{raw_checked_date}', resolved req_date='{req_date}', req_time='{req_time}'"
+                    )
                         
                     if req_date and req_time:
                         

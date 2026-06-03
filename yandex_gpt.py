@@ -284,6 +284,35 @@ def call_yandex_gpt(api_key: str, folder_id: str, history: list, business_type: 
     current_date = f"{now_dt.strftime('%Y-%m-%d')} ({weekdays_ru[now_dt.weekday()]})"
     prompt = prompt.replace("{current_date}", current_date)
     
+    # Инжектируем справочник дат
+    try:
+        from datetime import timedelta
+        weekdays_list_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+        lines = []
+        
+        # Генерируем ровно 7 дней, чтобы каждый день недели встречался ровно 1 раз без дубликатов
+        for i in range(7):
+            dt = now_dt + timedelta(days=i)
+            day_name = weekdays_list_ru[dt.weekday()]
+            if i == 0:
+                label = f"{day_name} (сегодня)"
+            elif i == 1:
+                label = f"{day_name} (завтра)"
+            elif i == 2:
+                label = f"{day_name} (послезавтра)"
+            else:
+                label = day_name
+            lines.append(f"- {label}: {dt.strftime('%Y-%m-%d')}")
+            
+        date_mapping = (
+            "### [СПРАВОЧНИК ДАТ ДЛЯ ТЕГОВ CHECK_SLOT]\n"
+            "Используй этот справочник для точного определения даты YYYY-MM-DD при формировании тега [CHECK_SLOT]:\n"
+            + "\n".join(lines)
+        )
+        prompt += f"\n\n{date_mapping}"
+    except Exception as de:
+        logger.error(f"Ошибка при генерации справочника дат: {de}")
+    
     # Динамически инжектируем накопленный Session State (память сущностей) в системный промпт
     if session_id:
         try:
