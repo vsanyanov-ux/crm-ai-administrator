@@ -149,6 +149,7 @@ FRONTPAD_API_SECRET = os.getenv("FRONTPAD_API_SECRET", "")
 
 # Настройки Telegram
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_BOT_BUSINESS_TYPE = os.getenv("TELEGRAM_BOT_BUSINESS_TYPE", "cyberschool")
 
 # Настройки AlfaCRM
 ALFACRM_HOSTNAME = os.getenv("ALFACRM_HOSTNAME", "")
@@ -1000,94 +1001,115 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
         
     session_id = f"tg_{chat_id}"
     trace_id = uuid.uuid4().hex
-    business_type = "cyberschool" # Бот работает в режиме кибершколы
+    business_type = TELEGRAM_BOT_BUSINESS_TYPE
 
     # Сброс и приветствие при команде /start
     if text.lower() == "/start":
         store.clear_session(session_id)
-        welcome_text = (
-            f"Здравствуйте, {first_name}! Вас приветствует ИИ-ассистент IT-школы «Новое поколение». 🚀\n"
-            "Я помогу вам подобрать подходящий курс программирования или школьный предмет для вашего ребенка, "
-            "отвечу на вопросы о занятиях и запишу на урок!\n\n"
-            "Какой курс или предмет вас интересует?"
-        )
+        if business_type == "cyberschool":
+            welcome_text = (
+                f"Здравствуйте, {first_name}! Вас приветствует ИИ-ассистент IT-школы «Новое поколение». 🚀\n"
+                "Я помогу вам подобрать подходящий курс программирования или школьный предмет для вашего ребенка, "
+                "отвечу на вопросы о занятиях и запишу на урок!\n\n"
+                "Какой курс или предмет вас интересует?"
+            )
+        elif business_type == "realty":
+            welcome_text = (
+                f"Здравствуйте, {first_name}! Вас приветствует ИИ-брокер агентства недвижимости «Royal Estate». 🏢\n"
+                "Я помогу вам подобрать квартиру, дом или коммерческий объект, проконсультирую по ипотеке и запишу на встречу со специалистом или просмотр!\n\n"
+                "Какой объект или услуга вас интересует?"
+            )
+        elif business_type == "pizza":
+            welcome_text = (
+                f"Здравствуйте, {first_name}! Вас приветствует ИИ-ассистент пиццерии «Pizza da Mamma». 🍕\n"
+                "Я помогу вам заказать вкусную пиццу и закуски, а также быстро оформить доставку!\n\n"
+                "Что бы вы хотели заказать?"
+            )
+        else: # salon
+            welcome_text = (
+                f"Здравствуйте, {first_name}! Вас приветствует ИИ-администратор салона красоты «Beauty Studio». 💅\n"
+                "Я помогу вам записаться к мастеру на стрижку, маникюр или массаж в удобное время!\n\n"
+                "Какая процедура вас интересует?"
+            )
         send_telegram_message(chat_id, welcome_text)
         return {"status": "ok"}
     
     # Подготавливаем проактивный контекст свободных слотов AlfaCRM для cyberschool
     additional_context = None
-    try:
-        today_dt = datetime.now()
-        today_str = today_dt.strftime("%Y-%m-%d")
-        tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
-        
-        dates_to_fetch = [today_str, tomorrow_str]
-        has_saturday = today_dt.weekday() not in (4, 5)
-        sat_str = None
-        if has_saturday:
-            sat_str = get_upcoming_saturday_str(today_dt)
-            dates_to_fetch.append(sat_str)
+    if business_type == "cyberschool":
+        try:
+            today_dt = datetime.now()
+            today_str = today_dt.strftime("%Y-%m-%d")
+            tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
             
-        # Запрашиваем слоты параллельно
-        slots_map = get_multiple_free_slots(dates_to_fetch)
-        
-        slots_today = slots_map.get(today_str, [])
-        slots_tomorrow = slots_map.get(tomorrow_str, [])
-        
-        lines = [
-            f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
-            f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
-        ]
-        
-        if has_saturday and sat_str:
-            slots_sat = slots_map.get(sat_str, [])
-            lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
+            dates_to_fetch = [today_str, tomorrow_str]
+            has_saturday = today_dt.weekday() not in (4, 5)
+            sat_str = None
+            if has_saturday:
+                sat_str = get_upcoming_saturday_str(today_dt)
+                dates_to_fetch.append(sat_str)
+                
+            # Запрашиваем слоты параллельно
+            slots_map = get_multiple_free_slots(dates_to_fetch)
             
-        additional_context = (
-            "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
-            + "\n".join(lines) +
-            "\n(Если клиент спрашивает о свободных часах/слотах, обязательно предлагай ему время из этого списка!)"
-        )
-    except Exception as e:
-        logger.error(f"Ошибка при вычислении проактивного расписания Telegram: {e}")
+            slots_today = slots_map.get(today_str, [])
+            slots_tomorrow = slots_map.get(tomorrow_str, [])
+            
+            lines = [
+                f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
+                f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
+            ]
+            
+            if has_saturday and sat_str:
+                slots_sat = slots_map.get(sat_str, [])
+                lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
+                
+            additional_context = (
+                "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
+                + "\n".join(lines) +
+                "\n(Если клиент спрашивает о свободных часах/слотах, обязательно предлагай ему время из этого списка!)"
+            )
+        except Exception as e:
+            logger.error(f"Ошибка при вычислении проактивного расписания Telegram: {e}")
         
     session_messages = store.get_session_messages(session_id)
     
     # --- Детектор зависшего цикла CHECK_SLOT ---
     # Если последние 3+ ответа ассистента выглядят как "сейчас проверю/подождите",
     # а system_feedback о результате проверки так и не появился — инжектируем его принудительно.
-    try:
-        WAITING_PHRASES = ["проверяю", "проверим", "сейчас проверю", "подождите", "скоро сообщу", "завершаю проверку"]
-        assistant_msgs = [m for m in session_messages if m.get("role") == "assistant"]
-        if len(assistant_msgs) >= 3:
-            last_3 = assistant_msgs[-3:]
-            all_waiting = all(
-                any(p in m.get("text", "").lower() for p in WAITING_PHRASES)
-                for m in last_3
-            )
-            if all_waiting:
-                stuck_state = store.get_session_state(session_id)
-                stuck_date = stuck_state.get("checked_date")
-                stuck_time = stuck_state.get("checked_time")
-                if stuck_time:
-                    stuck_date = resolve_date_from_trial_time(
-                        stuck_state.get("trial_time", ""), stuck_date
-                    )
-                if stuck_date and stuck_time:
-                    logger.warning(
-                        f"Сессия Telegram {session_id}. Обнаружен зависший цикл CHECK_SLOT. "
-                        f"Инжектируем результат проверки: {stuck_date} {stuck_time}"
-                    )
-                    inject_feedback = (
-                        f"<system_feedback>Результат проверки расписания: выбранное время {stuck_time} "
-                        f"на дату {stuck_date} свободно. Пожалуйста, сообщи об этом клиенту и "
-                        f"предложи продолжить запись.</system_feedback>"
-                    )
-                    session_messages.append({"role": "user", "text": inject_feedback})
-                    store.save_session_messages(session_id, session_messages)
-                    logger.info(f"Сессия Telegram {session_id}. Инжектирован system_feedback для разблокировки цикла.")
-    except Exception as loop_err:
-        logger.error(f"Ошибка в детекторе зависшего цикла: {loop_err}")
+    if business_type == "cyberschool":
+        try:
+            WAITING_PHRASES = ["проверяю", "проверим", "сейчас проверю", "подождите", "скоро сообщу", "завершаю проверку"]
+            assistant_msgs = [m for m in session_messages if m.get("role") == "assistant"]
+            if len(assistant_msgs) >= 3:
+                last_3 = assistant_msgs[-3:]
+                all_waiting = all(
+                    any(p in m.get("text", "").lower() for p in WAITING_PHRASES)
+                    for m in last_3
+                )
+                if all_waiting:
+                    stuck_state = store.get_session_state(session_id)
+                    stuck_date = stuck_state.get("checked_date")
+                    stuck_time = stuck_state.get("checked_time")
+                    if stuck_time:
+                        stuck_date = resolve_date_from_trial_time(
+                            stuck_state.get("trial_time", ""), stuck_date
+                        )
+                    if stuck_date and stuck_time:
+                        logger.warning(
+                            f"Сессия Telegram {session_id}. Обнаружен зависший цикл CHECK_SLOT. "
+                            f"Инжектируем результат проверки: {stuck_date} {stuck_time}"
+                        )
+                        inject_feedback = (
+                            f"<system_feedback>Результат проверки расписания: выбранное время {stuck_time} "
+                            f"на дату {stuck_date} свободно. Пожалуйста, сообщи об этом клиенту и "
+                            f"предложи продолжить запись.</system_feedback>"
+                        )
+                        session_messages.append({"role": "user", "text": inject_feedback})
+                        store.save_session_messages(session_id, session_messages)
+                        logger.info(f"Сессия Telegram {session_id}. Инжектирован system_feedback для разблокировки цикла.")
+        except Exception as loop_err:
+            logger.error(f"Ошибка в детекторе зависшего цикла: {loop_err}")
     # --- Конец детектора ---
         
     # Добавляем сообщение в историю
@@ -1177,133 +1199,191 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
                 update_session_state(session_id, order_data)
             cleaned_reply = clean_response_text(ai_raw_reply)
             
-    # Отправляем лид в AlfaCRM, если все данные валидны
+    # Отправляем в CRM, если все данные валидны
     if order_data:
         is_valid, err_msg = validate_order_data(order_data, business_type)
         if is_valid:
-            parent_name = order_data.get("parent_name", first_name)
-            phone = order_data.get("phone", "")
-            child_name = order_data.get("child_name", "")
-            child_age = order_data.get("child_age", "")
-            trial_time = order_data.get("trial_time", "")
-            descr = order_data.get("descr", "")
-            
-            # Подготовка примечания лида
-            note = f"Запись через Telegram-бот.\nРодитель: {parent_name}\nРебенок: {child_name} ({child_age} лет)\nВремя пробного: {trial_time}"
-            if descr:
-                note += f"\nПримечания: {descr}"
+            if business_type == "cyberschool":
+                parent_name = order_data.get("parent_name", first_name)
+                phone = order_data.get("phone", "")
+                child_name = order_data.get("child_name", "")
+                child_age = order_data.get("child_age", "")
+                trial_time = order_data.get("trial_time", "")
+                descr = order_data.get("descr", "")
                 
-            logger.info(f"Сессия Telegram {session_id}. Отправка в AlfaCRM...")
-            crm_result = send_to_alfacrm(
-                hostname=ALFACRM_HOSTNAME,
-                email=ALFACRM_EMAIL,
-                api_key=ALFACRM_API_KEY,
-                branch_id=ALFACRM_BRANCH_ID,
-                lead_source_id=ALFACRM_LEAD_SOURCE_ID,
-                phone=phone,
-                name=parent_name,
-                note=note
-            )
-            logger.info(f"Сессия Telegram {session_id}. Результат AlfaCRM: {crm_result}")
-            
-            # Дополняем текстовый ответ статусом отправки в CRM
-            lesson_created = False
-            if crm_result.get("result") == "success":
-                status_suffix = "\n\n🤖 <i>Заявка успешно внесена в AlfaCRM.</i>"
+                # Подготовка примечания лида
+                note = f"Запись через Telegram-бот.\nРодитель: {parent_name}\nРебенок: {child_name} ({child_age} лет)\nВремя пробного: {trial_time}"
+                if descr:
+                    note += f"\nПримечания: {descr}"
+                    
+                logger.info(f"Сессия Telegram {session_id}. Отправка в AlfaCRM...")
+                crm_result = send_to_alfacrm(
+                    hostname=ALFACRM_HOSTNAME,
+                    email=ALFACRM_EMAIL,
+                    api_key=ALFACRM_API_KEY,
+                    branch_id=ALFACRM_BRANCH_ID,
+                    lead_source_id=ALFACRM_LEAD_SOURCE_ID,
+                    phone=phone,
+                    name=parent_name,
+                    note=note
+                )
+                logger.info(f"Сессия Telegram {session_id}. Результат AlfaCRM: {crm_result}")
                 
-                # Попробуем создать урок (запись в календаре)
-                customer_id = None
-                if crm_result.get("mock"):
-                    customer_id = crm_result.get("customer_id")
-                elif crm_result.get("data") and isinstance(crm_result["data"], dict):
-                    customer_id = crm_result["data"].get("model", {}).get("id")
+                # Дополняем текстовый ответ статусом отправки в CRM
+                lesson_created = False
+                if crm_result.get("result") == "success":
+                    status_suffix = "\n\n🤖 <i>Заявка успешно внесена в AlfaCRM.</i>"
                     
-                if customer_id:
-                    # Определяем ID предмета
-                    subject_id = 149  # Дефолт (Робототехника)
-                    SUBJECT_MAP = {
-                        101: 5,   # Scratch
-                        102: 60,  # Minecraft
-                        103: 1,   # Робототехника
-                        104: 56,  # Python
-                        105: 11,  # Создание сайтов
-                        106: 4,   # Unity
-                    }
-                    products = order_data.get("products", [])
-                    if products and isinstance(products, list):
-                        sku = products[0].get("sku")
-                        if sku in SUBJECT_MAP:
-                            subject_id = SUBJECT_MAP[sku]
-                            
-                    # Парсим дату и время
-                    import re
-                    match_time = re.search(r"(\d{1,2}:\d{2})", trial_time)
-                    
-                    req_date = None
-                    req_time = match_time.group(1) if match_time else None
-                    
-                    state = store.get_session_state(session_id)
-                    raw_checked_date = state.get("checked_date")
-                    if not req_time:
-                        req_time = state.get("checked_time")
-                    
-                    # Валидируем/пересчитываем дату с учётом дня недели из trial_time
-                    req_date = resolve_date_from_trial_time(trial_time, raw_checked_date)
-                    
-                    logger.info(
-                        f"Сессия Telegram {session_id}. trial_time='{trial_time}', "
-                        f"raw_checked_date='{raw_checked_date}', resolved req_date='{req_date}', req_time='{req_time}'"
-                    )
+                    # Попробуем создать урок (запись в календаре)
+                    customer_id = None
+                    if crm_result.get("mock"):
+                        customer_id = crm_result.get("customer_id")
+                    elif crm_result.get("data") and isinstance(crm_result["data"], dict):
+                        customer_id = crm_result["data"].get("model", {}).get("id")
                         
-                    if req_date and req_time:
+                    if customer_id:
+                        # Определяем ID предмета
+                        subject_id = 149  # Дефолт (Робототехника)
+                        SUBJECT_MAP = {
+                            101: 5,   # Scratch
+                            102: 60,  # Minecraft
+                            103: 1,   # Робототехника
+                            104: 56,  # Python
+                            105: 11,  # Создание сайтов
+                            106: 4,   # Unity
+                        }
+                        products = order_data.get("products", [])
+                        if products and isinstance(products, list):
+                            sku = products[0].get("sku")
+                            if sku in SUBJECT_MAP:
+                                subject_id = SUBJECT_MAP[sku]
+                                
+                        # Парсим дату и время
+                        import re
+                        match_time = re.search(r"(\d{1,2}:\d{2})", trial_time)
                         
-                        logger.info(f"Сессия Telegram {session_id}. Создание урока в календаре для клиента {customer_id}, предмет {subject_id}...")
-                        lesson_res = create_lesson(
-                            hostname=ALFACRM_HOSTNAME,
-                            email=ALFACRM_EMAIL,
-                            api_key=ALFACRM_API_KEY,
-                            branch_id=ALFACRM_BRANCH_ID,
-                            date_str=req_date,
-                            time_str=req_time,
-                            customer_id=customer_id,
-                            subject_id=subject_id,
-                            lesson_type_id=3  # Пробный
+                        req_date = None
+                        req_time = match_time.group(1) if match_time else None
+                        
+                        state = store.get_session_state(session_id)
+                        raw_checked_date = state.get("checked_date")
+                        if not req_time:
+                            req_time = state.get("checked_time")
+                        
+                        # Валидируем/пересчитываем дату с учётом дня недели из trial_time
+                        req_date = resolve_date_from_trial_time(trial_time, raw_checked_date)
+                        
+                        logger.info(
+                            f"Сессия Telegram {session_id}. trial_time='{trial_time}', "
+                            f"raw_checked_date='{raw_checked_date}', resolved req_date='{req_date}', req_time='{req_time}'"
                         )
-                        logger.info(f"Сессия Telegram {session_id}. Результат создания урока: {lesson_res}")
-                        if lesson_res.get("result") == "success":
-                            lesson_created = True
                             
-                if lesson_created:
-                    status_suffix += "\n📅 <i>Запись добавлена в календарь AlfaCRM.</i>"
+                        if req_date and req_time:
+                            logger.info(f"Сессия Telegram {session_id}. Создание урока в календаре для клиента {customer_id}, предмет {subject_id}...")
+                            lesson_res = create_lesson(
+                                hostname=ALFACRM_HOSTNAME,
+                                email=ALFACRM_EMAIL,
+                                api_key=ALFACRM_API_KEY,
+                                branch_id=ALFACRM_BRANCH_ID,
+                                date_str=req_date,
+                                time_str=req_time,
+                                customer_id=customer_id,
+                                subject_id=subject_id,
+                                lesson_type_id=3  # Пробный
+                            )
+                            logger.info(f"Сессия Telegram {session_id}. Результат создания урока: {lesson_res}")
+                            if lesson_res.get("result") == "success":
+                                lesson_created = True
+                                
+                    if lesson_created:
+                        status_suffix += "\n📅 <i>Запись добавлена в календарь AlfaCRM.</i>"
+                    else:
+                        status_suffix += "\n⚠️ <i>Не удалось создать запись в календаре (создан только лид).</i>"
                 else:
-                    status_suffix += "\n⚠️ <i>Не удалось создать запись в календаре (создан только лид).</i>"
-            else:
-                status_suffix = "\n\n⚠️ <i>Заявка сохранена локально (ошибка отправки в API).</i>"
+                    status_suffix = "\n\n⚠️ <i>Заявка сохранена локально (ошибка отправки в API).</i>"
+                    
+                # Запускаем фоновую оценку RAGAS
+                background_tasks.add_task(
+                    run_ragas_evaluation,
+                    trace_id=trace_id,
+                    question=text,
+                    answer=cleaned_reply,
+                    context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
+                )
                 
-            # Запускаем фоновую оценку RAGAS
-            background_tasks.add_task(
-                run_ragas_evaluation,
-                trace_id=trace_id,
-                question=text,
-                answer=cleaned_reply,
-                context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
-            )
-            
-            send_telegram_message(chat_id, cleaned_reply + status_suffix)
-            return {"status": "ok"}
-            
-    # Запускаем фоновую оценку RAGAS
-    background_tasks.add_task(
-        run_ragas_evaluation,
-        trace_id=trace_id,
-        question=text,
-        answer=cleaned_reply,
-        context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
-    )
+                send_telegram_message(chat_id, cleaned_reply + status_suffix)
+                return {"status": "ok"}
+            else:
+                # Для других видов бизнеса (realty, pizza, salon) сохраняем в локальную БД
+                fp_name = ""
+                fp_street = ""
+                fp_home = ""
+                fp_apart = ""
+                fp_descr = order_data.get("descr", "")
+                
+                if business_type == "pizza":
+                    fp_name = order_data.get("name", "")
+                    fp_street = order_data.get("street", "")
+                    fp_home = order_data.get("home", "")
+                    fp_apart = order_data.get("apart", "")
+                    status_text = "Новый заказ (пицца)"
+                    formatted_address = f"ул. {fp_street}, д. {fp_home}, кв. {fp_apart}"
+                    customer_name = fp_name
+                elif business_type == "realty":
+                    fp_name = order_data.get("client_name", "")
+                    fp_street = order_data.get("booking_time", "")
+                    fp_home = order_data.get("property_type", "")
+                    fp_apart = order_data.get("budget", "")
+                    status_text = "Новый лид (недвижимость)"
+                    formatted_address = f"Объект: {fp_home} | Время: {fp_street} | Бюджет: {fp_apart}"
+                    customer_name = fp_name
+                else: # salon
+                    fp_name = order_data.get("client_name", "")
+                    fp_street = order_data.get("booking_time", "")
+                    fp_home = order_data.get("service", "")
+                    fp_apart = order_data.get("client_name", "")
+                    fp_descr = f"Мастер: {order_data.get('master', '')}. {order_data.get('descr', '')}".strip()
+                    status_text = "Новая запись (салон)"
+                    formatted_address = f"Мастер: {order_data.get('master', '')} | Время: {fp_street} | Услуга: {fp_home}"
+                    customer_name = fp_name
 
-    # Обычный текстовый ответ
-    send_telegram_message(chat_id, cleaned_reply)
-    return {"status": "ok"}
+                mock_order = {
+                    "business_type": business_type,
+                    "name": customer_name,
+                    "phone": order_data.get("phone", ""),
+                    "address": formatted_address,
+                    "products": order_data.get("products", []),
+                    "descr": fp_descr,
+                    "status": status_text
+                }
+                
+                order_id = store.add_order(mock_order)
+                logger.info(f"Сессия Telegram {session_id}. Запись сохранена локально под ID {order_id}.")
+                
+                if business_type == "pizza" and FRONTPAD_API_SECRET and "your_frontpad" not in FRONTPAD_API_SECRET:
+                    send_to_frontpad(
+                        secret=FRONTPAD_API_SECRET,
+                        phone=order_data.get("phone", ""),
+                        name=fp_name,
+                        street=fp_street,
+                        home=fp_home,
+                        apart=fp_apart,
+                        descr=fp_descr,
+                        products=order_data.get("products", [])
+                    )
+                
+                status_suffix = f"\n\n🤖 <i>Заявка #{order_id} зарегистрирована в системе.</i>"
+                
+                background_tasks.add_task(
+                    run_ragas_evaluation,
+                    trace_id=trace_id,
+                    question=text,
+                    answer=cleaned_reply,
+                    context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
+                )
+                
+                send_telegram_message(chat_id, cleaned_reply + status_suffix)
+                return {"status": "ok"}
 
 
 _processing_updates = set()
