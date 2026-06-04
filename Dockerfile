@@ -13,8 +13,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Копируем все файлы проекта в контейнер
 COPY . .
 
-# Открываем порт 8000
-EXPOSE 8000
+# Открываем порт 8080 (стандарт для Yandex Serverless Containers)
+EXPOSE 8080
 
 # Команда для запуска приложения с помощью uvicorn
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]

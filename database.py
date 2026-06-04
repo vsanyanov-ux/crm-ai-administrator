@@ -3,6 +3,8 @@ import json
 import os
 import redis
 import logging
+import ydb
+import time
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -163,6 +165,286 @@ class SQLiteStore:
             conn.commit()
 
 
+class YDBStore:
+    def __init__(self, endpoint: str, database: str, token: str = None):
+        self.endpoint = endpoint
+        self.database = database
+        self.token = token
+        
+        # Разрешаем учетные данные
+        if self.token:
+            credentials = ydb.credentials.AuthTokenCredentials(self.token)
+        else:
+            # Metadata Service (для Serverless Containers)
+            try:
+                credentials = ydb.iam.MetadataUrlCredentials()
+            except Exception:
+                credentials = ydb.construct_credentials_from_environ()
+                
+        driver_config = ydb.DriverConfig(
+            endpoint=self.endpoint,
+            database=self.database,
+            credentials=credentials
+        )
+        self.driver = ydb.Driver(driver_config)
+        self.pool = ydb.SessionPool(self.driver)
+        logger.info("YDBStore: Драйвер инициализирован (подключение будет установлено лениво).")
+        # self._init_db()
+
+    def _init_db(self):
+        def create_tables(session):
+            try:
+                session.execute_scheme("""
+                    CREATE TABLE sessions (
+                        session_id Utf8,
+                        messages_json Utf8,
+                        session_state_json Utf8,
+                        updated_at Utf8,
+                        PRIMARY KEY (session_id)
+                    )
+                """)
+                logger.info("YDBStore: Таблица 'sessions' создана.")
+            except ydb.SchemeError:
+                pass
+            
+            try:
+                session.execute_scheme("""
+                    CREATE TABLE orders (
+                        id Uint64,
+                        business_type Utf8,
+                        name Utf8,
+                        phone Utf8,
+                        address Utf8,
+                        products_json Utf8,
+                        descr Utf8,
+                        status Utf8,
+                        PRIMARY KEY (id)
+                    )
+                """)
+                logger.info("YDBStore: Таблица 'orders' создана.")
+            except ydb.SchemeError:
+                pass
+
+        try:
+            self.pool.retry_operation_sync(create_tables)
+        except Exception as e:
+            logger.error(f"YDBStore: Ошибка при инициализации таблиц: {e}")
+
+    def get_session_messages(self, session_id: str) -> list:
+        query = """
+            DECLARE $session_id AS Utf8;
+            SELECT messages_json FROM sessions WHERE session_id = $session_id;
+        """
+        def callee(session):
+            prepared = session.prepare(query)
+            return session.transaction().execute(
+                prepared,
+                {"$session_id": session_id},
+                commit_tx=True
+            )
+        try:
+            result_sets = self.pool.retry_operation_sync(callee)
+            if result_sets and result_sets[0].rows:
+                val = result_sets[0].rows[0].messages_json
+                if val:
+                    return json.loads(val)
+            return []
+        except Exception as e:
+            logger.error(f"YDBStore: get_session_messages failed: {e}")
+            return []
+
+    def save_session_messages(self, session_id: str, messages: list):
+        query = """
+            DECLARE $session_id AS Utf8;
+            DECLARE $messages_json AS Utf8;
+            DECLARE $updated_at AS Utf8;
+            UPSERT INTO sessions (session_id, messages_json, updated_at)
+            VALUES ($session_id, $messages_json, $updated_at);
+        """
+        messages_json = json.dumps(messages, ensure_ascii=False)
+        updated_at = datetime.now().isoformat()
+        
+        def callee(session):
+            prepared = session.prepare(query)
+            session.transaction().execute(
+                prepared,
+                {
+                    "$session_id": session_id,
+                    "$messages_json": messages_json,
+                    "$updated_at": updated_at
+                },
+                commit_tx=True
+            )
+        try:
+            self.pool.retry_operation_sync(callee)
+        except Exception as e:
+            logger.error(f"YDBStore: save_session_messages failed: {e}")
+
+    def get_session_state(self, session_id: str) -> dict:
+        query = """
+            DECLARE $session_id AS Utf8;
+            SELECT session_state_json FROM sessions WHERE session_id = $session_id;
+        """
+        def callee(session):
+            prepared = session.prepare(query)
+            return session.transaction().execute(
+                prepared,
+                {"$session_id": session_id},
+                commit_tx=True
+            )
+        try:
+            result_sets = self.pool.retry_operation_sync(callee)
+            if result_sets and result_sets[0].rows:
+                val = result_sets[0].rows[0].session_state_json
+                if val:
+                    return json.loads(val)
+            return {}
+        except Exception as e:
+            logger.error(f"YDBStore: get_session_state failed: {e}")
+            return {}
+
+    def save_session_state(self, session_id: str, state: dict):
+        query = """
+            DECLARE $session_id AS Utf8;
+            DECLARE $session_state_json AS Utf8;
+            DECLARE $updated_at AS Utf8;
+            UPSERT INTO sessions (session_id, session_state_json, updated_at)
+            VALUES ($session_id, $session_state_json, $updated_at);
+        """
+        state_json = json.dumps(state, ensure_ascii=False)
+        updated_at = datetime.now().isoformat()
+        
+        def callee(session):
+            prepared = session.prepare(query)
+            session.transaction().execute(
+                prepared,
+                {
+                    "$session_id": session_id,
+                    "$session_state_json": state_json,
+                    "$updated_at": updated_at
+                },
+                commit_tx=True
+            )
+        try:
+            self.pool.retry_operation_sync(callee)
+        except Exception as e:
+            logger.error(f"YDBStore: save_session_state failed: {e}")
+
+    def append_session_message(self, session_id: str, role: str, text: str):
+        messages = self.get_session_messages(session_id)
+        messages.append({"role": role, "text": text})
+        messages = messages[-15:]
+        self.save_session_messages(session_id, messages)
+
+    def clear_session(self, session_id: str):
+        query = """
+            DECLARE $session_id AS Utf8;
+            DELETE FROM sessions WHERE session_id = $session_id;
+        """
+        def callee(session):
+            prepared = session.prepare(query)
+            session.transaction().execute(
+                prepared,
+                {"$session_id": session_id},
+                commit_tx=True
+            )
+        try:
+            self.pool.retry_operation_sync(callee)
+        except Exception as e:
+            logger.error(f"YDBStore: clear_session failed: {e}")
+
+    def get_all_sessions(self) -> dict:
+        query = """
+            SELECT session_id, messages_json FROM sessions;
+        """
+        def callee(session):
+            return session.transaction().execute(query, commit_tx=True)
+        try:
+            result_sets = self.pool.retry_operation_sync(callee)
+            sessions = {}
+            if result_sets and result_sets[0].rows:
+                for row in result_sets[0].rows:
+                    if row.messages_json:
+                        sessions[row.session_id] = json.loads(row.messages_json)
+                    else:
+                        sessions[row.session_id] = []
+            return sessions
+        except Exception as e:
+            logger.error(f"YDBStore: get_all_sessions failed: {e}")
+            return {}
+
+    def get_all_orders(self) -> list:
+        query = """
+            SELECT id, business_type, name, phone, address, products_json, descr, status FROM orders ORDER BY id DESC;
+        """
+        def callee(session):
+            return session.transaction().execute(query, commit_tx=True)
+        try:
+            result_sets = self.pool.retry_operation_sync(callee)
+            orders = []
+            if result_sets and result_sets[0].rows:
+                for row in result_sets[0].rows:
+                    orders.append({
+                        "id": row.id,
+                        "business_type": row.business_type,
+                        "name": row.name,
+                        "phone": row.phone,
+                        "address": row.address,
+                        "products": json.loads(row.products_json) if row.products_json else [],
+                        "descr": row.descr,
+                        "status": row.status
+                    })
+            return orders
+        except Exception as e:
+            logger.error(f"YDBStore: get_all_orders failed: {e}")
+            return []
+
+    def add_order(self, order: dict) -> int:
+        order_id = int(time.time() * 1000)
+        query = """
+            DECLARE $id AS Uint64;
+            DECLARE $business_type AS Utf8;
+            DECLARE $name AS Utf8;
+            DECLARE $phone AS Utf8;
+            DECLARE $address AS Utf8;
+            DECLARE $products_json AS Utf8;
+            DECLARE $descr AS Utf8;
+            DECLARE $status AS Utf8;
+            
+            UPSERT INTO orders (id, business_type, name, phone, address, products_json, descr, status)
+            VALUES ($id, $business_type, $name, $phone, $address, $products_json, $descr, $status);
+        """
+        def callee(session):
+            prepared = session.prepare(query)
+            session.transaction().execute(
+                prepared,
+                {
+                    "$id": order_id,
+                    "$business_type": order.get("business_type", ""),
+                    "$name": order.get("name", ""),
+                    "$phone": order.get("phone", ""),
+                    "$address": order.get("address", ""),
+                    "$products_json": json.dumps(order.get("products", []), ensure_ascii=False),
+                    "$descr": order.get("descr", ""),
+                    "$status": order.get("status", "")
+                },
+                commit_tx=True
+            )
+        try:
+            self.pool.retry_operation_sync(callee)
+            return order_id
+        except Exception as e:
+            logger.error(f"YDBStore: add_order failed: {e}")
+            return 9999
+
+    def clear_orders(self):
+        query = "DELETE FROM orders;"
+        def callee(session):
+            session.transaction().execute(query, commit_tx=True)
+        try:
+            self.pool.retry_operation_sync(callee)
+        except Exception as e:
+            logger.error(f"YDBStore: clear_orders failed: {e}")
 
 
 class RedisStore:
@@ -270,6 +552,18 @@ class RedisStore:
 
 # Фабрика для получения объекта хранилища
 def get_store():
+    # Проверяем YDB
+    if DATABASE_URL == "ydb":
+        ydb_endpoint = os.getenv("YDB_ENDPOINT", "")
+        ydb_database = os.getenv("YDB_DATABASE", "")
+        ydb_token = os.getenv("YDB_TOKEN", "")
+        if ydb_endpoint and ydb_database:
+            try:
+                logger.info(f"Database: Using YDB store at {ydb_endpoint} (DB: {ydb_database})")
+                return YDBStore(ydb_endpoint, ydb_database, ydb_token)
+            except Exception as e:
+                logger.error(f"Database: Failed to connect to YDB ({e}). Falling back to SQLite.")
+
     if REDIS_URL:
         try:
             # Проверяем доступность Redis

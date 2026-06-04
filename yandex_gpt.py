@@ -3,6 +3,7 @@ import requests
 import logging
 import json
 import re
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -10,6 +11,11 @@ logger = logging.getLogger(__name__)
 from pathlib import Path
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
+
+# Global cache for system prompts from Langfuse Registry
+_prompt_cache = {}
+_prompt_cache_time = {}
+PROMPT_CACHE_TTL_SECONDS = 300.0  # 5 minutes TTL
 
 def load_prompt_from_file(business_type: str) -> str:
     """
@@ -33,9 +39,18 @@ def load_prompt_from_file(business_type: str) -> str:
 
 def get_system_prompt(business_type: str) -> str:
     """
-    Пытается получить промпт из Langfuse Prompt Registry.
+    Пытается получить промпт из Langfuse Prompt Registry с кэшированием в памяти.
     Если не удается (или сервис выключен), делает фолбек на локальный файл.
     """
+    global _prompt_cache, _prompt_cache_time
+    now = time.time()
+    
+    if business_type in _prompt_cache:
+        cached_time = _prompt_cache_time[business_type]
+        if now - cached_time < PROMPT_CACHE_TTL_SECONDS:
+            logger.debug(f"Получен промпт '{business_type}' из локального кэша.")
+            return _prompt_cache[business_type]
+            
     try:
         from langfuse_metrics import get_langfuse_client
         lf = get_langfuse_client()
@@ -45,11 +60,17 @@ def get_system_prompt(business_type: str) -> str:
             lf_prompt = lf.get_prompt(prompt_name)
             if lf_prompt:
                 logger.info(f"Промпт '{prompt_name}' успешно получен из Langfuse Prompt Registry")
+                _prompt_cache[business_type] = lf_prompt.prompt
+                _prompt_cache_time[business_type] = now
                 return lf_prompt.prompt
     except Exception as e:
         logger.debug(f"Не удалось получить промпт '{business_type}' из Langfuse (Registry/Сеть): {e}")
         
-    return load_prompt_from_file(business_type)
+    # Local fallback
+    local_prompt = load_prompt_from_file(business_type)
+    _prompt_cache[business_type] = local_prompt
+    _prompt_cache_time[business_type] = now
+    return local_prompt
 
 class DynamicSystemPrompts:
     """

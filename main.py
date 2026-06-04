@@ -1,7 +1,29 @@
+import socket
+import sys
+
+# Force IPv4 only to prevent connection timeout delays due to IPv6 in YCloud Serverless
+original_getaddrinfo = socket.getaddrinfo
+
+def ipv4_only_getaddrinfo(*args, **kwargs):
+    args = list(args)
+    if len(args) > 2:
+        if args[2] == socket.AF_UNSPEC or args[2] == 0:
+            args[2] = socket.AF_INET
+    elif 'family' in kwargs:
+        if kwargs['family'] == socket.AF_UNSPEC or kwargs['family'] == 0:
+            kwargs['family'] = socket.AF_INET
+    else:
+        kwargs['family'] = socket.AF_INET
+    return original_getaddrinfo(*args, **kwargs)
+
+socket.getaddrinfo = ipv4_only_getaddrinfo
+
 import os
 import uuid
 import logging
 import requests
+import threading
+import time
 from fastapi import FastAPI, HTTPException, Header, Depends, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -9,6 +31,7 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
 from langfuse_metrics import run_ragas_evaluation
+
 
 # Загрузка переменных окружения
 load_dotenv()
@@ -100,6 +123,25 @@ def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> s
 
 app = FastAPI(title="ИИ-Администратор Мульти-Бизнес")
 
+@app.get("/api/test-telegram")
+def test_telegram():
+    results = {}
+    # Test google.com
+    try:
+        res = requests.get("https://google.com", timeout=2)
+        results["google"] = {"status": "ok", "code": res.status_code}
+    except Exception as e:
+        results["google"] = {"status": "error", "error": str(e)}
+        
+    # Test api.telegram.org
+    try:
+        res = requests.get("https://api.telegram.org", timeout=2)
+        results["telegram"] = {"status": "ok", "code": res.status_code}
+    except Exception as e:
+        results["telegram"] = {"status": "error", "error": str(e)}
+        
+    return results
+
 # Настройки API
 YANDEX_API_KEY = os.getenv("YANDEX_API_KEY", "")
 YANDEX_FOLDER_ID = os.getenv("YANDEX_FOLDER_ID", "")
@@ -146,35 +188,94 @@ def update_session_state(session_id: str, order_data: dict):
 
 
 import time
+import threading
+
 _slots_cache = {}
+_slots_fetching = False
+_slots_fetch_lock = threading.Lock()
 CACHE_TTL_SECONDS = 300  # 5 минут
+
+def start_background_slots_fetch(dates: list[str]):
+    """
+    Запускает фоновый поток для обновления кэша слотов,
+    если обновление еще не запущено.
+    """
+    global _slots_fetching
+    with _slots_fetch_lock:
+        if _slots_fetching:
+            return
+        _slots_fetching = True
+        
+    def worker():
+        global _slots_fetching
+        try:
+            logger.info(f"Фоновый поток: Начало обновления слотов для дат {dates}")
+            from alfacrm_api import _get_alfacrm_token
+            # Прогреваем токен авторизации
+            _get_alfacrm_token(ALFACRM_HOSTNAME, ALFACRM_EMAIL, ALFACRM_API_KEY)
+            
+            for d in dates:
+                try:
+                    lessons = get_lessons_for_date(
+                        hostname=ALFACRM_HOSTNAME,
+                        email=ALFACRM_EMAIL,
+                        api_key=ALFACRM_API_KEY,
+                        branch_id=ALFACRM_BRANCH_ID,
+                        date_str=d
+                    )
+                    slots = get_busy_and_free_slots(lessons, d)
+                    _slots_cache[d] = (time.time(), slots)
+                    logger.info(f"Фоновый поток: Успешно обновлены слоты для {d}: {slots}")
+                except Exception as ex:
+                    logger.error(f"Фоновый поток: Ошибка обновления слотов для {d}: {ex}")
+        finally:
+            with _slots_fetch_lock:
+                _slots_fetching = False
+                
+    t = threading.Thread(target=worker, daemon=True)
+    t.start()
 
 def get_free_slots_cached(date_str: str) -> list[str]:
     """
-    Возвращает список свободных слотов для даты YYYY-MM-DD из кэша (TTL 5 мин) или AlfaCRM.
+    Возвращает список свободных слотов для даты YYYY-MM-DD из кэша.
+    Если кэша нет или он устарел, возвращает текущее значение и запускает фоновое обновление.
     """
     now = time.time()
     if date_str in _slots_cache:
         cached_time, slots = _slots_cache[date_str]
         if now - cached_time < CACHE_TTL_SECONDS:
-            logger.info(f"Получены свободные слоты для {date_str} из кэша.")
             return slots
-            
-    try:
-        lessons = get_lessons_for_date(
-            hostname=ALFACRM_HOSTNAME,
-            email=ALFACRM_EMAIL,
-            api_key=ALFACRM_API_KEY,
-            branch_id=ALFACRM_BRANCH_ID,
-            date_str=date_str
-        )
-        slots = get_busy_and_free_slots(lessons, date_str)
-        _slots_cache[date_str] = (now, slots)
-        logger.info(f"Получены свободные слоты для {date_str} из API AlfaCRM и сохранены в кэш.")
-        return slots
-    except Exception as e:
-        logger.error(f"Ошибка при получении свободных слотов для {date_str}: {e}")
+        else:
+            # Данные устарели, запускаем фоновый сбор
+            start_background_slots_fetch([date_str])
+            return slots
+    else:
+        # Данных нет совсем, запускаем фоновый сбор
+        start_background_slots_fetch([date_str])
         return []
+
+def get_multiple_free_slots(dates: list[str]) -> dict[str, list[str]]:
+    """
+    Получает свободные слоты для нескольких дат мгновенно из кэша (stale-while-revalidate).
+    """
+    now = time.time()
+    needs_update = False
+    results = {}
+    
+    for d in dates:
+        if d in _slots_cache:
+            cached_time, slots = _slots_cache[d]
+            results[d] = slots
+            if now - cached_time >= CACHE_TTL_SECONDS:
+                needs_update = True
+        else:
+            results[d] = []
+            needs_update = True
+            
+    if needs_update:
+        start_background_slots_fetch(dates)
+        
+    return results
 
 def get_upcoming_saturday_str(today_dt) -> str:
     """
@@ -591,18 +692,26 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
             today_str = today_dt.strftime("%Y-%m-%d")
             tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
             
-            slots_today = get_free_slots_cached(today_str)
-            slots_tomorrow = get_free_slots_cached(tomorrow_str)
+            dates_to_fetch = [today_str, tomorrow_str]
+            has_saturday = today_dt.weekday() not in (4, 5)
+            sat_str = None
+            if has_saturday:
+                sat_str = get_upcoming_saturday_str(today_dt)
+                dates_to_fetch.append(sat_str)
+                
+            # Запрашиваем слоты параллельно
+            slots_map = get_multiple_free_slots(dates_to_fetch)
+            
+            slots_today = slots_map.get(today_str, [])
+            slots_tomorrow = slots_map.get(tomorrow_str, [])
             
             lines = [
                 f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
                 f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
             ]
             
-            # Если сегодня не пятница и не суббота, добавим ближайшую субботу
-            if today_dt.weekday() not in (4, 5):
-                sat_str = get_upcoming_saturday_str(today_dt)
-                slots_sat = get_free_slots_cached(sat_str)
+            if has_saturday and sat_str:
+                slots_sat = slots_map.get(sat_str, [])
                 lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
                 
             additional_context = (
@@ -833,9 +942,9 @@ async def reset_endpoint(request: ResetRequest):
     return {"status": "success", "message": "Сессия очищена"}
 
 
-def send_telegram_message(chat_id: int, text: str):
+def send_telegram_message(chat_id: int, text: str, max_retries: int = 3):
     """
-    Отправляет текстовое сообщение в Telegram через Bot API.
+    Отправляет текстовое сообщение в Telegram через Bot API с повторными попытками.
     """
     if not TELEGRAM_BOT_TOKEN or "your_telegram" in TELEGRAM_BOT_TOKEN:
         logger.warning(f"[MOCK] Telegram Token отсутствует. Имитируем отправку сообщения в chat_id {chat_id}: {text}")
@@ -847,22 +956,31 @@ def send_telegram_message(chat_id: int, text: str):
         "text": text,
         "parse_mode": "HTML"
     }
-    try:
-        logger.info(f"Отправка сообщения в Telegram chat_id {chat_id}: {text}")
-        res = requests.post(url, json=payload, timeout=10)
-        if res.status_code != 200:
-            logger.error(f"Ошибка отправки в Telegram: {res.status_code}, Ответ: {res.text}")
-        else:
-            logger.info(f"Сообщение успешно отправлено в Telegram chat_id {chat_id}")
-    except Exception as e:
-        logger.exception("Исключение при отправке сообщения в Telegram")
+    
+    for attempt in range(1, max_retries + 1):
+        try:
+            logger.info(f"Отправка сообщения в Telegram chat_id {chat_id} (попытка {attempt}/{max_retries}): {text[:100]}...")
+            res = requests.post(url, json=payload, timeout=2)
+            if res.status_code != 200:
+                logger.error(f"Ошибка отправки в Telegram (попытка {attempt}): {res.status_code}, Ответ: {res.text}")
+                if attempt == max_retries:
+                    break
+                time.sleep(0.2)
+            else:
+                logger.info(f"Сообщение успешно отправлено в Telegram chat_id {chat_id}")
+                return
+        except Exception as e:
+            logger.warning(f"Исключение при отправке сообщения в Telegram (попытка {attempt}): {e}")
+            if attempt == max_retries:
+                logger.exception("Все попытки отправки сообщения в Telegram исчерпаны")
+                break
+            time.sleep(0.2)
 
-@app.post("/api/telegram/webhook")
-async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
+async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks):
     """
-    Вебхук для обработки сообщений из Telegram-бота.
+    Внутренний обработчик вебхука для Telegram-бота.
     """
-    logger.info(f"Получен вебхук от Telegram: {update}")
+    logger.info(f"Получен вебхук от Telegram (внутренний): {update}")
     
     message = update.get("message")
     if not message:
@@ -883,36 +1001,7 @@ async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
     session_id = f"tg_{chat_id}"
     trace_id = uuid.uuid4().hex
     business_type = "cyberschool" # Бот работает в режиме кибершколы
-    
-    # Подготавливаем проактивный контекст свободных слотов AlfaCRM для cyberschool
-    additional_context = None
-    try:
-        today_dt = datetime.now()
-        today_str = today_dt.strftime("%Y-%m-%d")
-        tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
-        
-        slots_today = get_free_slots_cached(today_str)
-        slots_tomorrow = get_free_slots_cached(tomorrow_str)
-        
-        lines = [
-            f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
-            f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
-        ]
-        
-        # Если сегодня не пятница и не суббота, добавим ближайшую субботу
-        if today_dt.weekday() not in (4, 5):
-            sat_str = get_upcoming_saturday_str(today_dt)
-            slots_sat = get_free_slots_cached(sat_str)
-            lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
-            
-        additional_context = (
-            "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
-            + "\n".join(lines) +
-            "\n(Если клиент спрашивает о свободных часах/слотах, обязательно предлагай ему время из этого списка!)"
-        )
-    except Exception as e:
-        logger.error(f"Ошибка при вычислении проактивного расписания Telegram: {e}")
-    
+
     # Сброс и приветствие при команде /start
     if text.lower() == "/start":
         store.clear_session(session_id)
@@ -924,6 +1013,43 @@ async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
         )
         send_telegram_message(chat_id, welcome_text)
         return {"status": "ok"}
+    
+    # Подготавливаем проактивный контекст свободных слотов AlfaCRM для cyberschool
+    additional_context = None
+    try:
+        today_dt = datetime.now()
+        today_str = today_dt.strftime("%Y-%m-%d")
+        tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
+        
+        dates_to_fetch = [today_str, tomorrow_str]
+        has_saturday = today_dt.weekday() not in (4, 5)
+        sat_str = None
+        if has_saturday:
+            sat_str = get_upcoming_saturday_str(today_dt)
+            dates_to_fetch.append(sat_str)
+            
+        # Запрашиваем слоты параллельно
+        slots_map = get_multiple_free_slots(dates_to_fetch)
+        
+        slots_today = slots_map.get(today_str, [])
+        slots_tomorrow = slots_map.get(tomorrow_str, [])
+        
+        lines = [
+            f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
+            f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
+        ]
+        
+        if has_saturday and sat_str:
+            slots_sat = slots_map.get(sat_str, [])
+            lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
+            
+        additional_context = (
+            "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
+            + "\n".join(lines) +
+            "\n(Если клиент спрашивает о свободных часах/слотах, обязательно предлагай ему время из этого списка!)"
+        )
+    except Exception as e:
+        logger.error(f"Ошибка при вычислении проактивного расписания Telegram: {e}")
         
     session_messages = store.get_session_messages(session_id)
     
@@ -1178,6 +1304,85 @@ async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
     # Обычный текстовый ответ
     send_telegram_message(chat_id, cleaned_reply)
     return {"status": "ok"}
+
+
+_processing_updates = set()
+_processed_updates = set()
+_updates_lock = threading.Lock()
+
+@app.post("/api/telegram/webhook")
+async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
+    """
+    Основной вебхук с дедупликацией для Telegram-бота.
+    """
+    logger.info(f"Получен внешний вебхук от Telegram: {update}")
+    
+    update_id = update.get("update_id")
+    message = update.get("message")
+    if not message:
+        return {"status": "ignored"}
+        
+    chat = message.get("chat")
+    if not chat:
+        return {"status": "ignored"}
+        
+    chat_id = chat.get("id")
+    session_id = f"tg_{chat_id}"
+    
+    if update_id:
+        with _updates_lock:
+            if update_id in _processed_updates or update_id in _processing_updates:
+                logger.info(f"Telegram webhook: update_id {update_id} already processing or processed (in-memory). Ignoring.")
+                return {"status": "ok"}
+            _processing_updates.add(update_id)
+            
+        try:
+            # Проверяем состояние сессии в YDB
+            session_state = store.get_session_state(session_id)
+            now_ts = time.time()
+            processing_start = session_state.get("processing_start_time", 0.0)
+            is_stale_processing = (now_ts - processing_start > 15.0)
+            
+            is_processing = session_state.get("processing_update_id") == update_id
+            is_processed = session_state.get("last_processed_update_id") == update_id
+            
+            if is_processed or (is_processing and not is_stale_processing):
+                logger.info(f"Telegram webhook: update_id {update_id} already processing or processed (YDB). Ignoring.")
+                # Синхронизируем локальный кэш
+                with _updates_lock:
+                    if update_id in _processing_updates:
+                        _processing_updates.remove(update_id)
+                    _processed_updates.add(update_id)
+                return {"status": "ok"}
+                
+            # Устанавливаем статус обработки в YDB
+            session_state["processing_update_id"] = update_id
+            session_state["processing_start_time"] = now_ts
+            store.save_session_state(session_id, session_state)
+        except Exception as state_err:
+            logger.error(f"Error checking/saving update_id state in YDB: {state_err}")
+            
+    try:
+        return await telegram_webhook_inner(update, background_tasks)
+    finally:
+        if update_id:
+            with _updates_lock:
+                if update_id in _processing_updates:
+                    _processing_updates.remove(update_id)
+                _processed_updates.add(update_id)
+                if len(_processed_updates) > 1000:
+                    try:
+                        _processed_updates.clear()
+                    except Exception:
+                        pass
+            try:
+                state = store.get_session_state(session_id)
+                state["last_processed_update_id"] = update_id
+                if state.get("processing_update_id") == update_id:
+                    state["processing_update_id"] = None
+                store.save_session_state(session_id, state)
+            except Exception as e:
+                logger.error(f"Error saving final update state to YDB: {e}")
 
 
 # Подключаем статические файлы фронтенда

@@ -1,12 +1,26 @@
 import logging
 import requests
+import time
 
 logger = logging.getLogger(__name__)
+
+# Global cache for AlfaCRM API tokens to avoid authenticating on every request
+_token_cache = None
+_token_cache_time = 0.0
+TOKEN_TTL_SECONDS = 3600.0  # 1 hour TTL
 
 def _get_alfacrm_token(hostname: str, email: str, api_key: str) -> str | None:
     """
     Авторизуется в AlfaCRM и возвращает токен. При ошибке возвращает None.
+    Использует кэширование токена в памяти.
     """
+    global _token_cache, _token_cache_time
+    now = time.time()
+    
+    if _token_cache and (now - _token_cache_time < TOKEN_TTL_SECONDS):
+        logger.info("Использование сохраненного токена авторизации AlfaCRM из кэша.")
+        return _token_cache
+
     login_url = f"https://{hostname}/v2api/auth/login"
     login_payload = {
         "email": email,
@@ -26,6 +40,8 @@ def _get_alfacrm_token(hostname: str, email: str, api_key: str) -> str | None:
             return None
             
         logger.info("Успешно получен авторизационный токен AlfaCRM.")
+        _token_cache = token
+        _token_cache_time = now
         return token
     except Exception as e:
         logger.exception("Исключение при авторизации в AlfaCRM")
@@ -50,6 +66,7 @@ def send_to_alfacrm(hostname: str, email: str, api_key: str, branch_id: int, lea
     )
 
     if is_mock:
+        formatted_note = note.replace('\n', '\n    ')
         logger.info(
             f"[MOCK] API-параметры AlfaCRM отсутствуют или не заполнены.\n"
             f"Имитируем создание лида. Параметры, которые были бы отправлены в API:\n"
@@ -59,7 +76,7 @@ def send_to_alfacrm(hostname: str, email: str, api_key: str, branch_id: int, lea
             f"  - Источник (lead_source_id): {lead_source_id}\n"
             f"  - Примечание (note):\n"
             f"    ==================================================\n"
-            f"    {note.replace('\n', '\n    ')}\n"
+            f"    {formatted_note}\n"
             f"    =================================================="
         )
         return {

@@ -2,10 +2,6 @@ import os
 import logging
 import uuid
 from typing import Dict, Any, List
-from openai import OpenAI
-import langfuse
-from langfuse import Langfuse
-from datasets import Dataset
 
 logger = logging.getLogger(__name__)
 
@@ -16,11 +12,12 @@ LANGFUSE_HOST = os.getenv("LANGFUSE_HOST") or os.getenv("LANGFUSE_BASE_URL") or 
 
 _langfuse_client = None
 
-def get_langfuse_client() -> Langfuse | None:
+def get_langfuse_client() -> Any:
     global _langfuse_client
     if _langfuse_client is None:
         if LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY:
             try:
+                from langfuse import Langfuse
                 _langfuse_client = Langfuse(
                     public_key=LANGFUSE_PUBLIC_KEY,
                     secret_key=LANGFUSE_SECRET_KEY,
@@ -81,6 +78,7 @@ def log_session_generation(
         clean_trace_id = trace_id.replace("-", "")
         
         # SDK v4: сессия и глобальные метаданные пробрасываются через propagate_attributes
+        import langfuse
         attr_ctx = langfuse.propagate_attributes(
             session_id=session_id,
             metadata={
@@ -197,6 +195,8 @@ def run_ragas_evaluation(
         from ragas.embeddings import LangchainEmbeddingsWrapper
         from ragas.metrics import Faithfulness, AnswerRelevancy
         from ragas import evaluate
+        from openai import OpenAI
+        from datasets import Dataset
 
         # Создаем клиента OpenAI, совместимого с API Yandex Cloud
         yandex_client = OpenAI(
