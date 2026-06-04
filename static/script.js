@@ -13,8 +13,8 @@ let cart = [];
 // Глобальная база данных по бизнесам
 const businessesDatabase = {
     pizza: {
-        title: "Pizza da Mamma — Доставка итальянской пиццы",
-        address: "Волгодонск, ул. Карла Маркса, 21",
+        title: "Pizza Bella — Доставка итальянской пиццы",
+        address: "ул. Карла Маркса, 21",
         time: "ежедневно, 10:00–22:00",
         currency: "₽",
         cartLabel: "Корзина",
@@ -24,12 +24,12 @@ const businessesDatabase = {
         cartTotalLabel: "Итого к оплате:",
         checkoutText: "Оформить через ИИ-ассистента",
         sectionTitle: "Наше меню",
-        sectionDesc: "Традиционные рецепты итальянского пиццайоло Дмитрия Максимова",
+        sectionDesc: "Традиционные рецепты итальянской кухни",
         botName: "ИИ-Консультант",
         botSubtitle: "Оформление заказа 24/7",
         botIcon: "fa-robot",
-        welcomeMessage: "Здравствуйте! Вас приветствует цифровой администратор пиццерии 'Pizza da Mamma'. 🍕 Что бы вы хотели заказать? У нас есть легендарные Маргарита (600р) и Пепперони (700р)!",
-        logoHtml: `<img src="https://static.tildacdn.com/tild6162-6534-4362-b766-346130356361/pizza-logo.png" alt="Pizza da Mamma" class="header-logo-img">`,
+        welcomeMessage: "Здравствуйте! Вас приветствует цифровой администратор пиццерии 'Pizza Bella'. 🍕 Что бы вы хотели заказать? У нас есть легендарные Маргарита (600р) и Пепперони (700р)!",
+        logoHtml: `<img src="https://static.tildacdn.com/tild6162-6534-4362-b766-346130356361/pizza-logo.png" alt="Pizza Bella" class="header-logo-img">`,
         navLinks: [
             { text: "Пицца", active: true },
             { text: "Блины", active: false },
@@ -47,8 +47,8 @@ const businessesDatabase = {
         }
     },
     cyberschool: {
-        title: "Кибершкола — Детская международная школа программирования",
-        address: "Волгодонск, пр-т Строителей, 2Б (IT-Центр)",
+        title: "CyberStart — Детская международная школа программирования",
+        address: "пр-т Строителей, 2Б (IT-Центр)",
         time: "Сб-Вс, 09:00–19:00",
         currency: "₽",
         cartLabel: "Выбрать",
@@ -62,8 +62,8 @@ const businessesDatabase = {
         botName: "Кибер-Ассистент",
         botSubtitle: "Запись на пробный урок 24/7",
         botIcon: "fa-user-astronaut",
-        welcomeMessage: "Здравствуйте! Вас приветствует ИИ-ассистент кибершколы 'Кибершкола'. 🚀 Я помогу вам подобрать подходящий курс программирования для вашего ребенка, отвечу на вопросы о занятиях и запишу на бесплатный пробный урок! Какой курс вас интересует или сколько лет вашему ребенку?",
-        logoHtml: `<div class="header-logo-text-cyber"><i class="fa-solid fa-terminal"></i> Кибер<strong class="neon-cyan-text">школа</strong></div>`,
+        welcomeMessage: "Здравствуйте! Вас приветствует ИИ-ассистент кибершколы 'CyberStart'. 🚀 Я помогу вам подобрать подходящий курс программирования для вашего ребенка, отвечу на вопросы о занятиях и запишу на бесплатный пробный урок! Какой курс вас интересует или сколько лет вашему ребенку?",
+        logoHtml: `<div class="header-logo-text-cyber"><i class="fa-solid fa-terminal"></i> Cyber<strong class="neon-cyan-text">Start</strong></div>`,
         navLinks: [
             { text: "Курсы", active: true },
             { text: "Расписание", active: false },
@@ -80,8 +80,8 @@ const businessesDatabase = {
         }
     },
     realty: {
-        title: "Салита — Центр недвижимости Волгодонска",
-        address: "Волгодонск, ул. Ленина, 65",
+        title: "Royal Estate — Агентство недвижимости",
+        address: "ул. Ленина, 65",
         time: "Пн-Пт 09:00–17:30",
         currency: "₽",
         cartLabel: "Выбрать",
@@ -92,11 +92,11 @@ const businessesDatabase = {
         checkoutText: "Записаться на просмотр / встречу через ИИ",
         sectionTitle: "Каталог недвижимости и услуг",
         sectionDesc: "Профессиональный подбор жилья, одобрение ипотеки и юридическое сопровождение сделок с недвижимостью",
-        botName: "ИИ-Брокер Салита",
+        botName: "ИИ-Брокер Royal Estate",
         botSubtitle: "Брокер по недвижимости 24/7",
         botIcon: "fa-house-chimney",
-        welcomeMessage: "Здравствуйте! Вас приветствует ИИ-брокер центра недвижимости 'Салита'. 🏢 Пожалуйста, расскажите, какие объекты вас интересуют (например, подбор квартиры в ЖК 'Молодежный', ЖК 'Звездный' или консультация по ипотеке)? Каковы ваши пожелания по бюджету? Я с удовольствием подберу варианты и запишу вас на просмотр в удобное время!",
-        logoHtml: `<div class="header-logo-text-realty" style="font-family: 'Montserrat', sans-serif; display: flex; flex-direction: column; line-height: 0.95;"><span style="color: #d32f2f; font-weight: 900; font-size: 1.5rem; letter-spacing: 1px;">Салита</span><span style="color: #1e3d59; font-size: 0.65rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;">Центр Недвижимости</span></div>`,
+        welcomeMessage: "Здравствуйте! Вас приветствует ИИ-брокер агентства недвижимости 'Royal Estate'. 🏢 Пожалуйста, расскажите, какие объекты вас интересуют (например, подбор квартиры в ЖК 'Молодежный', ЖК 'Звездный' или консультация по ипотеке)? Каковы ваши пожелания по бюджету? Я с удовольствием подберу варианты и запишу вас на просмотр в удобное время!",
+        logoHtml: `<div class="header-logo-text-realty" style="font-family: 'Montserrat', sans-serif; display: flex; flex-direction: column; line-height: 0.95;"><span style="color: #1e3d59; font-weight: 900; font-size: 1.5rem; letter-spacing: 1px;">Royal</span><span style="color: #c5a880; font-size: 0.65rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;">Estate</span></div>`,
         navLinks: [
             { text: "Каталог", active: true },
             { text: "О компании", active: false },
@@ -105,16 +105,16 @@ const businessesDatabase = {
         ],
         menu: {
             101: { name: "Консультация по ипотеке", price: 0, desc: "Подбор выгодных кредитных программ в банках-партнерах, расчет платежа и помощь в одобрении ипотеки.", img: "images/mortgage.png", icon: "fa-percent", gradient: "linear-gradient(135deg, #1e3d59 0%, #17b978 100%)" },
-            102: { name: "Подбор квартиры в новостройке", price: 0, desc: "Анализ новостроек Волгодонска, выбор лучших квартир от надежных застройщиков, бронирование и организация показов.", img: "images/new_build.png", icon: "fa-magnifying-glass-chart", gradient: "linear-gradient(135deg, #0f172a 0%, #c5a880 100%)" },
-            103: { name: "Оценка стоимости недвижимости", price: 3000, desc: "Выезд эксперта Салита для точной оценки рыночной стоимости вашей квартиры перед продажей.", img: "images/valuation.png", icon: "fa-calculator", gradient: "linear-gradient(135deg, #34495e 0%, #7f8c8d 100%)" },
-            104: { name: "Просмотр квартиры в ЖК 'Молодежный'", price: 0, desc: "Показ квартир в ЖК 'Молодежный' (г. Волгодонск). Удобные планировки, качественная отделка, благоустроенная территория.", img: "images/apt1.png", icon: "fa-key", gradient: "linear-gradient(135deg, #1e3d59 0%, #c5a880 100%)" },
+            102: { name: "Подбор квартиры в новостройке", price: 0, desc: "Анализ новостроек, выбор лучших квартир от надежных застройщиков, бронирование и организация показов.", img: "images/new_build.png", icon: "fa-magnifying-glass-chart", gradient: "linear-gradient(135deg, #0f172a 0%, #c5a880 100%)" },
+            103: { name: "Оценка стоимости недвижимости", price: 3000, desc: "Выезд нашего эксперта для точной оценки рыночной стоимости вашей квартиры перед продажей.", img: "images/valuation.png", icon: "fa-calculator", gradient: "linear-gradient(135deg, #34495e 0%, #7f8c8d 100%)" },
+            104: { name: "Просмотр квартиры в ЖК 'Молодежный'", price: 0, desc: "Показ квартир в ЖК 'Молодежный'. Удобные планировки, качественная отделка, благоустроенная территория.", img: "images/apt1.png", icon: "fa-key", gradient: "linear-gradient(135deg, #1e3d59 0%, #c5a880 100%)" },
             105: { name: "Просмотр квартиры в ЖК 'Звездный'", price: 0, desc: "Показ видовых квартир в современном ЖК 'Звездный'. Развитая инфраструктура, благоустроенный двор, детские площадки.", img: "images/apt2.png", icon: "fa-house-user", gradient: "linear-gradient(135deg, #1e3d59 0%, #b3956d 100%)" },
             106: { name: "Сопровождение сделки купли-продажи", price: 15000, desc: "Полная юридическая проверка участников и объекта недвижимости, составление договоров купли-продажи, безопасные расчеты.", img: "images/legal.png", icon: "fa-gavel", gradient: "linear-gradient(135deg, #2c3e50 0%, #bdc3c7 100%)" }
         }
     },
     salon: {
         title: "Vogue Beauty & Spa — Салон красоты премиум класса",
-        address: "Волгодонск, ул. Молодежная, 1А",
+        address: "ул. Молодежная, 1А",
         time: "ежедневно, 09:00–21:00",
         currency: "₽",
         cartLabel: "Выбрать",
@@ -275,7 +275,7 @@ function updateCRMHeaders(type) {
         thClient.innerText = 'Клиент / Телефон';
         thDetails.innerText = 'Время / Бюджет / Пожелания';
         thItems.innerText = 'Выбранный объект';
-        crmTitle.innerHTML = '<i class="fa-solid fa-building-user"></i> Заявки Салита (CRM)';
+        crmTitle.innerHTML = '<i class="fa-solid fa-building-user"></i> Заявки Royal Estate (CRM)';
         crmTabLabel.innerHTML = 'Сделки & Лиды';
     } else if (type === 'salon') {
         thClient.innerText = 'Клиент / Телефон';
