@@ -167,6 +167,8 @@ docker-compose up --build -d
 
 ## 🤖 Настройка Telegram-бота (Вебхук)
 
+### 🛠️ Локальное тестирование (ngrok)
+
 Для быстрого запуска и привязки вебхука к Telegram-боту используется автоматизированный скрипт:
 1. Запустите сервер разработки FastAPI (на порту `8000`).
 2. Запустите скрипт автоматизации `ngrok`:
@@ -175,4 +177,40 @@ docker-compose up --build -d
    ```
    *(Скрипт автоматически применит токен, поднимет туннель, получит публичный адрес и зарегистрирует его в Telegram API в качестве вебхука).*
 3. Перейдите в Telegram, найдите своего бота и отправьте ему `/start`. Бот готов к работе!
+
+---
+
+### ☁️ Продакшен-деплой в Yandex Cloud (Serverless) через Cloudflare Workers proxy
+
+Для надежной работы 24/7 без локального компьютера проект разворачивается в **Yandex Serverless Containers**.
+
+Поскольку Telegram не может общаться с Yandex Cloud напрямую (из-за ограничений сетевых подключений), используется промежуточный **Cloudflare Worker** в качестве прокси:
+
+1. **Контейнеризация**: Соберите и отправьте образ в Yandex Container Registry:
+   ```bash
+   docker build -t cr.yandex/<REGISTRY_ID>/crm-backend:latest .
+   docker push cr.yandex/<REGISTRY_ID>/crm-backend:latest
+   ```
+2. **Деплой ревизии**: Создайте ревизию контейнера в Yandex Serverless Containers с привязкой базы данных YDB (для хранения сессий) и нужных `.env` переменных.
+3. **Настройка прокси (Cloudflare Workers)**:
+   Разверните скрипт Worker, который пересылает входящие `POST`-запросы (вебхуки от Telegram) на публичный URL вашего контейнера (на путь `/api/telegram/webhook`), а `GET`-запросы (веб-консоль управления) проксирует прозрачно:
+   ```javascript
+   export default {
+     async fetch(request, env, ctx) {
+       const url = new URL(request.url);
+       let destinationUrl;
+       if (request.method === 'POST') {
+         destinationUrl = 'https://<CONTAINER_ID>.containers.yandexcloud.net/api/telegram/webhook';
+       } else {
+         destinationUrl = 'https://<CONTAINER_ID>.containers.yandexcloud.net' + url.pathname + url.search;
+       }
+       // ... fetch and return response
+     }
+   };
+   ```
+4. **Установка вебхука**: Зарегистрируйте вебхук Telegram на адрес вашего Cloudflare Worker:
+   ```text
+   https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<WORKER_NAME>.<SUBDOMAIN>.workers.dev/
+   ```
+
 
