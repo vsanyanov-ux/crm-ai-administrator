@@ -1226,7 +1226,7 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
                         102: 60,  # Minecraft
                         103: 1,   # Робототехника
                         104: 56,  # Python
-                        105: 53,  # Создание сайтов
+                        105: 11,  # Создание сайтов
                         106: 4,   # Unity
                     }
                     products = order_data.get("products", [])
