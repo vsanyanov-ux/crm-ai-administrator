@@ -32,3 +32,9 @@ step59.txt
 
 # Отладочные скрипты
 scratch/
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+!.env.example
