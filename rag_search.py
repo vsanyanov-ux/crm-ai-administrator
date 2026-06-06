@@ -112,7 +112,7 @@ def load_and_index_kb():
 # Выполняем индексацию при загрузке модуля
 load_and_index_kb()
 
-def get_kb_context(query: str, top_n: int = 3, min_score: float = 1.5) -> str | None:
+def get_kb_context(query: str, top_n: int = 6, min_score: float = 0.5) -> str | None:
     """
     Ищет релевантные куски в базе знаний по запросу и форматирует их в строку контекста.
     Если совпадений нет (балл ниже min_score), возвращает None.
