@@ -47,7 +47,7 @@ const businessesDatabase = {
         }
     },
     cyberschool: {
-        title: "CyberStart — Детская международная школа программирования",
+        title: "Новое поколение — Детская международная школа программирования",
         address: "пр-т Строителей, 2Б (IT-Центр)",
         time: "Сб-Вс, 09:00–19:00",
         currency: "₽",
@@ -62,8 +62,8 @@ const businessesDatabase = {
         botName: "Кибер-Ассистент",
         botSubtitle: "Запись на пробный урок 24/7",
         botIcon: "fa-user-astronaut",
-        welcomeMessage: "Здравствуйте! Вас приветствует ИИ-ассистент кибершколы 'CyberStart'. 🚀 Я помогу вам подобрать подходящий курс программирования для вашего ребенка, отвечу на вопросы о занятиях и запишу на бесплатный пробный урок! Какой курс вас интересует или сколько лет вашему ребенку?",
-        logoHtml: `<div class="header-logo-text-cyber"><i class="fa-solid fa-terminal"></i> Cyber<strong class="neon-cyan-text">Start</strong></div>`,
+        welcomeMessage: "Здравствуйте! Вас приветствует ИИ-ассистент кибершколы 'Новое поколение'. 🚀 Я помогу вам подобрать подходящий курс программирования для вашего ребенка, отвечу на вопросы о занятиях и запишу на бесплатный пробный урок! Какой курс вас интересует или сколько лет вашему ребенку?",
+        logoHtml: `<div class="header-logo-text-cyber"><i class="fa-solid fa-terminal"></i> Новое<strong class="neon-cyan-text"> поколение</strong></div>`,
         navLinks: [
             { text: "Курсы", active: true },
             { text: "Расписание", active: false },

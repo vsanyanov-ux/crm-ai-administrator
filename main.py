@@ -1038,7 +1038,7 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
         store.clear_session(session_id)
         if business_type == "cyberschool":
             welcome_text = (
-                f"Здравствуйте, {first_name}! Вас приветствует ИИ-ассистент IT-школы «CyberStart». 🚀\n"
+                f"Здравствуйте, {first_name}! Вас приветствует ИИ-ассистент IT-школы «Новое поколение». 🚀\n"
                 "Я помогу вам подобрать подходящий курс программирования или школьный предмет для вашего ребенка, "
                 "отвечу на вопросы о занятиях и запишу на урок!\n\n"
                 "Какой курс или предмет вас интересует?"
