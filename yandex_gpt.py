@@ -410,8 +410,14 @@ def call_yandex_gpt(api_key: str, folder_id: str, history: list, business_type: 
             "text": msg_text
         })
         
+    model_name = os.getenv("YANDEX_MODEL", "yandexgpt-5.1")
+    if model_name.startswith("gpt://"):
+        model_uri = model_name
+    else:
+        model_uri = f"gpt://{folder_id}/{model_name}"
+
     payload = {
-        "modelUri": f"gpt://{folder_id}/yandexgpt-5.1",
+        "modelUri": model_uri,
         "completionOptions": {
             "stream": False,
             "temperature": 0.3,
@@ -441,7 +447,7 @@ def call_yandex_gpt(api_key: str, folder_id: str, history: list, business_type: 
                         business_type=business_type,
                         messages=history,
                         ai_raw_reply=text,
-                        model_name="yandexgpt-pro-5.1",
+                        model_name=model_name,
                         input_tokens=input_tokens,
                         output_tokens=output_tokens,
                         trace_id=trace_id
@@ -483,8 +489,31 @@ def extract_order_json(text: str) -> dict:
 
 def clean_response_text(text: str) -> str:
     """
-    Удаляет JSON-структуру из текста ответа.
+    Удаляет JSON-структуру из текста ответа и зачищает галлюцинации диалога (для Lite моделей).
     """
     pattern = r"\[ORDER_JSON\].*?\[/ORDER_JSON\]"
     cleaned = re.sub(pattern, "", text, flags=re.DOTALL | re.IGNORECASE)
+    
+    # 1. Если модель повторила историю диалога и вывела "Ассистент: ...",
+    # забираем последнюю реплику ассистента.
+    assistant_patterns = [r"(?i)ассистент\s*:", r"(?i)assistant\s*:"]
+    for ap in assistant_patterns:
+        parts = re.split(ap, cleaned)
+        if len(parts) > 1:
+            # Берём последний кусок (последнюю реплику ассистента)
+            cleaned = parts[-1]
+            
+    # 2. Отрезаем любые галлюцинации продолжения диалога со стороны пользователя или системы
+    # после реплики ассистента
+    hallucination_patterns = [
+        r"(?i)\n*пользователь\s*:",
+        r"(?i)\n*user\s*:",
+        r"\n*<system_feedback>",
+        r"\n*\[CHECK_SLOT\]"
+    ]
+    for hp in hallucination_patterns:
+        parts = re.split(hp, cleaned)
+        if len(parts) > 1:
+            cleaned = parts[0]
+            
     return cleaned.strip()

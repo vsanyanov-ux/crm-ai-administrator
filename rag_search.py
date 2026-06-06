@@ -1,0 +1,157 @@
+import os
+import re
+import logging
+from rank_bm25 import BM25Okapi
+
+logger = logging.getLogger(__name__)
+
+KB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knowledge_base")
+
+# Хранилище проиндексированных документов в памяти
+CHUNKS = []
+BM25_INDEX = None
+
+def clean_text(text):
+    """Очищает текст от лишних пробелов и переносов строк."""
+    if not text:
+        return ""
+    text = re.sub(r'\s+', ' ', text)
+    return text.strip()
+
+# Список стоп-слов для фильтрации незначимых слов в поиске
+STOP_WORDS = {
+    # Русские стоп-слова
+    "и", "в", "во", "не", "что", "он", "на", "я", "с", "со", "как", "а", "то", "все", "она", 
+    "так", "его", "но", "да", "ты", "к", "у", "же", "вы", "за", "бы", "по", "только", "ее", 
+    "мне", "было", "вот", "от", "меня", "еще", "нет", "о", "из", "ему", "теперь", "когда", 
+    "даже", "вдруг", "ли", "если", "уже", "или", "ни", "быть", "был", "него", "до", "вас", 
+    "нибудь", "опять", "уж", "вам", "ведь", "там", "потом", "себя", "ничего", "ей", "может", 
+    "они", "тут", "где", "есть", "надо", "ней", "для", "мы", "тебя", "их", "чем", "была", 
+    "сам", "чтоб", "без", "будто", "чего", "раз", "тоже", "себе", "под", "будет", "ж", "тогда", 
+    "кто", "этот", "того", "потому", "этого", "какой", "совсем", "ним", "здесь", "этом", 
+    "один", "почти", "мой", "тем", "чтобы", "нее", "сейчас", "были", "куда", "зачем", "всех", 
+    "никогда", "можно", "при", "наконец", "два", "об", "другой", "хоть", "после", "над", 
+    "больше", "тот", "через", "эти", "нас", "про", "всего", "них", "какая", "какие", "какой", 
+    "какую", "каком", "каких", "или", "что", "это", "дела", "как", "дела?", "привет", "привет,",
+    "дела", "день", "добрый", "здравствуйте", "пожалуйста", "скажите", "подскажите", "как", "дела",
+    # Английские стоп-слова
+    "the", "a", "an", "and", "or", "but", "if", "then", "else", "to", "for", "in", "on", "at", 
+    "by", "with", "about", "against", "between", "into", "through", "during", "before", 
+    "after", "above", "below", "from", "up", "down", "of", "off", "over", "under", "again", 
+    "further", "once", "here", "there", "when", "where", "why", "how", "all", "any", "both", 
+    "each", "few", "more", "most", "other", "some", "such", "no", "nor", "not", "only", "own", 
+    "same", "so", "than", "too", "very", "s", "t", "can", "will", "just", "don", "should", "now"
+}
+
+def tokenize(text):
+    """
+    Простой и легковесный токенизатор с псевдо-стеммингом для русского и английского языков
+    и фильтрацией стоп-слов.
+    """
+    if not text:
+        return []
+    words = re.findall(r'[a-zA-Zа-яА-Я0-9]+', text.lower())
+    stemmed = []
+    for w in words:
+        if w in STOP_WORDS:
+            continue
+        # Псевдо-стемминг для длинных русских слов
+        # (если слово длиннее 5 символов и содержит русские буквы)
+        if len(w) > 5 and any(ord(c) >= 1040 and ord(c) <= 1103 for c in w):
+            w_stem = w[:5]
+        else:
+            w_stem = w
+            
+        if w_stem not in STOP_WORDS:
+            stemmed.append(w_stem)
+    return stemmed
+
+
+def load_and_index_kb():
+    """Загружает все текстовые файлы из папки knowledge_base и строит BM25 индекс."""
+    global CHUNKS, BM25_INDEX
+    CHUNKS = []
+    
+    if not os.path.exists(KB_DIR):
+        logger.warning(f"Knowledge base directory {KB_DIR} does not exist.")
+        return
+        
+    logger.info(f"Indexing knowledge base from: {KB_DIR}")
+    
+    for filename in os.listdir(KB_DIR):
+        if filename.lower().endswith(".txt"):
+            file_path = os.path.join(KB_DIR, filename)
+            try:
+                with open(file_path, "r", encoding="utf-8") as f:
+                    content = f.read()
+                
+                # Разбиваем файл на чанки по страницам или по двойным переносам (абзацам)
+                # Сначала делим по страницам (если это был PDF), потом по абзацам
+                pages = content.split("--- PAGE BREAK ---")
+                for page_num, page_content in enumerate(pages):
+                    paragraphs = page_content.split("\n\n")
+                    for para in paragraphs:
+                        cleaned = clean_text(para)
+                        # Игнорируем слишком короткие строки
+                        if len(cleaned) > 40:
+                            CHUNKS.append({
+                                "source": filename,
+                                "page": page_num + 1,
+                                "text": cleaned
+                            })
+            except Exception as e:
+                logger.error(f"Error indexing file {filename}: {e}")
+                
+    if CHUNKS:
+        tokenized_corpus = [tokenize(chunk["text"]) for chunk in CHUNKS]
+        BM25_INDEX = BM25Okapi(tokenized_corpus)
+        logger.info(f"Successfully indexed {len(CHUNKS)} knowledge base chunks.")
+    else:
+        logger.warning("No chunks indexed. Knowledge base is empty.")
+
+# Выполняем индексацию при загрузке модуля
+load_and_index_kb()
+
+def get_kb_context(query: str, top_n: int = 3, min_score: float = 1.5) -> str | None:
+    """
+    Ищет релевантные куски в базе знаний по запросу и форматирует их в строку контекста.
+    Если совпадений нет (балл ниже min_score), возвращает None.
+    """
+    global BM25_INDEX, CHUNKS
+    if not BM25_INDEX or not CHUNKS or not query:
+        return None
+        
+    tokenized_query = tokenize(query)
+    # Если в запросе нет значимых слов (например, просто приветствие)
+    if not tokenized_query:
+        return None
+        
+    scores = BM25_INDEX.get_scores(tokenized_query)
+    
+    # Сортируем чанки по релевантности
+    scored_chunks = []
+    for idx, score in enumerate(scores):
+        if score >= min_score:
+            scored_chunks.append((score, CHUNKS[idx]))
+            
+    scored_chunks.sort(key=lambda x: x[0], reverse=True)
+    
+    if not scored_chunks:
+        return None
+        
+    # Берем top_n результатов
+    selected_chunks = scored_chunks[:top_n]
+    
+    # Форматируем контекст для ИИ
+    lines = []
+    for score, chunk in selected_chunks:
+        logger.debug(f"KB Match: {chunk['source']} (p. {chunk['page']}) | Score: {score:.2f} | Text: {chunk['text'][:100]}...")
+        lines.append(f"- {chunk['text']} (Источник: {chunk['source']})")
+        
+    context_str = (
+        "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ШКОЛЫ]\n"
+        "Отвечай на вопросы клиента, строго используя эти факты:\n"
+        + "\n".join(lines) +
+        "\n(Если информации нет в этих фактах, вежливо ответь, что не владеешь этой информацией.)"
+    )
+    return context_str

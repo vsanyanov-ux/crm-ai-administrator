@@ -57,6 +57,8 @@ logger.info(f"YANDEX_GPT MODULE IMPORTED FROM: {yandex_gpt.__file__}")
 from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
 from frontpad_api import send_to_frontpad
 from alfacrm_api import send_to_alfacrm, get_lessons_for_date, create_lesson
+from rag_search import get_kb_context
+
 
 
 def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> str | None:
@@ -723,7 +725,21 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
         except Exception as e:
             logger.error(f"Ошибка при вычислении проактивного расписания: {e}")
 
+    # Подмешиваем контекст из базы знаний
+    if business_type == "cyberschool" and request.message:
+        try:
+            kb_context = get_kb_context(request.message)
+            if kb_context:
+                if additional_context:
+                    additional_context += "\n\n" + kb_context
+                else:
+                    additional_context = kb_context
+                logger.info(f"Сессия {session_id}. Добавлен контекст базы знаний в additional_context.")
+        except Exception as kb_err:
+            logger.error(f"Ошибка при поиске в базе знаний: {kb_err}")
+
     session_messages = store.get_session_messages(session_id)
+
     
     # Специфический лог сброса/инициализации для разных бизнесов
     if not session_messages or request.message == "Инициализация чата с корзиной":
@@ -964,6 +980,20 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3):
             res = requests.post(url, json=payload, timeout=2)
             if res.status_code != 200:
                 logger.error(f"Ошибка отправки в Telegram (попытка {attempt}): {res.status_code}, Ответ: {res.text}")
+                
+                # Если ошибка вызвана некорректными HTML-тегами (например, сгенерированными ИИ), пробуем отправить как простой текст
+                if res.status_code == 400 and ("can't parse entities" in res.text or "parse" in res.text.lower()):
+                    logger.warning("Обнаружена ошибка разметки. Повторяю отправку сообщения в Telegram без HTML-форматирования...")
+                    plain_payload = payload.copy()
+                    plain_payload.pop("parse_mode", None)
+                    # Дополнительно очищаем текст от любых XML-подобных тегов для надежности
+                    import re
+                    plain_payload["text"] = re.sub(r"<[^>]*>", "", text)
+                    res_plain = requests.post(url, json=plain_payload, timeout=2)
+                    if res_plain.status_code == 200:
+                        logger.info("Сообщение успешно отправлено в Telegram в текстовом режиме без HTML.")
+                        return
+                
                 if attempt == max_retries:
                     break
                 time.sleep(0.2)
@@ -1071,8 +1101,22 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
             )
         except Exception as e:
             logger.error(f"Ошибка при вычислении проактивного расписания Telegram: {e}")
-        
+
+    # Подмешиваем контекст из базы знаний
+    if business_type == "cyberschool" and text:
+        try:
+            kb_context = get_kb_context(text)
+            if kb_context:
+                if additional_context:
+                    additional_context += "\n\n" + kb_context
+                else:
+                    additional_context = kb_context
+                logger.info(f"Сессия Telegram {session_id}. Добавлен контекст базы знаний.")
+        except Exception as kb_err:
+            logger.error(f"Ошибка при поиске в базе знаний Telegram: {kb_err}")
+
     session_messages = store.get_session_messages(session_id)
+
     
     # --- Детектор зависшего цикла CHECK_SLOT ---
     # Если последние 3+ ответа ассистента выглядят как "сейчас проверю/подождите",
@@ -1384,6 +1428,17 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
                 
                 send_telegram_message(chat_id, cleaned_reply + status_suffix)
                 return {"status": "ok"}
+
+    # Если заказ/запись еще не оформлена (или не прошла валидацию), просто отправляем ответ ИИ пользователю
+    background_tasks.add_task(
+        run_ragas_evaluation,
+        trace_id=trace_id,
+        question=text,
+        answer=cleaned_reply,
+        context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
+    )
+    send_telegram_message(chat_id, cleaned_reply)
+    return {"status": "ok"}
 
 
 _processing_updates = set()
