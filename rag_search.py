@@ -56,9 +56,9 @@ def tokenize(text):
         if w in STOP_WORDS:
             continue
         # Псевдо-стемминг для длинных русских слов
-        # (если слово длиннее 5 символов и содержит русские буквы)
-        if len(w) > 5 and any(ord(c) >= 1040 and ord(c) <= 1103 for c in w):
-            w_stem = w[:5]
+        # (если слово длиннее 4 символов и содержит русские буквы)
+        if len(w) > 4 and any(ord(c) >= 1040 and ord(c) <= 1103 for c in w):
+            w_stem = w[:4]
         else:
             w_stem = w
             
