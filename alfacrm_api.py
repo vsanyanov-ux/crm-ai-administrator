@@ -9,6 +9,43 @@ _token_cache = None
 _token_cache_time = 0.0
 TOKEN_TTL_SECONDS = 3600.0  # 1 hour TTL
 
+
+def _normalize_hostname(hostname: str) -> str:
+    """Убирает http/https и завершающие слеши из hostname."""
+    if hostname:
+        hostname = hostname.replace("https://", "").replace("http://", "").strip("/")
+    return hostname
+
+
+def _is_mock_config(hostname: str, email: str, api_key: str) -> bool:
+    """Проверяет, являются ли параметры AlfaCRM заполненными (не mock)."""
+    return (
+        not hostname or
+        not email or
+        not api_key or
+        "your_" in hostname or
+        "your_" in email or
+        "your_" in api_key
+    )
+
+
+def _alfacrm_headers(token: str) -> dict:
+    """Возвращает стандартные заголовки для запросов к AlfaCRM API."""
+    return {
+        "X-ALFACRM-TOKEN": token,
+        "Content-Type": "application/json"
+    }
+
+
+def _error_response(error_code: str, details: str) -> dict:
+    """Формирует стандартизированный ответ об ошибке."""
+    return {
+        "result": "error",
+        "error": error_code,
+        "details": details
+    }
+
+
 def _get_alfacrm_token(hostname: str, email: str, api_key: str) -> str | None:
     """
     Авторизуется в AlfaCRM и возвращает токен. При ошибке возвращает None.
@@ -52,18 +89,8 @@ def send_to_alfacrm(hostname: str, email: str, api_key: str, branch_id: int, lea
     Отправляет лида в API AlfaCRM.
     Если hostname, email или api_key не настроены, работает в режиме эмуляции (MOCK).
     """
-    # Нормализуем hostname (убираем http/https и слеши, если пользователь ввел URL целиком)
-    if hostname:
-        hostname = hostname.replace("https://", "").replace("http://", "").strip("/")
-        
-    is_mock = (
-        not hostname or 
-        not email or 
-        not api_key or 
-        "your_" in hostname or 
-        "your_" in email or 
-        "your_" in api_key
-    )
+    hostname = _normalize_hostname(hostname)
+    is_mock = _is_mock_config(hostname, email, api_key)
 
     if is_mock:
         formatted_note = note.replace('\n', '\n    ')
@@ -89,18 +116,11 @@ def send_to_alfacrm(hostname: str, email: str, api_key: str, branch_id: int, lea
     # 1. Авторизация в AlfaCRM для получения токена
     token = _get_alfacrm_token(hostname, email, api_key)
     if not token:
-        return {
-            "result": "error",
-            "error": "auth_failed",
-            "details": "Не удалось авторизоваться в AlfaCRM (проверьте параметры доступа)."
-        }
+        return _error_response("auth_failed", "Не удалось авторизоваться в AlfaCRM (проверьте параметры доступа).")
 
     # 2. Создание лида (клиента) в AlfaCRM
     create_url = f"https://{hostname}/v2api/{branch_id}/customer/create"
-    headers = {
-        "X-ALFACRM-TOKEN": token,
-        "Content-Type": "application/json"
-    }
+    headers = _alfacrm_headers(token)
     
     # Формируем тело запроса
     # legal_type = 1 (физлицо), is_study = 0 (лид / не обучается)
@@ -123,7 +143,6 @@ def send_to_alfacrm(hostname: str, email: str, api_key: str, branch_id: int, lea
         if response.status_code == 200:
             result = response.json()
             logger.info(f"Ответ от AlfaCRM API при создании лида: {result}")
-            # Возвращаем стандартизованный ответ
             return {
                 "result": "success",
                 "mock": False,
@@ -131,36 +150,18 @@ def send_to_alfacrm(hostname: str, email: str, api_key: str, branch_id: int, lea
             }
         else:
             logger.error(f"Ошибка создания лида AlfaCRM: Код {response.status_code}, Ответ: {response.text}")
-            return {
-                "result": "error",
-                "error": f"http_status_{response.status_code}",
-                "details": response.text
-            }
+            return _error_response(f"http_status_{response.status_code}", response.text)
             
     except Exception as e:
         logger.exception("Исключение при создании клиента в AlfaCRM")
-        return {
-            "result": "error",
-            "error": "create_failed",
-            "details": str(e)
-        }
+        return _error_response("create_failed", str(e))
 
 def get_lessons_for_date(hostname: str, email: str, api_key: str, branch_id: int, date_str: str) -> list:
     """
     Получает список занятий на указанную дату (формат DD.MM.YYYY).
     """
-    # Нормализуем hostname
-    if hostname:
-        hostname = hostname.replace("https://", "").replace("http://", "").strip("/")
-        
-    is_mock = (
-        not hostname or 
-        not email or 
-        not api_key or 
-        "your_" in hostname or 
-        "your_" in email or 
-        "your_" in api_key
-    )
+    hostname = _normalize_hostname(hostname)
+    is_mock = _is_mock_config(hostname, email, api_key)
 
     if is_mock:
         logger.info(f"[MOCK] Запрос расписания AlfaCRM для даты {date_str} (режим MOCK)")
@@ -177,10 +178,7 @@ def get_lessons_for_date(hostname: str, email: str, api_key: str, branch_id: int
         return []
 
     url = f"https://{hostname}/v2api/{branch_id}/lesson/index"
-    headers = {
-        "X-ALFACRM-TOKEN": token,
-        "Content-Type": "application/json"
-    }
+    headers = _alfacrm_headers(token)
     payload = {
         "date_from": date_str,
         "date_to": date_str,
@@ -204,18 +202,8 @@ def create_lesson(hostname: str, email: str, api_key: str, branch_id: int, date_
     """
     Создает пробное занятие в календаре AlfaCRM.
     """
-    # Нормализуем hostname
-    if hostname:
-        hostname = hostname.replace("https://", "").replace("http://", "").strip("/")
-        
-    is_mock = (
-        not hostname or 
-        not email or 
-        not api_key or 
-        "your_" in hostname or 
-        "your_" in email or 
-        "your_" in api_key
-    )
+    hostname = _normalize_hostname(hostname)
+    is_mock = _is_mock_config(hostname, email, api_key)
 
     # Нормализуем дату к формату DD.MM.YYYY
     # Входная дата обычно YYYY-MM-DD
@@ -249,18 +237,11 @@ def create_lesson(hostname: str, email: str, api_key: str, branch_id: int, date_
 
     token = _get_alfacrm_token(hostname, email, api_key)
     if not token:
-        return {
-            "result": "error",
-            "error": "auth_failed",
-            "details": "Не удалось авторизоваться в AlfaCRM для создания урока."
-        }
+        return _error_response("auth_failed", "Не удалось авторизоваться в AlfaCRM для создания урока.")
 
     url = f"https://{hostname}/v2api/{branch_id}/lesson/create"
-    headers = {
-        "X-ALFACRM-TOKEN": token,
-        "Content-Type": "application/json",
-        "Accept": "application/json"
-    }
+    headers = _alfacrm_headers(token)
+    headers["Accept"] = "application/json"
 
     payload = {
         "lesson_date": formatted_date,
@@ -285,17 +266,9 @@ def create_lesson(hostname: str, email: str, api_key: str, branch_id: int, date_
             }
         else:
             logger.error(f"Ошибка создания урока AlfaCRM: Код {response.status_code}, Ответ: {response.text}")
-            return {
-                "result": "error",
-                "error": f"http_status_{response.status_code}",
-                "details": response.text
-            }
+            return _error_response(f"http_status_{response.status_code}", response.text)
             
     except Exception as e:
         logger.exception("Исключение при создании урока в AlfaCRM")
-        return {
-            "result": "error",
-            "error": "create_failed",
-            "details": str(e)
-        }
+        return _error_response("create_failed", str(e))
 
