@@ -3,6 +3,15 @@ import requests
 
 logger = logging.getLogger(__name__)
 
+
+def _error_response(error_code: str, details: str) -> dict:
+    """Формирует стандартизированный ответ об ошибке."""
+    return {
+        "result": "error",
+        "error": error_code,
+        "details": details
+    }
+
 def send_to_frontpad(secret: str, phone: str, name: str, street: str, home: str, apart: str, pod: str, et: str, descr: str, products: list) -> dict:
     """
     Отправляет заказ в API Frontpad.
@@ -46,15 +55,7 @@ def send_to_frontpad(secret: str, phone: str, name: str, street: str, home: str,
             return result
         else:
             logger.error(f"Ошибка Frontpad API: Код {response.status_code}, Ответ: {response.text}")
-            return {
-                "result": "error",
-                "error": f"http_status_{response.status_code}",
-                "details": response.text
-            }
+            return _error_response(f"http_status_{response.status_code}", response.text)
     except Exception as e:
         logger.exception("Исключение при отправке запроса в Frontpad")
-        return {
-            "result": "error",
-            "error": "request_failed",
-            "details": str(e)
-        }
+        return _error_response("request_failed", str(e))
