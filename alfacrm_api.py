@@ -117,7 +117,8 @@ def send_to_alfacrm(hostname: str, email: str, api_key: str, branch_id: int, lea
         customer_payload["lead_source_id"] = lead_source_id
 
     try:
-        logger.info(f"Создание клиента в AlfaCRM API: {create_url} с параметрами: {customer_payload}")
+        safe_log = {k: (v if k not in ("phone",) else "***") for k, v in customer_payload.items()}
+        logger.info(f"Создание клиента в AlfaCRM API: {create_url} с параметрами: {safe_log}")
         response = requests.post(create_url, json=customer_payload, headers=headers, timeout=10)
         
         if response.status_code == 200:

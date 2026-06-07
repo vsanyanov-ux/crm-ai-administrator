@@ -1,6 +1,8 @@
 let sessionId = localStorage.getItem('demo_session_id');
 if (!sessionId) {
-    sessionId = 'session_' + Math.random().toString(36).substr(2, 9);
+    const buf = new Uint8Array(16);
+    crypto.getRandomValues(buf);
+    sessionId = 'session_' + Array.from(buf, b => b.toString(16).padStart(2, '0')).join('');
     localStorage.setItem('demo_session_id', sessionId);
 }
 

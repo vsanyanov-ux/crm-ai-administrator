@@ -24,9 +24,10 @@ import logging
 import requests
 import threading
 import time
-from fastapi import FastAPI, HTTPException, Header, Depends, BackgroundTasks
+from fastapi import FastAPI, HTTPException, Header, Depends, BackgroundTasks, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
@@ -121,9 +122,40 @@ def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> s
     logger.info(f"resolve_date: пересчитана дата {result} ({days_ru[target_weekday]}) для trial_time='{trial_time}'")
     return result
 
+# Настройки Telegram webhook secret
+TELEGRAM_WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
+
+# ---------- Rate Limiter ----------
+_rate_limit_store: dict[str, list[float]] = {}
+RATE_LIMIT_WINDOW = 60  # seconds
+RATE_LIMIT_MAX_REQUESTS = int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "20"))
+
+def _check_rate_limit(client_key: str):
+    """Raises HTTP 429 if client_key exceeds RATE_LIMIT_MAX_REQUESTS per RATE_LIMIT_WINDOW."""
+    now = time.time()
+    window_start = now - RATE_LIMIT_WINDOW
+    timestamps = _rate_limit_store.get(client_key, [])
+    timestamps = [t for t in timestamps if t > window_start]
+    if len(timestamps) >= RATE_LIMIT_MAX_REQUESTS:
+        raise HTTPException(status_code=429, detail="Слишком много запросов. Пожалуйста, подождите.")
+    timestamps.append(now)
+    _rate_limit_store[client_key] = timestamps
+
 app = FastAPI(title="ИИ-Администратор Мульти-Бизнес")
 
-@app.get("/api/test-telegram")
+# ---------- CORS ----------
+ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "").split(",")
+ALLOWED_ORIGINS = [o.strip() for o in ALLOWED_ORIGINS if o.strip()]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS if ALLOWED_ORIGINS else ["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-Admin-API-Key"],
+    allow_credentials=False,
+)
+
+@app.get("/api/test-telegram", dependencies=[Depends(verify_admin_key)])
 def test_telegram():
     results = {}
     # Test google.com
@@ -554,7 +586,7 @@ class ChatRequest(BaseModel):
 class ResetRequest(BaseModel):
     session_id: str
 
-@app.get("/api/orders")
+@app.get("/api/orders", dependencies=[Depends(verify_admin_key)])
 async def get_orders():
     return store.get_all_orders()
 
@@ -676,7 +708,11 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
     return order_data
 
 @app.post("/api/chat")
-async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks):
+async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks, req: Request):
+    # Rate limit by client IP
+    client_ip = req.client.host if req.client else "unknown"
+    _check_rate_limit(f"chat:{client_ip}")
+
     session_id = request.session_id
     business_type = request.business_type
 
@@ -1390,12 +1426,22 @@ _processing_updates = set()
 _processed_updates = set()
 _updates_lock = threading.Lock()
 
-@app.post("/api/telegram/webhook")
-async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
+def _verify_telegram_secret(x_telegram_bot_api_secret_token: str | None = Header(None)):
+    """Verify the Telegram webhook secret token if one is configured."""
+    if TELEGRAM_WEBHOOK_SECRET:
+        if x_telegram_bot_api_secret_token != TELEGRAM_WEBHOOK_SECRET:
+            raise HTTPException(status_code=403, detail="Invalid webhook secret.")
+
+@app.post("/api/telegram/webhook", dependencies=[Depends(_verify_telegram_secret)])
+async def telegram_webhook(update: dict, background_tasks: BackgroundTasks, req: Request):
     """
     Основной вебхук с дедупликацией для Telegram-бота.
     """
-    logger.info(f"Получен внешний вебхук от Telegram: {update}")
+    # Rate limit by source IP
+    client_ip = req.client.host if req.client else "unknown"
+    _check_rate_limit(f"tg:{client_ip}")
+
+    logger.info(f"Получен внешний вебхук от Telegram: update_id={update.get('update_id')}")
     
     update_id = update.get("update_id")
     message = update.get("message")

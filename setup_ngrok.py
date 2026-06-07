@@ -20,10 +20,9 @@ if not bot_token or "your_telegram" in bot_token:
 # По умолчанию используем глобальный ngrok из PATH
 ngrok_path = "ngrok"
 
-# В качестве резервного варианта для локального запуска пользователя Vanya:
-winget_path = r"C:\Users\vanya\AppData\Local\Microsoft\WinGet\Packages\Ngrok.Ngrok_Microsoft.Winget.Source_8wekyb3d8bbwe\ngrok.exe"
-if os.path.exists(winget_path):
-    ngrok_path = winget_path
+# Ngrok path override via NGROK_PATH env var
+if os.getenv("NGROK_PATH") and os.path.exists(os.getenv("NGROK_PATH")):
+    ngrok_path = os.getenv("NGROK_PATH")
 
 def add_authtoken(token):
     print(f"Configuring ngrok authtoken...")
@@ -39,7 +38,7 @@ def run_tunnel():
     cmd = [ngrok_path, "http", "8000"]
     
     # Start ngrok process
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, shell=True)
+    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     
     # Give it a few seconds to initialize
     time.sleep(3)

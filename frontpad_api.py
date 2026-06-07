@@ -37,7 +37,8 @@ def send_to_frontpad(secret: str, phone: str, name: str, street: str, home: str,
         payload[f"product_kol[{idx}]"] = item["kol"]
 
     try:
-        logger.info(f"Отправка запроса в Frontpad API: {url} с параметрами: {payload}")
+        safe_payload = {k: v for k, v in payload.items() if k != "secret"}
+        logger.info(f"Отправка запроса в Frontpad API: {url} с параметрами: {safe_payload}")
         response = requests.post(url, data=payload, timeout=10)
         
         if response.status_code == 200:
