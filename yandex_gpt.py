@@ -33,8 +33,8 @@ def load_prompt_from_file(business_type: str) -> str:
     if default_path.exists():
         try:
             return default_path.read_text(encoding="utf-8")
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(f"Ошибка при чтении фолбек-промпта {default_path}: {e}")
     return ""
 
 def get_system_prompt(business_type: str) -> str:
@@ -64,7 +64,7 @@ def get_system_prompt(business_type: str) -> str:
                 _prompt_cache_time[business_type] = now
                 return lf_prompt.prompt
     except Exception as e:
-        logger.debug(f"Не удалось получить промпт '{business_type}' из Langfuse (Registry/Сеть): {e}")
+        logger.warning(f"Не удалось получить промпт '{business_type}' из Langfuse (Registry/Сеть): {e}")
         
     # Local fallback
     local_prompt = load_prompt_from_file(business_type)

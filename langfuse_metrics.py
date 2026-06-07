@@ -155,10 +155,10 @@ class YandexGPTEmbeddings(Embeddings):
                 return result["embedding"]
             else:
                 logger.error(f"Yandex Embeddings API error: {res.status_code}, {res.text}")
-                return [0.0] * 256
-        except Exception as e:
-            logger.error(f"Yandex Embeddings exception: {e}")
-            return [0.0] * 256
+                raise RuntimeError(f"Yandex Embeddings API returned status {res.status_code}: {res.text}")
+        except requests.RequestException as e:
+            logger.error(f"Yandex Embeddings request exception: {e}")
+            raise RuntimeError(f"Yandex Embeddings request failed: {e}") from e
 
     def embed_documents(self, texts: List[str]) -> List[List[float]]:
         return [self._embed(text) for text in texts]

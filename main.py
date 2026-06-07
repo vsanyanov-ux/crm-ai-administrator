@@ -107,8 +107,8 @@ def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> s
                     f"НЕ соответствует дню из trial_time '{trial_time}' (ожидался {days_ru[target_weekday]}). "
                     f"Пересчитываем дату."
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"resolve_date: ошибка парсинга checked_date '{checked_date}': {e}")
     
     # Пересчитываем: ближайший нужный день недели начиная с сегодня
     now = datetime.now()
@@ -308,7 +308,8 @@ def get_slots_for_date(date_str: str) -> list[str]:
             return SLOTS_WEEKDAY
         else:                  # Сб=5, Вс=6
             return SLOTS_WEEKEND
-    except Exception:
+    except Exception as e:
+        logger.warning(f"get_slots_for_date: не удалось определить день недели для '{date_str}': {e}. Фолбек на будни.")
         return SLOTS_WEEKDAY  # фолбек на будни
 
 
@@ -325,7 +326,8 @@ def get_busy_and_free_slots(lessons: list, date_str: str = "") -> list[str]:
         try:
             h, m = map(int, slot.split(":"))
             slot_end = f"{h+1:02d}:{m:02d}"
-        except Exception:
+        except Exception as e:
+            logger.warning(f"get_busy_and_free_slots: не удалось распарсить время слота '{slot}': {e}")
             slot_end = slot
             
         count = 0
@@ -542,8 +544,8 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
             return False, system_feedback
             
     except Exception as e:
-        logger.exception("Ошибка проверки занятости времени при бронировании")
-        return True, None
+        logger.exception("Ошибка проверки занятости времени при бронировании. Слот считается свободным (невозможно проверить).")
+        return True, None  # Позволяем записать, т.к. ошибка API не должна блокировать запись клиента
 
 class ChatRequest(BaseModel):
     message: str
@@ -1361,16 +1363,22 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
                 logger.info(f"Сессия Telegram {session_id}. Запись сохранена локально под ID {order_id}.")
                 
                 if business_type == "pizza" and FRONTPAD_API_SECRET and "your_frontpad" not in FRONTPAD_API_SECRET:
-                    send_to_frontpad(
+                    frontpad_result = send_to_frontpad(
                         secret=FRONTPAD_API_SECRET,
                         phone=order_data.get("phone", ""),
                         name=fp_name,
                         street=fp_street,
                         home=fp_home,
                         apart=fp_apart,
+                        pod=order_data.get("pod", ""),
+                        et=order_data.get("et", ""),
                         descr=fp_descr,
                         products=order_data.get("products", [])
                     )
+                    if frontpad_result.get("result") != "success":
+                        logger.error(f"Сессия Telegram {session_id}. Ошибка отправки в Frontpad: {frontpad_result}")
+                    else:
+                        logger.info(f"Сессия Telegram {session_id}. Заказ успешно отправлен в Frontpad.")
                 
                 status_suffix = f"\n\n🤖 <i>Заявка #{order_id} зарегистрирована в системе.</i>"
                 
@@ -1453,8 +1461,8 @@ async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
                 if len(_processed_updates) > 1000:
                     try:
                         _processed_updates.clear()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.warning(f"Ошибка при очистке кэша обработанных обновлений: {e}")
             try:
                 state = store.get_session_state(session_id)
                 state["last_processed_update_id"] = update_id

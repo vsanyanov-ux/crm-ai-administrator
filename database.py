@@ -63,7 +63,8 @@ class SQLiteStore:
                 if row:
                     return json.loads(row["messages_json"])
                 return []
-        except Exception:
+        except Exception as e:
+            logger.error(f"SQLiteStore: get_session_messages failed for session {session_id}: {e}")
             return []
 
     def save_session_messages(self, session_id: str, messages: list):
@@ -85,7 +86,8 @@ class SQLiteStore:
                 if row and row["session_state_json"]:
                     return json.loads(row["session_state_json"])
                 return {}
-        except Exception:
+        except Exception as e:
+            logger.error(f"SQLiteStore: get_session_state failed for session {session_id}: {e}")
             return {}
 
     def save_session_state(self, session_id: str, state: dict):
@@ -116,7 +118,8 @@ class SQLiteStore:
             with self._get_conn() as conn:
                 rows = conn.execute("SELECT session_id, messages_json FROM sessions").fetchall()
                 return {row["session_id"]: json.loads(row["messages_json"]) for row in rows}
-        except Exception:
+        except Exception as e:
+            logger.error(f"SQLiteStore: get_all_sessions failed: {e}")
             return {}
 
     def get_all_orders(self) -> list:
@@ -136,7 +139,8 @@ class SQLiteStore:
                         "status": row["status"]
                     })
                 return orders
-        except Exception:
+        except Exception as e:
+            logger.error(f"SQLiteStore: get_all_orders failed: {e}")
             return []
 
     def add_order(self, order: dict) -> int:
@@ -458,7 +462,8 @@ class RedisStore:
             if val:
                 return json.loads(val)
             return []
-        except Exception:
+        except Exception as e:
+            logger.error(f"RedisStore: get_session_messages failed for session {session_id}: {e}")
             return []
 
     def save_session_messages(self, session_id: str, messages: list):
@@ -468,8 +473,8 @@ class RedisStore:
                 self.ttl,
                 json.dumps(messages, ensure_ascii=False)
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(f"RedisStore: save_session_messages failed for session {session_id}: {e}")
 
     def append_session_message(self, session_id: str, role: str, text: str):
         messages = self.get_session_messages(session_id)
@@ -483,7 +488,8 @@ class RedisStore:
             if val:
                 return json.loads(val)
             return {}
-        except Exception:
+        except Exception as e:
+            logger.error(f"RedisStore: get_session_state failed for session {session_id}: {e}")
             return {}
 
     def save_session_state(self, session_id: str, state: dict):
@@ -493,15 +499,15 @@ class RedisStore:
                 self.ttl,
                 json.dumps(state, ensure_ascii=False)
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(f"RedisStore: save_session_state failed for session {session_id}: {e}")
 
     def clear_session(self, session_id: str):
         try:
             self.client.delete(f"session:{session_id}")
             self.client.delete(f"session_state:{session_id}")
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(f"RedisStore: clear_session failed for session {session_id}: {e}")
 
     def get_all_sessions(self) -> dict:
         try:
@@ -515,7 +521,8 @@ class RedisStore:
                     session_id = key.split("session:", 1)[1]
                     sessions[session_id] = json.loads(val)
             return sessions
-        except Exception:
+        except Exception as e:
+            logger.error(f"RedisStore: get_all_sessions failed: {e}")
             return {}
 
     def get_all_orders(self) -> list:
@@ -526,7 +533,8 @@ class RedisStore:
                 orders.append(json.loads(val))
             # Возвращаем в обратном порядке (новые сверху)
             return list(reversed(orders))
-        except Exception:
+        except Exception as e:
+            logger.error(f"RedisStore: get_all_orders failed: {e}")
             return []
 
     def add_order(self, order: dict) -> int:
@@ -540,15 +548,16 @@ class RedisStore:
             order["id"] = order_id
             self.client.rpush("orders", json.dumps(order, ensure_ascii=False))
             return order_id
-        except Exception:
+        except Exception as e:
+            logger.error(f"RedisStore: add_order failed: {e}")
             return 9999
 
     def clear_orders(self):
         try:
             self.client.delete("orders")
             self.client.delete("order_id_counter")
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(f"RedisStore: clear_orders failed: {e}")
 
 # Фабрика для получения объекта хранилища
 def get_store():
