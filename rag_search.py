@@ -43,9 +43,17 @@ STOP_WORDS = {
     "same", "so", "than", "too", "very", "s", "t", "can", "will", "just", "don", "should", "now"
 }
 
+try:
+    from nltk.stem.snowball import RussianStemmer
+    stemmer = RussianStemmer()
+    logger.info("Successfully initialized NLTK RussianStemmer.")
+except ImportError:
+    logger.warning("nltk not installed. Falling back to simple truncation stemmer.")
+    stemmer = None
+
 def tokenize(text):
     """
-    Простой и легковесный токенизатор с псевдо-стеммингом для русского и английского языков
+    Токенизатор со Snowball стеммингом для русского языка
     и фильтрацией стоп-слов.
     """
     if not text:
@@ -55,10 +63,12 @@ def tokenize(text):
     for w in words:
         if w in STOP_WORDS:
             continue
-        # Псевдо-стемминг для длинных русских слов
-        # (если слово длиннее 4 символов и содержит русские буквы)
-        if len(w) > 4 and any(ord(c) >= 1040 and ord(c) <= 1103 for c in w):
-            w_stem = w[:4]
+        # Стемминг для русских слов
+        if any(ord(c) >= 1040 and ord(c) <= 1103 for c in w):
+            if stemmer:
+                w_stem = stemmer.stem(w)
+            else:
+                w_stem = w[:4] if len(w) > 4 else w
         else:
             w_stem = w
             
@@ -67,47 +77,85 @@ def tokenize(text):
     return stemmed
 
 
-def load_and_index_kb():
-    """Загружает все текстовые файлы из папки knowledge_base и строит BM25 индекс."""
-    global CHUNKS, BM25_INDEX
-    CHUNKS = []
-    
+def process_kb_content(filename: str, content: str):
+    """Разбивает содержимое файла базы знаний на чанки и добавляет их в CHUNKS."""
+    pages = content.split("--- PAGE BREAK ---")
+    for page_num, page_content in enumerate(pages):
+        paragraphs = page_content.split("\n\n")
+        for para in paragraphs:
+            cleaned = clean_text(para)
+            # Игнорируем слишком короткие строки
+            if len(cleaned) > 40:
+                CHUNKS.append({
+                    "source": filename,
+                    "page": page_num + 1,
+                    "text": cleaned
+                })
+
+
+def load_local_kb():
+    """Загружает базу знаний из локальной папки."""
     if not os.path.exists(KB_DIR):
         logger.warning(f"Knowledge base directory {KB_DIR} does not exist.")
         return
         
-    logger.info(f"Indexing knowledge base from: {KB_DIR}")
-    
+    logger.info(f"Indexing knowledge base from local path: {KB_DIR}")
     for filename in os.listdir(KB_DIR):
         if filename.lower().endswith(".txt"):
             file_path = os.path.join(KB_DIR, filename)
             try:
                 with open(file_path, "r", encoding="utf-8") as f:
                     content = f.read()
-                
-                # Разбиваем файл на чанки по страницам или по двойным переносам (абзацам)
-                # Сначала делим по страницам (если это был PDF), потом по абзацам
-                pages = content.split("--- PAGE BREAK ---")
-                for page_num, page_content in enumerate(pages):
-                    paragraphs = page_content.split("\n\n")
-                    for para in paragraphs:
-                        cleaned = clean_text(para)
-                        # Игнорируем слишком короткие строки
-                        if len(cleaned) > 40:
-                            CHUNKS.append({
-                                "source": filename,
-                                "page": page_num + 1,
-                                "text": cleaned
-                            })
+                process_kb_content(filename, content)
             except Exception as e:
-                logger.error(f"Error indexing file {filename}: {e}")
-                
+                logger.error(f"Error indexing local file {filename}: {e}")
+
+
+def load_and_index_kb():
+    """Загружает файлы базы знаний (из S3 бакета или локально) и строит BM25 индекс."""
+    global CHUNKS, BM25_INDEX
+    CHUNKS = []
+    
+    bucket_name = os.getenv("S3_BUCKET_NAME")
+    aws_key = os.getenv("AWS_ACCESS_KEY_ID")
+    aws_secret = os.getenv("AWS_SECRET_ACCESS_KEY")
+    
+    if bucket_name and aws_key and aws_secret:
+        logger.info(f"Attempting to load knowledge base from Yandex Object Storage bucket: {bucket_name}")
+        try:
+            import boto3
+            s3 = boto3.client(
+                's3',
+                endpoint_url=os.getenv("S3_ENDPOINT_URL", "https://storage.yandexcloud.net"),
+                aws_access_key_id=aws_key,
+                aws_secret_access_key=aws_secret
+            )
+            
+            response = s3.list_objects_v2(Bucket=bucket_name)
+            if 'Contents' in response:
+                for obj in response['Contents']:
+                    key = obj['Key']
+                    if key.lower().endswith('.txt'):
+                        logger.info(f"Loading and indexing S3 object: {key}")
+                        file_obj = s3.get_object(Bucket=bucket_name, Key=key)
+                        content = file_obj['Body'].read().decode('utf-8', errors='ignore')
+                        process_kb_content(key, content)
+            else:
+                logger.warning(f"S3 Bucket {bucket_name} contains no files or is empty.")
+        except Exception as e:
+            logger.error(f"Error loading database from S3 ({e}). Falling back to local files.")
+            load_local_kb()
+    else:
+        logger.info("S3 configuration not complete. Using local files.")
+        load_local_kb()
+        
     if CHUNKS:
         tokenized_corpus = [tokenize(chunk["text"]) for chunk in CHUNKS]
         BM25_INDEX = BM25Okapi(tokenized_corpus)
         logger.info(f"Successfully indexed {len(CHUNKS)} knowledge base chunks.")
     else:
         logger.warning("No chunks indexed. Knowledge base is empty.")
+
 
 # Выполняем индексацию при загрузке модуля
 load_and_index_kb()

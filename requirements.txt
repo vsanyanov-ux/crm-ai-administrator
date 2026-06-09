@@ -9,4 +9,5 @@ datasets
 openai
 ydb
 rank-bm25==0.2.2
-
+boto3==1.34.120
+nltk==3.8.1

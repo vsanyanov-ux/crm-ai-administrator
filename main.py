@@ -163,6 +163,172 @@ ALFACRM_BRANCH_ID = int(os.getenv("ALFACRM_BRANCH_ID", "1") or "1")
 lead_source_str = os.getenv("ALFACRM_LEAD_SOURCE_ID", "")
 ALFACRM_LEAD_SOURCE_ID = int(lead_source_str) if lead_source_str.strip().isdigit() else None
 
+# Ragas evaluation settings
+ENABLE_RAGAS = os.getenv("ENABLE_RAGAS", "False").lower() in ("true", "1", "yes")
+
+# --- CRM Connectors Architecture ---
+from abc import ABC, abstractmethod
+
+class BaseCRMConnector(ABC):
+    @abstractmethod
+    def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        """Отправляет лид/заказ в CRM и возвращает результат."""
+        pass
+
+class FrontpadCRMConnector(BaseCRMConnector):
+    def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        fp_name = ""
+        fp_street = ""
+        fp_home = ""
+        fp_apart = ""
+        fp_descr = order_data.get("descr", "")
+        
+        if business_type == "pizza":
+            fp_name = order_data.get("name", "")
+            fp_street = order_data.get("street", "")
+            fp_home = order_data.get("home", "")
+            fp_apart = order_data.get("apart", "")
+        elif business_type == "cyberschool":
+            fp_name = order_data.get("parent_name", "")
+            fp_street = order_data.get("trial_time", "")
+            fp_home = order_data.get("child_age", "")
+            fp_apart = order_data.get("child_name", "")
+        elif business_type == "realty":
+            fp_name = order_data.get("client_name", "")
+            fp_street = order_data.get("booking_time", "")
+            fp_home = order_data.get("property_type", "")
+            fp_apart = order_data.get("budget", "")
+        elif business_type == "salon":
+            fp_name = order_data.get("client_name", "")
+            fp_street = order_data.get("booking_time", "")
+            fp_home = order_data.get("service", "")
+            fp_apart = order_data.get("client_name", "")
+            fp_descr = f"Мастер: {order_data.get('master', '')}. {order_data.get('descr', '')}".strip()
+
+        logger.info(f"Сессия {session_id}. Отправка в Frontpad CRM...")
+        try:
+            res = send_to_frontpad(
+                secret=FRONTPAD_API_SECRET,
+                phone=order_data.get("phone", ""),
+                name=fp_name,
+                street=fp_street,
+                home=fp_home,
+                apart=fp_apart,
+                pod=order_data.get("pod", ""),
+                et=order_data.get("et", ""),
+                descr=fp_descr,
+                products=order_data.get("products", [])
+            )
+            return res
+        except Exception as e:
+            logger.error(f"Ошибка при вызове Frontpad API: {e}")
+            return {"result": "error", "message": str(e)}
+
+class AlfaCRMConnector(BaseCRMConnector):
+    def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        parent_name = order_data.get("parent_name", "")
+        if not parent_name:
+            parent_name = extra_info.get("first_name", "Родитель") if extra_info else "Родитель"
+            
+        phone = order_data.get("phone", "")
+        child_name = order_data.get("child_name", "")
+        child_age = order_data.get("child_age", "")
+        trial_time = order_data.get("trial_time", "")
+        descr = order_data.get("descr", "")
+        
+        # Подготовка примечания лида
+        note_prefix = "Запись через Telegram-бот." if extra_info and extra_info.get("telegram") else "Запись через сайт."
+        note = f"{note_prefix}\nРодитель: {parent_name}\nРебенок: {child_name} ({child_age} лет)\nВремя пробного: {trial_time}"
+        if descr:
+            note += f"\nПримечания: {descr}"
+            
+        logger.info(f"Сессия {session_id}. Отправка в AlfaCRM...")
+        try:
+            crm_result = send_to_alfacrm(
+                hostname=ALFACRM_HOSTNAME,
+                email=ALFACRM_EMAIL,
+                api_key=ALFACRM_API_KEY,
+                branch_id=ALFACRM_BRANCH_ID,
+                lead_source_id=ALFACRM_LEAD_SOURCE_ID,
+                phone=phone,
+                name=parent_name,
+                note=note
+            )
+            logger.info(f"Сессия {session_id}. Результат AlfaCRM: {crm_result}")
+            
+            # Попробуем создать урок (запись в календаре), если лид успешно создан
+            if crm_result.get("result") == "success":
+                customer_id = None
+                if crm_result.get("mock"):
+                    customer_id = crm_result.get("customer_id")
+                elif crm_result.get("data") and isinstance(crm_result["data"], dict):
+                    customer_id = crm_result["data"].get("model", {}).get("id")
+                    
+                if customer_id:
+                    # Определяем ID предмета
+                    subject_id = 149  # Дефолт (Робототехника)
+                    SUBJECT_MAP = {
+                        101: 5,   # Scratch
+                        102: 60,  # Minecraft
+                        103: 1,   # Робототехника
+                        104: 56,  # Python
+                        105: 11,  # Создание сайтов
+                        106: 4,   # Unity
+                    }
+                    products = order_data.get("products", [])
+                    if products and isinstance(products, list):
+                        sku = products[0].get("sku")
+                        if sku in SUBJECT_MAP:
+                            subject_id = SUBJECT_MAP[sku]
+                            
+                    # Парсим дату и время
+                    import re
+                    match_time = re.search(r"(\d{1,2}:\d{2})", trial_time)
+                    
+                    req_date = None
+                    req_time = match_time.group(1) if match_time else None
+                    
+                    state = store.get_session_state(session_id)
+                    raw_checked_date = state.get("checked_date")
+                    if not req_time:
+                        req_time = state.get("checked_time")
+                    
+                    # Валидируем/пересчитываем дату с учётом дня недели из trial_time
+                    req_date = resolve_date_from_trial_time(trial_time, raw_checked_date)
+                    
+                    logger.info(
+                        f"Сессия {session_id}. trial_time='{trial_time}', "
+                        f"raw_checked_date='{raw_checked_date}', resolved req_date='{req_date}', req_time='{req_time}'"
+                    )
+                        
+                    if req_date and req_time:
+                        logger.info(f"Сессия {session_id}. Создание урока в календаре для клиента {customer_id}, предмет {subject_id}...")
+                        lesson_res = create_lesson(
+                            hostname=ALFACRM_HOSTNAME,
+                            email=ALFACRM_EMAIL,
+                            api_key=ALFACRM_API_KEY,
+                            branch_id=ALFACRM_BRANCH_ID,
+                            date_str=req_date,
+                            time_str=req_time,
+                            customer_id=customer_id,
+                            subject_id=subject_id,
+                            lesson_type_id=3  # Пробный
+                        )
+                        logger.info(f"Сессия {session_id}. Результат создания урока: {lesson_res}")
+                        if lesson_res.get("result") == "success":
+                            crm_result["lesson_created"] = True
+            return crm_result
+        except Exception as e:
+            logger.error(f"Ошибка при вызове AlfaCRM API: {e}")
+            return {"result": "error", "message": str(e)}
+
+def get_crm_connector(business_type: str) -> BaseCRMConnector:
+    if business_type == "cyberschool":
+        return AlfaCRMConnector()
+    else:
+        return FrontpadCRMConnector()
+
+
 
 def sanitize_user_input(text: str) -> str:
     """
@@ -852,50 +1018,12 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
         if is_valid:
             logger.info(f"Сессия {session_id}. Обнаружен корректный JSON заказа/записи: {order_data}")
             
-            # Маппинг семантических полей в плоский формат Frontpad CRM
-            fp_name = ""
-            fp_street = ""
-            fp_home = ""
-            fp_apart = ""
+            # Отправляем в CRM через соответствующий коннектор
+            connector = get_crm_connector(business_type)
+            crm_result = connector.send_lead(order_data, business_type, session_id)
+            
+            # Форматируем адрес/детали в зависимости от сферы для локального эмулятора
             fp_descr = order_data.get("descr", "")
-            
-            if business_type == "pizza":
-                fp_name = order_data.get("name", "")
-                fp_street = order_data.get("street", "")
-                fp_home = order_data.get("home", "")
-                fp_apart = order_data.get("apart", "")
-            elif business_type == "cyberschool":
-                fp_name = order_data.get("parent_name", "")
-                fp_street = order_data.get("trial_time", "")
-                fp_home = order_data.get("child_age", "")
-                fp_apart = order_data.get("child_name", "")
-            elif business_type == "realty":
-                fp_name = order_data.get("client_name", "")
-                fp_street = order_data.get("booking_time", "")
-                fp_home = order_data.get("property_type", "")
-                fp_apart = order_data.get("budget", "")
-            elif business_type == "salon":
-                fp_name = order_data.get("client_name", "")
-                fp_street = order_data.get("booking_time", "")
-                fp_home = order_data.get("service", "")
-                fp_apart = order_data.get("client_name", "")
-                fp_descr = f"Мастер: {order_data.get('master', '')}. {order_data.get('descr', '')}".strip()
-            
-            # Отправляем во Frontpad (если передан реальный ключ, он примет данные с маппингом полей)
-            crm_result = send_to_frontpad(
-                secret=FRONTPAD_API_SECRET,
-                phone=order_data.get("phone", ""),
-                name=fp_name,
-                street=fp_street,
-                home=fp_home,
-                apart=fp_apart,
-                pod=order_data.get("pod", ""),
-                et=order_data.get("et", ""),
-                descr=fp_descr,
-                products=order_data.get("products", [])
-            )
-            
-            # Форматируем адрес/детали в зависимости от сферы для эмулятора CRM
             if business_type == "pizza":
                 formatted_address = f"ул. {order_data.get('street', '')}, д. {order_data.get('home', '')}, кв. {order_data.get('apart', '')}"
                 status_text = "Новый (передан на кухню)"
@@ -903,6 +1031,8 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
             elif business_type == "cyberschool":
                 formatted_address = f"Ребенок: {order_data.get('child_name', '')} ({order_data.get('child_age', '')} лет) | Время: {order_data.get('trial_time', '')}"
                 status_text = "Новый лид (пробный урок)"
+                if crm_result.get("lesson_created"):
+                    status_text += " [Урок создан]"
                 customer_name = order_data.get("parent_name", "Родитель")
             elif business_type == "realty":
                 formatted_address = f"Объект: {order_data.get('property_type', '')} | Время: {order_data.get('booking_time', '')} | Бюджет: {order_data.get('budget', '')}"
@@ -912,6 +1042,16 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
                 formatted_address = f"Мастер: {order_data.get('master', '')} | Время: {order_data.get('booking_time', '')} | Услуга: {order_data.get('service', '')}"
                 status_text = "Бронь подтверждена"
                 customer_name = order_data.get("client_name", "Клиент")
+                fp_descr = f"Мастер: {order_data.get('master', '')}. {fp_descr}".strip()
+                
+            if crm_result.get("result") == "success":
+                order_created = True
+                status_text += " (Отправлено в CRM)"
+                logger.info(f"Сессия {session_id}. Запись успешно создана в CRM!")
+            else:
+                order_created = False
+                status_text += " (Ошибка отправки / Ожидает)"
+                logger.warning(f"Сессия {session_id}. Ошибка отправки в CRM: {crm_result.get('message')}. Сохранено локально.")
                 
             mock_order = {
                 "business_type": business_type,
@@ -925,22 +1065,16 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
             order_id = store.add_order(mock_order)
             mock_order["id"] = order_id
 
-            
-            if crm_result.get("result") == "success" and not crm_result.get("mock"):
-                order_created = True
-                logger.info(f"Сессия {session_id}. Запись успешно создана в CRM!")
-            else:
-                order_created = False
-                logger.info(f"Сессия {session_id}. Запись сохранена в локальном эмуляторе CRM.")
+    # Запускаем фоновую оценку RAGAS только если она включена
+    if ENABLE_RAGAS:
+        background_tasks.add_task(
+            run_ragas_evaluation,
+            trace_id=trace_id,
+            question=request.message,
+            answer=cleaned_reply,
+            context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
+        )
 
-    # Запускаем фоновую оценку RAGAS
-    background_tasks.add_task(
-        run_ragas_evaluation,
-        trace_id=trace_id,
-        question=request.message,
-        answer=cleaned_reply,
-        context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
-    )
 
     return {
         "session_id": session_id,
@@ -1242,182 +1376,69 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
             if order_data:
                 update_session_state(session_id, order_data)
             cleaned_reply = clean_response_text(ai_raw_reply)
-            
-    # Отправляем в CRM, если все данные валидны
+                # Отправляем в CRM, если все данные валидны
     if order_data:
         is_valid, err_msg = validate_order_data(order_data, business_type)
         if is_valid:
-            if business_type == "cyberschool":
-                parent_name = order_data.get("parent_name", first_name)
-                phone = order_data.get("phone", "")
-                child_name = order_data.get("child_name", "")
-                child_age = order_data.get("child_age", "")
-                trial_time = order_data.get("trial_time", "")
-                descr = order_data.get("descr", "")
-                
-                # Подготовка примечания лида
-                note = f"Запись через Telegram-бот.\nРодитель: {parent_name}\nРебенок: {child_name} ({child_age} лет)\nВремя пробного: {trial_time}"
-                if descr:
-                    note += f"\nПримечания: {descr}"
-                    
-                logger.info(f"Сессия Telegram {session_id}. Отправка в AlfaCRM...")
-                crm_result = send_to_alfacrm(
-                    hostname=ALFACRM_HOSTNAME,
-                    email=ALFACRM_EMAIL,
-                    api_key=ALFACRM_API_KEY,
-                    branch_id=ALFACRM_BRANCH_ID,
-                    lead_source_id=ALFACRM_LEAD_SOURCE_ID,
-                    phone=phone,
-                    name=parent_name,
-                    note=note
-                )
-                logger.info(f"Сессия Telegram {session_id}. Результат AlfaCRM: {crm_result}")
-                
-                # Дополняем текстовый ответ статусом отправки в CRM
-                lesson_created = False
-                if crm_result.get("result") == "success":
+            # 1. Отправляем во внешнюю CRM через соответствующий коннектор
+            connector = get_crm_connector(business_type)
+            crm_result = connector.send_lead(
+                order_data, 
+                business_type, 
+                session_id, 
+                extra_info={"telegram": True, "first_name": first_name}
+            )
+            
+            # 2. Форматируем детали для локального эмулятора
+            fp_descr = order_data.get("descr", "")
+            if business_type == "pizza":
+                formatted_address = f"ул. {order_data.get('street', '')}, д. {order_data.get('home', '')}, кв. {order_data.get('apart', '')}"
+                status_text = "Новый заказ (пицца)"
+                customer_name = order_data.get("name", "Клиент")
+            elif business_type == "cyberschool":
+                formatted_address = f"Ребенок: {order_data.get('child_name', '')} ({order_data.get('child_age', '')} лет) | Время: {order_data.get('trial_time', '')}"
+                status_text = "Новый лид (пробный урок)"
+                if crm_result.get("lesson_created"):
+                    status_text += " [Урок создан]"
+                customer_name = order_data.get("parent_name", first_name)
+            elif business_type == "realty":
+                formatted_address = f"Объект: {order_data.get('property_type', '')} | Время: {order_data.get('booking_time', '')} | Бюджет: {order_data.get('budget', '')}"
+                status_text = "Новый лид (недвижимость)"
+                customer_name = order_data.get("client_name", "Клиент")
+            else: # salon
+                formatted_address = f"Мастер: {order_data.get('master', '')} | Время: {order_data.get('booking_time', '')} | Услуга: {order_data.get('service', '')}"
+                status_text = "Новая запись (салон)"
+                customer_name = order_data.get("client_name", "Клиент")
+                fp_descr = f"Мастер: {order_data.get('master', '')}. {fp_descr}".strip()
+
+            if crm_result.get("result") == "success":
+                status_text += " (Отправлено в CRM)"
+                if business_type == "cyberschool":
                     status_suffix = "\n\n🤖 <i>Заявка успешно внесена в AlfaCRM.</i>"
-                    
-                    # Попробуем создать урок (запись в календаре)
-                    customer_id = None
-                    if crm_result.get("mock"):
-                        customer_id = crm_result.get("customer_id")
-                    elif crm_result.get("data") and isinstance(crm_result["data"], dict):
-                        customer_id = crm_result["data"].get("model", {}).get("id")
-                        
-                    if customer_id:
-                        # Определяем ID предмета
-                        subject_id = 149  # Дефолт (Робототехника)
-                        SUBJECT_MAP = {
-                            101: 5,   # Scratch
-                            102: 60,  # Minecraft
-                            103: 1,   # Робототехника
-                            104: 56,  # Python
-                            105: 11,  # Создание сайтов
-                            106: 4,   # Unity
-                        }
-                        products = order_data.get("products", [])
-                        if products and isinstance(products, list):
-                            sku = products[0].get("sku")
-                            if sku in SUBJECT_MAP:
-                                subject_id = SUBJECT_MAP[sku]
-                                
-                        # Парсим дату и время
-                        import re
-                        match_time = re.search(r"(\d{1,2}:\d{2})", trial_time)
-                        
-                        req_date = None
-                        req_time = match_time.group(1) if match_time else None
-                        
-                        state = store.get_session_state(session_id)
-                        raw_checked_date = state.get("checked_date")
-                        if not req_time:
-                            req_time = state.get("checked_time")
-                        
-                        # Валидируем/пересчитываем дату с учётом дня недели из trial_time
-                        req_date = resolve_date_from_trial_time(trial_time, raw_checked_date)
-                        
-                        logger.info(
-                            f"Сессия Telegram {session_id}. trial_time='{trial_time}', "
-                            f"raw_checked_date='{raw_checked_date}', resolved req_date='{req_date}', req_time='{req_time}'"
-                        )
-                            
-                        if req_date and req_time:
-                            logger.info(f"Сессия Telegram {session_id}. Создание урока в календаре для клиента {customer_id}, предмет {subject_id}...")
-                            lesson_res = create_lesson(
-                                hostname=ALFACRM_HOSTNAME,
-                                email=ALFACRM_EMAIL,
-                                api_key=ALFACRM_API_KEY,
-                                branch_id=ALFACRM_BRANCH_ID,
-                                date_str=req_date,
-                                time_str=req_time,
-                                customer_id=customer_id,
-                                subject_id=subject_id,
-                                lesson_type_id=3  # Пробный
-                            )
-                            logger.info(f"Сессия Telegram {session_id}. Результат создания урока: {lesson_res}")
-                            if lesson_res.get("result") == "success":
-                                lesson_created = True
-                                
-                    if lesson_created:
+                    if crm_result.get("lesson_created"):
                         status_suffix += "\n📅 <i>Запись добавлена в календарь AlfaCRM.</i>"
                     else:
                         status_suffix += "\n⚠️ <i>Не удалось создать запись в календаре (создан только лид).</i>"
                 else:
-                    status_suffix = "\n\n⚠️ <i>Заявка сохранена локально (ошибка отправки в API).</i>"
-                    
-                # Запускаем фоновую оценку RAGAS
-                background_tasks.add_task(
-                    run_ragas_evaluation,
-                    trace_id=trace_id,
-                    question=text,
-                    answer=cleaned_reply,
-                    context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
-                )
-                
-                send_telegram_message(chat_id, cleaned_reply + status_suffix)
-                return {"status": "ok"}
+                    status_suffix = f"\n\n🤖 <i>Заявка зарегистрирована в системе.</i>"
             else:
-                # Для других видов бизнеса (realty, pizza, salon) сохраняем в локальную БД
-                fp_name = ""
-                fp_street = ""
-                fp_home = ""
-                fp_apart = ""
-                fp_descr = order_data.get("descr", "")
-                
-                if business_type == "pizza":
-                    fp_name = order_data.get("name", "")
-                    fp_street = order_data.get("street", "")
-                    fp_home = order_data.get("home", "")
-                    fp_apart = order_data.get("apart", "")
-                    status_text = "Новый заказ (пицца)"
-                    formatted_address = f"ул. {fp_street}, д. {fp_home}, кв. {fp_apart}"
-                    customer_name = fp_name
-                elif business_type == "realty":
-                    fp_name = order_data.get("client_name", "")
-                    fp_street = order_data.get("booking_time", "")
-                    fp_home = order_data.get("property_type", "")
-                    fp_apart = order_data.get("budget", "")
-                    status_text = "Новый лид (недвижимость)"
-                    formatted_address = f"Объект: {fp_home} | Время: {fp_street} | Бюджет: {fp_apart}"
-                    customer_name = fp_name
-                else: # salon
-                    fp_name = order_data.get("client_name", "")
-                    fp_street = order_data.get("booking_time", "")
-                    fp_home = order_data.get("service", "")
-                    fp_apart = order_data.get("client_name", "")
-                    fp_descr = f"Мастер: {order_data.get('master', '')}. {order_data.get('descr', '')}".strip()
-                    status_text = "Новая запись (салон)"
-                    formatted_address = f"Мастер: {order_data.get('master', '')} | Время: {fp_street} | Услуга: {fp_home}"
-                    customer_name = fp_name
+                status_text += " (Ошибка отправки / Ожидает)"
+                status_suffix = "\n\n⚠️ <i>Заявка сохранена локально (ошибка отправки в API).</i>"
 
-                mock_order = {
-                    "business_type": business_type,
-                    "name": customer_name,
-                    "phone": order_data.get("phone", ""),
-                    "address": formatted_address,
-                    "products": order_data.get("products", []),
-                    "descr": fp_descr,
-                    "status": status_text
-                }
-                
-                order_id = store.add_order(mock_order)
-                logger.info(f"Сессия Telegram {session_id}. Запись сохранена локально под ID {order_id}.")
-                
-                if business_type == "pizza" and FRONTPAD_API_SECRET and "your_frontpad" not in FRONTPAD_API_SECRET:
-                    send_to_frontpad(
-                        secret=FRONTPAD_API_SECRET,
-                        phone=order_data.get("phone", ""),
-                        name=fp_name,
-                        street=fp_street,
-                        home=fp_home,
-                        apart=fp_apart,
-                        descr=fp_descr,
-                        products=order_data.get("products", [])
-                    )
-                
-                status_suffix = f"\n\n🤖 <i>Заявка #{order_id} зарегистрирована в системе.</i>"
-                
+            mock_order = {
+                "business_type": business_type,
+                "name": customer_name,
+                "phone": order_data.get("phone", ""),
+                "address": formatted_address,
+                "products": order_data.get("products", []),
+                "descr": fp_descr,
+                "status": status_text
+            }
+            order_id = store.add_order(mock_order)
+            logger.info(f"Сессия Telegram {session_id}. Запись сохранена локально под ID {order_id}.")
+            
+            # Запускаем фоновую оценку RAGAS только если она включена
+            if ENABLE_RAGAS:
                 background_tasks.add_task(
                     run_ragas_evaluation,
                     trace_id=trace_id,
@@ -1425,18 +1446,19 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
                     answer=cleaned_reply,
                     context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
                 )
-                
-                send_telegram_message(chat_id, cleaned_reply + status_suffix)
-                return {"status": "ok"}
+            
+            send_telegram_message(chat_id, cleaned_reply + status_suffix)
+            return {"status": "ok"}
 
     # Если заказ/запись еще не оформлена (или не прошла валидацию), просто отправляем ответ ИИ пользователю
-    background_tasks.add_task(
-        run_ragas_evaluation,
-        trace_id=trace_id,
-        question=text,
-        answer=cleaned_reply,
-        context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
-    )
+    if ENABLE_RAGAS:
+        background_tasks.add_task(
+            run_ragas_evaluation,
+            trace_id=trace_id,
+            question=text,
+            answer=cleaned_reply,
+            context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
+        )
     send_telegram_message(chat_id, cleaned_reply)
     return {"status": "ok"}
 

@@ -89,6 +89,55 @@ class DynamicSystemPrompts:
 
 SYSTEM_PROMPTS = DynamicSystemPrompts()
 
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "yandex").strip().lower()
+DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "").strip()
+DEEPSEEK_API_URL = os.getenv("DEEPSEEK_API_URL", "https://api.aitunnel.ru/v1/chat/completions").strip()
+DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash").strip()
+DEEPSEEK_USE_MESSAGES = os.getenv("DEEPSEEK_USE_MESSAGES", "true").strip().lower() in ("1", "true", "yes")
+
+
+def build_conversation_input(prompt: str, history: list) -> str:
+    conversation = [f"### Системное сообщение:\n{prompt.strip()}"]
+    for msg in history:
+        role = "Пользователь" if msg.get("role") == "user" else "Ассистент"
+        text = msg.get("text", "").strip() or "..."
+        conversation.append(f"\n### {role}:\n{text}")
+    return "\n".join(conversation)
+
+
+def extract_text_from_llm_result(result: dict) -> str:
+    if isinstance(result, str):
+        return result
+    if not isinstance(result, dict):
+        return str(result)
+
+    if "text" in result and isinstance(result["text"], str):
+        return result["text"]
+    if "output" in result and isinstance(result["output"], str):
+        return result["output"]
+    if "message" in result:
+        message = result["message"]
+        if isinstance(message, dict):
+            for key in ("text", "content", "output"):
+                if key in message and isinstance(message[key], str):
+                    return message[key]
+        if isinstance(message, str):
+            return message
+    if "choices" in result and isinstance(result["choices"], list) and result["choices"]:
+        choice = result["choices"][0]
+        if isinstance(choice, dict):
+            for key in ("text", "message", "content", "output"):
+                if key in choice and isinstance(choice[key], str):
+                    return choice[key]
+            if "message" in choice and isinstance(choice["message"], dict):
+                for key in ("text", "content"):
+                    if key in choice["message"] and isinstance(choice["message"][key], str):
+                        return choice["message"][key]
+    if "result" in result:
+        return extract_text_from_llm_result(result["result"])
+    return json.dumps(result, ensure_ascii=False)
+
+
 def generate_mock_response(user_text: str, history: list, business_type: str = "pizza") -> str:
     """
     Генерирует ответы эмуляции (MOCK) в зависимости от выбранного типа бизнеса.
@@ -282,7 +331,7 @@ def trim_history_by_tokens(history: list, max_tokens: int = 2500) -> list:
         total_tokens += tokens
     return list(reversed(trimmed))
 
-def call_yandex_gpt(api_key: str, folder_id: str, history: list, business_type: str = "pizza", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
+def call_yandex_provider(api_key: str, folder_id: str, history: list, business_type: str = "pizza", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
     """
     Отправляет историю переписки с соответствующим системным промптом в YandexGPT.
     Возвращает LLMResponse (который наследует str и содержит input_tokens и output_tokens).
@@ -465,6 +514,178 @@ def call_yandex_gpt(api_key: str, folder_id: str, history: list, business_type: 
         return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
 
 
+
+
+def call_deepseek(api_key: str, history: list, business_type: str = "pizza", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
+    prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["pizza"])
+    from datetime import datetime
+    now_dt = datetime.now()
+    weekdays_ru = {
+        0: "понедельник",
+        1: "вторник",
+        2: "среда",
+        3: "четверг",
+        4: "пятница",
+        5: "суббота",
+        6: "воскресенье"
+    }
+    current_date = f"{now_dt.strftime('%Y-%m-%d')} ({weekdays_ru[now_dt.weekday()]})"
+    prompt = prompt.replace("{current_date}", current_date)
+
+    try:
+        from datetime import timedelta
+        weekdays_list_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+        lines = []
+        for i in range(7):
+            dt = now_dt + timedelta(days=i)
+            day_name = weekdays_list_ru[dt.weekday()]
+            if i == 0:
+                label = f"{day_name} (сегодня)"
+            elif i == 1:
+                label = f"{day_name} (завтра)"
+            elif i == 2:
+                label = f"{day_name} (послезавтра)"
+            else:
+                label = day_name
+            lines.append(f"- {label}: {dt.strftime('%Y-%m-%d')}")
+
+        date_mapping = (
+            "### [СПРАВОЧНИК ДАТ ДЛЯ ТЕГОВ CHECK_SLOT]\n"
+            "Используй этот справочник для точного определения даты YYYY-MM-DD при формировании тега [CHECK_SLOT]:\n"
+            + "\n".join(lines)
+        )
+        prompt += f"\n\n{date_mapping}"
+    except Exception as de:
+        logger.error(f"Ошибка при генерации справочника дат: {de}")
+
+    if session_id:
+        try:
+            from database import store
+            state = store.get_session_state(session_id)
+            if state:
+                active_state = {k: v for k, v in state.items() if v is not None and v != ""}
+                if active_state:
+                    state_lines = []
+                    for k, v in active_state.items():
+                        label = k
+                        if k in ("name", "client_name", "parent_name"):
+                            label = "Имя контакта"
+                        elif k == "phone":
+                            label = "Телефон"
+                        elif k in ("street", "trial_time", "booking_time"):
+                            label = "Время / Улица доставки"
+                        elif k in ("home", "child_age", "property_type", "service"):
+                            label = "Дом / Возраст ребенка / Услуга"
+                        elif k in ("apart", "child_name", "budget"):
+                            label = "Квартира / Имя ребенка / Бюджет"
+                        state_lines.append(f"- {label}: {v}")
+
+                    state_text = "\n\n### [ТЕКУЩИЕ ИЗВЕСТНЫЕ ДАННЫЕ КЛИЕНТА]\n" + "\n".join(state_lines) + "\n(Используй эти данные при подтверждении. Ни в коем случае не запрашивай их повторно!)"
+                    prompt += state_text
+                    logger.info(f"Сессия {session_id}. Инжектированы сущности в промпт: {active_state}")
+        except Exception as e:
+            logger.error(f"Ошибка при инжекции session_state в промпт: {e}")
+
+    if additional_context:
+        prompt += f"\n\n{additional_context}"
+
+    if not api_key or api_key == "your_yandex_api_key_here":
+        last_user_message = history[-1]["text"] if history else ""
+        text = generate_mock_response(last_user_message, history, business_type)
+        input_tokens = sum(len(msg.get("text", "")) for msg in history) // 3
+        output_tokens = len(text) // 3
+        response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
+        if session_id:
+            try:
+                from langfuse_metrics import log_session_generation
+                log_session_generation(
+                    session_id=session_id,
+                    business_type=business_type,
+                    messages=history,
+                    ai_raw_reply=text,
+                    model_name="deepseek-mock",
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    trace_id=trace_id
+                )
+            except Exception as le:
+                logger.error(f"Failed to log mock generation to Langfuse: {le}")
+        return response_obj
+
+    url = DEEPSEEK_API_URL
+    if not url.endswith("/chat/completions"):
+        url = url.rstrip("/") + "/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json"
+    }
+
+    if DEEPSEEK_USE_MESSAGES:
+        messages = [{"role": "system", "content": prompt}]
+        for msg in history:
+            messages.append({
+                "role": msg["role"],
+                "content": msg.get("text", "").strip() or "..."
+            })
+        payload = {
+            "model": os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
+            "messages": messages,
+            "temperature": 0.3,
+            "max_output_tokens": 2000
+        }
+    else:
+        payload = {
+            "model": os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
+            "input": build_conversation_input(prompt, history),
+            "temperature": 0.3,
+            "max_output_tokens": 2000
+        }
+
+    logger.info(f"DeepSeek Request Payload: {json.dumps(payload, ensure_ascii=False)}")
+    try:
+        response = requests.post(url, headers=headers, json=payload, timeout=60)
+        if response.status_code == 200:
+            result = response.json()
+            text = extract_text_from_llm_result(result)
+            usage = result.get("usage", {}) if isinstance(result, dict) else {}
+            input_tokens = int(usage.get("input_tokens", 0) or usage.get("inputTokens", 0) or 0)
+            output_tokens = int(usage.get("output_tokens", 0) or usage.get("completionTokens", 0) or 0)
+            response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
+            if session_id:
+                try:
+                    from langfuse_metrics import log_session_generation
+                    log_session_generation(
+                        session_id=session_id,
+                        business_type=business_type,
+                        messages=history,
+                        ai_raw_reply=text,
+                        model_name=os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                        trace_id=trace_id
+                    )
+                except Exception as le:
+                    logger.error(f"Failed to log generation to Langfuse: {le}")
+            return response_obj
+        else:
+            logger.error(f"DeepSeek API Error: {response.status_code}, Response: {response.text}")
+            err_text = f"Ошибка DeepSeek API ({response.status_code}). Попробуйте позже."
+            return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+    except Exception as e:
+        logger.exception("Исключение при обращении к DeepSeek")
+        err_text = f"Ошибка при подключении к DeepSeek: {str(e)}"
+        return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+
+
+def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "pizza", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
+    provider = os.getenv("LLM_PROVIDER", LLM_PROVIDER).strip().lower()
+    if provider == "deepseek":
+        effective_key = os.getenv("DEEPSEEK_API_KEY", DEEPSEEK_API_KEY) or api_key
+        return call_deepseek(effective_key, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
+    return call_yandex_provider(api_key, folder_id, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
+
+
+call_yandex_gpt = call_llm
 
 
 def extract_order_json(text: str) -> dict:
