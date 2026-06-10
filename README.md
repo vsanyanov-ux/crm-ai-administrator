@@ -55,25 +55,32 @@
 
 ## 📊 Архитектура системы
 
-Ниже представлена схема взаимодействия компонентов системы от пользовательского ввода до отправки данных в CRM-системы:
+Ниже представлена актуальная схема взаимодействия компонентов системы от пользовательского ввода до сохранения данных в YDB и отправки в CRM-системы:
 
 ```mermaid
 graph TD
     %% Actors and Interfaces
-    WebClient["Веб-интерфейс (Сайт)"]
     TGClient["Пользователь Telegram"]
+    WebClient["Веб-интерфейс (Сайт)"]
     
-    %% Backend FastAPI
-    subgraph FastAPI ["FastAPI Backend (main.py)"]
-        ChatEP["/api/chat (Чат-виджет)"]
-        WebhookEP["/api/telegram/webhook (Telegram)"]
-        SessionMgr["Управление сессиями (sessions)"]
-        Parser["Парсер и Валидатор заказов"]
+    %% Infrastructure & Proxy
+    subgraph Yandex_Cloud ["Yandex Cloud (Serverless)"]
+        subgraph FastAPI ["FastAPI Backend (Serverless Container)"]
+            WebhookEP["/api/telegram/webhook"]
+            ChatEP["/api/chat"]
+            SessionMgr["Управление сессиями"]
+            Parser["Парсер и Валидатор JSON"]
+        end
+        
+        YDB[("Yandex Database (YDB)<br>Хранение сессий диалогов")]
+        S3[("Yandex Object Storage (S3)<br>Документы базы знаний RAG")]
     end
     
     %% AI Processing
-    subgraph AI ["Интеллектуальная обработка"]
-        YGPT["YandexGPT Bridge (yandex_gpt.py)"]
+    subgraph AI_Engines ["Интеллектуальная обработка (yandex_gpt.py)"]
+        call_llm["Адаптер call_llm()"]
+        DS["DeepSeek API (v4 Flash)"]
+        YGPT["YandexGPT API (v5.1 Pro)"]
     end
     
     %% CRM Integrations
@@ -82,25 +89,30 @@ graph TD
         FrontpadAPI["Frontpad API Client (frontpad_api.py)"]
     end
     
-    %% External CRMs
-    AlfaCRM["AlfaCRM Cloud (Филиал №4)"]
+    %% External systems
+    AlfaCRM["AlfaCRM Cloud (Тестовый филиал №4)"]
     Frontpad["Frontpad CRM"]
 
     %% Connections
-    WebClient --> ChatEP
-    TGClient --> WebhookEP
+    TGClient -->|HTTP POST Webhook| WebhookEP
+    WebClient -->|HTTP POST /api/chat| ChatEP
     
-    ChatEP --> SessionMgr
     WebhookEP --> SessionMgr
+    ChatEP --> SessionMgr
     
-    SessionMgr <--> YGPT
+    SessionMgr <-->|Чтение/Запись состояния| YDB
+    SessionMgr <-->|RAG-поиск BM25| S3
     
-    YGPT -- "Сырой текст + [ORDER_JSON]" --> Parser
+    SessionMgr <-->|Запрос к LLM| call_llm
+    call_llm <-->|provider = 'deepseek'| DS
+    call_llm <-->|provider = 'yandex'| YGPT
+    
+    call_llm -- "Сырой текст + [ORDER_JSON]" --> Parser
     
     Parser -- "Валидный Лид (Кибершкола)" --> AlfaAPI
     Parser -- "Валидный Заказ (Пиццерия)" --> FrontpadAPI
     
-    AlfaAPI -- "Авторизация + POST /customer/create" --> AlfaCRM
+    AlfaAPI -- "Авторизация + Запись в календарь" --> AlfaCRM
     FrontpadAPI -- "POST new_order" --> Frontpad
 ```
 
