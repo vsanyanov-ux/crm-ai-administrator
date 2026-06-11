@@ -73,6 +73,7 @@ graph TD
         subgraph FastAPI ["FastAPI Backend (Serverless Container)"]
             WebhookEP["/api/telegram/webhook"]
             ChatEP["/api/chat"]
+            AudioSvc["Сервис аудио (audio_service.py)"]
             SessionMgr["Управление сессиями"]
             Parser["Парсер и Валидатор JSON"]
         end
@@ -82,10 +83,12 @@ graph TD
     end
     
     %% AI Processing
-    subgraph AI_Engines ["Интеллектуальная обработка (yandex_gpt.py)"]
+    subgraph AI_Engines ["Интеллектуальная обработка"]
         call_llm["Адаптер call_llm()"]
         DS["DeepSeek API (v4 Flash)"]
         YGPT["YandexGPT API (v5.1 Pro)"]
+        AITunnel["AI Tunnel (Прокси API)"]
+        Whisper["Whisper API (large-v3-turbo)"]
     end
     
     %% CRM Integrations
@@ -99,16 +102,21 @@ graph TD
     Frontpad["Frontpad CRM"]
 
     %% Connections
-    TGClient -->|HTTP POST Webhook| WebhookEP
+    TGClient -->|HTTP POST (Текст / Голос)| WebhookEP
     WebClient -->|HTTP POST /api/chat| ChatEP
     
-    WebhookEP --> SessionMgr
+    WebhookEP -- "Аудиофайл (OGG)" --> AudioSvc
+    AudioSvc <-->|STT Запрос| AITunnel
+    AITunnel <-->|Распознавание речи| Whisper
+    
+    AudioSvc -- "Расшифрованный текст" --> SessionMgr
+    WebhookEP -- "Текстовое сообщение" --> SessionMgr
     ChatEP --> SessionMgr
     
     SessionMgr <-->|Чтение/Запись состояния| YDB
     SessionMgr <-->|RAG-поиск BM25| S3
     
-    SessionMgr <-->|Запрос к LLM| call_llm
+    SessionMgr <-->|Генерация ответа / Извлечение задач| call_llm
     call_llm <-->|provider = 'deepseek'| DS
     call_llm <-->|provider = 'yandex'| YGPT
     
