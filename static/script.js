@@ -144,6 +144,37 @@ const businessesDatabase = {
             105: { name: "Аппаратный уход за лицом (косметология)", price: 2500, desc: "Очищающий и омолаживающий уход с сыворотками, массаж лица и ультразвуковой микропилинг.", img: "images/facial.png", icon: "fa-heart", gradient: "linear-gradient(135deg, #a8e6cf 0%, #56ab2f 100%)" },
             106: { name: "Наращивание ресниц (классика / 2D)", price: 2200, desc: "Создание выразительного взгляда гипоаллергенными ультратонкими ресничками от лешмейкеров.", img: "images/lashes.png", icon: "fa-eye", gradient: "linear-gradient(135deg, #fab1a0 0%, #ff7675 100%)" }
         }
+    },
+    assistant: {
+        title: "AI Academy — Курс по нейросетям для бизнеса",
+        address: "Онлайн",
+        time: "Круглосуточно 24/7",
+        currency: "₽",
+        cartLabel: "Выбрать",
+        cartIcon: "fa-graduation-cap",
+        cartTitle: "Выбранные модули обучения",
+        cartEmpty: "Вы не выбрали ни одного модуля.<br>Добавьте модули курса для записи на обучение!",
+        cartTotalLabel: "Выбрано модулей:",
+        checkoutText: "Записаться на вебинар через ИИ",
+        sectionTitle: "Программы курса",
+        sectionDesc: "Обучение внедрению нейросетей в повседневную работу сотрудников компаний",
+        botName: "AI-Наставник",
+        botSubtitle: "Корпоративное обучение",
+        botIcon: "fa-user-tie",
+        welcomeMessage: "Здравствуйте! Я — ваш AI-наставник. 🎓 Хотите узнать, как нейросети могут ускорить вашу работу в 10 раз? Расскажите о вашей должности, и я подберу подходящую программу курса по ИИ и запишу вас на ближайший вебинар!",
+        logoHtml: `<div class="header-logo-text-cyber"><i class="fa-solid fa-brain"></i> AI<strong class="neon-cyan-text"> Академия</strong></div>`,
+        navLinks: [
+            { text: "Программа курса", active: true },
+            { text: "Спикеры", active: false },
+            { text: "О вебинаре", active: false },
+            { text: "Контакты", active: false }
+        ],
+        menu: {
+            101: { name: "Введение в AI для бизнеса", price: 0, desc: "Базовый модуль: что такое ИИ-агенты, как правильно писать промпты и применять ChatGPT в ежедневных задачах.", img: "images/ai_basic.png", icon: "fa-lightbulb", gradient: "linear-gradient(135deg, #f1c40f 0%, #f39c12 100%)" },
+            102: { name: "ИИ для руководителей", price: 0, desc: "Оптимизация бизнес-процессов, управление командами и контроль исполнения задач с помощью AI-инструментов.", img: "images/ai_manager.png", icon: "fa-briefcase", gradient: "linear-gradient(135deg, #3498db 0%, #2980b9 100%)" },
+            103: { name: "ИИ для маркетинга и продаж", price: 0, desc: "Генерация контента, креативов, анализ целевой аудитории и автоматизация продаж с помощью нейросетей.", img: "images/ai_marketing.png", icon: "fa-bullhorn", gradient: "linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%)" },
+            104: { name: "ИИ для разработчиков", price: 0, desc: "Ускорение написания кода, поиск багов, архитектурные решения и код-ревью с использованием Copilot и LLM.", img: "images/ai_dev.png", icon: "fa-code", gradient: "linear-gradient(135deg, #1abc9c 0%, #16a085 100%)" }
+        }
     }
 };
 
@@ -249,6 +280,7 @@ function getFriendlyBusinessName(type) {
     if (type === 'cyberschool') return 'Кибершкола';
     if (type === 'realty') return 'Агентство недвижимости';
     if (type === 'salon') return 'Салон красоты';
+    if (type === 'assistant') return 'AI Академия';
     return type;
 }
 
@@ -283,6 +315,12 @@ function updateCRMHeaders(type) {
         thItems.innerText = 'Бьюти-процедура';
         crmTitle.innerHTML = '<i class="fa-solid fa-heart"></i> Бронирования Vogue (CRM)';
         crmTabLabel.innerHTML = 'Записи салона';
+    } else if (type === 'assistant') {
+        thClient.innerText = 'Сотрудник / Контакты';
+        thDetails.innerText = 'Должность / Вопросы';
+        thItems.innerText = 'Модуль обучения';
+        crmTitle.innerHTML = '<i class="fa-solid fa-users-gear"></i> Записи на вебинар (CRM)';
+        crmTabLabel.innerHTML = 'CRM Обучение';
     }
 }
 

@@ -101,6 +101,27 @@ body.theme-salon {
     --font-header: 'Playfair Display', serif;
 }
 
+/* Тема 5: AI Ассистент (Корпоративный темный) */
+body.theme-assistant {
+    --primary-color: #3498db;
+    --primary-hover: #2980b9;
+    --accent-color: #1abc9c;
+    --bg-color: #0d1117;
+    --header-bg: rgba(13, 17, 23, 0.95);
+    --info-bar-bg: #090c10;
+    --card-bg: #161b22;
+    --border-color: rgba(52, 152, 219, 0.2);
+    --text-main: #c9d1d9;
+    --text-muted: #8b949e;
+    --chat-bg: #0d1117;
+    --chat-header-bg: rgba(52, 152, 219, 0.1);
+    --chat-input-bg: #161b22;
+    --assistant-msg-bg: #21262d;
+    --assistant-msg-text: #c9d1d9;
+    --toast-bg: #3498db;
+    --font-header: 'Montserrat', sans-serif;
+}
+
 /* ==========================================================================
    ОБЩИЕ СТИЛИ
    ========================================================================== */
@@ -218,6 +239,12 @@ body {
     background-color: #e8a598;
     border-color: #e8a598;
     box-shadow: 0 0 12px rgba(232, 165, 152, 0.5);
+}
+
+.theme-assistant .business-tab.active {
+    background-color: #3498db;
+    border-color: #3498db;
+    box-shadow: 0 0 12px rgba(52, 152, 219, 0.5);
 }
 
 /* ==========================================================================
@@ -592,6 +619,11 @@ body {
 .theme-salon .pizza-card:hover {
     border-color: var(--primary-color);
     box-shadow: 0 0 15px rgba(232, 165, 152, 0.15);
+}
+
+.theme-assistant .pizza-card:hover {
+    border-color: var(--primary-color);
+    box-shadow: 0 0 15px rgba(52, 152, 219, 0.15);
 }
 
 .pizza-card-img-holder {
