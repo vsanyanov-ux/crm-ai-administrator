@@ -32,6 +32,8 @@ from dotenv import load_dotenv
 from datetime import datetime, timedelta
 from langfuse_metrics import run_ragas_evaluation
 
+import tempfile
+from audio_service import download_file, transcribe_audio
 
 # Загрузка переменных окружения
 load_dotenv()
@@ -1159,13 +1161,43 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
     from_user = message.get("from", {})
     first_name = from_user.get("first_name", "Клиент")
     text = message.get("text", "").strip()
+    voice = message.get("voice")
     
-    if not text:
+    if not text and not voice:
         return {"status": "ignored"}
         
     session_id = f"tg_{chat_id}"
     trace_id = uuid.uuid4().hex
     business_type = TELEGRAM_BOT_BUSINESS_TYPE
+
+    if voice:
+        file_id = voice.get("file_id")
+        send_telegram_message(chat_id, "🎧 Скачиваю и расшифровываю голосовое сообщение...")
+        
+        tg_token = TELEGRAM_BOT_TOKEN
+        file_url = f"https://api.telegram.org/bot{tg_token}/getFile?file_id={file_id}"
+        try:
+            resp = requests.get(file_url).json()
+            if resp.get("ok"):
+                file_path = resp["result"]["file_path"]
+                download_url = f"https://api.telegram.org/file/bot{tg_token}/{file_path}"
+                
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".ogg") as temp_audio:
+                    temp_audio_path = temp_audio.name
+                
+                await download_file(download_url, temp_audio_path)
+                text = await transcribe_audio(temp_audio_path)
+                os.remove(temp_audio_path)
+                
+                # Переключаем бизнес-логику на ассистента для обработки расшифровки
+                business_type = "assistant"
+            else:
+                send_telegram_message(chat_id, "❌ Ошибка получения файла от Telegram.")
+                return {"status": "error"}
+        except Exception as e:
+            logger.error(f"Ошибка обработки аудио: {e}")
+            send_telegram_message(chat_id, "❌ Произошла ошибка при расшифровке голосового сообщения.")
+            return {"status": "error"}
 
     # Сброс и приветствие при команде /start
     if text.lower() == "/start":
