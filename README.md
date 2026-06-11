@@ -102,12 +102,12 @@ graph TD
     Frontpad["Frontpad CRM"]
 
     %% Connections
-    TGClient -->|HTTP POST (Текст / Голос)| WebhookEP
-    WebClient -->|HTTP POST /api/chat| ChatEP
+    TGClient -- "HTTP POST (Текст / Голос)" --> WebhookEP
+    WebClient -- "HTTP POST /api/chat" --> ChatEP
     
     WebhookEP -- "Аудиофайл (OGG)" --> AudioSvc
-    AudioSvc <-->|STT Запрос| AITunnel
-    AITunnel <-->|Распознавание речи| Whisper
+    AudioSvc -- "STT Запрос" --> AITunnel
+    AITunnel -- "Распознавание речи" --> Whisper
     
     AudioSvc -- "Расшифрованный текст" --> SessionMgr
     WebhookEP -- "Текстовое сообщение" --> SessionMgr
@@ -116,9 +116,9 @@ graph TD
     SessionMgr <-->|Чтение/Запись состояния| YDB
     SessionMgr <-->|RAG-поиск BM25| S3
     
-    SessionMgr <-->|Генерация ответа / Извлечение задач| call_llm
-    call_llm <-->|provider = 'deepseek'| DS
-    call_llm <-->|provider = 'yandex'| YGPT
+    SessionMgr <-->|Генерация ответа и задач| call_llm
+    call_llm <-->|provider = deepseek| DS
+    call_llm <-->|provider = yandex| YGPT
     
     call_llm -- "Сырой текст + [ORDER_JSON]" --> Parser
     
