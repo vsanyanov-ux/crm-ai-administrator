@@ -10,10 +10,17 @@ from dotenv import load_dotenv
 # Загрузка переменных окружения из .env
 load_dotenv()
 
-bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
+businesses = ["cyberschool", "pizza", "estate", "beauty"]
+tokens = {}
+for b in businesses:
+    t = os.getenv(f"TELEGRAM_BOT_TOKEN_{b.upper()}")
+    if not t:
+        t = os.getenv("TELEGRAM_BOT_TOKEN")
+    if t and "your_telegram" not in t:
+        tokens[b] = t
 
-if not bot_token or "your_telegram" in bot_token:
-    print("Error: TELEGRAM_BOT_TOKEN not configured in .env file!")
+if not tokens:
+    print("Error: No valid TELEGRAM_BOT_TOKEN configured in .env file!")
     sys.exit(1)
 
 
@@ -73,17 +80,18 @@ def run_tunnel():
         
     print(f"Found ngrok URL: {tunnel_url}")
     
-    # Register the webhook with Telegram Bot API
-    webhook_url = f"{tunnel_url}/api/telegram/webhook"
-    api_url = f"https://api.telegram.org/bot{bot_token}/setWebhook?url={webhook_url}"
-    print(f"Calling Telegram API: {api_url}")
-    try:
-        req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req) as response:
-            res_data = json.loads(response.read().decode('utf-8'))
-            print("Telegram API response:", res_data)
-    except Exception as e:
-        print("Error setting webhook:", e)
+    # Register the webhook with Telegram Bot API for each configured bot
+    for b_type, t_token in tokens.items():
+        webhook_url = f"{tunnel_url}/api/telegram/{b_type}/webhook"
+        api_url = f"https://api.telegram.org/bot{t_token}/setWebhook?url={webhook_url}"
+        print(f"Calling Telegram API for {b_type}: {api_url}")
+        try:
+            req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req) as response:
+                res_data = json.loads(response.read().decode('utf-8'))
+                print(f"Telegram API response ({b_type}):", res_data)
+        except Exception as e:
+            print(f"Error setting webhook for {b_type}:", e)
         
     # Keep the script running to maintain the process
     print("Tunnel is active. Press Ctrl+C to terminate.")

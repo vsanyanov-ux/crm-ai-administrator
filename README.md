@@ -242,18 +242,19 @@ docker-compose up --build -d
    ```
 2. **Деплой ревизии**: Создайте ревизию контейнера в Yandex Serverless Containers с привязкой базы данных YDB (для хранения сессий) и нужных `.env` переменных.
 3. **Настройка прокси (Cloudflare Workers)**:
-   Разверните скрипт Worker, который пересылает входящие `POST`-запросы (вебхуки от Telegram) на публичный URL вашего контейнера (на путь `/api/telegram/webhook`), а `GET`-запросы (веб-консоль управления) проксирует прозрачно:
+   Разверните скрипт Worker, который прозрачно пересылает запросы на публичный URL вашего контейнера без перезаписи путей:
    ```javascript
    export default {
-     async fetch(request, env, ctx) {
+     async fetch(request, env) {
        const url = new URL(request.url);
-       let destinationUrl;
-       if (request.method === 'POST') {
-         destinationUrl = 'https://<CONTAINER_ID>.containers.yandexcloud.net/api/telegram/webhook';
-       } else {
-         destinationUrl = 'https://<CONTAINER_ID>.containers.yandexcloud.net' + url.pathname + url.search;
+       if (url.pathname.startsWith('/api/')) {
+         const targetUrl = new URL(url.pathname + url.search, 'https://<CONTAINER_ID>.containers.yandexcloud.net');
+         const requestInit = { method: request.method, headers: new Headers(request.headers), redirect: 'manual' };
+         if (request.method !== 'GET' && request.method !== 'HEAD') requestInit.body = request.body;
+         return await fetch(new Request(targetUrl, requestInit));
        }
-       // ... fetch and return response
+       if (env.ASSETS) return env.ASSETS.fetch(request);
+       return new Response("Not Found", { status: 404 });
      }
    };
    ```

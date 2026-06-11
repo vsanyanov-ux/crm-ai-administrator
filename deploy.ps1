@@ -19,13 +19,14 @@ Write-Output "Raw output: $containersRaw"
 # Try to parse
 try {
     $containers = $containersRaw | ConvertFrom-Json
-    if ($containers.Count -eq 0) {
-        Write-Output "No containers found!"
+    $backendContainer = $containers | Where-Object { $_.name -eq "crm-backend-container" }
+    if (-not $backendContainer) {
+        Write-Output "Container crm-backend-container not found!"
         exit 1
     }
-    $containerId = $containers[0].id
+    $containerId = $backendContainer.id
     Write-Output "Container ID: $containerId"
-    $containerName = $containers[0].name
+    $containerName = $backendContainer.name
     Write-Output "Container Name: $containerName"
 } catch {
     Write-Output "Failed to parse containers list: $_"

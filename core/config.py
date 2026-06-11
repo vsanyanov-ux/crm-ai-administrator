@@ -12,6 +12,13 @@ FRONTPAD_API_SECRET = os.getenv("FRONTPAD_API_SECRET", "")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_BOT_BUSINESS_TYPE = os.getenv("TELEGRAM_BOT_BUSINESS_TYPE", "cyberschool")
 
+def get_telegram_token(business_type: str) -> str:
+    """Возвращает токен бота для конкретного типа бизнеса.
+    Если специфичный токен (напр. TELEGRAM_BOT_TOKEN_PIZZA) не задан, возвращает дефолтный TELEGRAM_BOT_TOKEN.
+    """
+    env_key = f"TELEGRAM_BOT_TOKEN_{business_type.upper()}"
+    return os.getenv(env_key, TELEGRAM_BOT_TOKEN)
+
 # Настройки AlfaCRM
 ALFACRM_HOSTNAME = os.getenv("ALFACRM_HOSTNAME", "")
 ALFACRM_EMAIL = os.getenv("ALFACRM_EMAIL", "")

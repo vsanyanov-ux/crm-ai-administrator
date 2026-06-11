@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks
 from core.config import (
-    TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_BUSINESS_TYPE, YANDEX_API_KEY, YANDEX_FOLDER_ID, ENABLE_RAGAS
+    YANDEX_API_KEY, YANDEX_FOLDER_ID, ENABLE_RAGAS, get_telegram_token
 )
 from core.utils import sanitize_user_input, resolve_date_from_trial_time
 from database import store
@@ -33,7 +33,7 @@ _processing_updates = set()
 _processed_updates = set()
 _updates_lock = threading.Lock()
 
-async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks):
+async def telegram_webhook_inner(business_type: str, update: dict, background_tasks: BackgroundTasks):
     """
     Внутренний обработчик вебхука для Telegram-бота.
     """
@@ -58,13 +58,12 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
         
     session_id = f"tg_{chat_id}"
     trace_id = uuid.uuid4().hex
-    business_type = TELEGRAM_BOT_BUSINESS_TYPE
 
     if voice:
         file_id = voice.get("file_id")
-        send_telegram_message(chat_id, "🎧 Скачиваю и расшифровываю голосовое сообщение...")
+        send_telegram_message(chat_id, "🎧 Скачиваю и расшифровываю голосовое сообщение...", business_type=business_type)
         
-        tg_token = TELEGRAM_BOT_TOKEN
+        tg_token = get_telegram_token(business_type)
         file_url = f"https://api.telegram.org/bot{tg_token}/getFile?file_id={file_id}"
         try:
             resp = requests.get(file_url).json()
@@ -79,11 +78,11 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
                 text = await transcribe_audio(temp_audio_path)
                 os.remove(temp_audio_path)
             else:
-                send_telegram_message(chat_id, "❌ Ошибка получения файла от Telegram.")
+                send_telegram_message(chat_id, "❌ Ошибка получения файла от Telegram.", business_type=business_type)
                 return {"status": "error"}
         except Exception as e:
             logger.error(f"Ошибка обработки аудио: {e}")
-            send_telegram_message(chat_id, "❌ Произошла ошибка при расшифровке голосового сообщения.")
+            send_telegram_message(chat_id, "❌ Произошла ошибка при расшифровке голосового сообщения.", business_type=business_type)
             return {"status": "error"}
 
     agent = agent_manager.get_agent(business_type)
@@ -91,7 +90,7 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
     if text.lower() == "/start":
         store.clear_session(session_id)
         welcome_text = agent.welcome_message.format(first_name=first_name)
-        send_telegram_message(chat_id, welcome_text)
+        send_telegram_message(chat_id, welcome_text, business_type=business_type)
         return {"status": "ok"}
     
     additional_context = None
@@ -190,7 +189,7 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
         if session_messages:
             session_messages.pop()
             store.save_session_messages(session_id, session_messages)
-        send_telegram_message(chat_id, "Извините, сервис ИИ-ассистента временно недоступен. Пожалуйста, попробуйте написать позже.")
+        send_telegram_message(chat_id, "Извините, сервис ИИ-ассистента временно недоступен. Пожалуйста, попробуйте написать позже.", business_type=business_type)
         return {"status": "ok"}
         
     ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type, trace_id=trace_id, additional_context=additional_context)
@@ -306,16 +305,8 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
             order_id = store.add_order(mock_order)
             logger.info(f"Сессия Telegram {session_id}. Запись сохранена локально под ID {order_id}.")
             
-            if ENABLE_RAGAS:
-                background_tasks.add_task(
-                    run_ragas_evaluation,
-                    trace_id=trace_id,
-                    question=text,
-                    answer=cleaned_reply,
-                    context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
-                )
             
-            send_telegram_message(chat_id, cleaned_reply + status_suffix)
+            send_telegram_message(chat_id, cleaned_reply + status_suffix, business_type=business_type)
             return {"status": "ok"}
 
     if ENABLE_RAGAS:
@@ -326,12 +317,12 @@ async def telegram_webhook_inner(update: dict, background_tasks: BackgroundTasks
             answer=cleaned_reply,
             context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
         )
-    send_telegram_message(chat_id, cleaned_reply)
+    send_telegram_message(chat_id, cleaned_reply, business_type=business_type)
     return {"status": "ok"}
 
 
-@router.post("/telegram/webhook")
-async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
+@router.post("/telegram/{business_type}/webhook")
+async def telegram_webhook(business_type: str, update: dict, background_tasks: BackgroundTasks):
     """
     Основной вебхук с дедупликацией для Telegram-бота.
     """
@@ -380,7 +371,7 @@ async def telegram_webhook(update: dict, background_tasks: BackgroundTasks):
             logger.error(f"Error checking/saving update_id state in YDB: {state_err}")
             
     try:
-        return await telegram_webhook_inner(update, background_tasks)
+        return await telegram_webhook_inner(business_type, update, background_tasks)
     finally:
         if update_id:
             with _updates_lock:

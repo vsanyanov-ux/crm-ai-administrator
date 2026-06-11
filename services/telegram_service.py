@@ -2,19 +2,20 @@ import logging
 import requests
 import time
 
-from core.config import TELEGRAM_BOT_TOKEN
+from core.config import get_telegram_token
 
 logger = logging.getLogger("ai_admin")
 
-def send_telegram_message(chat_id: int, text: str, max_retries: int = 3):
+def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, business_type: str = "cyberschool"):
     """
     Отправляет текстовое сообщение в Telegram через Bot API с повторными попытками.
     """
-    if not TELEGRAM_BOT_TOKEN or "your_telegram" in TELEGRAM_BOT_TOKEN:
-        logger.warning(f"[MOCK] Telegram Token отсутствует. Имитируем отправку сообщения в chat_id {chat_id}: {text}")
+    token = get_telegram_token(business_type)
+    if not token or "your_telegram" in token:
+        logger.warning(f"[MOCK] Telegram Token для {business_type} отсутствует. Имитируем отправку сообщения в chat_id {chat_id}: {text}")
         return
         
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload = {
         "chat_id": chat_id,
         "text": text,
