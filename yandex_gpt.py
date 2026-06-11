@@ -140,162 +140,65 @@ def extract_text_from_llm_result(result: dict) -> str:
 
 def generate_mock_response(user_text: str, history: list, business_type: str = "pizza") -> str:
     """
-    Генерирует ответы эмуляции (MOCK) в зависимости от выбранного типа бизнеса.
+    Универсальный генератор MOCK ответов на базе конфигурации агента.
     """
     user_text_lower = user_text.lower()
+    from agent_manager import agent_manager
+    agent = agent_manager.get_agent(business_type)
     
-    if business_type == "cyberschool":
-        if "инициализация чата" in user_text_lower or "системное уведомление" in user_text_lower:
-            course = "программированию на Python" if "104" in user_text_lower else "Scratch"
-            return f"Здравствуйте! Я вижу, вы интересуетесь курсом по {course}. Это отличный выбор для старта! Подскажите, сколько лет вашему ребенку и как его зовут? Я с радостью подберу группу и предложу бесплатное пробное занятие!"
-        
-        if "привет" in user_text_lower or "здравствуй" in user_text_lower:
-            return "Здравствуйте! Вас приветствует ИИ-консультант кибершколы 'Новое поколение'. 🚀 У нас дети учатся программированию, созданию игр и робототехнике. Хотите записать ребенка на бесплатный пробный урок?"
-            
-        if "почему" in user_text_lower or "зачем" in user_text_lower or "полезно" in user_text_lower:
-            return "Занятия IT развивают у детей логическое и алгоритмическое мышление, творческие способности и помогают в школьной математике! Кроме того, это отличный задел для будущей высокооплачиваемой профессии. Запишемся на пробное бесплатное занятие, чтобы ребенок сам попробовал?"
+    if "инициализация чата" in user_text_lower or "системное уведомление" in user_text_lower:
+        return f"Здравствуйте! Вас приветствует {agent.name}. Чем я могу вам помочь?"
 
-        # Обработка перехваченных системных уведомлений в эмуляторе
+    if "привет" in user_text_lower or "здравствуй" in user_text_lower:
+        return f"Здравствуйте! Я {agent.name}. Что вас интересует?"
+        
+    # Обработка перехваченных системных уведомлений в эмуляторе (check_slot)
+    if "check_slot" in agent.features:
         if "результат проверки расписания:" in user_text_lower:
             if "свободно" in user_text_lower:
-                match_dt = re.search(r"выбранное время (.*?) на дату (.*?) свободно", user_text, re.IGNORECASE)
-                time_val = match_dt.group(1) if match_dt else "14:00"
-                date_val = match_dt.group(2) if match_dt else "субботу"
-                return f"Отлично! Я сверился с расписанием: время {time_val} на дату {date_val} полностью свободно. Напишите, пожалуйста, ваше имя, контактный телефон, имя ребенка и его возраст (от 5 до 18 лет), чтобы я завершил бронирование!"
+                return "Отлично! Слот свободен. Напишите ваши данные (имя, телефон) для завершения бронирования."
             elif "занято" in user_text_lower:
-                match_dt = re.search(r"выбранное время (.*?) на дату (.*?)[ \. \]]", user_text, re.IGNORECASE)
-                time_val = match_dt.group(1) if match_dt else "14:00"
-                match_alt = re.search(r"Свободные слоты в этот день: (.*?)\.", user_text, re.IGNORECASE)
-                alternatives = match_alt.group(1) if match_alt else "10:00, 12:00, 16:00, 18:00"
-                return f"К сожалению, время {time_val} на этот день уже занято. Но в этот день свободны другие окна: {alternatives}. Какое время вам больше подходит?"
-
-        # Пользователь предложил время
+                return "К сожалению, это время занято. Выберите другое."
+        # Если просят время
         if "14:00" in user_text_lower or "14.00" in user_text_lower:
-            return "Минутку, сейчас я проверю наше расписание на субботу 14:00...\n\n[CHECK_SLOT]{\"date\": \"2026-06-06\", \"time\": \"14:00\"}[/CHECK_SLOT]"
-        if "12:00" in user_text_lower or "12.00" in user_text_lower:
-            return "Секунду, сверяюсь с календарем на 12:00...\n\n[CHECK_SLOT]{\"date\": \"2026-06-06\", \"time\": \"12:00\"}[/CHECK_SLOT]"
-
-        if "пробн" in user_text_lower or "записа" in user_text_lower or "да" in user_text_lower or "хочу" in user_text_lower or "python" in user_text_lower or "scratch" in user_text_lower:
-            return "Отлично! Для записи на бесплатный пробный урок мне понадобятся: имя ребенка, его возраст и желаемый день/время (например, суббота 14:00)."
-
-        # Эмуляция отправки данных после прохождения всех этапов
-        if any(char.isdigit() for char in user_text) and ("лет" in user_text_lower or "возраст" in user_text_lower or "+" in user_text or "суббот" in user_text_lower or "воскрес" in user_text_lower):
-            return (
-                "Супер! Записал вас на пробный урок. Мы ждем вас! Наш преподаватель подготовит персональное рабочее место. До встречи!\n\n"
-                "[ORDER_JSON]\n"
-                "{\n"
-                '  "parent_name": "Татьяна (Родитель)",\n'
-                '  "phone": "+79998887766",\n'
-                '  "child_name": "Алексей",\n'
-                '  "child_age": "10",\n'
-                '  "trial_time": "Суббота 14:00",\n'
-                '  "descr": "Курс: Python. Пробное бесплатное занятие (Эмуляция)",\n'
-                '  "products": [\n'
-                '    {"sku": 104, "kol": 1}\n'
-                '  ]\n'
-                "}\n"
-                "[/ORDER_JSON]"
-            )
-        return "Подскажите, пожалуйста, имя вашего ребенка, его возраст, ваш телефон и удобное время для пробного занятия."
-
-    elif business_type == "realty":
-        if "инициализация чата" in user_text_lower or "системное уведомление" in user_text_lower:
-            service = "просмотр 1-комн. квартиры" if "104" in user_text_lower else "консультацию по ипотеке"
-            return f"Здравствуйте! Я вижу, вы интересуетесь услугой '{service}'. С удовольствием проконсультирую вас! Напишите, пожалуйста, какую недвижимость вы ищете, какой у вас примерный бюджет и как я могу к вам обращаться?"
-        
-        if "привет" in user_text_lower or "здравствуй" in user_text_lower:
-            return "Здравствуйте! Вас приветствует ИИ-риелтор премиального агентства недвижимости 'Royal Estate'. 🏢 Мы помогаем выгодно купить, продать или арендовать жилье. Хотите записаться на консультацию или просмотр объекта?"
-
-        if "просмотр" in user_text_lower or "купить" in user_text_lower or "квартир" in user_text_lower or "ипотек" in user_text_lower or "запис" in user_text_lower or "да" in user_text_lower:
-            return "Отличный выбор! Чтобы договориться о встрече или просмотре, укажите ваше имя, контактный телефон, интересующий объект или услугу, а также удобные дату и время."
-
-        if any(char.isdigit() for char in user_text) and ("бюджет" in user_text_lower or "млн" in user_text_lower or "руб" in user_text_lower or "встреч" in user_text_lower or "просмотр" in user_text_lower or "+" in user_text):
-            return (
-                "Спасибо! Встреча успешно запланирована. Наш ведущий специалист свяжется с вами для подтверждения деталей. Будем рады помочь вам найти идеальный дом!\n\n"
-                "[ORDER_JSON]\n"
-                "{\n"
-                '  "client_name": "Александр",\n'
-                '  "phone": "+79051112233",\n'
-                '  "booking_time": "Четверг 14:00",\n'
-                '  "property_type": "Просмотр 1-комн. квартиры в ЖК \'Панорама\'",\n'
-                '  "budget": "до 12 млн руб.",\n'
-                '  "descr": "Тестовый заказ через режим эмуляции Royal Estate",\n'
-                '  "products": [\n'
-                '    {"sku": 104, "kol": 1}\n'
-                '  ]\n'
-                "}\n"
-                "[/ORDER_JSON]"
-            )
-        return "Пожалуйста, укажите ваши имя, телефон, интересующий объект/услугу и удобное время для встречи."
-
-    elif business_type == "salon":
-        if "инициализация чата" in user_text_lower or "системное уведомление" in user_text_lower:
-            service = "стрижку" if "101" in user_text_lower else "маникюр"
-            return f"Добрый день! Вы выбрали услугу '{service}' в нашем салоне 'Vogue'. ✨ К какому мастеру вы бы хотели записаться или вам подобрать удобное время у любого свободного специалиста?"
+            return "Минутку, сейчас я проверю наше расписание...\n\n[CHECK_SLOT]{\"date\": \"2026-06-06\", \"time\": \"14:00\"}[/CHECK_SLOT]"
             
-        if "привет" in user_text_lower or "здравствуй" in user_text_lower:
-            return "Здравствуйте! Салон красоты 'Vogue' приветствует вас. ✨ Мы предлагаем премиальные услуги стрижки, окрашивания, маникюра и косметологии. Желаете записаться на процедуру?"
-
-        if "стриж" in user_text_lower or "маникюр" in user_text_lower or "макияж" in user_text_lower or "запис" in user_text_lower or "да" in user_text_lower:
-            return "С удовольствием запишем вас! Напишите ваше имя, телефон, желаемую услугу, удобную дату/время и есть ли у вас предпочтения по мастеру."
-
-        if any(char.isdigit() for char in user_text) and ("мастер" in user_text_lower or "ногт" in user_text_lower or "волос" in user_text_lower or "+" in user_text or "завтра" in user_text_lower):
-            return (
-                "Чудесно! Вы записаны в салон Vogue. За час до визита мы пришлем вам напоминание. Ждем вас для создания красоты!\n\n"
-                "[ORDER_JSON]\n"
-                "{\n"
-                '  "client_name": "Елена",\n'
-                '  "phone": "+79554443322",\n'
-                '  "booking_time": "Пятница 18:00",\n'
-                '  "service": "Маникюр с покрытием гель-лак",\n'
-                '  "master": "Анастасия",\n'
-                '  "descr": "Мастер: Анастасия. Ждет чая/кофе",\n'
-                '  "products": [\n'
-                '    {"sku": 102, "kol": 1}\n'
-                '  ]\n'
-                "}\n"
-                "[/ORDER_JSON]"
-            )
-        return "Пожалуйста, напишите ваше имя, телефон, выбранную услугу и желаемое время, чтобы я оформила бронирование."
-
-    else:
-        # Default pizza mock
-        if "инициализация чата с корзиной" in user_text_lower or "системное уведомление" in user_text_lower:
-            pizza_name = "Пепперони" if "102" in user_text_lower else "Маргариту"
-            return f"Здравствуйте! Я вижу, что вы отложили в корзину пиццу {pizza_name}. Отличный итальянский вкус! Желаете добавить к ней наш фирменный чесночный соус для бортиков всего за 50 рублей?"
-
-        if "привет" in user_text_lower or "здравствуй" in user_text_lower:
-            return "Здравствуйте! Вас приветствует цифровой администратор пиццерии 'Pizza Bella'. Что бы вы хотели заказать? У нас есть вкуснейшие Маргарита (600р) и Пепперони (700р)!"
+    # Если ввели цифры и пытаются отправить заказ
+    if any(char.isdigit() for char in user_text):
+        # Генерируем универсальный JSON
+        mock_data = {}
+        for rule in agent.validation:
+            field = rule.get("field")
+            if field == "phone":
+                mock_data[field] = "+79998887766"
+            elif "age" in field:
+                mock_data[field] = "10"
+            elif field in ["client_name", "name", "parent_name"]:
+                mock_data[field] = "Тестовый Пользователь"
+            elif "time" in field or "date" in field:
+                mock_data[field] = "Суббота 14:00"
+            elif "street" in field:
+                mock_data[field] = "Ленина"
+            elif "home" in field:
+                mock_data[field] = "1"
+            elif "apart" in field:
+                mock_data[field] = "1"
+            else:
+                mock_data[field] = f"Тестовое значение для {field}"
+                
+        mock_data["descr"] = f"Тестовый заказ через универсальный режим эмуляции: {agent.name}"
+        mock_data["products"] = [{"sku": 104, "kol": 1}]
         
-        if "маргарит" in user_text_lower or "пепперон" in user_text_lower:
-            pizza = "Маргарита" if "маргарит" in user_text_lower else "Пепперони"
-            return f"Отличный выбор! Добавить к пицце {pizza} наш фирменный чесночный соус за 50 рублей или прохладную Кока-Колу за 150 рублей?"
+        import json
+        json_str = json.dumps(mock_data, ensure_ascii=False, indent=2)
+        return (
+            f"Спасибо за заявку! Все данные приняты (режим эмуляции: {agent.name}).\n\n"
+            "[ORDER_JSON]\n"
+            f"{json_str}\n"
+            "[/ORDER_JSON]"
+        )
         
-        if "соус" in user_text_lower or "да" in user_text_lower or "колу" in user_text_lower or "кола" in user_text_lower:
-            return "Записал! Для оформления заказа, пожалуйста, напишите ваше имя, телефон и адрес доставки (улица, дом, квартира)."
-        
-        if any(char.isdigit() for char in user_text) and ("улиц" in user_text_lower or "дом" in user_text_lower or "кв" in user_text_lower or "квартир" in user_text_lower or "+" in user_text):
-            return (
-                "Спасибо за заказ! Все данные приняты, пицца уже готовится. Ожидайте в течение 40 минут.\n\n"
-                "[ORDER_JSON]\n"
-                "{\n"
-                '  "name": "Иван",\n'
-                '  "phone": "+79054791881",\n'
-                '  "street": "Карла Маркса",\n'
-                '  "home": "21",\n'
-                '  "apart": "12",\n'
-                '  "pod": "1",\n'
-                '  "et": "3",\n'
-                '  "descr": "Тестовый заказ через режим эмуляции Pizza Bella",\n'
-                '  "products": [\n'
-                '    {"sku": 102, "kol": 1},\n'
-                '    {"sku": 202, "kol": 1}\n'
-                '  ]\n'
-                "}\n"
-                "[/ORDER_JSON]"
-            )
-        
-        return "Я вас понял. Подскажите, какую пиццу вы хотите заказать и куда доставить?"
+    return "Пожалуйста, предоставьте необходимые данные для оформления."
 
 
 class LLMResponse(str):
@@ -355,33 +258,37 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
     prompt = prompt.replace("{current_date}", current_date)
     
     # Инжектируем справочник дат
-    try:
-        from datetime import timedelta
-        weekdays_list_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
-        lines = []
-        
-        # Генерируем ровно 7 дней, чтобы каждый день недели встречался ровно 1 раз без дубликатов
-        for i in range(7):
-            dt = now_dt + timedelta(days=i)
-            day_name = weekdays_list_ru[dt.weekday()]
-            if i == 0:
-                label = f"{day_name} (сегодня)"
-            elif i == 1:
-                label = f"{day_name} (завтра)"
-            elif i == 2:
-                label = f"{day_name} (послезавтра)"
-            else:
-                label = day_name
-            lines.append(f"- {label}: {dt.strftime('%Y-%m-%d')}")
+    from agent_manager import agent_manager
+    agent = agent_manager.get_agent(business_type)
+    
+    if "check_slot" in agent.features:
+        try:
+            from datetime import timedelta
+            weekdays_list_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+            lines = []
             
-        date_mapping = (
-            "### [СПРАВОЧНИК ДАТ ДЛЯ ТЕГОВ CHECK_SLOT]\n"
-            "Используй этот справочник для точного определения даты YYYY-MM-DD при формировании тега [CHECK_SLOT]:\n"
-            + "\n".join(lines)
-        )
-        prompt += f"\n\n{date_mapping}"
-    except Exception as de:
-        logger.error(f"Ошибка при генерации справочника дат: {de}")
+            # Генерируем ровно 7 дней, чтобы каждый день недели встречался ровно 1 раз без дубликатов
+            for i in range(7):
+                dt = now_dt + timedelta(days=i)
+                day_name = weekdays_list_ru[dt.weekday()]
+                if i == 0:
+                    label = f"{day_name} (сегодня)"
+                elif i == 1:
+                    label = f"{day_name} (завтра)"
+                elif i == 2:
+                    label = f"{day_name} (послезавтра)"
+                else:
+                    label = day_name
+                lines.append(f"- {label}: {dt.strftime('%Y-%m-%d')}")
+                
+            date_mapping = (
+                "### [СПРАВОЧНИК ДАТ ДЛЯ ТЕГОВ CHECK_SLOT]\n"
+                "Используй этот справочник для точного определения даты YYYY-MM-DD при формировании тега [CHECK_SLOT]:\n"
+                + "\n".join(lines)
+            )
+            prompt += f"\n\n{date_mapping}"
+        except Exception as de:
+            logger.error(f"Ошибка при генерации справочника дат: {de}")
     
     # Динамически инжектируем накопленный Session State (память сущностей) в системный промпт
     if session_id:
@@ -532,31 +439,35 @@ def call_deepseek(api_key: str, history: list, business_type: str = "pizza", ses
     current_date = f"{now_dt.strftime('%Y-%m-%d')} ({weekdays_ru[now_dt.weekday()]})"
     prompt = prompt.replace("{current_date}", current_date)
 
-    try:
-        from datetime import timedelta
-        weekdays_list_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
-        lines = []
-        for i in range(7):
-            dt = now_dt + timedelta(days=i)
-            day_name = weekdays_list_ru[dt.weekday()]
-            if i == 0:
-                label = f"{day_name} (сегодня)"
-            elif i == 1:
-                label = f"{day_name} (завтра)"
-            elif i == 2:
-                label = f"{day_name} (послезавтра)"
-            else:
-                label = day_name
-            lines.append(f"- {label}: {dt.strftime('%Y-%m-%d')}")
-
-        date_mapping = (
-            "### [СПРАВОЧНИК ДАТ ДЛЯ ТЕГОВ CHECK_SLOT]\n"
-            "Используй этот справочник для точного определения даты YYYY-MM-DD при формировании тега [CHECK_SLOT]:\n"
-            + "\n".join(lines)
-        )
-        prompt += f"\n\n{date_mapping}"
-    except Exception as de:
-        logger.error(f"Ошибка при генерации справочника дат: {de}")
+    from agent_manager import agent_manager
+    agent = agent_manager.get_agent(business_type)
+    
+    if "check_slot" in agent.features:
+        try:
+            from datetime import timedelta
+            weekdays_list_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+            lines = []
+            for i in range(7):
+                dt = now_dt + timedelta(days=i)
+                day_name = weekdays_list_ru[dt.weekday()]
+                if i == 0:
+                    label = f"{day_name} (сегодня)"
+                elif i == 1:
+                    label = f"{day_name} (завтра)"
+                elif i == 2:
+                    label = f"{day_name} (послезавтра)"
+                else:
+                    label = day_name
+                lines.append(f"- {label}: {dt.strftime('%Y-%m-%d')}")
+    
+            date_mapping = (
+                "### [СПРАВОЧНИК ДАТ ДЛЯ ТЕГОВ CHECK_SLOT]\n"
+                "Используй этот справочник для точного определения даты YYYY-MM-DD при формировании тега [CHECK_SLOT]:\n"
+                + "\n".join(lines)
+            )
+            prompt += f"\n\n{date_mapping}"
+        except Exception as de:
+            logger.error(f"Ошибка при генерации справочника дат: {de}")
 
     if session_id:
         try:

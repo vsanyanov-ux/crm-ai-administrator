@@ -1,0 +1,29 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# Настройки API
+YANDEX_API_KEY = os.getenv("YANDEX_API_KEY", "")
+YANDEX_FOLDER_ID = os.getenv("YANDEX_FOLDER_ID", "")
+FRONTPAD_API_SECRET = os.getenv("FRONTPAD_API_SECRET", "")
+
+# Настройки Telegram
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_BOT_BUSINESS_TYPE = os.getenv("TELEGRAM_BOT_BUSINESS_TYPE", "cyberschool")
+
+# Настройки AlfaCRM
+ALFACRM_HOSTNAME = os.getenv("ALFACRM_HOSTNAME", "")
+ALFACRM_EMAIL = os.getenv("ALFACRM_EMAIL", "")
+ALFACRM_API_KEY = os.getenv("ALFACRM_API_KEY", "")
+ALFACRM_BRANCH_ID = int(os.getenv("ALFACRM_BRANCH_ID", "1") or "1")
+
+# lead_source_id может быть не указан
+lead_source_str = os.getenv("ALFACRM_LEAD_SOURCE_ID", "")
+ALFACRM_LEAD_SOURCE_ID = int(lead_source_str) if lead_source_str.strip().isdigit() else None
+
+# Ragas evaluation settings
+ENABLE_RAGAS = os.getenv("ENABLE_RAGAS", "False").lower() in ("true", "1", "yes")
+
+# Booking max concurrent lessons
+MAX_CONCURRENT_LESSONS = int(os.getenv("MAX_CONCURRENT_LESSONS", "1") or "1")

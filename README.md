@@ -71,10 +71,21 @@ graph TD
     %% Infrastructure & Proxy
     subgraph Yandex_Cloud ["Yandex Cloud (Serverless)"]
         subgraph FastAPI ["FastAPI Backend (Serverless Container)"]
-            WebhookEP["/api/telegram/webhook"]
-            ChatEP["/api/chat"]
+            subgraph API_Routers ["API Маршруты (api/)"]
+                WebhookEP["telegram.py (/api/telegram/webhook)"]
+                ChatEP["chat.py (/api/chat)"]
+            end
+            
+            subgraph Services ["Бизнес-логика (services/)"]
+                TGSvc["telegram_service.py"]
+                ChatSvc["chat_service.py"]
+                OrderSvc["order_service.py"]
+                CRMSvc["crm_service.py"]
+            end
+
+            AgentMgr["Менеджер агентов (agent_manager.py)"]
             AudioSvc["Сервис аудио (audio_service.py)"]
-            SessionMgr["Управление сессиями"]
+            SessionMgr["Управление сессиями (database.py)"]
             Parser["Парсер и Валидатор JSON"]
         end
         
@@ -84,7 +95,7 @@ graph TD
     
     %% AI Processing
     subgraph AI_Engines ["Интеллектуальная обработка"]
-        call_llm["Адаптер call_llm()"]
+        call_llm["Адаптер вызова LLM"]
         DS["DeepSeek API (v4 Flash)"]
         YGPT["YandexGPT API (v5.1 Pro)"]
         AITunnel["AI Tunnel (Прокси API)"]
@@ -109,21 +120,30 @@ graph TD
     AudioSvc -- "STT Запрос" --> AITunnel
     AITunnel -- "Распознавание речи" --> Whisper
     
-    AudioSvc -- "Расшифрованный текст" --> SessionMgr
-    WebhookEP -- "Текстовое сообщение" --> SessionMgr
-    ChatEP --> SessionMgr
+    AudioSvc -- "Расшифрованный текст" --> TGSvc
+    WebhookEP -- "Текстовое сообщение" --> TGSvc
+    ChatEP --> ChatSvc
+    
+    TGSvc --> SessionMgr
+    ChatSvc --> SessionMgr
     
     SessionMgr <-->|Чтение/Запись состояния| YDB
     SessionMgr <-->|RAG-поиск BM25| S3
     
-    SessionMgr <-->|Генерация ответа и задач| call_llm
+    TGSvc --> AgentMgr
+    ChatSvc --> AgentMgr
+    
+    AgentMgr <-->|Генерация ответа и задач| call_llm
     call_llm <-->|provider = deepseek| DS
     call_llm <-->|provider = yandex| YGPT
     
     call_llm -- "Сырой текст + [ORDER_JSON]" --> Parser
     
-    Parser -- "Валидный Лид (Кибершкола)" --> AlfaAPI
-    Parser -- "Валидный Заказ (Пиццерия)" --> FrontpadAPI
+    Parser -- "Валидный Лид/Урок" --> CRMSvc
+    Parser -- "Валидный Заказ" --> OrderSvc
+    
+    CRMSvc --> AlfaAPI
+    OrderSvc --> FrontpadAPI
     
     AlfaAPI -- "Авторизация + Запись в календарь" --> AlfaCRM
     FrontpadAPI -- "POST new_order" --> Frontpad
@@ -133,11 +153,15 @@ graph TD
 
 ## 🛠️ Структура проекта
 
-* `main.py` — основной веб-сервер на FastAPI. Обрабатывает диалоги через веб-интерфейс и вебхуки Telegram.
-* `yandex_gpt.py` — модуль работы с YandexGPT API. Содержит системные промпты для всех видов бизнеса, логику парсинга и очистки ответов.
-* `alfacrm_api.py` — модуль интеграции с AlfaCRM (авторизация по API-ключу, создание лида).
-* `frontpad_api.py` — модуль интеграции с Frontpad API (создание заказа).
-* `Dockerfile` / `docker-compose.yml` — файлы для сборки и запуска Docker-контейнера.
+* `main.py` — точка входа FastAPI (инициализация приложения и подключение роутеров).
+* `api/` — маршруты контроллеров (`telegram.py`, `chat.py`, `admin.py`).
+* `services/` — сервисный слой с бизнес-логикой (работа с чатом, заказами, CRM).
+* `core/` — базовые утилиты, конфигурация и безопасность.
+* `agent_manager.py` — менеджер ИИ-агентов, отвечающий за выбор промптов и конфигурацию по направлениям бизнеса.
+* `yandex_gpt.py` — адаптер для вызова YandexGPT / DeepSeek API и парсинга ответов.
+* `database.py` — работа с сессиями в YDB.
+* `alfacrm_api.py` / `frontpad_api.py` — API-клиенты для CRM.
+* `Dockerfile` / `docker-compose.yml` — конфигурация деплоя.
 * `static/` — интерактивный веб-интерфейс (чат-симулятор и консоль разработчика для отладки).
 
 ---

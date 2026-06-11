@@ -1,0 +1,117 @@
+agents:
+  pizza:
+    name: "ИИ-Администратор Pizza Bella"
+    crm_connector: "frontpad"
+    features: []
+    prompt_init_cart: "<system_feedback>Я уже добавил в корзину на сайте следующие товары: {cart_items_desc}. Поприветствуй меня, назови товары из моей корзины и помоги быстро оформить доставку, предложив соус или напиток</system_feedback>"
+    welcome_message: "Здравствуйте, {first_name}! Вас приветствует ИИ-ассистент пиццерии «Pizza Bella». 🍕\nЯ помогу вам заказать вкусную пиццу и закуски, а также быстро оформить доставку!\n\nЧто бы вы хотели заказать?"
+    status_text_new: "Новый заказ (пицца)"
+    status_suffix_success: "\n\n🤖 <i>Заказ успешно передан на кухню.</i>"
+    status_suffix_error: "\n\n⚠️ <i>Не удалось отправить заказ в CRM. Сохранен локально.</i>"
+    frontpad_mapping:
+      name: "name"
+      street: "street"
+      home: "home"
+      apart: "apart"
+    validation:
+      - field: "name"
+        min_length: 2
+        error_msg: "Имя контакта отсутствует или слишком короткое."
+      - field: "phone"
+        min_length: 10
+        error_msg: "Номер телефона отсутствует или введен некорректно (нужно хотя бы 10 цифр)."
+      - field: "street"
+        min_length: 2
+        error_msg: "Название улицы отсутствует или слишком короткое."
+      - field: "home"
+        min_length: 1
+        error_msg: "Номер дома отсутствует."
+
+  cyberschool:
+    name: "ИИ-Консультант Кибершколы"
+    crm_connector: "alfacrm"
+    features: ["check_slot", "kb"]
+    prompt_init_cart: "<system_feedback>Я интересуюсь следующими курсами: {cart_items_desc}. Поприветствуй меня, назови эти направления и предложи записать ребенка на бесплатное пробное занятие, спросив имя ребенка, возраст и удобное время</system_feedback>"
+    welcome_message: "Здравствуйте, {first_name}! Вас приветствует ИИ-ассистент IT-школы «Новое поколение». 🚀\nЯ помогу вам подобрать подходящий курс программирования или школьный предмет для вашего ребенка, отвечу на вопросы о занятиях и запишу на урок!\n\nКакой курс или предмет вас интересует?"
+    status_text_new: "Новый лид (пробный урок)"
+    status_suffix_success: "\n\n🤖 <i>Заявка успешно внесена в AlfaCRM.</i>"
+    status_suffix_error: "\n\n⚠️ <i>Не удалось внести заявку в AlfaCRM. Сохранено локально.</i>"
+    validation:
+      - field: "parent_name"
+        min_length: 2
+        error_msg: "Имя контакта отсутствует или слишком короткое."
+      - field: "phone"
+        min_length: 10
+        error_msg: "Номер телефона отсутствует или введен некорректно (нужно хотя бы 10 цифр)."
+      - field: "child_name"
+        min_length: 2
+        error_msg: "Имя ребенка отсутствует или слишком короткое."
+      - field: "child_age"
+        type: "integer"
+        min: 5
+        max: 18
+        error_msg: "Возраст ребенка должен быть в диапазоне от 5 до 18 лет."
+      - field: "trial_time"
+        min_length: 3
+        error_msg: "Желаемое время пробного урока отсутствует или введено неполно."
+
+  realty:
+    name: "Риелтор Royal Estate"
+    crm_connector: "frontpad"
+    features: []
+    prompt_init_cart: "<system_feedback>Я хочу записаться на просмотр или консультацию по объектам: {cart_items_desc}. Поприветствуй меня, назови выбранные объекты/услуги и спроси о моих предпочтениях и бюджете, а также когда мне будет удобно встретиться или прийти на просмотр</system_feedback>"
+    welcome_message: "Здравствуйте, {first_name}! Вас приветствует ИИ-брокер агентства недвижимости «Royal Estate». 🏢\nЯ помогу вам подобрать квартиру, дом или коммерческий объект, проконсультирую по ипотеке и запишу на встречу со специалистом или просмотр!\n\nКакой объект или услуга вас интересует?"
+    status_text_new: "Новый лид (недвижимость)"
+    status_suffix_success: "\n\n🤖 <i>Заявка успешно внесена в CRM.</i>"
+    status_suffix_error: "\n\n⚠️ <i>Ошибка отправки в CRM. Сохранено локально.</i>"
+    frontpad_mapping:
+      name: "client_name"
+      street: "booking_time"
+      home: "property_type"
+      apart: "budget"
+    validation:
+      - field: "client_name"
+        min_length: 2
+        error_msg: "Имя контакта отсутствует или слишком короткое."
+      - field: "phone"
+        min_length: 10
+        error_msg: "Номер телефона отсутствует или введен некорректно (нужно хотя бы 10 цифр)."
+      - field: "property_type"
+        min_length: 3
+        error_msg: "Выбранный объект или услуга отсутствует."
+      - field: "booking_time"
+        min_length: 3
+        error_msg: "Время встречи или просмотра недвижимости отсутствует или указано нечетко."
+
+  salon:
+    name: "Администратор салона Vogue"
+    crm_connector: "frontpad"
+    features: []
+    prompt_init_cart: "<system_feedback>Я хочу записаться на процедуры: {cart_items_desc}. Поприветствуй меня, подтверди выбранные процедуры и спроси, к какому мастеру я хочу записаться, а также желаемые дату и время</system_feedback>"
+    welcome_message: "Здравствуйте, {first_name}! Вас приветствует ИИ-администратор салона красоты «Beauty Studio». 💅\nЯ помогу вам записаться к мастеру на стрижку, маникюр или массаж в удобное время!\n\nКакая процедура вас интересует?"
+    status_text_new: "Новая запись (салон)"
+    status_suffix_success: "\n\n🤖 <i>Запись успешно внесена.</i>"
+    status_suffix_error: "\n\n⚠️ <i>Не удалось отправить запись. Сохранено локально.</i>"
+    frontpad_mapping:
+      name: "client_name"
+      street: "booking_time"
+      home: "service"
+      apart: "client_name"
+    validation:
+      - field: "client_name"
+        min_length: 2
+        error_msg: "Имя контакта отсутствует или слишком короткое."
+      - field: "phone"
+        min_length: 10
+        error_msg: "Номер телефона отсутствует или введен некорректно (нужно хотя бы 10 цифр)."
+      - field: "service"
+        min_length: 2
+        error_msg: "Выбранная услуга отсутствует."
+      - field: "booking_time"
+        min_length: 3
+        error_msg: "Удобная дата/время отсутствуют."
+
+  assistant:
+    name: "?????? ??????-?????????"
+    crm_connector: "none"
+    features: []
