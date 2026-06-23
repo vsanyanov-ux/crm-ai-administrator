@@ -54,3 +54,4 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
                 logger.exception("Все попытки отправки сообщения в Telegram исчерпаны")
                 break
             time.sleep(0.2)
+

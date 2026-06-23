@@ -3,17 +3,17 @@ param(
     [string]$ImageTag = "v1.7.0-deepseek"
 )
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 
 # 1. Get IAM token from service account
 Write-Output "Getting IAM token..."
-$iamToken = yc iam create-token --profile crm-profile 2>&1 | Out-String
+$iamToken = yc iam create-token --profile crm-profile | Out-String
 $iamToken = $iamToken.Trim()
 Write-Output "Token obtained (length: $($iamToken.Length))"
 
 # 2. Get serverless container ID
 Write-Output "Listing serverless containers..."
-$containersRaw = yc serverless container list --folder-id b1gvqa8acrmdattvcvlm --format json 2>&1 | Out-String
+$containersRaw = yc serverless container list --folder-id b1gvqa8acrmdattvcvlm --format json | Out-String
 Write-Output "Raw output: $containersRaw"
 
 # Try to parse
@@ -83,6 +83,6 @@ if (Test-Path ".env") {
 }
 
 Write-Output "Deploying..."
-yc @deployArgs 2>&1
+yc @deployArgs
 
 Write-Output "Deploy completed!"

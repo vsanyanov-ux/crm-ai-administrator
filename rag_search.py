@@ -157,8 +157,8 @@ def load_and_index_kb():
         logger.warning("No chunks indexed. Knowledge base is empty.")
 
 
-# Выполняем индексацию при загрузке модуля
-load_and_index_kb()
+# Индексация выполняется лениво при первом вызове get_kb_context
+
 
 def get_kb_context(query: str, top_n: int = 6, min_score: float = 0.5) -> str | None:
     """
@@ -166,6 +166,10 @@ def get_kb_context(query: str, top_n: int = 6, min_score: float = 0.5) -> str | 
     Если совпадений нет (балл ниже min_score), возвращает None.
     """
     global BM25_INDEX, CHUNKS
+    if (BM25_INDEX is None or not CHUNKS) and query:
+        logger.info("Lazy loading and indexing knowledge base...")
+        load_and_index_kb()
+
     if not BM25_INDEX or not CHUNKS or not query:
         return None
         

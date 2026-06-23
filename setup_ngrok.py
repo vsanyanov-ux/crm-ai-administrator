@@ -12,15 +12,19 @@ load_dotenv()
 
 businesses = ["cyberschool", "pizza", "estate", "beauty"]
 tokens = {}
+maxbot_tokens = {}
+
 for b in businesses:
     t = os.getenv(f"TELEGRAM_BOT_TOKEN_{b.upper()}")
-    if not t:
-        t = os.getenv("TELEGRAM_BOT_TOKEN")
     if t and "your_telegram" not in t:
         tokens[b] = t
+        
+    mt = os.getenv(f"MAXBOT_TOKEN_{b.upper()}")
+    if mt and "your_maxbot" not in mt:
+        maxbot_tokens[b] = mt
 
-if not tokens:
-    print("Error: No valid TELEGRAM_BOT_TOKEN configured in .env file!")
+if not tokens and not maxbot_tokens:
+    print("Error: No valid bot tokens (Telegram or MaxBot) configured in .env file!")
     sys.exit(1)
 
 
@@ -69,7 +73,7 @@ def run_tunnel():
                     break
         except Exception as e:
             print(f"Attempt {attempt + 1}/{max_attempts}: Waiting for ngrok API to become available... ({e})")
-        time.sleep(1)
+            time.sleep(1)
         
     if not tunnel_url:
         print("Failed to get ngrok URL from local API.")
@@ -92,6 +96,29 @@ def run_tunnel():
                 print(f"Telegram API response ({b_type}):", res_data)
         except Exception as e:
             print(f"Error setting webhook for {b_type}:", e)
+            
+    # Register the webhook with MaxBot API for each configured bot
+    for b_type, m_token in maxbot_tokens.items():
+        webhook_url = f"{tunnel_url}/api/maxbot/{b_type}/webhook"
+        api_url = "https://platform-api.max.ru/subscriptions"
+        print(f"Calling MaxBot API for {b_type}: {api_url}")
+        try:
+            payload = json.dumps({
+                "url": webhook_url,
+                "update_types": ["message_created"]
+            }).encode('utf-8')
+            req = urllib.request.Request(api_url, data=payload, headers={
+                "Authorization": m_token,
+                "Content-Type": "application/json; charset=utf-8"
+            }, method="POST")
+            with urllib.request.urlopen(req) as response:
+                res_data = json.loads(response.read().decode('utf-8'))
+                print(f"MaxBot API response ({b_type}):", res_data)
+        except Exception as e:
+            if hasattr(e, 'read'):
+                print(f"Error setting webhook for MaxBot {b_type}:", e, e.read().decode('utf-8'))
+            else:
+                print(f"Error setting webhook for MaxBot {b_type}:", e)
         
     # Keep the script running to maintain the process
     print("Tunnel is active. Press Ctrl+C to terminate.")

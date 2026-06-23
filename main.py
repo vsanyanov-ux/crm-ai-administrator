@@ -17,12 +17,13 @@ logger.info(f"YANDEX_GPT MODULE IMPORTED FROM: {yandex_gpt.__file__}")
 
 app = FastAPI(title="ИИ-Администратор Мульти-Бизнес")
 
-from api import admin, orders, chat, telegram
+from api import admin, orders, chat, telegram, maxbot
 
 app.include_router(admin.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(telegram.router, prefix="/api")
+app.include_router(maxbot.router, prefix="/api")
 
 # Подключаем статические файлы фронтенда
 static_dir = os.path.join(os.path.dirname(__file__), "static")

@@ -51,20 +51,21 @@ def get_system_prompt(business_type: str) -> str:
             logger.debug(f"Получен промпт '{business_type}' из локального кэша.")
             return _prompt_cache[business_type]
             
-    try:
-        from langfuse_metrics import get_langfuse_client
-        lf = get_langfuse_client()
-        if lf:
-            # Имя промпта в Langfuse Registry
-            prompt_name = f"crm-ai-admin-{business_type}"
-            lf_prompt = lf.get_prompt(prompt_name)
-            if lf_prompt:
-                logger.info(f"Промпт '{prompt_name}' успешно получен из Langfuse Prompt Registry")
-                _prompt_cache[business_type] = lf_prompt.prompt
-                _prompt_cache_time[business_type] = now
-                return lf_prompt.prompt
-    except Exception as e:
-        logger.debug(f"Не удалось получить промпт '{business_type}' из Langfuse (Registry/Сеть): {e}")
+    if os.getenv("USE_LANGFUSE_PROMPT_REGISTRY", "false").lower() in ("true", "1", "yes"):
+        try:
+            from langfuse_metrics import get_langfuse_client
+            lf = get_langfuse_client()
+            if lf:
+                # Имя промпта в Langfuse Registry
+                prompt_name = f"crm-ai-admin-{business_type}"
+                lf_prompt = lf.get_prompt(prompt_name)
+                if lf_prompt:
+                    logger.info(f"Промпт '{prompt_name}' успешно получен из Langfuse Prompt Registry")
+                    _prompt_cache[business_type] = lf_prompt.prompt
+                    _prompt_cache_time[business_type] = now
+                    return lf_prompt.prompt
+        except Exception as e:
+            logger.debug(f"Не удалось получить промпт '{business_type}' из Langfuse (Registry/Сеть): {e}")
         
     # Local fallback
     local_prompt = load_prompt_from_file(business_type)
@@ -88,6 +89,21 @@ class DynamicSystemPrompts:
         return val
 
 SYSTEM_PROMPTS = DynamicSystemPrompts()
+
+
+def _log_session_generation_async(**kwargs):
+    """
+    Отправляет логи генерации в Langfuse асинхронно в фоновом потоке,
+    чтобы не блокировать основной поток выполнения вебхука/чата.
+    """
+    import threading
+    def worker():
+        try:
+            from langfuse_metrics import log_session_generation
+            log_session_generation(**kwargs)
+        except Exception as le:
+            logger.error(f"Ошибка при асинхронном логировании в Langfuse: {le}")
+    threading.Thread(target=worker, daemon=True).start()
 
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "yandex").strip().lower()
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "").strip()
@@ -334,20 +350,16 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
         
         response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
         if session_id:
-            try:
-                from langfuse_metrics import log_session_generation
-                log_session_generation(
-                    session_id=session_id,
-                    business_type=business_type,
-                    messages=history,
-                    ai_raw_reply=text,
-                    model_name="yandexgpt-mock",
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    trace_id=trace_id
-                )
-            except Exception as le:
-                logger.error(f"Failed to log mock generation to Langfuse: {le}")
+            _log_session_generation_async(
+                session_id=session_id,
+                business_type=business_type,
+                messages=history,
+                ai_raw_reply=text,
+                model_name="yandexgpt-mock",
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                trace_id=trace_id
+            )
         return response_obj
 
     url = "https://llm.api.cloud.yandex.net/foundationModels/v1/completion"
@@ -396,20 +408,16 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
             
             response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
             if session_id:
-                try:
-                    from langfuse_metrics import log_session_generation
-                    log_session_generation(
-                        session_id=session_id,
-                        business_type=business_type,
-                        messages=history,
-                        ai_raw_reply=text,
-                        model_name=model_name,
-                        input_tokens=input_tokens,
-                        output_tokens=output_tokens,
-                        trace_id=trace_id
-                    )
-                except Exception as le:
-                    logger.error(f"Failed to log generation to Langfuse: {le}")
+                _log_session_generation_async(
+                    session_id=session_id,
+                    business_type=business_type,
+                    messages=history,
+                    ai_raw_reply=text,
+                    model_name=model_name,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    trace_id=trace_id
+                )
             return response_obj
         else:
             logger.error(f"YandexGPT API Error: {response.status_code}, Response: {response.text}")
@@ -507,20 +515,16 @@ def call_deepseek(api_key: str, history: list, business_type: str = "pizza", ses
         output_tokens = len(text) // 3
         response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
         if session_id:
-            try:
-                from langfuse_metrics import log_session_generation
-                log_session_generation(
-                    session_id=session_id,
-                    business_type=business_type,
-                    messages=history,
-                    ai_raw_reply=text,
-                    model_name="deepseek-mock",
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    trace_id=trace_id
-                )
-            except Exception as le:
-                logger.error(f"Failed to log mock generation to Langfuse: {le}")
+            _log_session_generation_async(
+                session_id=session_id,
+                business_type=business_type,
+                messages=history,
+                ai_raw_reply=text,
+                model_name="deepseek-mock",
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                trace_id=trace_id
+            )
         return response_obj
 
     url = DEEPSEEK_API_URL
@@ -563,20 +567,16 @@ def call_deepseek(api_key: str, history: list, business_type: str = "pizza", ses
             output_tokens = int(usage.get("output_tokens", 0) or usage.get("completionTokens", 0) or 0)
             response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
             if session_id:
-                try:
-                    from langfuse_metrics import log_session_generation
-                    log_session_generation(
-                        session_id=session_id,
-                        business_type=business_type,
-                        messages=history,
-                        ai_raw_reply=text,
-                        model_name=os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
-                        input_tokens=input_tokens,
-                        output_tokens=output_tokens,
-                        trace_id=trace_id
-                    )
-                except Exception as le:
-                    logger.error(f"Failed to log generation to Langfuse: {le}")
+                _log_session_generation_async(
+                    session_id=session_id,
+                    business_type=business_type,
+                    messages=history,
+                    ai_raw_reply=text,
+                    model_name=os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    trace_id=trace_id
+                )
             return response_obj
         else:
             logger.error(f"DeepSeek API Error: {response.status_code}, Response: {response.text}")

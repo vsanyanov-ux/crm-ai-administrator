@@ -10,7 +10,8 @@ from database import store
 from core.utils import resolve_date_from_trial_time
 from core.config import (
     FRONTPAD_API_SECRET, ALFACRM_HOSTNAME, ALFACRM_EMAIL,
-    ALFACRM_API_KEY, ALFACRM_BRANCH_ID, ALFACRM_LEAD_SOURCE_ID
+    ALFACRM_API_KEY, ALFACRM_BRANCH_ID, ALFACRM_LEAD_SOURCE_ID,
+    ALFACRM_LEAD_SOURCE_ID_MAXBOT
 )
 
 logger = logging.getLogger("ai_admin")
@@ -67,8 +68,20 @@ class AlfaCRMConnector(BaseCRMConnector):
         trial_time = order_data.get("trial_time", "")
         descr = order_data.get("descr", "")
         
-        # Подготовка примечания лида
-        note_prefix = "Запись через Telegram-бот." if extra_info and extra_info.get("telegram") else "Запись через сайт."
+        # Подготовка примечания лида и выбор источника
+        is_telegram = extra_info and extra_info.get("telegram")
+        
+        if is_telegram:
+            note_prefix = "Запись через Telegram-бот."
+            source_id = ALFACRM_LEAD_SOURCE_ID
+        elif extra_info and "telegram" in extra_info and not extra_info["telegram"]:
+            # Это MaxBot (VK Teams)
+            note_prefix = "MAX"
+            source_id = ALFACRM_LEAD_SOURCE_ID_MAXBOT
+        else:
+            note_prefix = "Запись через сайт."
+            source_id = ALFACRM_LEAD_SOURCE_ID
+            
         note = f"{note_prefix}\nРодитель: {parent_name}\nРебенок: {child_name} ({child_age} лет)\nВремя пробного: {trial_time}"
         if descr:
             note += f"\nПримечания: {descr}"
@@ -80,7 +93,7 @@ class AlfaCRMConnector(BaseCRMConnector):
                 email=ALFACRM_EMAIL,
                 api_key=ALFACRM_API_KEY,
                 branch_id=ALFACRM_BRANCH_ID,
-                lead_source_id=ALFACRM_LEAD_SOURCE_ID,
+                lead_source_id=source_id,
                 phone=phone,
                 name=parent_name,
                 note=note
