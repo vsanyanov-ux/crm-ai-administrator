@@ -8,14 +8,13 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks
 from core.config import (
-    YANDEX_API_KEY, YANDEX_FOLDER_ID, ENABLE_RAGAS
+    YANDEX_API_KEY, YANDEX_FOLDER_ID
 )
 from core.utils import sanitize_user_input, resolve_date_from_trial_time
 from database import store
 from agent_manager import agent_manager
 import yandex_gpt
 from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
-from langfuse_metrics import run_ragas_evaluation
 from rag_search import get_kb_context
 
 from services.slots_service import get_multiple_free_slots, get_upcoming_saturday_str
@@ -103,7 +102,7 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
 
     if "kb" in agent.features and text:
         try:
-            kb_context = get_kb_context(text)
+            kb_context = get_kb_context(text, business_type)
             if kb_context:
                 if additional_context:
                     additional_context += "\n\n" + kb_context
@@ -227,6 +226,29 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
             time_slot = order_data.get("trial_time")
             if time_slot:
                 formatted_address = f"Запись на: {time_slot}"
+            else:
+                formatted_address_parts = []
+                key_map = {
+                    "child_name": "Имя ребенка",
+                    "child_age": "Возраст ребенка",
+                    "trial_time": "Время пробного",
+                    "booking_time": "Время звонка/встречи",
+                    "property_type": "Объект/Услуга",
+                    "budget": "Бюджет",
+                    "purchase_purpose": "Цель покупки",
+                    "mortgage_needed": "Ипотека",
+                    "needs_mortgage": "Ипотека",
+                    "service": "Услуга",
+                    "street": "Улица",
+                    "home": "Дом",
+                    "apart": "Кв.",
+                }
+                for k, v in order_data.items():
+                    if k not in ("phone", "products", "descr", "master", "name", "client_name", "parent_name", "comments"):
+                        display_key = key_map.get(k, k)
+                        formatted_address_parts.append(f"{display_key}: {v}")
+                formatted_address = " | ".join(formatted_address_parts)
+
             
             mock_order = {
                 "id": str(uuid.uuid4())[:8],
@@ -245,14 +267,6 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
             send_maxbot_message(chat_id, cleaned_reply + status_suffix, business_type=business_type)
             return {"status": "ok"}
 
-    if ENABLE_RAGAS:
-        background_tasks.add_task(
-            run_ragas_evaluation,
-            trace_id=trace_id,
-            question=text,
-            answer=cleaned_reply,
-            context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
-        )
     send_maxbot_message(chat_id, cleaned_reply, business_type=business_type)
     return {"status": "ok"}
 

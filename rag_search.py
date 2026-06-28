@@ -10,6 +10,8 @@ KB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knowledge_bas
 # Хранилище проиндексированных документов в памяти
 CHUNKS = []
 BM25_INDEX = None
+BM25_INDEXES = {}
+CHUNKS_BY_BUSINESS = {}
 
 def clean_text(text):
     """Очищает текст от лишних пробелов и переносов строк."""
@@ -111,10 +113,24 @@ def load_local_kb():
                 logger.error(f"Error indexing local file {filename}: {e}")
 
 
+def get_business_type_from_filename(filename: str) -> str:
+    fn = filename.lower()
+    if "salita" in fn or "realty" in fn:
+        return "realty"
+    elif "pizza" in fn:
+        return "pizza"
+    elif "salon" in fn:
+        return "salon"
+    else:
+        return "cyberschool"
+
+
 def load_and_index_kb():
-    """Загружает файлы базы знаний (из S3 бакета или локально) и строит BM25 индекс."""
-    global CHUNKS, BM25_INDEX
+    """Загружает файлы базы знаний (из S3 бакета или локально) и строит BM25 индексы для каждого бизнеса."""
+    global CHUNKS, BM25_INDEX, BM25_INDEXES, CHUNKS_BY_BUSINESS
     CHUNKS = []
+    BM25_INDEXES = {}
+    CHUNKS_BY_BUSINESS = {}
     
     bucket_name = os.getenv("S3_BUCKET_NAME")
     aws_key = os.getenv("AWS_ACCESS_KEY_ID")
@@ -150,9 +166,23 @@ def load_and_index_kb():
         load_local_kb()
         
     if CHUNKS:
+        # Построение глобального индекса (для обратной совместимости)
         tokenized_corpus = [tokenize(chunk["text"]) for chunk in CHUNKS]
         BM25_INDEX = BM25Okapi(tokenized_corpus)
-        logger.info(f"Successfully indexed {len(CHUNKS)} knowledge base chunks.")
+        
+        # Построение индексов раздельно для каждого бизнеса
+        for chunk in CHUNKS:
+            b_type = get_business_type_from_filename(chunk["source"])
+            if b_type not in CHUNKS_BY_BUSINESS:
+                CHUNKS_BY_BUSINESS[b_type] = []
+            CHUNKS_BY_BUSINESS[b_type].append(chunk)
+            
+        for b_type, b_chunks in CHUNKS_BY_BUSINESS.items():
+            b_tokenized = [tokenize(c["text"]) for c in b_chunks]
+            BM25_INDEXES[b_type] = BM25Okapi(b_tokenized)
+            logger.info(f"Indexed {len(b_chunks)} chunks for business type '{b_type}'.")
+            
+        logger.info(f"Successfully indexed {len(CHUNKS)} knowledge base chunks globally.")
     else:
         logger.warning("No chunks indexed. Knowledge base is empty.")
 
@@ -160,17 +190,28 @@ def load_and_index_kb():
 # Индексация выполняется лениво при первом вызове get_kb_context
 
 
-def get_kb_context(query: str, top_n: int = 6, min_score: float = 0.5) -> str | None:
+def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_score: float = 0.5) -> str | None:
     """
     Ищет релевантные куски в базе знаний по запросу и форматирует их в строку контекста.
     Если совпадений нет (балл ниже min_score), возвращает None.
     """
-    global BM25_INDEX, CHUNKS
+    global BM25_INDEX, CHUNKS, BM25_INDEXES, CHUNKS_BY_BUSINESS
     if (BM25_INDEX is None or not CHUNKS) and query:
         logger.info("Lazy loading and indexing knowledge base...")
         load_and_index_kb()
 
-    if not BM25_INDEX or not CHUNKS or not query:
+    effective_business = business_type if business_type else "cyberschool"
+    
+    # Пытаемся получить индекс конкретного бизнеса
+    b_index = BM25_INDEXES.get(effective_business)
+    b_chunks = CHUNKS_BY_BUSINESS.get(effective_business)
+    
+    # Фолбек на глобальный индекс, если для этого бизнеса ничего не проиндексировано
+    if not b_index or not b_chunks:
+        b_index = BM25_INDEX
+        b_chunks = CHUNKS
+        
+    if not b_index or not b_chunks or not query:
         return None
         
     tokenized_query = tokenize(query)
@@ -178,13 +219,13 @@ def get_kb_context(query: str, top_n: int = 6, min_score: float = 0.5) -> str | 
     if not tokenized_query:
         return None
         
-    scores = BM25_INDEX.get_scores(tokenized_query)
+    scores = b_index.get_scores(tokenized_query)
     
     # Сортируем чанки по релевантности
     scored_chunks = []
     for idx, score in enumerate(scores):
         if score >= min_score:
-            scored_chunks.append((score, CHUNKS[idx]))
+            scored_chunks.append((score, b_chunks[idx]))
             
     scored_chunks.sort(key=lambda x: x[0], reverse=True)
     
@@ -198,10 +239,18 @@ def get_kb_context(query: str, top_n: int = 6, min_score: float = 0.5) -> str | 
     lines = []
     for score, chunk in selected_chunks:
         logger.debug(f"KB Match: {chunk['source']} (p. {chunk['page']}) | Score: {score:.2f} | Text: {chunk['text'][:100]}...")
-        lines.append(f"- {chunk['text']} (Источник: {chunk['source']})")
+        lines.append(f"- {chunk['text']}")
+        
+    # Выбираем соответствующий заголовок в зависимости от бизнеса
+    if effective_business == "realty":
+        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ АГЕНТСТВА САЛИТА]"
+    elif effective_business == "cyberschool":
+        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ШКОЛЫ]"
+    else:
+        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ]"
         
     context_str = (
-        "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ШКОЛЫ]\n"
+        f"{header}\n"
         "Отвечай на вопросы клиента, строго используя эти факты:\n"
         + "\n".join(lines) +
         "\n(Если информации нет в этих фактах, вежливо ответь, что не владеешь этой информацией.)"

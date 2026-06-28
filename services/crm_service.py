@@ -11,7 +11,7 @@ from core.utils import resolve_date_from_trial_time
 from core.config import (
     FRONTPAD_API_SECRET, ALFACRM_HOSTNAME, ALFACRM_EMAIL,
     ALFACRM_API_KEY, ALFACRM_BRANCH_ID, ALFACRM_LEAD_SOURCE_ID,
-    ALFACRM_LEAD_SOURCE_ID_MAXBOT
+    ALFACRM_LEAD_SOURCE_ID_MAXBOT, BITRIX24_WEBHOOK_URL
 )
 
 logger = logging.getLogger("ai_admin")
@@ -36,6 +36,17 @@ class FrontpadCRMConnector(BaseCRMConnector):
         # Если есть мастер в данных, добавляем в описание
         if "master" in order_data:
             fp_descr = f"Мастер: {order_data.get('master', '')}. {fp_descr}".strip()
+
+        # Добавляем ипотеку и цель покупки для недвижимости в описание
+        if business_type == "realty":
+            details = []
+            if order_data.get("needs_mortgage"):
+                details.append(f"Ипотека: {order_data.get('needs_mortgage')}")
+            if order_data.get("purchase_purpose"):
+                details.append(f"Цель: {order_data.get('purchase_purpose')}")
+            if details:
+                prefix = ", ".join(details)
+                fp_descr = f"[{prefix}] {fp_descr}".strip()
 
         logger.info(f"Сессия {session_id}. Отправка в Frontpad CRM...")
         try:
@@ -165,9 +176,86 @@ class AlfaCRMConnector(BaseCRMConnector):
             logger.error(f"Ошибка при вызове AlfaCRM API: {e}")
             return {"result": "error", "message": str(e)}
 
+class Bitrix24CRMConnector(BaseCRMConnector):
+    def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        import requests
+        
+        client_name = order_data.get("client_name", "Клиент")
+        phone = order_data.get("phone", "")
+        property_type = order_data.get("property_type", "Не выбрано")
+        budget = order_data.get("budget", "Не указан")
+        purchase_purpose = order_data.get("purchase_purpose", "Не указано")
+        mortgage_needed = order_data.get("mortgage_needed", "Не указано")
+        descr = order_data.get("descr", "")
+        
+        logger.info(f"Сессия {session_id}. Отправка лида в Bitrix24...")
+        
+        # Если вебхук пустой или содержит плейсхолдер — переходим в режим MOCK
+        if not BITRIX24_WEBHOOK_URL or "your_webhook_token_here" in BITRIX24_WEBHOOK_URL or BITRIX24_WEBHOOK_URL.strip() == "":
+            logger.info("BITRIX24_WEBHOOK_URL отсутствует или является плейсхолдером. Включена эмуляция (MOCK режим).")
+            return {
+                "result": "success",
+                "mock": True,
+                "message": "Лид успешно сэмулирован для Bitrix24 (режим MOCK)",
+                "data": {
+                    "client_name": client_name,
+                    "phone": phone,
+                    "property_type": property_type,
+                    "budget": budget,
+                    "purchase_purpose": purchase_purpose,
+                    "mortgage_needed": mortgage_needed,
+                    "descr": descr
+                }
+            }
+            
+        url = BITRIX24_WEBHOOK_URL.strip()
+        if not url.endswith("/"):
+            url += "/"
+        url += "crm.lead.add.json"
+        
+        # Формируем комментарий к лиду
+        comments = f"<b>Объект/Услуга:</b> {property_type}<br>"
+        comments += f"<b>Бюджет:</b> {budget}<br>"
+        comments += f"<b>Цель покупки:</b> {purchase_purpose}<br>"
+        comments += f"<b>Нужна ипотека:</b> {mortgage_needed}<br>"
+        if descr:
+            comments += f"<b>Дополнительно:</b> {descr}"
+            
+        payload = {
+            "fields": {
+                "TITLE": f"Лид по недвижимости: {client_name}",
+                "NAME": client_name,
+                "PHONE": [{"VALUE": phone, "VALUE_TYPE": "WORK"}],
+                "COMMENTS": comments,
+                "STATUS_ID": "NEW",
+                "OPENED": "Y"
+            },
+            "params": {"REGISTER_SONET_EVENT": "Y"}
+        }
+        
+        try:
+            response = requests.post(url, json=payload, timeout=15)
+            if response.status_code == 200:
+                res_json = response.json()
+                if "result" in res_json:
+                    logger.info(f"Лид успешно создан в Bitrix24, ID: {res_json['result']}")
+                    return {"result": "success", "lead_id": res_json["result"]}
+                else:
+                    error_msg = res_json.get("error_description", "Неизвестная ошибка API")
+                    logger.error(f"Ошибка при создании лида в Bitrix24: {error_msg}")
+                    return {"result": "error", "message": error_msg}
+            else:
+                logger.error(f"Ошибка Bitrix24 API: Код {response.status_code}, Ответ: {response.text}")
+                return {"result": "error", "message": f"HTTP {response.status_code}: {response.text}"}
+        except Exception as e:
+            logger.exception("Исключение при отправке лида в Bitrix24")
+            return {"result": "error", "message": str(e)}
+
 def get_crm_connector(business_type: str) -> BaseCRMConnector:
     agent = agent_manager.get_agent(business_type)
     if agent.crm_connector == "alfacrm":
         return AlfaCRMConnector()
+    elif agent.crm_connector == "bitrix24":
+        return Bitrix24CRMConnector()
     else:
         return FrontpadCRMConnector()

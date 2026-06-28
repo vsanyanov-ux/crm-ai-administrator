@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 # Загрузка переменных окружения из .env
 load_dotenv()
 
-businesses = ["cyberschool", "pizza", "estate", "beauty"]
+businesses = ["cyberschool", "pizza", "realty", "salon"]
 tokens = {}
 maxbot_tokens = {}
 

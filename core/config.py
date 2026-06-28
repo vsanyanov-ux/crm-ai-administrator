@@ -42,8 +42,9 @@ ALFACRM_LEAD_SOURCE_ID = int(lead_source_str) if lead_source_str.strip().isdigit
 maxbot_source_str = os.getenv("ALFACRM_LEAD_SOURCE_ID_MAXBOT", "")
 ALFACRM_LEAD_SOURCE_ID_MAXBOT = int(maxbot_source_str) if maxbot_source_str.strip().isdigit() else None
 
-# Ragas evaluation settings
-ENABLE_RAGAS = os.getenv("ENABLE_RAGAS", "False").lower() in ("true", "1", "yes")
-
 # Booking max concurrent lessons
 MAX_CONCURRENT_LESSONS = int(os.getenv("MAX_CONCURRENT_LESSONS", "1") or "1")
+
+# Настройки Bitrix24
+BITRIX24_WEBHOOK_URL = os.getenv("BITRIX24_WEBHOOK_URL", "")
+

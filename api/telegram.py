@@ -9,14 +9,13 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks
 from core.config import (
-    YANDEX_API_KEY, YANDEX_FOLDER_ID, ENABLE_RAGAS, get_telegram_token
+    YANDEX_API_KEY, YANDEX_FOLDER_ID, get_telegram_token
 )
 from core.utils import sanitize_user_input, resolve_date_from_trial_time
 from database import store
 from agent_manager import agent_manager
 import yandex_gpt
 from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
-from langfuse_metrics import run_ragas_evaluation
 from rag_search import get_kb_context
 
 from audio_service import download_file, transcribe_audio
@@ -56,7 +55,7 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
     if not text and not voice:
         return {"status": "ignored"}
         
-    session_id = f"tg_{chat_id}"
+    session_id = f"tg_{business_type}_{chat_id}"
     trace_id = uuid.uuid4().hex
 
     if voice:
@@ -131,7 +130,7 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
 
     if "kb" in agent.features and text:
         try:
-            kb_context = get_kb_context(text)
+            kb_context = get_kb_context(text, business_type)
             if kb_context:
                 if additional_context:
                     additional_context += "\n\n" + kb_context
@@ -270,10 +269,27 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
             fp_descr = order_data.get("descr", "")
             
             formatted_address_parts = []
+            key_map = {
+                "child_name": "Имя ребенка",
+                "child_age": "Возраст ребенка",
+                "trial_time": "Время пробного",
+                "booking_time": "Время звонка/встречи",
+                "property_type": "Объект/Услуга",
+                "budget": "Бюджет",
+                "purchase_purpose": "Цель покупки",
+                "mortgage_needed": "Ипотека",
+                "needs_mortgage": "Ипотека",
+                "service": "Услуга",
+                "street": "Улица",
+                "home": "Дом",
+                "apart": "Кв.",
+            }
             for k, v in order_data.items():
                 if k not in ("phone", "products", "descr", "master", "name", "client_name", "parent_name"):
-                    formatted_address_parts.append(f"{k}: {v}")
+                    display_key = key_map.get(k, k)
+                    formatted_address_parts.append(f"{display_key}: {v}")
             formatted_address = " | ".join(formatted_address_parts)
+
             
             status_text = agent.status_text_new
             customer_name = order_data.get(agent.frontpad_mapping.get("name", "name"), first_name)
@@ -309,14 +325,6 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
             send_telegram_message(chat_id, cleaned_reply + status_suffix, business_type=business_type)
             return {"status": "ok"}
 
-    if ENABLE_RAGAS:
-        background_tasks.add_task(
-            run_ragas_evaluation,
-            trace_id=trace_id,
-            question=text,
-            answer=cleaned_reply,
-            context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
-        )
     send_telegram_message(chat_id, cleaned_reply, business_type=business_type)
     return {"status": "ok"}
 
@@ -338,7 +346,7 @@ async def telegram_webhook(business_type: str, update: dict, background_tasks: B
         return {"status": "ignored"}
         
     chat_id = chat.get("id")
-    session_id = f"tg_{chat_id}"
+    session_id = f"tg_{business_type}_{chat_id}"
     
     if update_id:
         with _updates_lock:

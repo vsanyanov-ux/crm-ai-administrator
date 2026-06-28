@@ -7,7 +7,7 @@ $ErrorActionPreference = "Continue"
 
 # 1. Get IAM token from service account
 Write-Output "Getting IAM token..."
-$iamToken = yc iam create-token --profile crm-profile | Out-String
+$iamToken = yc iam create-token | Out-String
 $iamToken = $iamToken.Trim()
 Write-Output "Token obtained (length: $($iamToken.Length))"
 

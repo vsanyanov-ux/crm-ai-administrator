@@ -91,19 +91,16 @@ class DynamicSystemPrompts:
 SYSTEM_PROMPTS = DynamicSystemPrompts()
 
 
-def _log_session_generation_async(**kwargs):
+def _log_session_generation_sync(**kwargs):
     """
-    Отправляет логи генерации в Langfuse асинхронно в фоновом потоке,
-    чтобы не блокировать основной поток выполнения вебхука/чата.
+    Отправляет логи генерации в Langfuse синхронно, чтобы гарантировать
+    доставку логов в serverless-окружении до заморозки контейнера.
     """
-    import threading
-    def worker():
-        try:
-            from langfuse_metrics import log_session_generation
-            log_session_generation(**kwargs)
-        except Exception as le:
-            logger.error(f"Ошибка при асинхронном логировании в Langfuse: {le}")
-    threading.Thread(target=worker, daemon=True).start()
+    try:
+        from langfuse_metrics import log_session_generation
+        log_session_generation(**kwargs)
+    except Exception as le:
+        logger.error(f"Ошибка при синхронном логировании в Langfuse: {le}")
 
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "yandex").strip().lower()
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "").strip()
@@ -350,7 +347,7 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
         
         response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
         if session_id:
-            _log_session_generation_async(
+            _log_session_generation_sync(
                 session_id=session_id,
                 business_type=business_type,
                 messages=history,
@@ -395,8 +392,11 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
     }
     
     logger.info(f"YandexGPT Request Payload: {json.dumps(payload, ensure_ascii=False)}")
+    import time
+    start_time = time.perf_counter()
     try:
         response = requests.post(url, headers=headers, json=payload, timeout=15)
+        latency = time.perf_counter() - start_time
         if response.status_code == 200:
             result = response.json()
             text = result["result"]["alternatives"][0]["message"]["text"]
@@ -408,7 +408,7 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
             
             response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
             if session_id:
-                _log_session_generation_async(
+                _log_session_generation_sync(
                     session_id=session_id,
                     business_type=business_type,
                     messages=history,
@@ -416,7 +416,8 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
                     model_name=model_name,
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
-                    trace_id=trace_id
+                    trace_id=trace_id,
+                    latency=latency
                 )
             return response_obj
         else:
@@ -515,7 +516,7 @@ def call_deepseek(api_key: str, history: list, business_type: str = "pizza", ses
         output_tokens = len(text) // 3
         response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
         if session_id:
-            _log_session_generation_async(
+            _log_session_generation_sync(
                 session_id=session_id,
                 business_type=business_type,
                 messages=history,
@@ -557,17 +558,20 @@ def call_deepseek(api_key: str, history: list, business_type: str = "pizza", ses
         }
 
     logger.info(f"DeepSeek Request Payload: {json.dumps(payload, ensure_ascii=False)}")
+    import time
+    start_time = time.perf_counter()
     try:
         response = requests.post(url, headers=headers, json=payload, timeout=60)
+        latency = time.perf_counter() - start_time
         if response.status_code == 200:
             result = response.json()
             text = extract_text_from_llm_result(result)
             usage = result.get("usage", {}) if isinstance(result, dict) else {}
-            input_tokens = int(usage.get("input_tokens", 0) or usage.get("inputTokens", 0) or 0)
-            output_tokens = int(usage.get("output_tokens", 0) or usage.get("completionTokens", 0) or 0)
+            input_tokens = int(usage.get("prompt_tokens", 0) or usage.get("input_tokens", 0) or usage.get("inputTokens", 0) or 0)
+            output_tokens = int(usage.get("completion_tokens", 0) or usage.get("output_tokens", 0) or usage.get("completionTokens", 0) or 0)
             response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
             if session_id:
-                _log_session_generation_async(
+                _log_session_generation_sync(
                     session_id=session_id,
                     business_type=business_type,
                     messages=history,
@@ -575,7 +579,8 @@ def call_deepseek(api_key: str, history: list, business_type: str = "pizza", ses
                     model_name=os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
-                    trace_id=trace_id
+                    trace_id=trace_id,
+                    latency=latency
                 )
             return response_obj
         else:

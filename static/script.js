@@ -80,7 +80,7 @@ const businessesDatabase = {
         }
     },
     realty: {
-        title: "Royal Estate — Агентство недвижимости",
+        title: "Салита — Центр недвижимости",
         address: "ул. Ленина, 65",
         time: "Пн-Пт 09:00–17:30",
         currency: "₽",
@@ -91,12 +91,13 @@ const businessesDatabase = {
         cartTotalLabel: "Выбрано позиций:",
         checkoutText: "Записаться на просмотр / встречу через ИИ",
         sectionTitle: "Каталог недвижимости и услуг",
-        sectionDesc: "Профессиональный подбор жилья, одобрение ипотеки и юридическое сопровождение сделок с недвижимостью",
-        botName: "ИИ-Брокер Royal Estate",
+        sectionDesc: "Профессиональный подбор жилья, одобрение ипотеки, срочный выкуп и юридическое сопровождение сделок в Волгодонске",
+        botName: "ИИ-Брокер Салита",
         botSubtitle: "Брокер по недвижимости 24/7",
         botIcon: "fa-house-chimney",
-        welcomeMessage: "Здравствуйте! Вас приветствует ИИ-брокер агентства недвижимости 'Royal Estate'. 🏢 Пожалуйста, расскажите, какие объекты вас интересуют (например, подбор квартиры в ЖК 'Молодежный', ЖК 'Звездный' или консультация по ипотеке)? Каковы ваши пожелания по бюджету? Я с удовольствием подберу варианты и запишу вас на просмотр в удобное время!",
-        logoHtml: `<div class="header-logo-text-realty" style="font-family: 'Montserrat', sans-serif; display: flex; flex-direction: column; line-height: 0.95;"><span style="color: #1e3d59; font-weight: 900; font-size: 1.5rem; letter-spacing: 1px;">Royal</span><span style="color: #c5a880; font-size: 0.65rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;">Estate</span></div>`,
+        welcomeMessage: "Здравствуйте! Вас приветствует ИИ-брокер Центра недвижимости «Салита». 🏢 Расскажите, какой объект или услуга вас интересует? Каковы ваши пожелания по бюджету, цель покупки (для себя или инвестиции) и планируете ли вы ипотеку? Я с удовольствием отвечу на все вопросы и мгновенно передам ваши пожелания дежурному брокеру!",
+
+        logoHtml: `<div class="header-logo-text-realty" style="font-family: 'Montserrat', sans-serif; display: flex; flex-direction: column; line-height: 0.95;"><span style="color: #1e3d59; font-weight: 900; font-size: 1.5rem; letter-spacing: 1px;">САЛИТА</span><span style="color: #c5a880; font-size: 0.65rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;">Центр недвижимости</span></div>`,
         navLinks: [
             { text: "Каталог", active: true },
             { text: "О компании", active: false },
@@ -105,11 +106,12 @@ const businessesDatabase = {
         ],
         menu: {
             101: { name: "Консультация по ипотеке", price: 0, desc: "Подбор выгодных кредитных программ в банках-партнерах, расчет платежа и помощь в одобрении ипотеки.", img: "images/mortgage.png", icon: "fa-percent", gradient: "linear-gradient(135deg, #1e3d59 0%, #17b978 100%)" },
-            102: { name: "Подбор квартиры в новостройке", price: 0, desc: "Анализ новостроек, выбор лучших квартир от надежных застройщиков, бронирование и организация показов.", img: "images/new_build.png", icon: "fa-magnifying-glass-chart", gradient: "linear-gradient(135deg, #0f172a 0%, #c5a880 100%)" },
+            102: { name: "Подбор квартиры или дома", price: 0, desc: "Анализ рынка Волгодонска, выбор лучших предложений от собственников и застройщиков, организация показов.", img: "images/new_build.png", icon: "fa-magnifying-glass-chart", gradient: "linear-gradient(135deg, #0f172a 0%, #c5a880 100%)" },
             103: { name: "Оценка стоимости недвижимости", price: 3000, desc: "Выезд нашего эксперта для точной оценки рыночной стоимости вашей квартиры перед продажей.", img: "images/valuation.png", icon: "fa-calculator", gradient: "linear-gradient(135deg, #34495e 0%, #7f8c8d 100%)" },
             104: { name: "Просмотр квартиры в ЖК 'Молодежный'", price: 0, desc: "Показ квартир в ЖК 'Молодежный'. Удобные планировки, качественная отделка, благоустроенная территория.", img: "images/apt1.png", icon: "fa-key", gradient: "linear-gradient(135deg, #1e3d59 0%, #c5a880 100%)" },
             105: { name: "Просмотр квартиры в ЖК 'Звездный'", price: 0, desc: "Показ видовых квартир в современном ЖК 'Звездный'. Развитая инфраструктура, благоустроенный двор, детские площадки.", img: "images/apt2.png", icon: "fa-house-user", gradient: "linear-gradient(135deg, #1e3d59 0%, #b3956d 100%)" },
-            106: { name: "Сопровождение сделки купли-продажи", price: 15000, desc: "Полная юридическая проверка участников и объекта недвижимости, составление договоров купли-продажи, безопасные расчеты.", img: "images/legal.png", icon: "fa-gavel", gradient: "linear-gradient(135deg, #2c3e50 0%, #bdc3c7 100%)" }
+            106: { name: "Сопровождение сделки купли-продажи", price: 15000, desc: "Полная юридическая проверка участников и объекта недвижимости, составление договоров купли-продажи, безопасные расчеты.", img: "images/legal.png", icon: "fa-gavel", gradient: "linear-gradient(135deg, #2c3e50 0%, #bdc3c7 100%)" },
+            107: { name: "Срочный выкуп недвижимости", price: 0, desc: "Срочный выкуп квартир, домов и участков до 90% от рыночной стоимости всего за 2 дня с гарантией.", img: "images/buyout.png", icon: "fa-handshake", gradient: "linear-gradient(135deg, #d35400 0%, #e67e22 100%)" }
         }
     },
     salon: {
@@ -305,10 +307,11 @@ function updateCRMHeaders(type) {
         crmTabLabel.innerHTML = 'CRM Лиды';
     } else if (type === 'realty') {
         thClient.innerText = 'Клиент / Телефон';
-        thDetails.innerText = 'Время / Бюджет / Пожелания';
+        thDetails.innerText = 'Параметры лида (Бюджет, Цель, Ипотека)';
         thItems.innerText = 'Выбранный объект';
-        crmTitle.innerHTML = '<i class="fa-solid fa-building-user"></i> Заявки Royal Estate (CRM)';
+        crmTitle.innerHTML = '<i class="fa-solid fa-building-user"></i> Заявки АН Салита (CRM)';
         crmTabLabel.innerHTML = 'Сделки & Лиды';
+
     } else if (type === 'salon') {
         thClient.innerText = 'Клиент / Телефон';
         thDetails.innerText = 'Время / Мастер';

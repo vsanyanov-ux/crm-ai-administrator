@@ -5,12 +5,11 @@ import re
 
 from fastapi import APIRouter, BackgroundTasks
 from core.schemas import ChatRequest, ResetRequest
-from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID, ENABLE_RAGAS
+from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
 from core.utils import sanitize_user_input
 from database import store
 import yandex_gpt
 from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
-from langfuse_metrics import run_ragas_evaluation
 from rag_search import get_kb_context
 
 from services.slots_service import get_multiple_free_slots, get_upcoming_saturday_str
@@ -71,7 +70,7 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
 
     if "kb" in agent.features and request.message:
         try:
-            kb_context = get_kb_context(request.message)
+            kb_context = get_kb_context(request.message, business_type)
             if kb_context:
                 if additional_context:
                     additional_context += "\n\n" + kb_context
@@ -182,10 +181,27 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
             fp_descr = order_data.get("descr", "")
             
             formatted_address_parts = []
+            key_map = {
+                "child_name": "Имя ребенка",
+                "child_age": "Возраст ребенка",
+                "trial_time": "Время пробного",
+                "booking_time": "Время звонка/встречи",
+                "property_type": "Объект/Услуга",
+                "budget": "Бюджет",
+                "purchase_purpose": "Цель покупки",
+                "mortgage_needed": "Ипотека",
+                "needs_mortgage": "Ипотека",
+                "service": "Услуга",
+                "street": "Улица",
+                "home": "Дом",
+                "apart": "Кв.",
+            }
             for k, v in order_data.items():
                 if k not in ("phone", "products", "descr", "master", "name", "client_name", "parent_name"):
-                    formatted_address_parts.append(f"{k}: {v}")
+                    display_key = key_map.get(k, k)
+                    formatted_address_parts.append(f"{display_key}: {v}")
             formatted_address = " | ".join(formatted_address_parts)
+
             
             status_text = agent.status_text_new
             customer_name = order_data.get(agent.frontpad_mapping.get("name", "name"), "Клиент")
@@ -214,14 +230,7 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
             order_id = store.add_order(mock_order)
             mock_order["id"] = order_id
 
-    if ENABLE_RAGAS:
-        background_tasks.add_task(
-            run_ragas_evaluation,
-            trace_id=trace_id,
-            question=request.message,
-            answer=cleaned_reply,
-            context=getattr(ai_raw_reply, "constructed_prompt", "") or yandex_gpt.SYSTEM_PROMPTS.get(business_type, "")
-        )
+
 
     return {
         "session_id": session_id,
