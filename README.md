@@ -73,6 +73,7 @@
 graph TD
     %% Actors and Interfaces
     TGClient["Пользователь Telegram"]
+    MaxClient["Пользователь VK Teams"]
     WebClient["Веб-интерфейс (Сайт)"]
     
     %% Infrastructure & Proxy
@@ -80,11 +81,13 @@ graph TD
         subgraph FastAPI ["FastAPI Backend (Serverless Container)"]
             subgraph API_Routers ["API Маршруты (api/)"]
                 WebhookEP["telegram.py (/api/telegram/webhook)"]
+                MaxbotEP["maxbot.py (/api/maxbot/webhook)"]
                 ChatEP["chat.py (/api/chat)"]
             end
             
             subgraph Services ["Бизнес-логика (services/)"]
                 TGSvc["telegram_service.py"]
+                MaxSvc["maxbot_service.py"]
                 ChatSvc["chat_service.py"]
                 OrderSvc["order_service.py"]
                 CRMSvc["crm_service.py"]
@@ -93,16 +96,18 @@ graph TD
             AgentMgr["Менеджер агентов (agent_manager.py)"]
             AudioSvc["Сервис аудио (audio_service.py)"]
             SessionMgr["Управление сессиями (database.py)"]
+            RAGSearch["RAG Поиск (rag_search.py)"]
             Parser["Парсер и Валидатор JSON"]
         end
         
         YDB[("Yandex Database (YDB)<br>Хранение сессий диалогов")]
         S3[("Yandex Object Storage (S3)<br>Документы базы знаний RAG")]
+        LocalKB[("Локальные файлы KB<br>knowledge_base/*.txt")]
     end
     
     %% AI Processing
     subgraph AI_Engines ["Интеллектуальная обработка"]
-        call_llm["Адаптер вызова LLM"]
+        call_llm["Адаптер вызова LLM (yandex_gpt.py)"]
         DS["DeepSeek API (v4 Flash)"]
         YGPT["YandexGPT API (v5.1 Pro)"]
         AITunnel["AI Tunnel (Прокси API)"]
@@ -113,14 +118,17 @@ graph TD
     subgraph CRM_Bridge ["CRM Интеграции"]
         AlfaAPI["AlfaCRM API Client (alfacrm_api.py)"]
         FrontpadAPI["Frontpad API Client (frontpad_api.py)"]
+        BitrixAPI["Bitrix24 REST API (crm.lead.add.json)"]
     end
     
     %% External systems
     AlfaCRM["AlfaCRM Cloud (Тестовый филиал №4)"]
     Frontpad["Frontpad CRM"]
+    Bitrix24["Bitrix24 CRM"]
 
     %% Connections
     TGClient -- "HTTP POST (Текст / Голос)" --> WebhookEP
+    MaxClient -- "HTTP POST (Текст)" --> MaxbotEP
     WebClient -- "HTTP POST /api/chat" --> ChatEP
     
     WebhookEP -- "Аудиофайл (OGG)" --> AudioSvc
@@ -129,15 +137,24 @@ graph TD
     
     AudioSvc -- "Расшифрованный текст" --> TGSvc
     WebhookEP -- "Текстовое сообщение" --> TGSvc
+    MaxbotEP -- "Текстовое сообщение" --> MaxSvc
     ChatEP --> ChatSvc
     
     TGSvc --> SessionMgr
+    MaxSvc --> SessionMgr
     ChatSvc --> SessionMgr
     
     SessionMgr <-->|Чтение/Запись состояния| YDB
-    SessionMgr <-->|RAG-поиск BM25| S3
+    
+    TGSvc --> RAGSearch
+    MaxSvc --> RAGSearch
+    ChatSvc --> RAGSearch
+    
+    RAGSearch <-->|BM25 поиск| S3
+    RAGSearch <-->|BM25 поиск| LocalKB
     
     TGSvc --> AgentMgr
+    MaxSvc --> AgentMgr
     ChatSvc --> AgentMgr
     
     AgentMgr <-->|Генерация ответа и задач| call_llm
@@ -146,14 +163,16 @@ graph TD
     
     call_llm -- "Сырой текст + [ORDER_JSON]" --> Parser
     
-    Parser -- "Валидный Лид/Урок" --> CRMSvc
-    Parser -- "Валидный Заказ" --> OrderSvc
+    Parser -- "Валидные данные" --> CRMSvc
+    Parser -- "Нормализация ключей" --> OrderSvc
     
     CRMSvc --> AlfaAPI
-    OrderSvc --> FrontpadAPI
+    CRMSvc --> FrontpadAPI
+    CRMSvc --> BitrixAPI
     
     AlfaAPI -- "Авторизация + Запись в календарь" --> AlfaCRM
     FrontpadAPI -- "POST new_order" --> Frontpad
+    BitrixAPI -- "POST crm.lead.add.json" --> Bitrix24
 ```
 
 ---
