@@ -1,10 +1,55 @@
 import logging
+import re
 import requests
 import time
 
 from core.config import get_telegram_token
 
 logger = logging.getLogger("ai_admin")
+
+def markdown_to_html(text: str) -> str:
+    """
+    Преобразует базовые теги Markdown в HTML, которые поддерживаются Telegram.
+    При этом сохраняет уже существующие валидные HTML-теги (например, <i>),
+    и экранирует прочие символы <, > и & во избежание ошибок парсинга Telegram API.
+    """
+    tag_pattern = re.compile(
+        r"<\/?(?:b|strong|i|em|u|ins|s|strike|del|span|tg-spoiler|a|code|pre|blockquote)(?:\s+[^>]+)?/?>",
+        re.IGNORECASE
+    )
+    
+    placeholders = []
+    def tag_replacer(match):
+        placeholders.append(match.group(0))
+        return f"HTMLTAGPLACEHOLDER{len(placeholders) - 1}XYZ"
+        
+    # Заменяем валидные HTML-теги на плейсхолдеры
+    text_with_placeholders = tag_pattern.sub(tag_replacer, text)
+    
+    # Экранируем спецсимволы в оставшемся тексте
+    escaped_text = text_with_placeholders.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    
+    # Преобразуем Markdown разметку в HTML
+    # Блоки кода (```)
+    escaped_text = re.compile(r"```(?:[a-zA-Z]*\n)?(.*?)```", re.DOTALL).sub(r"<pre>\1</pre>", escaped_text)
+    # Инлайн-код (`code`)
+    escaped_text = re.compile(r"`([^`\n]+)`").sub(r"<code>\1</code>", escaped_text)
+    # Жирный (**text**)
+    escaped_text = re.compile(r"\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*").sub(r"<b>\1</b>", escaped_text)
+    # Курсив (*text*)
+    escaped_text = re.compile(r"\*(?=\S)([^\n*]+?)(?<=\S)\*").sub(r"<i>\1</i>", escaped_text)
+    # Подчеркивание (__text__)
+    escaped_text = re.compile(r"__(?=\S)([^\n_]+?)(?<=\S)__").sub(r"<u>\1</u>", escaped_text)
+    # Зачеркивание (~~text~~)
+    escaped_text = re.compile(r"~~(?=\S)([^\n~]+?)(?<=\S)~~").sub(r"<s>\1</s>", escaped_text)
+    # Ссылки ([text](url))
+    escaped_text = re.compile(r"\[([^\]\n]+)\]\(([^)\n]+)\)").sub(r'<a href="\2">\1</a>', escaped_text)
+    
+    # Восстанавливаем оригинальные HTML-теги из плейсхолдеров
+    for i, original_tag in enumerate(placeholders):
+        escaped_text = escaped_text.replace(f"HTMLTAGPLACEHOLDER{i}XYZ", original_tag)
+        
+    return escaped_text
 
 def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, business_type: str = "cyberschool"):
     """
@@ -15,10 +60,11 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
         logger.warning(f"[MOCK] Telegram Token для {business_type} отсутствует. Имитируем отправку сообщения в chat_id {chat_id}: {text}")
         return
         
+    formatted_text = markdown_to_html(text)
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload = {
         "chat_id": chat_id,
-        "text": text,
+        "text": formatted_text,
         "parse_mode": "HTML"
     }
     

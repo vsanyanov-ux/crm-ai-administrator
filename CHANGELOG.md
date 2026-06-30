@@ -2,6 +2,27 @@
 
 Все ключевые изменения в проекте «ИИ-Администратор Мульти-Бизнес» будут фиксироваться в этом файле.
 
+## [2.0.0] — 2026-06-30
+
+### Добавлено
+* **Интеграция с WhatsApp (Green-API)**:
+  - Добавлен API-роутер [whatsapp.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/api/whatsapp.py) для приема вебхуков от Green-API (обработка входящих сообщений, поиск по базе знаний, генерация ответов через YandexGPT).
+  - Создан сервис [whatsapp_service.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/services/whatsapp_service.py) для отправки текстовых сообщений с повторными попытками (retries) и поддержкой MOCK-режима.
+  - Реализован менеджер рассылок [campaign_manager.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/services/campaign_manager.py) для массовых рассылок по клиентской базе (например, рассылки с акциями на педикюр/маникюр/брови/кресло Кегеля от лица бота-администратора Анатолия).
+  - Внедрен эвристический анализ пола клиентов по имени, отчеству и ключевым словам для повышения CTR рассылок.
+* **Интеграция салона красоты «Форма» с CRM Битрикс24**:
+  - Обновлен файл [agents_config.yaml](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/config/agents_config.yaml) и коннектор [crm_service.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/services/crm_service.py) для миграции салона красоты с Frontpad на Bitrix24 CRM.
+  - Заявки автоматически регистрируются в CRM Битрикс24 с тегом `салон-красоты` и подробным комментарием (услуга, время, мастер).
+* **Личный бизнес-ассистент**:
+  - В промпты добавлен новый агент `assistant` ("Личный бизнес-ассистент" в [assistant.md](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/prompts/assistant.md)) для расшифровки и анализа голосовых сообщений, извлечения задач и дедлайнов.
+  - Обновлен скрипт регистрации вебхуков [register_webhooks.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/register_webhooks.py) для поддержки вебхуков бизнес-ассистента.
+* **Автоматическое форматирование Telegram**:
+  - Реализована функция `markdown_to_html` в [telegram_service.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/services/telegram_service.py) для автоматического преобразования Markdown-разметки (жирный, курсив, код, ссылки) в HTML перед отправкой, что предотвращает падения Telegram API при неверном синтаксисе разметки.
+* **Интерфейс консоли**:
+  - В [index.html](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/static/index.html) добавлены ссылки на FDE Лендинг и ROI калькулятор для быстрого перехода.
+
+---
+
 ## [1.9.0] — 2026-06-28
 
 ### Добавлено

@@ -8,16 +8,23 @@
 
 ## 🌟 Основные возможности
 
-1. **Поддержка 4 направлений бизнеса**:
+1. **Поддержка 5 направлений бизнеса**:
    * 🍕 **Пиццерия "Pizza da Mamma"** (интеграция с Frontpad CRM, сценарий апсейла соусов/напитков).
    * 🚀 **Детская кибершкола "Кибершкола"** (интеграция с AlfaCRM, запись на бесплатный пробный урок).
    * 🏢 **Центр недвижимости "Салита"** (запись на консультации, квалификация лидов, срочный выкуп, одобрение ипотеки в г. Волгодонск).
-   * 🌸 **Салон красоты и здоровья "Форма"** (бронирование услуг и мастеров).
+   * 🌸 **Салон красоты и здоровья "Форма"** (бронирование услуг и мастеров с интеграцией в CRM Битрикс24).
+   * 💼 **Личный бизнес-ассистент "Ассистент"** (расшифровка и анализ голосовых сообщений из Telegram, составление списка задач с дедлайнами).
 
-2. **Три CRM-интеграции**:
+2. **Интеграция с мессенджерами и каналами связи**:
+   * **Telegram-бот** — прием сообщений и аудиозаписей через вебхуки, отправка форматированного HTML с автоматическим преобразованием разметки Markdown в HTML.
+   * **MaxBot (VK Teams)** — поддержка работы в корпоративном мессенджере с изоляцией сессий по токенам.
+   * **WhatsApp (Green-API)** — модуль приема вебхуков от клиентов и отправки ответов через Green-API.
+   * **Умные рассылки** — менеджер рассылок по базе клиентов с эвристическим определением пола (имени/отчества) для персонализации текстов рассылок.
+
+3. **Три CRM-интеграции**:
    * **Frontpad API** — создание новых заказов с SKU товаров, адресом доставки и комментариями.
    * **AlfaCRM API v2** — двухэтапная авторизация (получение сессионного токена) и создание карточек клиентов в статусе лидов (`is_study=0`, `legal_type=1`) с примечаниями и контактными данными.
-   * **Bitrix24 REST API** — создание лидов через входящие вебхуки с передачей подробных параметров квалификации (бюджет, ипотека, цель покупки) в комментарии.
+   * **Bitrix24 REST API** — создание лидов через входящие вебхуки с передачей подробных параметров квалификации для недвижимости и деталями записи с тегом `салон-красоты` для салона "Форма".
 
 3. **Telegram-бот**:
    * Прием сообщений через POST-вебхук `/api/telegram/webhook`.
@@ -63,6 +70,13 @@
     * **Синхронное логирование в Langfuse и поддержка USD**: Синхронный режим отправки для стабильности в Serverless, расчет стоимости в долларах (USD) по курсу USD_TO_RUB_RATE и трекинг latency LLM.
     * **Ребрендинг и квалификация**: Переименование агентов в ЦН "Салита" и Центр красоты "Форма", новые промпты квалификации лидов (цель покупки, ипотека, бюджет) с гибкой валидацией.
 
+11. **Работа с WhatsApp и смарт-рассылки (v2.0.0)**:
+    * **Прием и отправка WhatsApp**: Интегрирован прием вебхуков от Green-API `/api/whatsapp/webhook` и отправка текстовых сообщений с повторными попытками и MOCK-режимом.
+    * **Умные рассылки**: Реализован модуль рассылок `campaign_manager.py` (например, для июльской рассылки от лица ассистента Анатолия с акциями салона "Форма") с эвристическим распознаванием пола клиентов (по имени, отчеству, ключевым словам) для подстановки персонализированного контента.
+    * **Миграция салона красоты на Bitrix24**: Салон "Форма" переведен с Frontpad на CRM Битрикс24. Записи тегируются как `салон-красоты` и содержат информацию об услуге, мастере и времени.
+    * **Личный бизнес-ассистент**: Добавлен и зарегистрирован агент `assistant` ("Личный бизнес-ассистент") для анализа аудиосообщений.
+    * **Авто-исправление разметки Telegram**: Добавлено автоматическое преобразование Markdown -> HTML во избежание падения Telegram API при невалидном синтаксисе.
+
 ---
 
 ## 📊 Архитектура системы
@@ -74,6 +88,7 @@ graph TD
     %% Actors and Interfaces
     TGClient["Пользователь Telegram"]
     MaxClient["Пользователь VK Teams"]
+    WhaClient["Пользователь WhatsApp"]
     WebClient["Веб-интерфейс (Сайт)"]
     
     %% Infrastructure & Proxy
@@ -82,12 +97,15 @@ graph TD
             subgraph API_Routers ["API Маршруты (api/)"]
                 WebhookEP["telegram.py (/api/telegram/webhook)"]
                 MaxbotEP["maxbot.py (/api/maxbot/webhook)"]
+                WhaEP["whatsapp.py (/api/whatsapp/webhook)"]
                 ChatEP["chat.py (/api/chat)"]
             end
             
             subgraph Services ["Бизнес-логика (services/)"]
                 TGSvc["telegram_service.py"]
                 MaxSvc["maxbot_service.py"]
+                WhaSvc["whatsapp_service.py"]
+                CampaignSvc["campaign_manager.py"]
                 ChatSvc["chat_service.py"]
                 OrderSvc["order_service.py"]
                 CRMSvc["crm_service.py"]
@@ -119,16 +137,19 @@ graph TD
         AlfaAPI["AlfaCRM API Client (alfacrm_api.py)"]
         FrontpadAPI["Frontpad API Client (frontpad_api.py)"]
         BitrixAPI["Bitrix24 REST API (crm.lead.add.json)"]
+        WhaAPI["Green-API Client (whatsapp_service.py)"]
     end
     
     %% External systems
     AlfaCRM["AlfaCRM Cloud (Тестовый филиал №4)"]
     Frontpad["Frontpad CRM"]
     Bitrix24["Bitrix24 CRM"]
+    WhatsAppCloud["Green-API Cloud"]
 
     %% Connections
     TGClient -- "HTTP POST (Текст / Голос)" --> WebhookEP
     MaxClient -- "HTTP POST (Текст)" --> MaxbotEP
+    WhaClient -- "HTTP POST (Текст)" --> WhaEP
     WebClient -- "HTTP POST /api/chat" --> ChatEP
     
     WebhookEP -- "Аудиофайл (OGG)" --> AudioSvc
@@ -138,16 +159,19 @@ graph TD
     AudioSvc -- "Расшифрованный текст" --> TGSvc
     WebhookEP -- "Текстовое сообщение" --> TGSvc
     MaxbotEP -- "Текстовое сообщение" --> MaxSvc
+    WhaEP -- "Текстовое сообщение" --> WhaSvc
     ChatEP --> ChatSvc
     
     TGSvc --> SessionMgr
     MaxSvc --> SessionMgr
+    WhaSvc --> SessionMgr
     ChatSvc --> SessionMgr
     
     SessionMgr <-->|Чтение/Запись состояния| YDB
     
     TGSvc --> RAGSearch
     MaxSvc --> RAGSearch
+    WhaSvc --> RAGSearch
     ChatSvc --> RAGSearch
     
     RAGSearch <-->|BM25 поиск| S3
@@ -155,6 +179,7 @@ graph TD
     
     TGSvc --> AgentMgr
     MaxSvc --> AgentMgr
+    WhaSvc --> AgentMgr
     ChatSvc --> AgentMgr
     
     AgentMgr <-->|Генерация ответа и задач| call_llm
@@ -173,6 +198,9 @@ graph TD
     AlfaAPI -- "Авторизация + Запись в календарь" --> AlfaCRM
     FrontpadAPI -- "POST new_order" --> Frontpad
     BitrixAPI -- "POST crm.lead.add.json" --> Bitrix24
+    
+    WhaSvc --> WhaAPI
+    WhaAPI -- "sendMessage" --> WhatsAppCloud
 ```
 
 ---

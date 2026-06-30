@@ -182,13 +182,55 @@ class Bitrix24CRMConnector(BaseCRMConnector):
         
         client_name = order_data.get("client_name", "Клиент")
         phone = order_data.get("phone", "")
-        property_type = order_data.get("property_type", "Не выбрано")
-        budget = order_data.get("budget", "Не указан")
-        purchase_purpose = order_data.get("purchase_purpose", "Не указано")
-        mortgage_needed = order_data.get("mortgage_needed", "Не указано")
         descr = order_data.get("descr", "")
         
         logger.info(f"Сессия {session_id}. Отправка лида в Bitrix24...")
+        
+        if business_type == "salon":
+            service = order_data.get("service", "Не выбрана")
+            booking_time = order_data.get("booking_time", "Не указано")
+            master = order_data.get("master", "Любой")
+            
+            title = f"Запись в салон: {client_name}"
+            comments = f"<b>Услуга:</b> {service}<br>"
+            comments += f"<b>Время записи:</b> {booking_time}<br>"
+            comments += f"<b>Мастер:</b> {master}<br>"
+            if descr:
+                comments += f"<b>Дополнительно:</b> {descr}"
+                
+            tags = "салон-красоты"
+            mock_data = {
+                "client_name": client_name,
+                "phone": phone,
+                "service": service,
+                "booking_time": booking_time,
+                "master": master,
+                "descr": descr
+            }
+        else:
+            property_type = order_data.get("property_type", "Не выбрано")
+            budget = order_data.get("budget", "Не указан")
+            purchase_purpose = order_data.get("purchase_purpose", "Не указано")
+            mortgage_needed = order_data.get("mortgage_needed", "Не указано")
+            
+            title = f"Лид по недвижимости: {client_name}"
+            comments = f"<b>Объект/Услуга:</b> {property_type}<br>"
+            comments += f"<b>Бюджет:</b> {budget}<br>"
+            comments += f"<b>Цель покупки:</b> {purchase_purpose}<br>"
+            comments += f"<b>Нужна ипотека:</b> {mortgage_needed}<br>"
+            if descr:
+                comments += f"<b>Дополнительно:</b> {descr}"
+                
+            tags = "недвижимость"
+            mock_data = {
+                "client_name": client_name,
+                "phone": phone,
+                "property_type": property_type,
+                "budget": budget,
+                "purchase_purpose": purchase_purpose,
+                "mortgage_needed": mortgage_needed,
+                "descr": descr
+            }
         
         # Если вебхук пустой или содержит плейсхолдер — переходим в режим MOCK
         if not BITRIX24_WEBHOOK_URL or "your_webhook_token_here" in BITRIX24_WEBHOOK_URL or BITRIX24_WEBHOOK_URL.strip() == "":
@@ -197,15 +239,7 @@ class Bitrix24CRMConnector(BaseCRMConnector):
                 "result": "success",
                 "mock": True,
                 "message": "Лид успешно сэмулирован для Bitrix24 (режим MOCK)",
-                "data": {
-                    "client_name": client_name,
-                    "phone": phone,
-                    "property_type": property_type,
-                    "budget": budget,
-                    "purchase_purpose": purchase_purpose,
-                    "mortgage_needed": mortgage_needed,
-                    "descr": descr
-                }
+                "data": mock_data
             }
             
         url = BITRIX24_WEBHOOK_URL.strip()
@@ -213,22 +247,15 @@ class Bitrix24CRMConnector(BaseCRMConnector):
             url += "/"
         url += "crm.lead.add.json"
         
-        # Формируем комментарий к лиду
-        comments = f"<b>Объект/Услуга:</b> {property_type}<br>"
-        comments += f"<b>Бюджет:</b> {budget}<br>"
-        comments += f"<b>Цель покупки:</b> {purchase_purpose}<br>"
-        comments += f"<b>Нужна ипотека:</b> {mortgage_needed}<br>"
-        if descr:
-            comments += f"<b>Дополнительно:</b> {descr}"
-            
         payload = {
             "fields": {
-                "TITLE": f"Лид по недвижимости: {client_name}",
+                "TITLE": title,
                 "NAME": client_name,
                 "PHONE": [{"VALUE": phone, "VALUE_TYPE": "WORK"}],
                 "COMMENTS": comments,
                 "STATUS_ID": "NEW",
-                "OPENED": "Y"
+                "OPENED": "Y",
+                "TAGS": tags
             },
             "params": {"REGISTER_SONET_EVENT": "Y"}
         }

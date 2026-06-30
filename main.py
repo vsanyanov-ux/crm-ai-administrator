@@ -15,15 +15,16 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(level
 logger = logging.getLogger("ai_admin")
 logger.info(f"YANDEX_GPT MODULE IMPORTED FROM: {yandex_gpt.__file__}")
 
-app = FastAPI(title="ИИ-Администратор Мульти-Бизнес")
+app = FastAPI(title="Ассистент Мульти-Бизнес")
 
-from api import admin, orders, chat, telegram, maxbot
+from api import admin, orders, chat, telegram, maxbot, whatsapp
 
 app.include_router(admin.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(telegram.router, prefix="/api")
 app.include_router(maxbot.router, prefix="/api")
+app.include_router(whatsapp.router, prefix="/api")
 
 # Подключаем статические файлы фронтенда
 static_dir = os.path.join(os.path.dirname(__file__), "static")
@@ -35,4 +36,4 @@ async def root():
     index_path = os.path.join(static_dir, "index.html")
     if os.path.exists(index_path):
         return FileResponse(index_path)
-    return {"message": "ИИ-Администратор Мульти-Бизнес: API работает, но фронтенд не найден в /static/"}
+    return {"message": "Ассистент Мульти-Бизнес: API работает, но фронтенд не найден в /static/"}

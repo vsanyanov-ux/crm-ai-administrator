@@ -160,7 +160,7 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
         if session_messages:
             session_messages.pop()
             store.save_session_messages(session_id, session_messages)
-        send_maxbot_message(chat_id, "Извините, сервис ИИ-ассистента временно недоступен. Пожалуйста, попробуйте написать позже.", business_type=business_type)
+        send_maxbot_message(chat_id, "Извините, сервис ассистента временно недоступен. Пожалуйста, попробуйте написать позже.", business_type=business_type)
         return {"status": "ok"}
         
     ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type, trace_id=trace_id, additional_context=additional_context)
