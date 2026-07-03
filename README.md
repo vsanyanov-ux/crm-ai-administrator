@@ -107,24 +107,22 @@
 Ниже представлена актуальная схема взаимодействия компонентов системы:
 
 ```mermaid
-graph TD
-    %% Actors and Interfaces
+flowchart TD
     TGClient["Пользователь Telegram"]
     MaxClient["Пользователь VK Teams"]
     WhaClient["Пользователь WhatsApp"]
-    WebClient["Веб-интерфейс (Сайт)"]
-    
-    %% Infrastructure - Turkish VPS
-    subgraph Turkish_VPS ["Turkish VPS (Docker)"]
-        subgraph FastAPI ["FastAPI Backend (Container)"]
-            subgraph API_Routers ["API Маршруты (api/)"]
-                WebhookEP["telegram.py (/api/telegram/webhook)"]
-                MaxbotEP["maxbot.py (/api/maxbot/webhook)"]
-                WhaEP["whatsapp.py (/api/whatsapp/webhook)"]
-                ChatEP["chat.py (/api/chat)"]
+    WebClient["Веб-интерфейс сайта"]
+
+    subgraph Turkish_VPS["Turkish VPS (Docker)"]
+        subgraph FastAPI["FastAPI Backend"]
+            subgraph API_Routers["API маршруты"]
+                WebhookEP["telegram.py /api/telegram/webhook"]
+                MaxbotEP["maxbot.py /api/maxbot/webhook"]
+                WhaEP["whatsapp.py /api/whatsapp/webhook"]
+                ChatEP["chat.py /api/chat"]
             end
-            
-            subgraph Services ["Бизнес-логика (services/)"]
+
+            subgraph Services["Бизнес-логика"]
                 TGSvc["telegram_service.py"]
                 MaxSvc["maxbot_service.py"]
                 WhaSvc["whatsapp_service.py"]
@@ -134,92 +132,91 @@ graph TD
                 CRMSvc["crm_service.py"]
             end
 
-            AgentMgr["Менеджер агентов (agent_manager.py)"]
-            AudioSvc["Сервис аудио (audio_service.py)"]
-            SessionMgr["Управление сессиями (database.py)"]
-            RAGSearch["RAG Поиск (rag_search.py)"]
-            Parser["Парсер и Валидатор JSON"]
+            AgentMgr["agent_manager.py"]
+            AudioSvc["audio_service.py"]
+            SessionMgr["database.py"]
+            RAGSearch["rag_search.py"]
+            Parser["Парсер JSON"]
         end
-        
-        SQLiteDB[("SQLite Database<br>crm.db (sessions)")]
-        LocalKB[("Локальные файлы KB<br>knowledge_base/*.txt")]
+
+        SQLiteDB[(SQLite Database: crm.db sessions)]
+        LocalKB[(Knowledge Base: knowledge_base/*.txt)]
     end
-    
-    %% AI Processing
-    subgraph AI_Engines ["Интеллектуальная обработка"]
-        call_llm["Адаптер вызова LLM (yandex_gpt.py)"]
-        DS["DeepSeek API (v4 Flash)"]
-        YGPT["YandexGPT API (v5.1 Pro)"]
-        AITunnel["AI Tunnel (Прокси API)"]
-        Whisper["Whisper API (large-v3-turbo)"]
+
+    subgraph AI_Engines["Интеллектуальная обработка"]
+        CallLLM["yandex_gpt.py"]
+        DS["DeepSeek API"]
+        YGPT["YandexGPT API"]
+        AITunnel["AI Tunnel"]
+        Whisper["Whisper API"]
     end
-    
-    %% CRM Integrations
-    subgraph CRM_Bridge ["CRM Интеграции"]
-        AlfaAPI["AlfaCRM API Client (alfacrm_api.py)"]
-        FrontpadAPI["Frontpad API Client (frontpad_api.py)"]
-        BitrixAPI["Bitrix24 REST API (crm.lead.add.json)"]
-        WhaAPI["Green-API Client (whatsapp_service.py)"]
+
+    subgraph CRM_Bridge["CRM интеграции"]
+        AlfaAPI["alfacrm_api.py"]
+        FrontpadAPI["frontpad_api.py"]
+        BitrixAPI["Bitrix24 REST API"]
+        WhaAPI["Green-API client"]
     end
-    
-    %% External systems
+
     AlfaCRM["AlfaCRM Cloud"]
     Frontpad["Frontpad CRM"]
     Bitrix24["Bitrix24 CRM"]
     WhatsAppCloud["Green-API Cloud"]
 
-    %% Connections
-    TGClient -- "HTTP POST (Текст / Голос)" --> WebhookEP
-    MaxClient -- "HTTP POST (Текст)" --> MaxbotEP
-    WhaClient -- "HTTP POST (Текст)" --> WhaEP
-    WebClient -- "HTTP POST /api/chat" --> ChatEP
-    
-    WebhookEP -- "Аудиофайл (OGG)" --> AudioSvc
-    AudioSvc -- "STT Запрос" --> AITunnel
-    AITunnel -- "Распознавание речи" --> Whisper
-    
-    AudioSvc -- "Расшифрованный текст" --> TGSvc
-    WebhookEP -- "Текстовое сообщение" --> TGSvc
-    MaxbotEP -- "Текстовое сообщение" --> MaxSvc
-    WhaEP -- "Текстовое сообщение" --> WhaSvc
+    TGClient -->|"HTTP POST: текст или голос"| WebhookEP
+    MaxClient -->|"HTTP POST: текст"| MaxbotEP
+    WhaClient -->|"HTTP POST: текст"| WhaEP
+    WebClient -->|"HTTP POST /api/chat"| ChatEP
+
+    WebhookEP -->|"Аудиофайл OGG"| AudioSvc
+    AudioSvc -->|"STT запрос"| AITunnel
+    AITunnel -->|"Распознавание речи"| Whisper
+
+    AudioSvc -->|"Расшифрованный текст"| TGSvc
+    WebhookEP -->|"Текстовое сообщение"| TGSvc
+    MaxbotEP -->|"Текстовое сообщение"| MaxSvc
+    WhaEP -->|"Текстовое сообщение"| WhaSvc
     ChatEP --> ChatSvc
-    
+
     TGSvc --> SessionMgr
     MaxSvc --> SessionMgr
     WhaSvc --> SessionMgr
     ChatSvc --> SessionMgr
-    
-    SessionMgr <-->|Чтение/Запись сессий| SQLiteDB
-    
+
+    SessionMgr <-->|"Чтение и запись сессий"| SQLiteDB
+
     TGSvc --> RAGSearch
     MaxSvc --> RAGSearch
     WhaSvc --> RAGSearch
     ChatSvc --> RAGSearch
-    
-    RAGSearch <-->|BM25 поиск| LocalKB
-    
+
+    RAGSearch <-->|"BM25 поиск"| LocalKB
+
     TGSvc --> AgentMgr
     MaxSvc --> AgentMgr
     WhaSvc --> AgentMgr
     ChatSvc --> AgentMgr
-    
-    AgentMgr <-->|Генерация ответа и задач| call_llm
-    call_llm <-->|provider = deepseek| DS
-    call_llm <-->|provider = yandex| YGPT
-    
-    call_llm -- "Сырой текст + [ORDER_JSON]" --> Parser
-    
-    Parser -- "Валидные данные" --> CRMSvc
-    Parser -- "Нормализация ключей" --> OrderSvc
-    
+
+    AgentMgr <-->|"Генерация ответа и задач"| CallLLM
+    CallLLM <-->|"provider deepseek"| DS
+    CallLLM <-->|"provider yandex"| YGPT
+
+    CallLLM -->|"Сырой текст и ORDER_JSON"| Parser
+
+    Parser -->|"Валидные данные"| CRMSvc
+    Parser -->|"Нормализация ключей"| OrderSvc
+
     CRMSvc --> AlfaAPI
     CRMSvc --> FrontpadAPI
     CRMSvc --> BitrixAPI
-    
-    AlfaAPI -- "Авторизация + Запись в календарь" --> AlfaCRM
-    FrontpadAPI -- "POST new_order" --> Frontpad
-    BitrixAPI -- "POST crm.lead.add.json" --> Bitrix24
-    
+    WhaSvc --> WhaAPI
+    WhaAPI --> WhatsAppCloud
+
+    AlfaAPI -->|"Авторизация и запись в календарь"| AlfaCRM
+    FrontpadAPI -->|"POST new_order"| Frontpad
+    BitrixAPI -->|"POST crm.lead.add.json"| Bitrix24
+```
+
 ---
 
 ## 🛠️ Структура проекта
@@ -387,4 +384,3 @@ WhatsApp/Telegram → Green-API/Telegram API
    docker logs crm-backend-web-1 --tail 50
    # Ищите строку "Sending self-invocation" и проверьте код ответа
    # Должно быть POST 200, а не GET 405
-   ```
