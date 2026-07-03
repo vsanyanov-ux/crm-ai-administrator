@@ -48,7 +48,7 @@ $deployArgs = @(
     "--folder-id", "b1gvqa8acrmdattvcvlm",
     "--cores", "1",
     "--memory", "1024MB",
-    "--concurrency", "1",
+    "--concurrency", "16",
     "--execution-timeout", "120s",
     "--service-account-id", "aje4ege0te09iu6aeu32"
 )

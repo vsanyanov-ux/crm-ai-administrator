@@ -68,9 +68,12 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
         except Exception as e:
             logger.error(f"Ошибка при вычислении проактивного расписания: {e}")
 
+    kb_chunks = []
     if "kb" in agent.features and request.message:
         try:
-            kb_context = get_kb_context(request.message, business_type)
+            from rag_search import search_kb
+            kb_chunks = search_kb(request.message, business_type, top_n=3)
+            kb_context = get_kb_context(request.message, business_type, top_n=3)
             if kb_context:
                 if additional_context:
                     additional_context += "\n\n" + kb_context
@@ -237,7 +240,8 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
         "reply": cleaned_reply,
         "order_created": order_created,
         "order_details": order_data,
-        "crm_result": crm_result
+        "crm_result": crm_result,
+        "kb_chunks": kb_chunks
     }
 
 @router.post("/reset")

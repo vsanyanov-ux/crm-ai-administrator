@@ -1430,3 +1430,351 @@ body {
         height: calc(60vh - 180px);
     }
 }
+
+/* ==========================================================================
+   СТИЛИ РЕАКТИВАЦИИ БД
+   ========================================================================== */
+
+.reactivation-kpis {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.kpi-card {
+    background-color: var(--console-card);
+    border: 1px solid var(--console-border);
+    border-radius: 8px;
+    padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transition: all 0.3s ease;
+}
+
+.kpi-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(124, 77, 255, 0.4);
+    box-shadow: 0 4px 12px rgba(124, 77, 255, 0.15);
+}
+
+.kpi-title {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--console-muted);
+    margin-bottom: 0.25rem;
+}
+
+.kpi-value {
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--console-text);
+    font-family: 'Orbitron', monospace;
+    transition: color 0.3s;
+}
+
+.kpi-roi .kpi-value {
+    color: var(--success-color);
+}
+
+.kpi-sub {
+    font-size: 0.65rem;
+    color: var(--console-muted);
+    margin-top: 0.2rem;
+}
+
+/* Настройки кампании */
+.reactivation-controls {
+    background-color: var(--console-card);
+    border: 1px solid var(--console-border);
+    border-radius: 8px;
+    padding: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.control-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 0.75rem;
+}
+
+.control-group {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.control-group label {
+    font-size: 0.75rem;
+    color: var(--console-muted);
+    font-weight: 500;
+}
+
+.reactivation-select {
+    background-color: #1c1c1f;
+    border: 1px solid var(--console-border);
+    color: var(--console-text);
+    padding: 0.5rem;
+    border-radius: 6px;
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+    outline: none;
+    cursor: pointer;
+}
+
+.reactivation-textarea {
+    background-color: #1c1c1f;
+    border: 1px solid var(--console-border);
+    color: var(--console-text);
+    padding: 0.5rem;
+    border-radius: 6px;
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+    outline: none;
+    resize: none;
+    height: 60px;
+}
+
+.btn-start-campaign {
+    padding: 0.5rem 1.25rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+}
+
+/* Таблица клиентов */
+.reactivation-table-wrapper {
+    background-color: var(--console-card);
+    border: 1px solid var(--console-border);
+    border-radius: 8px;
+    padding: 0.75rem;
+    margin-bottom: 1rem;
+    max-height: 250px;
+    overflow-y: auto;
+}
+
+.reactivation-table-wrapper h3 {
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+    color: var(--console-text);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.reactivation-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
+    text-align: left;
+}
+
+.reactivation-table th {
+    color: var(--console-muted);
+    font-weight: 600;
+    padding: 0.4rem 0.5rem;
+    border-bottom: 1px solid var(--console-border);
+    font-size: 0.7rem;
+    text-transform: uppercase;
+}
+
+.reactivation-table td {
+    padding: 0.5rem;
+    border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
+    color: var(--console-text);
+}
+
+.reactivation-table tr:hover td {
+    background-color: rgba(255, 255, 255, 0.02);
+}
+
+.reactivation-table tr.row-reactivated td {
+    background-color: rgba(76, 175, 80, 0.06);
+}
+
+.reactivation-table tr.row-reactivated {
+    box-shadow: inset 0 0 10px rgba(76, 175, 80, 0.1);
+}
+
+.client-name {
+    color: #f5f5f7;
+    font-size: 0.8rem;
+}
+
+.client-balance {
+    font-family: monospace;
+    color: var(--console-muted);
+}
+
+/* Статусы */
+.status-sleeping {
+    background-color: rgba(255, 255, 255, 0.06);
+    color: var(--console-muted);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.status-dialog {
+    background-color: rgba(255, 152, 0, 0.15);
+    color: var(--warning-color);
+    border: 1px solid rgba(255, 152, 0, 0.3);
+    animation: pulse-dialog 1.5s infinite;
+}
+
+.status-reactivated {
+    background-color: rgba(76, 175, 80, 0.2);
+    color: var(--success-color);
+    border: 1px solid rgba(76, 175, 80, 0.4);
+    box-shadow: 0 0 8px rgba(76, 175, 80, 0.2);
+}
+
+@keyframes pulse-dialog {
+    0% { opacity: 0.7; }
+    50% { opacity: 1; }
+    100% { opacity: 0.7; }
+}
+
+/* Терминал рассылки */
+.reactivation-terminal-section {
+    background-color: #050508;
+    border: 1px solid #1a1a24;
+    border-radius: 8px;
+    padding: 0.75rem;
+    font-family: 'Courier New', Courier, monospace;
+}
+
+.terminal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.75rem;
+    color: var(--console-muted);
+    border-bottom: 1px solid #1a1a24;
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.progress-container {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 150px;
+}
+
+.progress-bar-bg {
+    background-color: #1a1a24;
+    height: 6px;
+    flex: 1;
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.progress-bar-fill {
+    background: linear-gradient(90deg, #7c4dff 0%, #00f0ff 100%);
+    height: 100%;
+    width: 0%;
+    transition: width 0.3s ease;
+}
+
+.terminal-body {
+    height: 120px;
+    overflow-y: auto;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.terminal-row {
+    word-break: break-all;
+}
+
+.terminal-row.system { color: #8e8e93; }
+.terminal-row.ai-send { color: #c5a880; }
+.terminal-row.client-reply { color: #00bcd4; }
+.terminal-row.ai-reply { color: #b388ff; }
+.terminal-row.success { color: #4caf50; font-weight: bold; }
+.terminal-row.error { color: #f44336; }
+
+.term-time {
+    color: #444;
+    margin-right: 0.5rem;
+}
+
+.growth-flash {
+    color: #4caf50 !important;
+    text-shadow: 0 0 10px rgba(76, 175, 80, 0.8);
+    transform: scale(1.1);
+}
+
+/* RAG Источники в чат-сообщениях */
+.message-rag-sources {
+    margin-top: 0.5rem;
+    border-top: 1px dashed rgba(255, 255, 255, 0.1);
+    padding-top: 0.4rem;
+    font-size: 0.7rem;
+}
+
+.rag-toggle {
+    color: var(--primary-color);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-weight: 600;
+    user-select: none;
+    opacity: 0.85;
+    transition: opacity 0.2s;
+}
+
+.rag-toggle:hover {
+    opacity: 1;
+}
+
+.rag-details {
+    margin-top: 0.4rem;
+    background-color: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 4px;
+    padding: 0.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.rag-chunk-source {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    padding-bottom: 0.3rem;
+}
+
+.rag-chunk-source:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+
+.rag-chunk-file {
+    color: var(--console-muted);
+    font-weight: bold;
+}
+
+.rag-chunk-score {
+    color: var(--success-color);
+    font-family: monospace;
+}
+
+.rag-chunk-text {
+    color: var(--text-muted);
+    font-style: italic;
+    margin-top: 0.15rem;
+    line-height: 1.3;
+}
+

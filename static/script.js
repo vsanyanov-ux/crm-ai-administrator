@@ -273,6 +273,19 @@ function switchBusiness(businessType) {
     // Обновляем список заказов в CRM (отфильтрованных под текущий бизнес)
     fetchOrders();
     
+    // Обновляем базу спящих клиентов для реактивации
+    fetchReactivationClients(businessType);
+    
+    // Устанавливаем дефолтный промпт рассылки
+    const promptTextarea = document.getElementById('reactivation-prompt');
+    if (promptTextarea) {
+        if (businessType === 'salon') {
+            promptTextarea.value = "Активировать спящих клиентов к июльским акциям салона «Форма». Напомнить про неиспользованный депозит, предложить скидку 15% при посещении вдвоем, оформление бровей в подарок при любой услуге или маникюр за 999р при педикюре.";
+        } else {
+            promptTextarea.value = "Напомнить родителю про его неиспользованный депозит, предложить летний интенсив по Minecraft со скидкой 10% для возраста ребенка и записать на пробный урок на субботу.";
+        }
+    }
+    
     // Добавляем лог о переключении стенда
     addLog('Система', `Демо-стенд переключен на сферу: <strong>${getFriendlyBusinessName(businessType)}</strong>. Контекст ИИ обновлен.`, 'system');
 }
@@ -580,8 +593,15 @@ async function sendMessageInternal(messageText, currentCart) {
 
         const data = await response.json();
         
-        appendMessage(data.reply, 'assistant');
+        appendMessage(data.reply, 'assistant', data.kb_chunks);
         addLog('YandexGPT', `Ответил: "${data.reply}"`, 'assistant');
+        
+        // Логируем источники RAG в девелоперскую консоль
+        if (data.kb_chunks && data.kb_chunks.length > 0) {
+            const sourceFiles = data.kb_chunks.map(c => `${c.source} (точность: ${Math.min(100, Math.round(c.score * 12 + 40))}%`).join(', ');
+            addLog('База Знаний (RAG)', `Использована информация из источников: ${sourceFiles})`, 'system');
+        }
+
 
         // Проверяем, получен ли оформленный заказ/запись
         if (data.order_details) {
@@ -637,7 +657,7 @@ async function sendMessageInternal(messageText, currentCart) {
     }
 }
 
-function appendMessage(text, sender) {
+function appendMessage(text, sender, kbChunks = []) {
     const messagesContainer = document.getElementById('chat-messages');
     const messageDiv = document.createElement('div');
     messageDiv.className = `message ${sender}`;
@@ -646,17 +666,54 @@ function appendMessage(text, sender) {
     contentDiv.className = 'message-content';
     contentDiv.innerText = text;
     
+    messageDiv.appendChild(contentDiv);
+    
+    // Если есть источники RAG, отрендерим их
+    if (sender === 'assistant' && kbChunks && kbChunks.length > 0) {
+        const ragContainer = document.createElement('div');
+        ragContainer.className = 'message-rag-sources';
+        
+        let sourcesHtml = `<div class="rag-toggle" onclick="toggleRagDetail(this)"><i class="fa-solid fa-database"></i> Источники БД (${kbChunks.length}) <i class="fa-solid fa-chevron-down"></i></div>`;
+        sourcesHtml += `<div class="rag-details" style="display:none;">`;
+        kbChunks.forEach(chunk => {
+            const scorePercent = Math.min(100, Math.round(chunk.score * 12 + 40)); // Превращаем сырой скор в наглядный %
+            sourcesHtml += `
+                <div class="rag-chunk-source">
+                    <div style="display:flex; justify-content:space-between; margin-bottom: 2px;">
+                        <span class="rag-chunk-file"><i class="fa-solid fa-file-lines"></i> ${chunk.source}</span>
+                        <span class="rag-chunk-score">Точность: ${scorePercent}%</span>
+                    </div>
+                    <p class="rag-chunk-text">"${chunk.text}"</p>
+                </div>
+            `;
+        });
+        sourcesHtml += `</div>`;
+        ragContainer.innerHTML = sourcesHtml;
+        messageDiv.appendChild(ragContainer);
+    }
+    
     const timeDiv = document.createElement('div');
     timeDiv.className = 'message-time';
     const now = new Date();
     timeDiv.innerText = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    
-    messageDiv.appendChild(contentDiv);
     messageDiv.appendChild(timeDiv);
-    messagesContainer.appendChild(messageDiv);
     
+    messagesContainer.appendChild(messageDiv);
     messagesContainer.scrollTop = messagesContainer.scrollHeight;
 }
+
+function toggleRagDetail(element) {
+    const details = element.nextElementSibling;
+    const icon = element.querySelector('.fa-chevron-down, .fa-chevron-up');
+    if (details.style.display === 'none') {
+        details.style.display = 'block';
+        if (icon) icon.className = 'fa-solid fa-chevron-up';
+    } else {
+        details.style.display = 'none';
+        if (icon) icon.className = 'fa-solid fa-chevron-down';
+    }
+}
+
 
 function appendLoadingIndicator() {
     const messagesContainer = document.getElementById('chat-messages');
@@ -839,3 +896,295 @@ async function clearOrders() {
         addLog('Система', `Ошибка очистки списка CRM: ${e.message}`, 'error');
     }
 }
+
+// ==========================================================================
+// ЛОГИКА РЕАКТИВАЦИИ КЛИЕНТОВ (OUTBOUND CAMPAIGNS)
+// ==========================================================================
+
+let reactivationClients = [];
+let simulationConversations = {};
+let campaignInProgress = false;
+
+async function fetchReactivationClients(businessType) {
+    try {
+        const tbody = document.getElementById('reactivation-tbody');
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="5" class="empty-orders-row">Загрузка базы клиентов...</td></tr>';
+        }
+        
+        const response = await fetch(`/api/reactivation/clients?business_type=${businessType}`);
+        if (!response.ok) throw new Error('Ошибка загрузки клиентов');
+        
+        reactivationClients = await response.json();
+        renderReactivationClients(reactivationClients);
+    } catch (e) {
+        console.error('Ошибка загрузки клиентов для реактивации:', e);
+        const tbody = document.getElementById('reactivation-tbody');
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="5" class="empty-orders-row" style="color:red;">Не удалось загрузить базу.</td></tr>';
+        }
+    }
+}
+
+function renderReactivationClients(clients) {
+    const tbody = document.getElementById('reactivation-tbody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    
+    if (clients.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-orders-row">База спящих контактов пуста.</td></tr>';
+        return;
+    }
+    
+    clients.forEach(c => {
+        const tr = document.createElement('tr');
+        tr.style.cursor = 'pointer';
+        tr.id = `reactivation-row-${c.phone}`;
+        tr.onclick = () => {
+            if (simulationConversations[c.phone]) {
+                loadSimulationConversation(c.phone, c.name);
+            } else {
+                addLog('Система', `Для клиента ${c.name} рассылка еще не запускалась. Нажмите "Запустить рассылку ИИ".`, 'system');
+            }
+        };
+        
+        tr.innerHTML = `
+            <td><strong class="client-name">${c.name}</strong></td>
+            <td><code>${c.phone}</code></td>
+            <td><span class="client-balance">${c.balance}</span></td>
+            <td>${c.previous_service}</td>
+            <td><span class="status-badge client-status-badge ${c.status.toLowerCase() === 'спит' ? 'status-sleeping' : ''}" id="status-badge-${c.phone}">${c.status}</span></td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+function loadSimulationConversation(phone, name) {
+    if (!simulationConversations[phone]) return;
+    
+    // Открываем чат-виджет если закрыт
+    const chatBox = document.getElementById('chat-box');
+    if (chatBox && !chatBox.classList.contains('active')) {
+        toggleChat();
+    }
+    
+    // Меняем аватарку и имя под симулируемого клиента
+    const db = businessesDatabase[currentBusiness];
+    document.getElementById('chat-bot-name').innerText = `${db.botName} (Реактивация: ${name})`;
+    
+    // Очищаем и рендерим диалог
+    const container = document.getElementById('chat-messages');
+    container.innerHTML = '';
+    
+    simulationConversations[phone].forEach(msg => {
+        appendMessage(msg.text, msg.role);
+    });
+    
+    addLog('Система', `Диалог реактивации с <strong>${name}</strong> выведен в окно чата.`, 'system');
+}
+
+async function startCampaign() {
+    if (campaignInProgress) {
+        addLog('Система', 'Кампания уже запущена!', 'warning');
+        return;
+    }
+    
+    campaignInProgress = true;
+    simulationConversations = {};
+    
+    const segment = document.getElementById('reactivation-segment').value;
+    const prompt = document.getElementById('reactivation-prompt').value;
+    
+    // Сбрасываем метрики
+    document.getElementById('reactivation-roi').innerText = '0 ₽';
+    document.getElementById('reactivation-roi').className = 'kpi-value';
+    document.getElementById('reactivation-conversion').innerText = '0%';
+    
+    // Показываем терминал
+    const termSec = document.getElementById('terminal-section');
+    termSec.style.display = 'block';
+    
+    const terminal = document.getElementById('reactivation-terminal');
+    terminal.innerHTML = '<div class="terminal-row system">> Инициализация ИИ-активатора рассылок...</div>';
+    
+    // Сбрасываем прогресс-бар
+    updateProgressBar(0);
+    
+    addLog('Система', `Инициализация ИИ-рассылки по сегменту "${segment === 'deposit' ? 'Депозиты > 0' : 'Спящие > 6 мес'}".`, 'system');
+    
+    try {
+        const response = await fetch('/api/reactivation/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                business_type: currentBusiness,
+                segment: segment,
+                prompt: prompt
+            })
+        });
+        
+        if (!response.ok) throw new Error('Ошибка запуска бэкенда');
+        const data = await response.json();
+        
+        // Запуск пошаговой анимации симуляции
+        runCampaignSimulation(data.script);
+    } catch (e) {
+        addLog('Система', `Ошибка запуска кампании: ${e.message}`, 'error');
+        campaignInProgress = false;
+    }
+}
+
+function updateProgressBar(percent) {
+    document.getElementById('progress-bar').style.width = `${percent}%`;
+    document.getElementById('progress-percent').innerText = `${percent}%`;
+}
+
+function addTerminalRow(text, type = 'info') {
+    const term = document.getElementById('reactivation-terminal');
+    const row = document.createElement('div');
+    row.className = `terminal-row ${type}`;
+    
+    const time = new Date().toLocaleTimeString();
+    row.innerHTML = `<span class="term-time">[${time}]</span> ${text}`;
+    term.appendChild(row);
+    term.scrollTop = term.scrollHeight;
+}
+
+function runCampaignSimulation(script) {
+    if (!script || script.length === 0) {
+        addTerminalRow('> Сценарий пуст или отсутствует.', 'error');
+        campaignInProgress = false;
+        return;
+    }
+    
+    let totalSteps = 0;
+    script.forEach(client => totalSteps += client.steps.length);
+    
+    let currentStepIndex = 0;
+    let clientIndex = 0;
+    let stepIndexInClient = 0;
+    let completedClientsCount = 0;
+    let totalROI = 0;
+    
+    addTerminalRow(`> Найдено ${script.length} спящих клиентов под сегмент рассылки.`, 'system');
+    addTerminalRow(`> Начинаем генерацию персональных сообщений ИИ...`, 'system');
+    
+    function executeNextStep() {
+        if (clientIndex >= script.length) {
+            // Завершено!
+            updateProgressBar(100);
+            addTerminalRow('> Рассылка кампании полностью завершена! Все лиды обработаны.', 'system');
+            
+            const conversionRate = Math.round((completedClientsCount / script.length) * 100);
+            document.getElementById('reactivation-conversion').innerText = `${conversionRate}%`;
+            
+            campaignInProgress = false;
+            fetchOrders(); // Обновляем CRM таблицу
+            return;
+        }
+        
+        const client = script[clientIndex];
+        const step = client.steps[stepIndexInClient];
+        
+        // Инициализируем историю сообщений для кликов
+        if (!simulationConversations[client.client_phone]) {
+            simulationConversations[client.client_phone] = [];
+        }
+        
+        // Обновляем статус клиента в таблице на "В диалоге"
+        const statusBadge = document.getElementById(`status-badge-${client.client_phone}`);
+        if (statusBadge) {
+            statusBadge.innerText = 'В диалоге';
+            statusBadge.className = 'status-badge client-status-badge status-dialog';
+        }
+        
+        let delay = 1500; // Дефолтная пауза между строками
+        
+        if (step.type === 'info') {
+            addTerminalRow(`[${client.client_name}] ${step.text}`, 'system');
+            delay = 1000;
+        } 
+        else if (step.type === 'send') {
+            addTerminalRow(`ИИ отправил оффер для ${client.client_name}: "${step.text.substring(0, 60)}..."`, 'ai-send');
+            simulationConversations[client.client_phone].push({ role: 'assistant', text: step.text });
+            delay = 2000;
+        } 
+        else if (step.type === 'receive') {
+            addTerminalRow(`Получен ответ от ${client.client_name}: "${step.text}"`, 'client-reply');
+            simulationConversations[client.client_phone].push({ role: 'user', text: step.text });
+            delay = 2500;
+        } 
+        else if (step.type === 'ai_reply') {
+            addTerminalRow(`ИИ ответил: "${step.text}"`, 'ai-reply');
+            simulationConversations[client.client_phone].push({ role: 'assistant', text: step.text });
+            delay = 2000;
+        } 
+        else if (step.type === 'ai_booking') {
+            addTerminalRow(`ИИ инициировал запись в CRM: "${step.text}"`, 'system');
+            delay = 1500;
+        } 
+        else if (step.type === 'order_created') {
+            addTerminalRow(`Создана запись в CRM для ${client.client_name}. Передача по API...`, 'system');
+            
+            // Отправляем на бэкенд, чтобы записать заказ
+            fetch('/api/reactivation/record_order', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    business_type: currentBusiness,
+                    name: step.order.parent_name,
+                    phone: step.order.phone,
+                    address: `${step.order.service || 'Пробный урок'} | Мастер/Слот: ${step.order.master || step.order.trial_time}`,
+                    descr: step.order.descr,
+                    products: step.order.products
+                })
+            }).catch(err => console.error('Ошибка записи заказа симуляции:', err));
+            
+            delay = 1000;
+        } 
+        else if (step.type === 'success') {
+            addTerminalRow(`УСПЕХ: ${step.text}`, 'success');
+            
+            // Меняем статус в таблице на "Реактивирован"
+            if (statusBadge) {
+                statusBadge.innerText = 'Реактивирован';
+                statusBadge.className = 'status-badge client-status-badge status-reactivated';
+                // Подсвечиваем всю строчку красивым неоновым свечением
+                const row = document.getElementById(`reactivation-row-${client.client_phone}`);
+                if (row) row.classList.add('row-reactivated');
+            }
+            
+            // Начисляем выручку
+            const price = currentBusiness === 'salon' ? 3500 : 4000;
+            totalROI += price;
+            document.getElementById('reactivation-roi').innerText = `${totalROI.toLocaleString()} ₽`;
+            document.getElementById('reactivation-roi').classList.add('growth-flash');
+            setTimeout(() => {
+                const el = document.getElementById('reactivation-roi');
+                if (el) el.classList.remove('growth-flash');
+            }, 1000);
+            
+            completedClientsCount++;
+            delay = 2000;
+        }
+        
+        // Вычисляем и обновляем прогресс
+        currentStepIndex++;
+        const percent = Math.round((currentStepIndex / totalSteps) * 100);
+        updateProgressBar(percent);
+        
+        // Шаг вперед по сценарию
+        stepIndexInClient++;
+        if (stepIndexInClient >= client.steps.length) {
+            clientIndex++;
+            stepIndexInClient = 0;
+        }
+        
+        // Запуск следующего шага
+        setTimeout(executeNextStep, delay);
+    }
+    
+    // Начинаем выполнение
+    executeNextStep();
+}
+

@@ -51,7 +51,7 @@ def markdown_to_html(text: str) -> str:
         
     return escaped_text
 
-def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, business_type: str = "cyberschool"):
+def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, business_type: str = "cyberschool", reply_markup: dict = None):
     """
     Отправляет текстовое сообщение в Telegram через Bot API с повторными попытками.
     """
@@ -67,6 +67,8 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
         "text": formatted_text,
         "parse_mode": "HTML"
     }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
     
     for attempt in range(1, max_retries + 1):
         try:

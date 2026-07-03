@@ -254,12 +254,17 @@ class YDBStore:
             return []
 
     def save_session_messages(self, session_id: str, messages: list):
+        # Получаем текущее состояние сессии, чтобы не стереть его при UPSERT в YDB
+        current_state = self.get_session_state(session_id)
+        current_state_json = json.dumps(current_state, ensure_ascii=False) if current_state else None
+        
         query = """
             DECLARE $session_id AS Utf8;
             DECLARE $messages_json AS Utf8;
+            DECLARE $session_state_json AS Utf8;
             DECLARE $updated_at AS Utf8;
-            UPSERT INTO sessions (session_id, messages_json, updated_at)
-            VALUES ($session_id, $messages_json, $updated_at);
+            UPSERT INTO sessions (session_id, messages_json, session_state_json, updated_at)
+            VALUES ($session_id, $messages_json, $session_state_json, $updated_at);
         """
         messages_json = json.dumps(messages, ensure_ascii=False)
         updated_at = datetime.now().isoformat()
@@ -271,6 +276,7 @@ class YDBStore:
                 {
                     "$session_id": session_id,
                     "$messages_json": messages_json,
+                    "$session_state_json": current_state_json,
                     "$updated_at": updated_at
                 },
                 commit_tx=True
@@ -304,12 +310,17 @@ class YDBStore:
             return {}
 
     def save_session_state(self, session_id: str, state: dict):
+        # Получаем текущую историю сообщений, чтобы не стереть её при UPSERT в YDB
+        current_messages = self.get_session_messages(session_id)
+        current_messages_json = json.dumps(current_messages, ensure_ascii=False) if current_messages else json.dumps([])
+        
         query = """
             DECLARE $session_id AS Utf8;
+            DECLARE $messages_json AS Utf8;
             DECLARE $session_state_json AS Utf8;
             DECLARE $updated_at AS Utf8;
-            UPSERT INTO sessions (session_id, session_state_json, updated_at)
-            VALUES ($session_id, $session_state_json, $updated_at);
+            UPSERT INTO sessions (session_id, messages_json, session_state_json, updated_at)
+            VALUES ($session_id, $messages_json, $session_state_json, $updated_at);
         """
         state_json = json.dumps(state, ensure_ascii=False)
         updated_at = datetime.now().isoformat()
@@ -320,6 +331,7 @@ class YDBStore:
                 prepared,
                 {
                     "$session_id": session_id,
+                    "$messages_json": current_messages_json,
                     "$session_state_json": state_json,
                     "$updated_at": updated_at
                 },

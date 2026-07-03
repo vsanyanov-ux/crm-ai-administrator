@@ -190,10 +190,9 @@ def load_and_index_kb():
 # Индексация выполняется лениво при первом вызове get_kb_context
 
 
-def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_score: float = 0.5) -> str | None:
+def search_kb(query: str, business_type: str = None, top_n: int = 6, min_score: float = 0.5) -> list:
     """
-    Ищет релевантные куски в базе знаний по запросу и форматирует их в строку контекста.
-    Если совпадений нет (балл ниже min_score), возвращает None.
+    Ищет релевантные куски в базе знаний по запросу и возвращает список словарей с метаданными и скорами.
     """
     global BM25_INDEX, CHUNKS, BM25_INDEXES, CHUNKS_BY_BUSINESS
     if (BM25_INDEX is None or not CHUNKS) and query:
@@ -212,12 +211,12 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
         b_chunks = CHUNKS
         
     if not b_index or not b_chunks or not query:
-        return None
+        return []
         
     tokenized_query = tokenize(query)
     # Если в запросе нет значимых слов (например, просто приветствие)
     if not tokenized_query:
-        return None
+        return []
         
     scores = b_index.get_scores(tokenized_query)
     
@@ -225,22 +224,27 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
     scored_chunks = []
     for idx, score in enumerate(scores):
         if score >= min_score:
-            scored_chunks.append((score, b_chunks[idx]))
+            chunk_data = b_chunks[idx].copy()
+            chunk_data["score"] = float(score)
+            scored_chunks.append(chunk_data)
             
-    scored_chunks.sort(key=lambda x: x[0], reverse=True)
-    
-    if not scored_chunks:
+    scored_chunks.sort(key=lambda x: x["score"], reverse=True)
+    return scored_chunks[:top_n]
+
+
+def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_score: float = 0.5) -> str | None:
+    """
+    Ищет релевантные куски в базе знаний по запросу и форматирует их в строку контекста.
+    Если совпадений нет (балл ниже min_score), возвращает None.
+    """
+    chunks = search_kb(query, business_type, top_n, min_score)
+    if not chunks:
         return None
         
-    # Берем top_n результатов
-    selected_chunks = scored_chunks[:top_n]
-    
     # Форматируем контекст для ИИ
-    lines = []
-    for score, chunk in selected_chunks:
-        logger.debug(f"KB Match: {chunk['source']} (p. {chunk['page']}) | Score: {score:.2f} | Text: {chunk['text'][:100]}...")
-        lines.append(f"- {chunk['text']}")
-        
+    lines = [f"- {chunk['text']}" for chunk in chunks]
+    
+    effective_business = business_type if business_type else "cyberschool"
     # Выбираем соответствующий заголовок в зависимости от бизнеса
     if effective_business == "realty":
         header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ АГЕНТСТВА САЛИТА]"
@@ -256,3 +260,4 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
         "\n(Если информации нет в этих фактах, вежливо ответь, что не владеешь этой информацией.)"
     )
     return context_str
+

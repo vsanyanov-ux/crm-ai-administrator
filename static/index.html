@@ -10,7 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Montserrat:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,500&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
     <!-- FontAwesome for icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="theme-pizza"> <!-- Дефолтная тема -->
     <div class="app-wrapper">
@@ -128,6 +128,9 @@
                     <button class="tab-btn" id="tab-frontpad-btn" onclick="switchTab('frontpad')">
                         <i class="fa-solid fa-desktop"></i> <span id="crm-tab-label">CRM Панель</span> <span class="orders-count-badge" id="orders-count" style="display:none;">0</span>
                     </button>
+                    <button class="tab-btn" id="tab-reactivation-btn" onclick="switchTab('reactivation')">
+                        <i class="fa-solid fa-bullhorn"></i> Реактивация БД
+                    </button>
                 </div>
                 
                 <!-- ВКЛАДКА 1: Консоль ИИ -->
@@ -193,6 +196,83 @@
                         </table>
                     </div>
                 </div>
+                
+                <!-- ВКЛАДКА 3: Реактивация спящей базы -->
+                <div id="tab-reactivation" class="tab-content">
+                    <!-- Панель KPI показателей -->
+                    <div class="reactivation-kpis">
+                        <div class="kpi-card">
+                            <span class="kpi-title">База клиентов</span>
+                            <span class="kpi-value">5,000</span>
+                            <span class="kpi-sub">Спящие контакты</span>
+                        </div>
+                        <div class="kpi-card kpi-roi">
+                            <span class="kpi-title">Сгенерировано ROI</span>
+                            <span class="kpi-value" id="reactivation-roi">0 ₽</span>
+                            <span class="kpi-sub">Выручка от рассылки</span>
+                        </div>
+                        <div class="kpi-card">
+                            <span class="kpi-title">Конверсия ИИ</span>
+                            <span class="kpi-value" id="reactivation-conversion">0%</span>
+                            <span class="kpi-sub">Успешные записи</span>
+                        </div>
+                    </div>
+
+                    <!-- Настройки кампании -->
+                    <div class="reactivation-controls">
+                        <div class="control-row">
+                            <div class="control-group">
+                                <label for="reactivation-segment">Сегмент рассылки:</label>
+                                <select id="reactivation-segment" class="reactivation-select">
+                                    <option value="deposit">Спящие клиенты с депозитом > 0 ₽</option>
+                                    <option value="inactive_6m">Не посещали занятия более 6 месяцев</option>
+                                </select>
+                            </div>
+                            <button class="btn btn-primary btn-start-campaign" onclick="startCampaign()">
+                                <i class="fa-solid fa-paper-plane"></i> Запустить рассылку ИИ
+                            </button>
+                        </div>
+                        <div class="control-group" style="margin-top: 10px;">
+                            <label for="reactivation-prompt">Инструкция ИИ для персонализации оффера:</label>
+                            <textarea id="reactivation-prompt" class="reactivation-textarea">Напомнить клиенту про его неиспользованный депозит, предложить летний лагерь / интенсив с персональной скидкой 10% и записать на пробный урок.</textarea>
+                        </div>
+                    </div>
+
+                    <!-- Таблица клиентов -->
+                    <div class="reactivation-table-wrapper">
+                        <h3><i class="fa-solid fa-users"></i> Спящие контакты в CRM</h3>
+                        <table class="reactivation-table">
+                            <thead>
+                                <tr>
+                                    <th>ФИО</th>
+                                    <th>Телефон</th>
+                                    <th>Баланс CRM</th>
+                                    <th>Предыдущий курс</th>
+                                    <th>Статус</th>
+                                </tr>
+                            </thead>
+                            <tbody id="reactivation-tbody">
+                                <tr>
+                                    <td colspan="5" class="empty-orders-row">Загрузка базы клиентов...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Терминал симуляции -->
+                    <div class="reactivation-terminal-section" style="display:none;" id="terminal-section">
+                        <div class="terminal-header">
+                            <span><i class="fa-solid fa-terminal"></i> ИИ-Активатор: Лог рассылки в реальном времени</span>
+                            <div class="progress-container">
+                                <span id="progress-percent">0%</span>
+                                <div class="progress-bar-bg"><div class="progress-bar-fill" id="progress-bar"></div></div>
+                            </div>
+                        </div>
+                        <div class="terminal-body" id="reactivation-terminal">
+                            <!-- Строки логов появятся здесь -->
+                        </div>
+                    </div>
+                </div>
             </aside>
 
             <!-- ПЛАВАЮЩИЙ ЧАТ-ВИДЖЕТ -->
@@ -227,6 +307,6 @@
     </div>
 
     <!-- Подключаем JavaScript логику -->
-    <script src="script.js"></script>
+    <script src="/static/script.js"></script>
 </body>
 </html>

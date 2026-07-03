@@ -3,8 +3,9 @@ import uuid
 import logging
 import time
 import threading
+import requests
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, Request
 from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
 from core.utils import sanitize_user_input
 from database import store
@@ -56,6 +57,14 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
     session_id = f"whatsapp_{chat_id}"
     trace_id = uuid.uuid4().hex
     
+    session_state = store.get_session_state(session_id)
+    if session_state.get("ai_paused"):
+        logger.info(f"Сессия WhatsApp {session_id} на паузе (ИИ отключен). Записываем входящее сообщение в историю и выходим.")
+        session_messages = store.get_session_messages(session_id)
+        session_messages.append({"role": "user", "text": sanitize_user_input(text)})
+        store.save_session_messages(session_id, session_messages)
+        return {"status": "ignored", "reason": "ai_paused"}
+        
     agent = agent_manager.get_agent(business_type)
     
     # 1. Поиск по базе знаний
@@ -222,31 +231,138 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
     return {"status": "ok"}
 
 
-@router.post("/whatsapp/webhook")
-async def whatsapp_webhook(update: dict, background_tasks: BackgroundTasks):
+async def trigger_whatsapp_reply(chat_id: str, sender_name: str, background_tasks: BackgroundTasks):
     """
-    Основной вебхук с дедупликацией для Green-API.
+    Генерирует и отправляет ответ ИИ на последнее сообщение пользователя в истории, 
+    если оно осталось неотвеченным (вызывается после разблокировки ИИ).
     """
-    logger.info(f"Получен внешний вебхук от WhatsApp: {update}")
+    session_id = f"whatsapp_{chat_id}"
+    session_messages = store.get_session_messages(session_id)
+    if not session_messages:
+        return
+        
+    last_msg = session_messages[-1]
+    if last_msg.get("role") != "user":
+        logger.info(f"Сессия {session_id}. Последнее сообщение не от пользователя. Автоответ не требуется.")
+        return
+        
+    last_msg_text = last_msg.get("text", "")
     
-    type_webhook = update.get("typeWebhook")
-    if type_webhook != "incomingMessageReceived":
-        return {"status": "ignored", "reason": f"unsupported webhook type: {type_webhook}"}
+    # Удаляем последнее сообщение из истории перед вызовом webhook_inner,
+    # чтобы избежать дублирования, так как webhook_inner добавит его заново.
+    session_messages.pop()
+    store.save_session_messages(session_id, session_messages)
+    
+    mock_update = {
+        "typeWebhook": "incomingMessageReceived",
+        "idMessage": f"MOCK_UNPAUSE_{uuid.uuid4().hex}",
+        "senderData": {
+            "chatId": chat_id,
+            "senderName": sender_name
+        },
+        "messageData": {
+            "typeMessage": "textMessage",
+            "textMessageData": {
+                "textMessage": last_msg_text
+            }
+        }
+    }
+    
+    logger.info(f"Сессия {session_id}. Запуск фонового автоответа на неотвеченное сообщение после разблокировки.")
+    await whatsapp_webhook_inner(mock_update, background_tasks)
+
+
+def process_whatsapp_outgoing_bg(update: dict):
+    """
+    Фоновый обработчик исходящего сообщения от оператора (Сценарий А).
+    Выполняет запись в БД и отправку уведомления в Telegram.
+    """
+    logger.info(f"Запущена фоновая обработка исходящего сообщения WhatsApp: {update}")
+    sender_data = update.get("senderData", {})
+    chat_id = sender_data.get("chatId")
+    if not chat_id:
+        return
         
+    session_id = f"whatsapp_{chat_id}"
+    try:
+        session_state = store.get_session_state(session_id)
+    except Exception as e:
+        logger.error(f"Ошибка чтения session_state в фоновом outgoing WhatsApp: {e}")
+        session_state = {}
+        
+    message_data = update.get("messageData", {})
+    type_message = message_data.get("typeMessage")
+    out_text = ""
+    if type_message == "textMessage":
+        out_text = message_data.get("textMessageData", {}).get("textMessage", "").strip()
+    elif type_message == "extendedTextMessage":
+        out_text = message_data.get("extendedTextMessageData", {}).get("text", "").strip()
+        
+    if out_text:
+        try:
+            session_messages = store.get_session_messages(session_id)
+            session_messages.append({"role": "assistant", "text": out_text})
+            store.save_session_messages(session_id, session_messages)
+            logger.info(f"Сессия {session_id}. Ручной ответ оператора сохранен в историю в фоновом режиме.")
+        except Exception as e:
+            logger.error(f"Ошибка сохранения истории в фоновом outgoing WhatsApp: {e}")
+            
+    if session_state.get("ai_paused"):
+        logger.info(f"Сессия WhatsApp {session_id} уже на паузе. Игнорируем повторный ручной ответ в фоне.")
+        return
+        
+    try:
+        # Устанавливаем флаг паузы
+        session_state["ai_paused"] = True
+        store.save_session_state(session_id, session_state)
+        logger.info(f"Сессия WhatsApp {session_id} переведена в режим паузы (ИИ отключен) в фоновом режиме.")
+    except Exception as e:
+        logger.error(f"Ошибка сохранения статуса паузы в фоновом outgoing WhatsApp: {e}")
+        
+    # Отвечаем на callback_query через API
+    admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+    if admin_chat_id:
+        client_name = sender_data.get("chatName") or session_state.get("client_name") or "Клиент"
+        phone = chat_id.split("@")[0]
+        
+        notify_text = (
+            f"⚠️ <b>ИИ отключен для клиента!</b>\n\n"
+            f"👤 <b>Клиент:</b> {client_name}\n"
+            f"📞 <b>Телефон:</b> +{phone}\n\n"
+            f"ℹ️ <i>ИИ-ассистент приостановил автоответы, так как оператор ответил вручную с телефона.</i>"
+        )
+        
+        reply_markup = {
+            "inline_keyboard": [
+                [
+                    {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
+                ]
+            ]
+        }
+        
+        try:
+            send_telegram_message(
+                chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
+                text=notify_text,
+                business_type="salon",
+                reply_markup=reply_markup
+            )
+        except Exception as tg_err:
+            logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
+
+
+def process_whatsapp_incoming_bg(update: dict):
+    """
+    Фоновый обработчик входящего сообщения от клиента.
+    Проверяет статус обработки в YDB/SQLite и запускает генерацию ответа.
+    """
     id_message = update.get("idMessage")
-    if not id_message:
-        # Если нет idMessage, обрабатываем без дедупликации
-        return await whatsapp_webhook_inner(update, background_tasks)
-        
     sender_data = update.get("senderData", {})
     chat_id = sender_data.get("chatId")
     session_id = f"whatsapp_{chat_id}"
     
-    with _messages_lock:
-        if id_message in _processed_messages or id_message in _processing_messages:
-            logger.info(f"WhatsApp webhook: idMessage {id_message} already processing or processed (in-memory). Ignoring.")
-            return {"status": "ok"}
-        _processing_messages.add(id_message)
+    if not id_message or not chat_id:
+        return
         
     try:
         session_state = store.get_session_state(session_id)
@@ -258,21 +374,20 @@ async def whatsapp_webhook(update: dict, background_tasks: BackgroundTasks):
         is_processed = session_state.get("whatsapp_last_processed_id") == id_message
         
         if is_processed or (is_processing and not is_stale_processing):
-            logger.info(f"WhatsApp webhook: idMessage {id_message} already processing or processed (YDB/SQLite). Ignoring.")
-            with _messages_lock:
-                if id_message in _processing_messages:
-                    _processing_messages.remove(id_message)
-                _processed_messages.add(id_message)
-            return {"status": "ok"}
+            logger.info(f"WhatsApp background task: idMessage {id_message} already processed or processing in YDB. Skipping.")
+            return
             
         session_state["whatsapp_processing_id"] = id_message
         session_state["whatsapp_processing_start_time"] = now_ts
         store.save_session_state(session_id, session_state)
     except Exception as state_err:
-        logger.error(f"Error checking/saving update state: {state_err}")
+        logger.error(f"Error checking/saving update state in background: {state_err}")
         
     try:
-        return await whatsapp_webhook_inner(update, background_tasks)
+        import asyncio
+        asyncio.run(whatsapp_webhook_inner(update, None))
+    except Exception as e:
+        logger.error(f"Error processing WhatsApp webhook in background: {e}")
     finally:
         with _messages_lock:
             if id_message in _processing_messages:
@@ -290,4 +405,88 @@ async def whatsapp_webhook(update: dict, background_tasks: BackgroundTasks):
                 state["whatsapp_processing_id"] = None
             store.save_session_state(session_id, state)
         except Exception as e:
-            logger.error(f"Error saving final update state: {e}")
+            logger.error(f"Error saving final update state in background: {e}")
+
+
+@router.post("/whatsapp/process_incoming_bg")
+def whatsapp_process_incoming_bg_endpoint(update: dict):
+    """
+    Эндпоинт для self-invocation обработки входящего сообщения WhatsApp.
+    """
+    logger.info(f"Self-invocation WhatsApp process_incoming_bg: {update}")
+    process_whatsapp_incoming_bg(update)
+    return {"status": "ok"}
+
+
+@router.post("/whatsapp/process_outgoing_bg")
+def whatsapp_process_outgoing_bg_endpoint(update: dict):
+    """
+    Эндпоинт для self-invocation обработки исходящего сообщения WhatsApp.
+    """
+    logger.info(f"Self-invocation WhatsApp process_outgoing_bg: {update}")
+    process_whatsapp_outgoing_bg(update)
+    return {"status": "ok"}
+
+
+@router.post("/whatsapp/webhook")
+async def whatsapp_webhook(update: dict, request: Request):
+    """
+    Основной вебхук для Green-API с моментальным ответом и фоновым вызовом через self-invocation.
+    """
+    logger.info(f"Получен внешний вебхук от WhatsApp: {update}")
+    
+    type_webhook = update.get("typeWebhook")
+    # Используем прямой вызов на localhost, минуя nginx (избегаем редиректов и GET/POST проблем)
+    base_url = "http://127.0.0.1:8080"
+    
+    # Обработка ручного ответа оператора с телефона (Сценарий А)
+    if type_webhook == "outgoingMessageReceived":
+        sender_data = update.get("senderData", {})
+        chat_id = sender_data.get("chatId")
+        if not chat_id:
+            return {"status": "ignored", "reason": "no chatId in senderData"}
+            
+        self_url = f"{base_url.rstrip('/')}/api/whatsapp/process_outgoing_bg"
+        def call_self_outgoing():
+            try:
+                logger.info(f"Sending self-invocation outgoing request to {self_url}")
+                requests.post(self_url, json=update, timeout=60)
+            except Exception as e:
+                logger.error(f"Error calling self process_outgoing_bg: {e}")
+                
+        threading.Thread(target=call_self_outgoing).start()
+        return {"status": "ok"}
+        
+    if type_webhook != "incomingMessageReceived":
+        return {"status": "ignored", "reason": f"unsupported webhook type: {type_webhook}"}
+        
+    id_message = update.get("idMessage")
+    if not id_message:
+        # Если нет idMessage, обрабатываем в фоне без дедупликации через self-invocation
+        self_url = f"{base_url.rstrip('/')}/api/whatsapp/process_incoming_bg"
+        def call_self_incoming_no_id():
+            try:
+                logger.info(f"Sending self-invocation incoming request (no idMessage) to {self_url}")
+                requests.post(self_url, json=update, timeout=60)
+            except Exception as e:
+                logger.error(f"Error calling self process_incoming_bg: {e}")
+                
+        threading.Thread(target=call_self_incoming_no_id).start()
+        return {"status": "ok"}
+        
+    with _messages_lock:
+        if id_message in _processed_messages or id_message in _processing_messages:
+            logger.info(f"WhatsApp webhook: idMessage {id_message} already processing or processed (in-memory). Ignoring.")
+            return {"status": "ok"}
+        _processing_messages.add(id_message)
+        
+    self_url = f"{base_url.rstrip('/')}/api/whatsapp/process_incoming_bg"
+    def call_self_incoming():
+        try:
+            logger.info(f"Sending self-invocation incoming request to {self_url}")
+            requests.post(self_url, json=update, timeout=60)
+        except Exception as e:
+            logger.error(f"Error calling self process_incoming_bg: {e}")
+            
+    threading.Thread(target=call_self_incoming).start()
+    return {"status": "ok"}

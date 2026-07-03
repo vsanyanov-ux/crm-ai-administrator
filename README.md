@@ -1,5 +1,7 @@
 # ИИ-Администратор Мульти-Бизнес (FastAPI + YandexGPT + CRM Bridge)
 
+![Version](https://img.shields.io/badge/version-2.1.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue)
+
 Этот проект представляет собой интеллектуального ИИ-ассистента (администратора), способного вести диалог с клиентами, консультировать их по услугам, собирать необходимые контактные данные и автоматически регистрировать заказы/лиды в CRM-системах.
 
 Проект поддерживает **мульти-сценарный режим** для различных сфер бизнеса, а также интеграцию с Telegram-ботом через вебхуки.
@@ -320,4 +322,54 @@ docker-compose up --build -d
    https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<WORKER_NAME>.<SUBDOMAIN>.workers.dev/
    ```
 
+---
 
+## 🖥️ Деплой на VPS (альтернативный способ)
+
+Вместо Yandex Serverless Containers проект можно развернуть на любом VPS с Docker и nginx.
+
+### Схема работы на VPS
+```
+WhatsApp/Telegram → Green-API/Telegram API
+        ↓
+  nginx (443 HTTPS) → Docker контейнер (8080)
+        ↓
+  FastAPI + YandexGPT → self-invocation (127.0.0.1:8080)
+        ↓
+  Ответ → клиент
+```
+
+> **Важно**: self-invocation (внутренний вызов обработчика) должен идти напрямую на `http://127.0.0.1:<PORT>` внутри контейнера, **минуя nginx**. Иначе nginx-редирект HTTP→HTTPS превращает POST в GET (405 Method Not Allowed), и бот перестаёт отвечать.
+
+### Шаги развёртывания
+
+1. **Запуск контейнера**:
+   ```bash
+   docker build -t crm-backend .
+   docker run -d --name crm-backend-web-1 -p 8000:8080 --env-file .env crm-backend
+   ```
+2. **Настройка nginx** (файл `crm-nginx.conf`):
+   ```nginx
+   server {
+       server_name 156-67-63-13.nip.io;
+       location / {
+           proxy_pass http://127.0.0.1:8000;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
+       listen 443 ssl;
+       # ssl_certificate ...
+   }
+   ```
+3. **Установка вебхука Green-API**:
+   ```bash
+   python set_green_api_webhook.py
+   # Проверка:
+   python check_green_api_webhook.py
+   ```
+4. **Диагностика** — если бот не отвечает:
+   ```bash
+   docker logs crm-backend-web-1 --tail 50
+   # Ищите строку "Sending self-invocation" и проверьте код ответа
+   # Должно быть POST 200, а не GET 405
+   ```

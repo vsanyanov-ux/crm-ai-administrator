@@ -90,6 +90,18 @@ class DynamicSystemPrompts:
 
 SYSTEM_PROMPTS = DynamicSystemPrompts()
 
+def clear_prompt_cache(business_type: str = None):
+    global _prompt_cache, _prompt_cache_time
+    if business_type:
+        _prompt_cache.pop(business_type, None)
+        _prompt_cache_time.pop(business_type, None)
+        logger.info(f"Cleared prompt cache for: {business_type}")
+    else:
+        _prompt_cache.clear()
+        _prompt_cache_time.clear()
+        logger.info("Cleared all prompt caches.")
+
+
 
 def _log_session_generation_sync(**kwargs):
     """

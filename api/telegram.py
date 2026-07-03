@@ -7,7 +7,7 @@ import time
 import threading
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, Request
 from core.config import (
     YANDEX_API_KEY, YANDEX_FOLDER_ID, get_telegram_token
 )
@@ -329,32 +329,106 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
     return {"status": "ok"}
 
 
-@router.post("/telegram/{business_type}/webhook")
-async def telegram_webhook(business_type: str, update: dict, background_tasks: BackgroundTasks):
+def process_telegram_callback_bg(business_type: str, callback_query: dict):
     """
-    Основной вебхук с дедупликацией для Telegram-бота.
+    Выполняет тяжелые операции по обработке callback_query в фоновом режиме:
+    - Снятие паузы в БД (YDB/SQLite)
+    - Telegram API запросы (answerCallbackQuery, editMessageText)
+    - Запуск автоответа в WhatsApp
     """
-    logger.info(f"Получен внешний вебхук от Telegram: {update}")
+    logger.info(f"Запущена фоновая обработка callback_query: {callback_query}")
+    query_id = callback_query.get("id")
+    data = callback_query.get("data", "")
+    message = callback_query.get("message", {})
+    chat_id = message.get("chat", {}).get("id")
+    message_id = message.get("message_id")
     
+    token = get_telegram_token(business_type)
+    
+    if data.startswith("unpause_wa_"):
+        wa_chat_id = data.replace("unpause_wa_", "")
+        session_id = f"whatsapp_{wa_chat_id}"
+        
+        try:
+            # Сбрасываем флаг паузы
+            session_state = store.get_session_state(session_id)
+            session_state["ai_paused"] = False
+            store.save_session_state(session_id, session_state)
+            logger.info(f"Сессия {session_id}. ИИ-ассистент успешно разблокирован кнопкой из Telegram в фоновом режиме.")
+        except Exception as e:
+            logger.error(f"Ошибка при работе с YDB в фоновом callback: {e}")
+            session_state = {}
+            
+        # Отвечаем на callback_query, чтобы убрать часики на кнопке в Telegram
+        ans_url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
+        try:
+            requests.post(ans_url, json={"callback_query_id": query_id, "text": "🤖 ИИ-ассистент снова включен!"}, timeout=5)
+        except Exception as e:
+            logger.error(f"Ошибка ответа на callback_query: {e}")
+            
+        # Обновляем сообщение в Telegram, убирая кнопку и добавляя статус
+        orig_text = message.get("text", "")
+        new_text = orig_text
+        if "🟢 ИИ-ассистент успешно включен обратно" not in new_text:
+            new_text += "\n\n🟢 <b>ИИ-ассистент успешно включен обратно.</b>"
+            
+        edit_url = f"https://api.telegram.org/bot{token}/editMessageText"
+        try:
+            # Отправляем пустой reply_markup чтобы убрать кнопку
+            requests.post(edit_url, json={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": new_text,
+                "parse_mode": "HTML",
+                "reply_markup": {"inline_keyboard": []}
+            }, timeout=5)
+        except Exception as e:
+            logger.error(f"Ошибка редактирования сообщения в Telegram: {e}")
+            
+        # Запускаем фоновую задачу для автоответа на последнее неотвеченное сообщение клиента
+        from api.whatsapp import trigger_whatsapp_reply
+        client_name = session_state.get("client_name") or "Клиент"
+        try:
+            import asyncio
+            asyncio.run(trigger_whatsapp_reply(wa_chat_id, client_name, None))
+        except Exception as e:
+            logger.error(f"Ошибка при запуске фонового автоответа WhatsApp: {e}")
+
+
+async def handle_telegram_callback(business_type: str, callback_query: dict, request: Request):
+    """
+    Принимает клик в Telegram, запускает фоновую обработку через self-invocation и мгновенно возвращает ответ.
+    """
+    logger.info(f"Получен Telegram callback_query: {callback_query}. Запуск self-invocation.")
+    query_id = callback_query.get("id")
+    if not query_id:
+        return {"status": "ignored"}
+        
+    base_url = str(request.base_url)
+    self_url = f"{base_url.rstrip('/')}/api/telegram/{business_type}/process_callback_bg"
+    
+    def call_self():
+        try:
+            logger.info(f"Sending self-invocation callback request to {self_url}")
+            requests.post(self_url, json=callback_query, timeout=5)
+        except Exception as e:
+            logger.error(f"Error calling self process_callback_bg: {e}")
+            
+    threading.Thread(target=call_self).start()
+    return {"status": "ok"}
+
+
+def process_telegram_message_bg(business_type: str, update: dict):
+    """
+    Фоновый обработчик входящего сообщения в Telegram-бот.
+    Проверяет статус обработки в YDB/SQLite и запускает обработку сообщения.
+    """
     update_id = update.get("update_id")
-    message = update.get("message")
-    if not message:
-        return {"status": "ignored"}
-        
-    chat = message.get("chat")
-    if not chat:
-        return {"status": "ignored"}
-        
-    chat_id = chat.get("id")
+    message = update.get("message", {})
+    chat_id = message.get("chat", {}).get("id")
     session_id = f"tg_{business_type}_{chat_id}"
     
     if update_id:
-        with _updates_lock:
-            if update_id in _processed_updates or update_id in _processing_updates:
-                logger.info(f"Telegram webhook: update_id {update_id} already processing or processed (in-memory). Ignoring.")
-                return {"status": "ok"}
-            _processing_updates.add(update_id)
-            
         try:
             session_state = store.get_session_state(session_id)
             now_ts = time.time()
@@ -365,21 +439,20 @@ async def telegram_webhook(business_type: str, update: dict, background_tasks: B
             is_processed = session_state.get("last_processed_update_id") == update_id
             
             if is_processed or (is_processing and not is_stale_processing):
-                logger.info(f"Telegram webhook: update_id {update_id} already processing or processed (YDB). Ignoring.")
-                with _updates_lock:
-                    if update_id in _processing_updates:
-                        _processing_updates.remove(update_id)
-                    _processed_updates.add(update_id)
-                return {"status": "ok"}
+                logger.info(f"Telegram background task: update_id {update_id} already processed or processing in YDB. Skipping.")
+                return
                 
             session_state["processing_update_id"] = update_id
             session_state["processing_start_time"] = now_ts
             store.save_session_state(session_id, session_state)
         except Exception as state_err:
-            logger.error(f"Error checking/saving update_id state in YDB: {state_err}")
+            logger.error(f"Error checking/saving update_id state in YDB in background: {state_err}")
             
     try:
-        return await telegram_webhook_inner(business_type, update, background_tasks)
+        import asyncio
+        asyncio.run(telegram_webhook_inner(business_type, update, None))
+    except Exception as e:
+        logger.error(f"Error processing Telegram webhook in background: {e}")
     finally:
         if update_id:
             with _updates_lock:
@@ -398,4 +471,65 @@ async def telegram_webhook(business_type: str, update: dict, background_tasks: B
                     state["processing_update_id"] = None
                 store.save_session_state(session_id, state)
             except Exception as e:
-                logger.error(f"Error saving final update state to YDB: {e}")
+                logger.error(f"Error saving final update state to YDB in background: {e}")
+
+
+@router.post("/telegram/{business_type}/process_bg")
+def telegram_process_bg(business_type: str, update: dict):
+    """
+    Эндпоинт для self-invocation обработки сообщения Telegram.
+    """
+    logger.info(f"Self-invocation Telegram process_bg: {update}")
+    process_telegram_message_bg(business_type, update)
+    return {"status": "ok"}
+
+
+@router.post("/telegram/{business_type}/process_callback_bg")
+def telegram_process_callback_bg(business_type: str, callback_query: dict):
+    """
+    Эндпоинт для self-invocation обработки callback Telegram.
+    """
+    logger.info(f"Self-invocation Telegram process_callback_bg: {callback_query}")
+    process_telegram_callback_bg(business_type, callback_query)
+    return {"status": "ok"}
+
+
+@router.post("/telegram/{business_type}/webhook")
+async def telegram_webhook(business_type: str, update: dict, request: Request):
+    """
+    Основной вебхук для Telegram-бота с моментальным ответом и фоновым вызовом через self-invocation.
+    """
+    logger.info(f"Получен внешний вебхук от Telegram: {update}")
+    
+    callback_query = update.get("callback_query")
+    if callback_query:
+        return await handle_telegram_callback(business_type, callback_query, request)
+        
+    update_id = update.get("update_id")
+    message = update.get("message")
+    if not message:
+        return {"status": "ignored"}
+        
+    chat = message.get("chat")
+    if not chat:
+        return {"status": "ignored"}
+        
+    if update_id:
+        with _updates_lock:
+            if update_id in _processed_updates or update_id in _processing_updates:
+                logger.info(f"Telegram webhook: update_id {update_id} already processing or processed (in-memory). Ignoring.")
+                return {"status": "ok"}
+            _processing_updates.add(update_id)
+            
+    base_url = str(request.base_url)
+    self_url = f"{base_url.rstrip('/')}/api/telegram/{business_type}/process_bg"
+    
+    def call_self():
+        try:
+            logger.info(f"Sending self-invocation message request to {self_url}")
+            requests.post(self_url, json=update, timeout=5)
+        except Exception as e:
+            logger.error(f"Error calling self process_bg: {e}")
+            
+    threading.Thread(target=call_self).start()
+    return {"status": "ok"}

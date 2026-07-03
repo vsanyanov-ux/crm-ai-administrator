@@ -4,7 +4,9 @@ services:
   web:
     build: .
     ports:
-      - "8000:8000"
+      - "8000:8080"
+    volumes:
+      - ./crm.db:/app/crm.db
     env_file:
       - .env
     restart: always
