@@ -1,10 +1,10 @@
 # ИИ-Администратор Мульти-Бизнес (FastAPI + YandexGPT + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-2.1.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue)
+![Version](https://img.shields.io/badge/version-2.1.1-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]()
 
 Этот проект представляет собой интеллектуального ИИ-ассистента (администратора), способного вести диалог с клиентами, консультировать их по услугам, собирать необходимые контактные данные и автоматически регистрировать заказы/лиды в CRM-системах.
 
-Проект поддерживает **мульти-сценарный режим** для различных сфер бизнеса, а также интеграцию с Telegram-ботом через вебхуки.
+**🚀 Статус**: Проект успешно мигрировал с Яндекс.Облака на турецкий VPS — теперь работает напрямую без промежуточных прокси и Cloudflare Workers!
 
 ---
 
@@ -81,9 +81,30 @@
 
 ---
 
+## 🏗️ Миграция инфраструктуры (из Yandex Cloud на Turkish VPS)
+
+**Версия 2.1.1**: Проект полностью переехал с Яндекс.Облака на турецкий VPS.
+
+| Компонент | Было (Yandex Cloud) | Стало (Turkish VPS) |
+|-----------|---------------------|---------------------|
+| Хостинг | Yandex Serverless Containers | Turkish VPS с Docker |
+| БД сессий | Yandex Database (YDB) | SQLite (`crm.db`) |
+| Прокси | Cloudflare Workers | Прямой доступ |
+| Деплой | `deploy.ps1` (yc cli) | `docker-compose up -d` |
+| Ростеры | Cloudflare Workers proxy | nginx reverse proxy |
+
+### Преимущества VPS:
+* ✅ Прямой доступ Telegram и WhatsApp без промежуточных прокси
+* ✅ Нет зависимости от Yandex Cloud network restrictions
+* ✅ Упрощенный деплой — один `docker-compose.yml`
+* ✅ Нет Cloudflare Workers расходов
+* ✅ Более низкая задержка (latency) без цепочек proxy
+
+---
+
 ## 📊 Архитектура системы
 
-Ниже представлена актуальная схема взаимодействия компонентов системы от пользовательского ввода до сохранения данных в YDB и отправки в CRM-системы:
+Ниже представлена актуальная схема взаимодействия компонентов системы:
 
 ```mermaid
 graph TD
@@ -93,9 +114,9 @@ graph TD
     WhaClient["Пользователь WhatsApp"]
     WebClient["Веб-интерфейс (Сайт)"]
     
-    %% Infrastructure & Proxy
-    subgraph Yandex_Cloud ["Yandex Cloud (Serverless)"]
-        subgraph FastAPI ["FastAPI Backend (Serverless Container)"]
+    %% Infrastructure - Turkish VPS
+    subgraph Turkish_VPS ["Turkish VPS (Docker)"]
+        subgraph FastAPI ["FastAPI Backend (Container)"]
             subgraph API_Routers ["API Маршруты (api/)"]
                 WebhookEP["telegram.py (/api/telegram/webhook)"]
                 MaxbotEP["maxbot.py (/api/maxbot/webhook)"]
@@ -120,8 +141,7 @@ graph TD
             Parser["Парсер и Валидатор JSON"]
         end
         
-        YDB[("Yandex Database (YDB)<br>Хранение сессий диалогов")]
-        S3[("Yandex Object Storage (S3)<br>Документы базы знаний RAG")]
+        SQLiteDB[("SQLite Database<br>crm.db (sessions)")]
         LocalKB[("Локальные файлы KB<br>knowledge_base/*.txt")]
     end
     
@@ -143,7 +163,7 @@ graph TD
     end
     
     %% External systems
-    AlfaCRM["AlfaCRM Cloud (Тестовый филиал №4)"]
+    AlfaCRM["AlfaCRM Cloud"]
     Frontpad["Frontpad CRM"]
     Bitrix24["Bitrix24 CRM"]
     WhatsAppCloud["Green-API Cloud"]
@@ -169,14 +189,13 @@ graph TD
     WhaSvc --> SessionMgr
     ChatSvc --> SessionMgr
     
-    SessionMgr <-->|Чтение/Запись состояния| YDB
+    SessionMgr <-->|Чтение/Запись сессий| SQLiteDB
     
     TGSvc --> RAGSearch
     MaxSvc --> RAGSearch
     WhaSvc --> RAGSearch
     ChatSvc --> RAGSearch
     
-    RAGSearch <-->|BM25 поиск| S3
     RAGSearch <-->|BM25 поиск| LocalKB
     
     TGSvc --> AgentMgr
@@ -201,10 +220,6 @@ graph TD
     FrontpadAPI -- "POST new_order" --> Frontpad
     BitrixAPI -- "POST crm.lead.add.json" --> Bitrix24
     
-    WhaSvc --> WhaAPI
-    WhaAPI -- "sendMessage" --> WhatsAppCloud
-```
-
 ---
 
 ## 🛠️ Структура проекта
