@@ -437,7 +437,12 @@ async def whatsapp_webhook(update: dict, request: Request):
     
     type_webhook = update.get("typeWebhook")
     # Используем прямой вызов на localhost, минуя nginx (избегаем редиректов и GET/POST проблем)
-    base_url = "http://127.0.0.1:8080"
+    server_port = 8080
+    if request.scope and "server" in request.scope:
+        server_val = request.scope["server"]
+        if server_val and len(server_val) > 1:
+            server_port = server_val[1]
+    base_url = f"http://127.0.0.1:{server_port}"
     
     # Обработка ручного ответа оператора с телефона (Сценарий А)
     if type_webhook == "outgoingMessageReceived":

@@ -227,16 +227,18 @@ def load_salon_clients():
             
             reader = csv.DictReader(f, delimiter=delimiter)
             for row in reader:
-                fio = row.get("ФИО", "")
+                # Очищаем ключи от BOM
+                clean_row = {k.lstrip('\ufeff'): v for k, v in row.items()}
+                fio = clean_row.get("ФИО", "")
                 if not fio:
                     continue
                 # Убираем суффикс " уч" (ученик/учетная запись)
                 if fio.endswith(" уч"):
                     fio = fio[:-3]
                     
-                phone = row.get("Телефон", "").strip()
-                balance = row.get("Баланс в Клатч", "").strip()
-                message_text = row.get("Текст Сообщения", "").strip()
+                phone = clean_row.get("Телефон", "").strip()
+                balance = clean_row.get("Баланс в Клатч", "").strip()
+                message_text = clean_row.get("Текст Сообщения", "").strip()
                 
                 clients.append({
                     "name": fio.strip(),
@@ -251,171 +253,320 @@ def load_salon_clients():
         
     return clients
 
-def load_cyberschool_clients():
-    """
-    Генерирует список спящих клиентов для Кибершколы
-    """
-    return [
-        {"name": "Иванова Наталья Петровна (мама Матвея, 9 лет)", "phone": "79889501234", "balance": "Депозит: 1 500,00 р.", "previous_service": "Scratch-программирование", "status": "Спит"},
-        {"name": "Кузнецов Андрей Сергеевич (папа Артема, 11 лет)", "phone": "79185504321", "balance": "Депозит: 0,00 р.", "previous_service": "Логика в Minecraft", "status": "Спит"},
-        {"name": "Смирнова Ольга Владимировна (мама Алисы, 8 лет)", "phone": "79094005566", "balance": "Депозит: 2 000,00 р.", "previous_service": "Scratch-программирование", "status": "Спит"},
-        {"name": "Попов Дмитрий Александрович (папа Артема, 11 лет)", "phone": "79518009900", "balance": "Депозит: 500,00 р.", "previous_service": "Робототехника и Arduino", "status": "Спит"},
-        {"name": "Васильева Елена Николаевна (мама Даниила, 12 лет)", "phone": "79607008899", "balance": "Депозит: 0,00 р.", "previous_service": "Web-дизайн HTML/CSS", "status": "Спит"},
-        {"name": "Павлов Сергей Викторович (папа Максима, 10 лет)", "phone": "79034002233", "balance": "Депозит: 1 200,00 р.", "previous_service": "Логика в Minecraft", "status": "Спит"},
-        {"name": "Морозова Ирина Игоревна (мама Ксении, 13 лет)", "phone": "79053004455", "balance": "Депозит: 0,00 р.", "previous_service": "Создание игр на Unity 3D", "status": "Спит"},
-        {"name": "Федоров Алексей Петрович (папа Егора, 14 лет)", "phone": "79281007788", "balance": "Депозит: 3 000,00 р.", "previous_service": "Программирование Python", "status": "Спит"},
-    ]
+def has_deposit(balance_str: str) -> bool:
+    """Проверяет, есть ли у клиента реальный депозит (больше 0 рублей)"""
+    # Убираем обозначение валюты "р." чтобы точка не ломала парсинг
+    s = balance_str.replace("р.", "").strip()
+    cleaned = ""
+    for char in s:
+        if char.isdigit():
+            cleaned += char
+        elif char in (",", "."):
+            cleaned += "."
+    try:
+        val = float(cleaned)
+        return val > 0.0
+    except ValueError:
+        return False
+
+
+def generate_personalized_message_salon(client: dict, prompt: str) -> str:
+    """Генерирует стандартное сообщение для рассылки салона"""
+    name = client.get("name", "").strip().split()[0] if client.get("name") else "Клиент"
+    balance = client.get("balance", "Депозит: 0,00 р.")
+    
+    base_message = f"Здравствуйте, {name}! 🌸\n\n"
+    
+    promotions = "Ах этот ИЮЛЬ❤️🔥 ❤️🔥 ❤️🔥\n\n"
+    promotions += "И вновь я, ваш бот-администратор Анатолий хочу поделиться с вами 🔥 июльскими СКИДКАМИ и ПОДАРКАМИ от центра «Форма»🔥\n\n"
+    
+    deposit_reminder = ""
+    if has_deposit(balance):
+        deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете полностью или частично оплатить ими процедуры по акции! 🥰\n\n"
+        
+    promo_text = (
+        "🍀 При Педикюре выбирайте бонус:\n"
+        "   - Кресло Кегеля по специальной цене 999₽ ⚡️\n"
+        "   - Маникюр + покрытие за 999₽ 💅\n"
+        "   *Также можно воспользоваться ОБОИМИ бонусами сразу!\n\n"
+        "🍀 Забота о близких: приходите вдвоем и получите скидку 15% каждая! 🌸\n\n"
+        "🍀 Любая услуга в центре — оформление бровей в ПОДАРОК! 🎁\n\n"
+        "🍀 При чеке от 4000₽ у стилистов — ампульный уход для волос в ПОДАРОК! 💆‍♀️\n\n"
+    )
+    
+    cta = "📩 Записаться на консультацию или процедуру нужно в ответном сообщении уже сейчас☝🏼\n\n"
+    
+    contact_info = (
+        "Наши адреса:\n"
+        "📍 г. Волгодонск, Молодёжная, 7 и Ленина, 111\n\n"
+    )
+    
+    footer = "📄 Медицинская лицензия ЛО-61-01-008119\n___\nЕсли вы отказываетесь получать мои знаки внимания, напишите мне СТОП"
+    
+    message = base_message + promotions + deposit_reminder + promo_text + cta + contact_info + footer
+    return message
 
 
 @router.get("/reactivation/clients")
-async def get_reactivation_clients(business_type: str = "cyberschool"):
+async def get_reactivation_clients(business_type: str = "salon"):
     """
-    Возвращает список спящих контактов для указанного бизнеса.
+    Возвращает реальный список клиентов из CSV с наложением статусов из БД crm.db.
     """
-    if business_type == "salon":
-        clients = load_salon_clients()
-        # Если CSV пуст или не найден, вернем дефолтный список салона
-        if not clients:
-            clients = [
-                {"name": "Папкова Татьяна Геннадьевна", "phone": "79889523035", "balance": "Депозит: 1 000,00 р.", "previous_service": "Педикюр / Маникюр", "status": "Спит"},
-                {"name": "Смирнова Юлия Викторовна", "phone": "79094005566", "balance": "Депозит: 0,00 р.", "previous_service": "Сложное окрашивание", "status": "Спит"},
-                {"name": "Кузнецова Анна Павловна", "phone": "79185504321", "balance": "Депозит: 2 500,00 р.", "previous_service": "Косметология лица", "status": "Спит"},
-                {"name": "Васильева Ольга Борисовна", "phone": "79607008899", "balance": "Депозит: 0,00 р.", "previous_service": "Женская стрижка", "status": "Спит"}
-            ]
-        return clients
-    else:
-        return load_cyberschool_clients()
+    clients = load_salon_clients()
+    
+    try:
+        orders = store.get_all_orders()
+    except Exception as e:
+        logger.error(f"Error fetching orders: {e}")
+        orders = []
+        
+    reactivated_phones = set()
+    for o in orders:
+        phone = o.get("phone", "").strip()
+        if phone:
+            reactivated_phones.add(phone)
+            
+    try:
+        all_sessions = store.get_all_sessions()
+    except Exception as e:
+        logger.error(f"Error fetching sessions: {e}")
+        all_sessions = {}
+        
+    for client in clients:
+        phone = client.get("phone", "").strip()
+        if not phone:
+            continue
+            
+        if phone in reactivated_phones:
+            client["status"] = "reactivated"
+            continue
+            
+        session_id = f"whatsapp_{phone}@c.us"
+        if session_id in all_sessions:
+            state = store.get_session_state(session_id)
+            if state.get("ai_paused"):
+                client["status"] = "paused"
+            else:
+                client["status"] = "active"
+        else:
+            client["status"] = "sleeping"
+            
+    return clients
+
+
+@router.get("/reactivation/stats")
+async def get_reactivation_stats(business_type: str = "salon"):
+    """
+    Вычисляет динамическую статистику из CSV и SQLite.
+    """
+    clients = load_salon_clients()
+    total_clients = len(clients)
+    
+    clients_with_deposit = 0
+    for c in clients:
+        balance = c.get("balance", "")
+        if has_deposit(balance):
+            clients_with_deposit += 1
+            
+    try:
+        orders = store.get_all_orders()
+        reactivated_phones = {o.get("phone", "").strip() for o in orders if o.get("phone")}
+    except Exception:
+        reactivated_phones = set()
+        
+    try:
+        all_sessions = store.get_all_sessions()
+    except Exception:
+        all_sessions = {}
+        
+    sleeping_count = 0
+    active_count = 0
+    paused_count = 0
+    reactivated_count = 0
+    
+    for c in clients:
+        phone = c.get("phone", "").strip()
+        if phone in reactivated_phones:
+            reactivated_count += 1
+        elif f"whatsapp_{phone}@c.us" in all_sessions:
+            state = store.get_session_state(f"whatsapp_{phone}@c.us")
+            if state.get("ai_paused"):
+                paused_count += 1
+            else:
+                active_count += 1
+        else:
+            sleeping_count += 1
+            
+    roi = reactivated_count * 2500
+    
+    return {
+        "total_clients": total_clients,
+        "clients_with_deposit": clients_with_deposit,
+        "clients_without_deposit": total_clients - clients_with_deposit,
+        "sleeping": sleeping_count,
+        "active": active_count,
+        "paused": paused_count,
+        "reactivated": reactivated_count,
+        "roi": roi
+    }
 
 
 @router.post("/reactivation/start")
 async def start_reactivation(req: StartReactivationRequest):
     """
-    Запускает кампанию и возвращает сценарий симуляции для фронтенда.
+    Генерирует сообщения для всех клиентов и сохраняет их как черновики в БД.
     """
-    logger.info(f"Запуск кампании реактивации для бизнеса '{req.business_type}', сегмент: '{req.segment}', промпт: '{req.prompt}'")
+    logger.info(f"Запуск генерации сообщений для кампании реактивации '{req.segment}', промпт: '{req.prompt}'")
+    clients = load_salon_clients()
     
-    # Сценарий симуляции в зависимости от выбранного бизнеса
-    if req.business_type == "salon":
-        script = [
-            {
-                "client_phone": "79889523035",
-                "client_name": "Папкова Татьяна Геннадьевна",
-                "steps": [
-                    {"type": "info", "text": "Анализ профиля клиента Папкова Т.Г. Обнаружен неиспользованный Депозит: 1 000,00 р."},
-                    {"type": "send", "text": "Здравствуйте, Татьяна! 🌸 Ах этот ИЮЛЬ❤️🔥 И вновь я, ваш бот-администратор Анатолий хочу поделиться с вами 🔥 июльскими СКИДКАМИ и ПОДАРКАМИ от центра «Форма»🔥 \n\n💡 Кстати! У вас на балансе есть Депозит: 1 000,00 р. Вы можете полностью или частично оплатить ими процедуры по акции! 🥰\n\n🍀 При Педикюре выбирайте бонус:\n - Кресло Кегеля по специальной цене 999₽ ⚡️\n - Маникюр + покрытие за 999₽ 💅\n\nЗаписаться на консультацию или процедуру нужно в ответном сообщении уже сейчас! 📩"},
-                    {"type": "delay", "duration": 1800},
-                    {"type": "receive", "text": "Добрый день! Ой, как здорово про депозит, я совсем про него забыла. А можно записаться на маникюр и педикюр с бонусом на субботу?"},
-                    {"type": "delay", "duration": 1200},
-                    {"type": "ai_reply", "text": "Конечно, Татьяна! С удовольствием поможем вам использовать депозит. 😊 На субботу (4 июля) есть отличное время:\n- в 11:00 к мастеру Анне\n- в 15:30 к мастеру Екатерине\n\nКакое время вам забронировать?"},
-                    {"type": "delay", "duration": 1500},
-                    {"type": "receive", "text": "Давайте в 11:00 к Анне, запишите пожалуйста."},
-                    {"type": "delay", "duration": 1000},
-                    {"type": "ai_booking", "text": "Секунду, формирую запись... ⚙️"},
-                    {"type": "order_created", "order": {
-                        "parent_name": "Татьяна Папкова",
-                        "phone": "79889523035",
-                        "service": "Маникюр + Педикюр",
-                        "booking_time": "Суббота, 11:00",
-                        "master": "Анна",
-                        "descr": "Реактивация спящей базы. Списание депозита 1000р.",
-                        "products": [{"sku": 102, "kol": 1}]
-                    }},
-                    {"type": "success", "text": "Запись успешно внесена в CRM Vogue Beauty по API! Лид реактивирован. Ожидаемая выручка: +2 800 ₽."}
-                ]
-            },
-            {
-                "client_phone": "79094005566",
-                "client_name": "Смирнова Юлия Викторовна",
-                "steps": [
-                    {"type": "info", "text": "Анализ профиля клиента Смирнова Ю.В. Баланс депозита: 0,00 р. Предыдущая услуга: Сложное окрашивание."},
-                    {"type": "send", "text": "Добрый день, Юлия! 🌸 Салон красоты Vogue Beauty дарит вам в этом месяце специальный бонус: при записи на сложное окрашивание волос, глубокий восстанавливающий уход за 1500₽ вы получаете полностью в ПОДАРОК! 💆‍♀️\n\nХотите подобрать удобное время?"},
-                    {"type": "delay", "duration": 2000},
-                    {"type": "receive", "text": "Здравствуйте! Окрашивание как раз нужно обновить. А сколько стоит у вас сейчас Airtouch? И делает ли его мастер Кристина?"},
-                    {"type": "delay", "duration": 1200},
-                    {"type": "ai_reply", "text": "Сложное окрашивание Airtouch у нас стоит 5 000 руб. Да, Кристина — наш ведущий топ-стилист, она делает потрясающие плавные переходы! И уход для вас будет совершенно бесплатным по акции. Подыскать для вас свободные окошки к Кристине на этой неделе?"},
-                    {"type": "delay", "duration": 1800},
-                    {"type": "receive", "text": "Да, посмотрите на пятницу вечер или субботу утро."},
-                    {"type": "delay", "duration": 1000},
-                    {"type": "ai_reply", "text": "К Кристине есть отличные слоты:\n- Пятница (3 июля) в 17:00\n- Суббота (4 июля) в 10:00\n\nКакое время вам зарезервировать?"},
-                    {"type": "delay", "duration": 1500},
-                    {"type": "receive", "text": "Давайте в субботу в 10 утра."},
-                    {"type": "delay", "duration": 1000},
-                    {"type": "ai_booking", "text": "Записываю вас... 💅"},
-                    {"type": "order_created", "order": {
-                        "parent_name": "Юлия Смирнова",
-                        "phone": "79094005566",
-                        "service": "Сложное окрашивание Airtouch",
-                        "booking_time": "Суббота, 10:00",
-                        "master": "Кристина",
-                        "descr": "Реактивация базы: Airtouch + подарок уход",
-                        "products": [{"sku": 104, "kol": 1}]
-                    }},
-                    {"type": "success", "text": "Запись успешно зарегистрирована в CRM! Лид реактивирован. Ожидаемая выручка: +5 000 ₽."}
-                ]
-            }
-        ]
-    else:
-        # Для Кибершколы
-        script = [
-            {
-                "client_phone": "79889501234",
-                "client_name": "Иванова Наталья Петровна",
-                "steps": [
-                    {"type": "info", "text": "Анализ профиля клиента Иванова Н.П. Предыдущий курс: Scratch (2025). Депозит: 1 500,00 р."},
-                    {"type": "send", "text": "Здравствуйте, Наталья! 🚀 Это ИИ-ассистент IT-школы «Новое поколение». Мы заглянули в журнал успеваемости и увидели, что Матвей делал отличные проекты на Scratch в прошлом году! Сейчас у нас стартует новый летний интенсив по логике в Minecraft (8-10 лет).\n\n💡 Кстати, у вас на балансе остался неиспользованный Депозит: 1 500,00 р. Мы можем полностью списать его в счет оплаты нового курса, а также подарить скидку 10%!\n\nХотите записать Матвея на бесплатный пробный урок в эту субботу?"},
-                    {"type": "delay", "duration": 1800},
-                    {"type": "receive", "text": "Здравствуйте! Ой, про депозит помню, отлично. А во сколько в субботу проходит занятие?"},
-                    {"type": "delay", "duration": 1200},
-                    {"type": "ai_reply", "text": "В эту субботу группы по Minecraft стартуют в 11:00 и в 14:00. Пробный урок длится 45 минут. Какое время вам и Матвею было бы удобнее?"},
-                    {"type": "delay", "duration": 1500},
-                    {"type": "receive", "text": "Давайте в 14:00. И подскажите, сколько уроков в абонементе и какая полная цена?"},
-                    {"type": "delay", "duration": 1000},
-                    {"type": "ai_reply", "text": "Записала Матвея на субботу в 14:00! По поводу стоимости: групповой абонемент на 8 уроков стоит 4 000 руб. С учетом вашего депозита в 1 500 руб. и скидки 10% (400 руб.), доплата за весь курс составит всего 2 100 руб.!\n\nБудем ждать Матвея на уроке?"},
-                    {"type": "delay", "duration": 1200},
-                    {"type": "receive", "text": "Да, отлично, мы придем! Спасибо."},
-                    {"type": "delay", "duration": 1000},
-                    {"type": "ai_booking", "text": "Регистрирую сделку в AlfaCRM... ⚙️"},
-                    {"type": "order_created", "order": {
-                        "parent_name": "Наталья Иванова",
-                        "phone": "79889501234",
-                        "child_name": "Матвей",
-                        "child_age": "9",
-                        "trial_time": "Суббота, 14:00",
-                        "descr": "Реактивация спящей базы. Списание депозита 1500р + скидка 10% на Minecraft.",
-                        "products": [{"sku": 102, "kol": 1}]
-                    }},
-                    {"type": "success", "text": "Заявка успешно создана в AlfaCRM по API! Лид реактивирован. Ожидаемая выручка: +4 000 ₽."}
-                ]
-            },
-            {
-                "client_phone": "79518009900",
-                "client_name": "Попов Дмитрий Александрович",
-                "steps": [
-                    {"type": "info", "text": "Анализ профиля клиента Попов Д.А. Предыдущий курс: Робототехника (2025). Депозит: 500,00 р."},
-                    {"type": "send", "text": "Добрый день, Дмитрий! 🤖 Кибершкола «Новое поколение» приветствует вас. Артем в прошлом году собрал отличные схемы на Робототехнике! Мы обновили конструкторы и запустили продвинутый курс «Робототехника и Arduino (с пайкой и программированием на C++)».\n\nДля Артема как для выпускника действует специальное предложение: скидка 15% и списание ваших 500 руб. депозита. Записать Артема на пробный урок в субботу в 11:00?"},
-                    {"type": "delay", "duration": 2200},
-                    {"type": "receive", "text": "Привет! А с какого возраста этот курс? Артему сейчас 11 исполнилось, подойдет?"},
-                    {"type": "delay", "duration": 1200},
-                    {"type": "ai_reply", "text": "Да, курс Arduino идеально рассчитан на ребят 9-12 лет! В 11 лет они уже отлично понимают основы схемотехники, учатся паять настоящие датчики и программировать микроконтроллеры. Артему точно понравится после базовой робототехники. В субботу в 11:00 как раз стартует новая группа, есть свободное место. Забронировать?"},
-                    {"type": "delay", "duration": 1500},
-                    {"type": "receive", "text": "Да, запишите нас на субботу на 11:00."},
-                    {"type": "delay", "duration": 1000},
-                    {"type": "ai_booking", "text": "Создаю карточку в AlfaCRM... 🤖"},
-                    {"type": "order_created", "order": {
-                        "parent_name": "Дмитрий Попов",
-                        "phone": "79518009900",
-                        "child_name": "Артем",
-                        "child_age": "11",
-                        "trial_time": "Суббота, 11:00",
-                        "descr": "Реактивация базы: Arduino после Робототехники. Скидка 15% + 500р депозит.",
-                        "products": [{"sku": 103, "kol": 1}]
-                    }},
-                    {"type": "success", "text": "Заявка успешно занесена в CRM! Лид реактивирован. Ожидаемая выручка: +3 680 ₽."}
-                ]
-            }
-        ]
+    processed_count = 0
+    reactivated_clients = []
+    
+    for client in clients:
+        phone = client.get("phone", "").strip()
+        if not phone:
+            continue
+            
+        message = generate_personalized_message_salon(client, req.prompt)
         
-    return {"status": "success", "script": script}
+        session_id = f"whatsapp_{phone}@c.us"
+        try:
+            state = store.get_session_state(session_id)
+            state["reactivation_message"] = message
+            store.save_session_state(session_id, state)
+            processed_count += 1
+        except Exception as e:
+            logger.error(f"Error saving draft message for {phone}: {e}")
+            
+        reactivated_clients.append({
+            "name": client.get("name", ""),
+            "phone": phone,
+            "balance": client.get("balance", ""),
+            "previous_service": client.get("previous_service", "Маникюр / Стрижка"),
+            "status": "sleeping",
+            "generated_message": message
+        })
+        
+    return {
+        "status": "success",
+        "clients_processed": processed_count,
+        "clients": reactivated_clients
+    }
+
+
+@router.get("/reactivation/chat/{phone}")
+async def get_reactivation_chat(phone: str):
+    """
+    Возвращает историю переписки и состояние ИИ для конкретного клиента.
+    """
+    session_id = f"whatsapp_{phone}@c.us"
+    try:
+        messages = store.get_session_messages(session_id)
+        state = store.get_session_state(session_id)
+    except Exception as e:
+        logger.error(f"Error reading chat for {phone}: {e}")
+        messages = []
+        state = {}
+        
+    return {
+        "phone": phone,
+        "messages": messages,
+        "ai_paused": state.get("ai_paused", False),
+        "reactivation_message": state.get("reactivation_message", "")
+    }
+
+
+@router.post("/reactivation/chat/{phone}/toggle_ai")
+async def toggle_ai(phone: str, ai_paused: bool):
+    """
+    Включает или выключает ИИ для конкретного клиента.
+    """
+    session_id = f"whatsapp_{phone}@c.us"
+    try:
+        state = store.get_session_state(session_id)
+        state["ai_paused"] = ai_paused
+        store.save_session_state(session_id, state)
+        logger.info(f"AI state for {phone} set to paused={ai_paused}")
+        return {"status": "success", "ai_paused": ai_paused}
+    except Exception as e:
+        logger.error(f"Error toggling AI for {phone}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class SendMessageRequest(BaseModel):
+    text: str
+
+
+@router.post("/reactivation/chat/{phone}/send")
+async def send_manual_message(phone: str, req: SendMessageRequest):
+    """
+    Отправляет ручное сообщение клиенту в WhatsApp, записывает его в историю
+    и автоматически отключает ИИ (ai_paused = True).
+    """
+    chat_id = f"{phone}@c.us"
+    session_id = f"whatsapp_{chat_id}"
+    
+    try:
+        from services.whatsapp_service import send_whatsapp_message
+        send_whatsapp_message(chat_id, req.text)
+    except Exception as e:
+        logger.error(f"Failed to send WhatsApp message to {phone}: {e}")
+        raise HTTPException(status_code=500, detail="Ошибка при отправке WhatsApp сообщения")
+        
+    try:
+        messages = store.get_session_messages(session_id)
+        messages.append({"role": "assistant", "text": req.text})
+        store.save_session_messages(session_id, messages)
+        
+        state = store.get_session_state(session_id)
+        state["ai_paused"] = True
+        if "reactivation_message" in state:
+            state["reactivation_message"] = ""
+        store.save_session_state(session_id, state)
+        
+        return {"status": "success", "messages": messages}
+    except Exception as e:
+        logger.error(f"Failed to save manual message to DB for {phone}: {e}")
+        raise HTTPException(status_code=500, detail="Сообщение отправлено, но произошла ошибка при сохранении в базу данных")
+
+
+class ExportRequest(BaseModel):
+    format: str = "whatsapp"
+
+
+@router.post("/reactivation/export")
+async def export_reactivation_messages(req: ExportRequest):
+    """
+    Экспортирует сгенерированные сообщения.
+    """
+    clients = load_salon_clients()
+    
+    export_data = []
+    for client in clients:
+        phone = client.get("phone", "").strip()
+        session_id = f"whatsapp_{phone}@c.us"
+        
+        try:
+            state = store.get_session_state(session_id)
+            message = state.get("reactivation_message", "")
+        except Exception:
+            message = ""
+            
+        if not message:
+            message = generate_personalized_message_salon(client, "")
+            
+        export_data.append({
+            "client_name": client.get("name", ""),
+            "phone": phone,
+            "message": message,
+            "balance": client.get("balance", "")
+        })
+        
+    return {
+        "format": req.format,
+        "messages": export_data,
+        "count": len(export_data)
+    }
 
 
 class RecordReactivationOrderRequest(BaseModel):
@@ -426,8 +577,12 @@ class RecordReactivationOrderRequest(BaseModel):
     descr: str
     products: list
 
+
 @router.post("/reactivation/record_order")
 async def record_reactivation_order(req: RecordReactivationOrderRequest):
+    """
+    Регистрирует успешный заказ/запись в CRM.
+    """
     mock_order = {
         "business_type": req.business_type,
         "name": req.name,
@@ -435,7 +590,7 @@ async def record_reactivation_order(req: RecordReactivationOrderRequest):
         "address": req.address,
         "products": req.products,
         "descr": req.descr,
-        "status": "Реактивация (ИИ-рассылка)"
+        "status": "Реактивирован (Запись)"
     }
     order_id = store.add_order(mock_order)
     return {"status": "success", "order_id": order_id}

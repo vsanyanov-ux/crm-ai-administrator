@@ -33,7 +33,27 @@ if os.path.exists(static_dir):
 
 @app.get("/")
 async def root():
+    # Используем новый интерфейс реактиватора
+    final_index_path = os.path.join(static_dir, "final_index.html")
+    if os.path.exists(final_index_path):
+        return FileResponse(
+            final_index_path,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0"
+            }
+        )
+    
+    # Если нового файла нет, используем старый
     index_path = os.path.join(static_dir, "index.html")
     if os.path.exists(index_path):
-        return FileResponse(index_path)
+        return FileResponse(
+            index_path,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0"
+            }
+        )
     return {"message": "Ассистент Мульти-Бизнес: API работает, но фронтенд не найден в /static/"}
