@@ -119,6 +119,11 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
     order_data = normalize_order_keys(order_data, business_type)
     
     if order_data:
+        # Автоматически подставляем телефон из WhatsApp, если он не заполнен в ответе ИИ
+        whatsapp_phone = chat_id.split("@")[0]
+        if not order_data.get("phone"):
+            order_data["phone"] = whatsapp_phone
+            
         update_session_state(session_id, order_data)
         is_valid, err_msg = validate_order_data(order_data, business_type)
         
@@ -154,6 +159,9 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
             order_data = extract_order_json(ai_raw_reply)
             order_data = normalize_order_keys(order_data, business_type)
             if order_data:
+                whatsapp_phone = chat_id.split("@")[0]
+                if not order_data.get("phone"):
+                    order_data["phone"] = whatsapp_phone
                 update_session_state(session_id, order_data)
                 is_valid, err_msg = validate_order_data(order_data, business_type)
                 
@@ -196,7 +204,7 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
             mock_order = {
                 "business_type": business_type,
                 "name": order_data.get("client_name", sender_name),
-                "phone": order_data.get("phone", ""),
+                "phone": chat_id.split("@")[0],  # Сохраняем реальный телефон из WhatsApp для сопоставления статусов
                 "address": formatted_address,
                 "products": [],
                 "descr": fp_descr,
