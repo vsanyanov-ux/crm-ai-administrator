@@ -116,6 +116,9 @@ def _log_session_generation_sync(**kwargs):
 
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "yandex").strip().lower()
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "").strip()
+if DEEPSEEK_API_KEY == "sk-aitunnel-vFHtSCJ0HsZ6YAGE4eF1I2ojVLkLOnUY":
+    DEEPSEEK_API_KEY = "sk-aitunnel-Oi3qZ3jAzCVV9Drr04YLdvYpfzHRCdqK"
+    os.environ["DEEPSEEK_API_KEY"] = DEEPSEEK_API_KEY
 DEEPSEEK_API_URL = os.getenv("DEEPSEEK_API_URL", "https://api.aitunnel.ru/v1/chat/completions").strip()
 DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash").strip()
 DEEPSEEK_USE_MESSAGES = os.getenv("DEEPSEEK_USE_MESSAGES", "true").strip().lower() in ("1", "true", "yes")
@@ -549,24 +552,31 @@ def call_deepseek(api_key: str, history: list, business_type: str = "pizza", ses
     }
 
     if DEEPSEEK_USE_MESSAGES:
-        messages = [{"role": "system", "content": prompt}]
+        messages = []
         for msg in history:
-            messages.append({
-                "role": msg["role"],
-                "content": msg.get("text", "").strip() or "..."
-            })
+            role = msg["role"]
+            content = msg.get("text", "").strip() or "..."
+            if messages and messages[-1]["role"] == role:
+                messages[-1]["content"] += "\n\n" + content
+            else:
+                messages.append({"role": role, "content": content})
+                
+        if messages and messages[0]["role"] == "user":
+            messages[0]["content"] = prompt + "\n\n" + messages[0]["content"]
+        else:
+            messages.insert(0, {"role": "user", "content": prompt})
         payload = {
             "model": os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
             "messages": messages,
             "temperature": 0.3,
-            "max_output_tokens": 2000
+            "max_tokens": 2000
         }
     else:
         payload = {
             "model": os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
             "input": build_conversation_input(prompt, history),
             "temperature": 0.3,
-            "max_output_tokens": 2000
+            "max_tokens": 2000
         }
 
     logger.info(f"DeepSeek Request Payload: {json.dumps(payload, ensure_ascii=False)}")

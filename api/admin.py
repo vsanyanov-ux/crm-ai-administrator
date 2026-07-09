@@ -278,7 +278,7 @@ def generate_personalized_message_salon(client: dict, prompt: str) -> str:
     base_message = f"Здравствуйте, {name}! 🌸\n\n"
     
     promotions = "Ах этот ИЮЛЬ❤️🔥 ❤️🔥 ❤️🔥\n\n"
-    promotions += "И вновь я, ваш бот-администратор Анатолий хочу поделиться с вами 🔥 июльскими СКИДКАМИ и ПОДАРКАМИ от центра «Форма»🔥\n\n"
+    promotions += "Я, ваш виртуальный помощник Анатолий, спешу порадовать вас 🔥 июльскими скидками и подарками от центра «Форма»🔥\n\n"
     
     deposit_reminder = ""
     if has_deposit(balance):
@@ -594,5 +594,32 @@ async def record_reactivation_order(req: RecordReactivationOrderRequest):
     }
     order_id = store.add_order(mock_order)
     return {"status": "success", "order_id": order_id}
+
+
+@router.post("/reactivation/chat/{phone}/reset")
+async def reset_client_status_and_chat(phone: str):
+    """
+    Сбрасывает статус "записан" и историю переписки клиента для отладки.
+    """
+    session_id = f"whatsapp_{phone}@c.us"
+    try:
+        # 1. Удаляем заказы/записи, привязанные к этому телефону
+        store.delete_orders_by_phone(phone)
+        
+        # 2. Очищаем историю сообщений и состояние ИИ
+        store.clear_session(session_id)
+        
+        # 3. Также сбрасываем ai_paused и reactivation_message в session_state
+        state = store.get_session_state(session_id)
+        state.pop("ai_paused", None)
+        state.pop("reactivation_message", None)
+        store.save_session_state(session_id, state)
+        
+        logger.info(f"Сброшен статус и история для клиента с телефоном {phone}")
+        return {"status": "success", "message": "Статус и история переписки успешно сброшены"}
+    except Exception as e:
+        logger.error(f"Ошибка при сбросе клиента {phone}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 

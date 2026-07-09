@@ -499,6 +499,25 @@
             background: rgba(255, 255, 255, 0.12);
         }
 
+        .btn-reset-client {
+            background: rgba(255, 118, 117, 0.1);
+            border: 1px solid rgba(255, 118, 117, 0.3);
+            color: #ff7675;
+            font-size: 0.75rem;
+            padding: 6px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.2s;
+            margin-left: 8px;
+        }
+
+        .btn-reset-client:hover {
+            background: rgba(255, 118, 117, 0.2);
+            box-shadow: 0 0 8px rgba(255, 118, 117, 0.2);
+        }
+
+
         .chat-history {
             flex-grow: 1;
             padding: 20px;
@@ -801,6 +820,7 @@
                         <div class="ai-status-control">
                             <span id="chat-ai-status-badge" class="ai-status-indicator"></span>
                             <button class="btn-toggle-ai" id="btn-toggle-ai" onclick="toggleAI()"></button>
+                            <button class="btn-reset-client" id="btn-reset-client" onclick="resetClientStatus()" title="Сбросить статус и переписку (для тестов)"><i class="fas fa-undo"></i> Сбросить статус</button>
                         </div>
                     </div>
 
@@ -1127,6 +1147,36 @@
             } catch (error) {
                 console.error(error);
                 addLog('Не удалось изменить статус ИИ: ' + error.message, 'error');
+            }
+        }
+
+        // Reset client status and chat history
+        async function resetClientStatus() {
+            if (!selectedClientPhone) return;
+
+            if (!confirm(`Вы действительно хотите сбросить статус "записан" и историю переписки для клиента ${selectedClientName}?`)) {
+                return;
+            }
+
+            addLog(`Сброс статуса и истории для +${selectedClientPhone}...`, 'system');
+
+            try {
+                const response = await fetch(`/api/reactivation/chat/${selectedClientPhone}/reset`, {
+                    method: 'POST'
+                });
+
+                if (!response.ok) throw new Error('Ошибка сброса статуса');
+
+                const data = await response.json();
+                addLog(data.message, 'success');
+
+                // Update stats and local client list & chat
+                await refreshStats();
+                await loadClients();
+                await loadChat(selectedClientPhone);
+            } catch (error) {
+                console.error(error);
+                addLog('Не удалось сбросить статус клиента: ' + error.message, 'error');
             }
         }
 

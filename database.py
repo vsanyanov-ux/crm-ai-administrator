@@ -164,6 +164,12 @@ class SQLiteStore:
             conn.execute("INSERT OR REPLACE INTO sqlite_sequence (name, seq) VALUES ('orders', 1000)")
             conn.commit()
 
+    def delete_orders_by_phone(self, phone: str):
+        with self._get_conn() as conn:
+            conn.execute("DELETE FROM orders WHERE phone = ?", (phone,))
+            conn.commit()
+
+
 
 class YDBStore:
     def __init__(self, endpoint: str, database: str, token: str = None):
@@ -458,6 +464,20 @@ class YDBStore:
         except Exception as e:
             logger.error(f"YDBStore: clear_orders failed: {e}")
 
+    def delete_orders_by_phone(self, phone: str):
+        query = "DECLARE $phone AS Utf8; DELETE FROM orders WHERE phone = $phone;"
+        def callee(session):
+            session.transaction().execute(
+                query,
+                {"$phone": phone},
+                commit_tx=True
+            )
+        try:
+            self.pool.retry_operation_sync(callee)
+        except Exception as e:
+            logger.error(f"YDBStore: delete_orders_by_phone failed: {e}")
+
+
 
 class RedisStore:
     def __init__(self, redis_url: str):
@@ -561,6 +581,18 @@ class RedisStore:
             self.client.delete("order_id_counter")
         except Exception:
             pass
+
+    def delete_orders_by_phone(self, phone: str):
+        try:
+            vals = self.client.lrange("orders", 0, -1)
+            self.client.delete("orders")
+            for val in vals:
+                order = json.loads(val)
+                if order.get("phone") != phone:
+                    self.client.rpush("orders", val)
+        except Exception as e:
+            logger.error(f"RedisStore: delete_orders_by_phone failed: {e}")
+
 
 # Фабрика для получения объекта хранилища
 def get_store():
