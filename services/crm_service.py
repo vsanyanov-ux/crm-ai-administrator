@@ -1,4 +1,29 @@
 import logging
+from metrics import get_tracer
+
+def observe_crm_sync(func):
+    def wrapper(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        tracer = get_tracer()
+        if tracer:
+            from opentelemetry.trace import SpanKind, StatusCode
+            from openinference.semconv.trace import SpanAttributes
+            with tracer.start_as_current_span("CRM-Sync", kind=SpanKind.INTERNAL) as span:
+                span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, "CHAIN")
+                span.set_attribute(SpanAttributes.INPUT_VALUE, str(order_data))
+                if session_id:
+                    span.set_attribute(SpanAttributes.SESSION_ID, session_id)
+                try:
+                    res = func(self, order_data, business_type, session_id, extra_info)
+                    span.set_attribute(SpanAttributes.OUTPUT_VALUE, str(res))
+                    span.set_status(StatusCode.OK)
+                    return res
+                except Exception as exc:
+                    span.set_status(StatusCode.ERROR, str(exc))
+                    span.record_exception(exc)
+                    raise
+        return func(self, order_data, business_type, session_id, extra_info)
+    return wrapper
+
 import re
 from abc import ABC, abstractmethod
 
@@ -23,6 +48,7 @@ class BaseCRMConnector(ABC):
         pass
 
 class FrontpadCRMConnector(BaseCRMConnector):
+    @observe_crm_sync
     def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
         agent = agent_manager.get_agent(business_type)
         fp_mapping = agent.frontpad_mapping
@@ -68,6 +94,7 @@ class FrontpadCRMConnector(BaseCRMConnector):
             return {"result": "error", "message": str(e)}
 
 class AlfaCRMConnector(BaseCRMConnector):
+    @observe_crm_sync
     def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
         parent_name = order_data.get("parent_name", "")
         if not parent_name:
@@ -177,6 +204,7 @@ class AlfaCRMConnector(BaseCRMConnector):
             return {"result": "error", "message": str(e)}
 
 class Bitrix24CRMConnector(BaseCRMConnector):
+    @observe_crm_sync
     def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
         import requests
         

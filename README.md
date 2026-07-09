@@ -1,6 +1,6 @@
 # Умный реактиватор базы клиентов (FastAPI + YandexGPT + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-2.3.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]()
+![Version](https://img.shields.io/badge/version-2.4.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через Green-API, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента Анатолия (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM, Frontpad) и Telegram-уведомления администратору.
 
@@ -43,7 +43,7 @@
    * Наличие `Dockerfile` и `docker-compose.yml` для продакшен-развертывания в облачных средах (например, Yandex Serverless Containers).
 
 6. **Продвинутый Context Engineering & Эвалуация (v1.3.0)**:
-   * **Separation of Concerns**: Системные промпты вынесены в файлы Markdown (`prompts/*.md`) и интегрированы с **Langfuse Prompt Registry** для динамического изменения "на лету" без перезапуска сервера.
+   * **Separation of Concerns**: Системные промпты вынесены в файлы Markdown (`prompts/*.md`) и могут динамически загружаться из **Phoenix Prompt Registry** без перезапуска сервера.
    * **Token-based Truncation**: История диалога обрезается по фактическому лимиту токенов (до 2500) вместо жесткого среза по сообщениям, защищая от перегрузки контекста.
    * **Entity Memory (Session State)**: Накопление извлеченных данных клиента (телефон, имя, время) в SQLite/Redis и их автоматическая инжекция в системный контекст для исключения повторного опроса.
    * **Проактивное расписание**: Кэшируемый (TTL 5 мин) предзапрос свободных слотов из AlfaCRM для проактивного предложения свободных окон при первом же вопросе о свободном времени.
@@ -86,6 +86,13 @@
     * **Гибридный ИИ-оператор режим**: Ручное переключение активности ИИ («Включить ИИ» / «ИИ на паузе») и автоматическое срабатывание паузы (Interruption logic) при отправке ручных сообщений оператором в WhatsApp.
     * **Динамические ROI и Депозиты**: Динамический расчет ROI кампании и корректное распознавание депозитов (парсинг цен с пробелами/запятыми вроде `1 000,00 р.`).
     * **Сквозная интеграция**: Закрытие сделки с автоматическим сохранением лида в БД и отправкой уведомления администратору в Telegram.
+
+13. **Наблюдаемость (Observability) с Arize Phoenix (v2.4.0)**:
+    * **Полная замена Langfuse → Arize Phoenix**: Нативная интеграция через стандарт OpenTelemetry (OTLP/HTTP Protobuf) вместо проприетарного SDK.
+    * **Декоратор `@observe(name)`**: Один декоратор автоматически трассирует любую sync/async функцию, передаёт контекст в Phoenix и проставляет статус спана `OK`/`ERROR`.
+    * **Phoenix Sessions**: Передача `session_id` и бизнес-метаданных в каждый спан через `propagate_attributes()` — полная история диалога в одной сессии.
+    * **Phoenix Prompt Registry**: Динамическая загрузка промптов через `get_phoenix_prompt()` с кэшем TTL 5 мин (аналог Langfuse Prompt Registry).
+    * **Корректный Kind/Status**: Span `kind` = `SERVER` для хендлеров, `CLIENT` для LLM-вызовов; `status` = `OK`/`ERROR` — никаких «undefined» / «unknown» на дашборде.
 
 ---
 
@@ -227,6 +234,35 @@ flowchart TD
 
 ---
 
+## 📡 Наблюдаемость (Observability)
+
+Проект использует **Arize Phoenix** в качестве платформы наблюдаемости на базе стандарта OpenTelemetry.
+
+| Компонент | Было (Langfuse) | Стало (Arize Phoenix) |
+|-----------|-----------------|------------------------|
+| Трейсинг | Langfuse SDK (проприетарный) | OTLP/HTTP Protobuf (OTEL-стандарт) |
+| Сессии | Langfuse Sessions | Phoenix Sessions (session_id в атрибутах) |
+| Промпты | Langfuse Prompt Registry | Phoenix Prompt Registry |
+| Инициализация | `langfuse_metrics.py` | `metrics.py` (`phoenix.otel.register()`) |
+| Зависимости | `langfuse` | `arize-phoenix-otel`, `arize-phoenix-client` |
+
+### Настройка Phoenix
+```env
+PHOENIX_API_KEY=your_phoenix_api_key_here
+PHOENIX_PROJECT_NAME=crm-ai-administrator
+PHOENIX_BASE_URL=https://app.phoenix.arize.com
+# Опционально: загружать промпты из Phoenix Prompt Registry
+USE_PHOENIX_PROMPT_REGISTRY=false
+```
+
+### Ключевые компоненты `metrics.py`
+* **`@observe(name)`** — декоратор трассировки для sync/async функций.
+* **`propagate_attributes(session_id, metadata)`** — передача сессионного ID и метаданных в Phoenix Sessions.
+* **`get_phoenix_prompt(name)`** — загрузка промпта из Phoenix Prompt Registry с кэшем.
+* **`calculate_cost_rub(model, in_tokens, out_tokens)`** — расчёт стоимости токенов в рублях.
+
+---
+
 ## 🛠️ Структура проекта
 
 * `main.py` — точка входа FastAPI (инициализация приложения и подключение роутеров).
@@ -235,7 +271,8 @@ flowchart TD
 * `core/` — базовые утилиты, конфигурация и безопасность.
 * `agent_manager.py` — менеджер ИИ-агентов, отвечающий за выбор промптов и конфигурацию по направлениям бизнеса.
 * `llm.py` — адаптер для вызова YandexGPT / DeepSeek API и парсинга ответов.
-* `database.py` — работа с сессиями в YDB.
+* `metrics.py` — интеграция Arize Phoenix (OTEL-трейсинг, промпты, расчёт стоимости).
+* `database.py` — работа с сессиями в SQLite.
 * `alfacrm_api.py` / `frontpad_api.py` — API-клиенты для CRM.
 * `Dockerfile` / `docker-compose.yml` — конфигурация деплоя.
 * `static/` — интерактивный веб-интерфейс (чат-симулятор и консоль разработчика для отладки).

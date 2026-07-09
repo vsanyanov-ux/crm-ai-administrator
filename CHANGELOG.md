@@ -2,6 +2,35 @@
 
 Все ключевые изменения в проекте «ИИ-Администратор Мульти-Бизнес» будут фиксироваться в этом файле.
 
+## [2.4.0] — 2026-07-09
+
+### Добавлено
+* **Миграция телеметрии: Langfuse → Arize Phoenix**:
+  - Удалён модуль `langfuse_metrics.py`; создан новый `metrics.py` на базе нативного OpenTelemetry (OTLP/HTTP Protobuf).
+  - Инициализация трейс-провайдера через `phoenix.otel.register()` — один вызов при старте приложения в `main.py`.
+  - Добавлен декоратор `@observe(name)` для автоматической трассировки любой sync/async функции с простановкой статуса `OK`/`ERROR` через OTEL `StatusCode`.
+  - Добавлен контекст-менеджер `propagate_attributes(session_id, metadata)` для передачи `session_id` и бизнес-метаданных во все дочерние спаны (сессии Phoenix Sessions).
+  - Добавлена интеграция с **Phoenix Prompt Registry**: функция `get_phoenix_prompt()` с in-memory кэшем (TTL 5 мин) — аналог Langfuse Prompt Registry.
+  - Добавлен Phoenix Client (`phoenix.client.Client`) для управления промптами через REST API.
+  - Переменные окружения: `PHOENIX_API_KEY`, `PHOENIX_PROJECT_NAME`, `PHOENIX_BASE_URL`, `USE_PHOENIX_PROMPT_REGISTRY`.
+  - Зависимости обновлены: удалён `langfuse`, добавлены `arize-phoenix-otel>=0.16.0`, `arize-phoenix-client`, `openinference-semantic-conventions>=0.1.0`.
+
+### Изменено
+* **Трассировка LLM-вызовов**:
+  - Все точки входа (`api/telegram.py`, `api/whatsapp.py`, `api/maxbot.py`, `api/chat.py`) обёрнуты в `@observe("request_handler")` с корректным `SpanKind.SERVER`.
+  - В `llm.py`: каждый вызов провайдера (DeepSeek, YandexGPT) оборачивается в OTEL-спан с атрибутами `llm.model_name`, `llm.input_token_count`, `llm.output_token_count`, `llm.token_count.total`, `llm.latency_ms`.
+  - Span `kind` явно задаётся как `SpanKind.CLIENT` для LLM-вызовов и `SpanKind.SERVER` для HTTP-хендлеров — Phoenix больше не показывает «unknown».
+  - Span `status` явно задаётся `OK`/`ERROR` — Phoenix больше не показывает «undefined».
+* **RAG-поиск**: `rag_search.py` обёрнут в `@observe("rag_search")` для видимости в Phoenix.
+* **CRM-интеграция**: `services/crm_service.py` — трассировка шагов создания лида/записи в Bitrix24, AlfaCRM, Frontpad.
+* **`.env.example`**: Удалены переменные Langfuse (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST`); добавлены переменные Phoenix.
+
+### Удалено
+* `langfuse_metrics.py` — полностью удалён. Весь функционал заменён `metrics.py`.
+* Зависимость `langfuse` удалена из `requirements.txt`.
+
+---
+
 ## [2.3.0] — 2026-07-09
 
 ### Изменено

@@ -3,7 +3,9 @@ uvicorn==0.30.1
 requests==2.32.3
 python-dotenv==1.0.1
 redis==5.0.4
-langfuse>=2.0.0
+arize-phoenix-otel>=0.16.0
+arize-phoenix-client
+openinference-semantic-conventions>=0.1.0
 openai
 ydb
 rank-bm25==0.2.2

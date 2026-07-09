@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 
 from core.utils import setup_ipv4_only
 import llm
+import metrics
 
 # Force IPv4 only to prevent connection timeout delays due to IPv6 in YCloud Serverless
 setup_ipv4_only()
@@ -14,6 +15,10 @@ setup_ipv4_only()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("ai_admin")
 logger.info(f"LLM MODULE IMPORTED FROM: {llm.__file__}")
+
+# Eagerly initialise Arize Phoenix so any connection error appears in startup logs
+metrics.get_tracer()
+logger.info("Arize Phoenix трейсер инициализирован при запуске.")
 
 app = FastAPI(title="Ассистент Мульти-Бизнес")
 

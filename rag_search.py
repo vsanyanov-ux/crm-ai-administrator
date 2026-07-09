@@ -1,4 +1,5 @@
 import os
+from metrics import get_tracer
 import re
 import logging
 from rank_bm25 import BM25Okapi
@@ -237,27 +238,54 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
     Ищет релевантные куски в базе знаний по запросу и форматирует их в строку контекста.
     Если совпадений нет (балл ниже min_score), возвращает None.
     """
+    tracer = get_tracer()
+    if tracer:
+        try:
+            from opentelemetry.trace import SpanKind, StatusCode
+            from openinference.semconv.trace import SpanAttributes, OpenInferenceMimeTypeValues
+            with tracer.start_as_current_span("RAG-Retrieval", kind=SpanKind.INTERNAL) as span:
+                span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, "RETRIEVER")
+                span.set_attribute(SpanAttributes.INPUT_VALUE, query or "")
+                chunks = search_kb(query, business_type, top_n, min_score)
+                if not chunks:
+                    span.set_attribute(SpanAttributes.OUTPUT_VALUE, "No results")
+                    span.set_status(StatusCode.OK)
+                    return None
+                lines = [f"- {chunk['text']}" for chunk in chunks]
+                effective_business = business_type if business_type else "cyberschool"
+                if effective_business == "realty":
+                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ АГЕНТСТВА САЛИТА]"
+                elif effective_business == "cyberschool":
+                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ШКОЛЫ]"
+                else:
+                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ]"
+                context_str = (
+                    f"{header}\n"
+                    "Отвечай на вопросы клиента, строго используя эти факты:\n"
+                    + "\n".join(lines)
+                    + "\n(Если информации нет в этих фактах, вежливо ответь, что не владеешь этой информацией.)"
+                )
+                span.set_attribute(SpanAttributes.OUTPUT_VALUE, context_str)
+                span.set_status(StatusCode.OK)
+                return context_str
+        except Exception as e:
+            logger.error(f"Ошибка Phoenix tracer в get_kb_context: {e}")
+
+    # Fallback without tracing
     chunks = search_kb(query, business_type, top_n, min_score)
     if not chunks:
         return None
-        
-    # Форматируем контекст для ИИ
     lines = [f"- {chunk['text']}" for chunk in chunks]
-    
     effective_business = business_type if business_type else "cyberschool"
-    # Выбираем соответствующий заголовок в зависимости от бизнеса
     if effective_business == "realty":
         header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ АГЕНТСТВА САЛИТА]"
     elif effective_business == "cyberschool":
         header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ШКОЛЫ]"
     else:
         header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ]"
-        
-    context_str = (
+    return (
         f"{header}\n"
         "Отвечай на вопросы клиента, строго используя эти факты:\n"
-        + "\n".join(lines) +
-        "\n(Если информации нет в этих фактах, вежливо ответь, что не владеешь этой информацией.)"
+        + "\n".join(lines)
+        + "\n(Если информации нет в этих фактах, вежливо ответь, что не владеешь этой информацией.)"
     )
-    return context_str
-
