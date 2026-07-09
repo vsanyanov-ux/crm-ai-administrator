@@ -1,6 +1,6 @@
 # Умный реактиватор базы клиентов (FastAPI + YandexGPT + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-2.2.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]()
+![Version](https://img.shields.io/badge/version-2.3.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]()
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через Green-API, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента Анатолия (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM, Frontpad) и Telegram-уведомления администратору.
 
@@ -152,7 +152,7 @@ flowchart TD
     end
 
     subgraph AI_Engines["Интеллектуальная обработка"]
-        CallLLM["yandex_gpt.py"]
+        CallLLM["llm.py"]
         DS["DeepSeek API"]
         YGPT["YandexGPT API"]
         AITunnel["AI Tunnel"]
@@ -234,7 +234,7 @@ flowchart TD
 * `services/` — сервисный слой с бизнес-логикой (работа с чатом, заказами, CRM).
 * `core/` — базовые утилиты, конфигурация и безопасность.
 * `agent_manager.py` — менеджер ИИ-агентов, отвечающий за выбор промптов и конфигурацию по направлениям бизнеса.
-* `yandex_gpt.py` — адаптер для вызова YandexGPT / DeepSeek API и парсинга ответов.
+* `llm.py` — адаптер для вызова YandexGPT / DeepSeek API и парсинга ответов.
 * `database.py` — работа с сессиями в YDB.
 * `alfacrm_api.py` / `frontpad_api.py` — API-клиенты для CRM.
 * `Dockerfile` / `docker-compose.yml` — конфигурация деплоя.

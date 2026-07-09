@@ -34,7 +34,7 @@ logging.basicConfig(
 logger = logging.getLogger("test_scenarios")
 
 # Import codebase components
-from yandex_gpt import call_llm, extract_order_json
+from llm import call_llm, extract_order_json
 from rag_search import get_kb_context, load_and_index_kb
 from database import store
 from agent_manager import agent_manager

@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 from core.utils import setup_ipv4_only
-import yandex_gpt
+import llm
 
 # Force IPv4 only to prevent connection timeout delays due to IPv6 in YCloud Serverless
 setup_ipv4_only()
@@ -13,7 +13,7 @@ setup_ipv4_only()
 # Настройка логирования
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("ai_admin")
-logger.info(f"YANDEX_GPT MODULE IMPORTED FROM: {yandex_gpt.__file__}")
+logger.info(f"LLM MODULE IMPORTED FROM: {llm.__file__}")
 
 app = FastAPI(title="Ассистент Мульти-Бизнес")
 

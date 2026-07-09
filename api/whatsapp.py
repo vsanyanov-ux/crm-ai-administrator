@@ -10,7 +10,7 @@ from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
 from core.utils import sanitize_user_input
 from database import store
 from agent_manager import agent_manager
-from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
+from llm import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
 from rag_search import get_kb_context
 
 from services.whatsapp_service import send_whatsapp_message

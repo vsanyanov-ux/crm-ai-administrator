@@ -8,8 +8,8 @@ from core.schemas import ChatRequest, ResetRequest
 from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
 from core.utils import sanitize_user_input
 from database import store
-import yandex_gpt
-from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
+import llm
+from llm import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
 from rag_search import get_kb_context
 
 from services.slots_service import get_multiple_free_slots, get_upcoming_saturday_str
@@ -156,7 +156,7 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
                 "text": f"<system_feedback>Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON]! Пожалуйста, вежливо переспросите у клиента недостающие данные.</system_feedback>"
             })
             
-            logger.info(f"Сессия {session_id}. Повторный запрос к YandexGPT для уточнения данных.")
+            logger.info(f"Сессия {session_id}. Повторный запрос к LLM для уточнения данных.")
             history = trim_history_by_tokens(session_messages)
             ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
             logger.info(f"Сессия {session_id}. Повторный ответ ИИ: {ai_raw_reply}")

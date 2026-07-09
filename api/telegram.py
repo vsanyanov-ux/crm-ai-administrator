@@ -14,8 +14,8 @@ from core.config import (
 from core.utils import sanitize_user_input, resolve_date_from_trial_time
 from database import store
 from agent_manager import agent_manager
-import yandex_gpt
-from yandex_gpt import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
+import llm
+from llm import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
 from rag_search import get_kb_context
 
 from audio_service import download_file, transcribe_audio

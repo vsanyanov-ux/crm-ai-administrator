@@ -4,7 +4,7 @@ import logging
 
 from database import store
 from agent_manager import agent_manager
-from yandex_gpt import call_yandex_gpt, trim_history_by_tokens
+from llm import call_yandex_gpt, trim_history_by_tokens
 from alfacrm_api import get_lessons_for_date
 
 from core.utils import resolve_date_from_trial_time
@@ -116,7 +116,7 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
             # Записываем системный ответ в историю
             messages.append({"role": "user", "text": system_feedback})
             
-            logger.info(f"Сессия {session_id}. CHECK_SLOT перехвачен. Повторный запрос к YandexGPT с результатами расписания.")
+            logger.info(f"Сессия {session_id}. CHECK_SLOT перехвачен. Повторный запрос к LLM с результатами расписания.")
             history = trim_history_by_tokens(messages)
             new_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
             logger.info(f"Сессия {session_id}. Повторный ответ ИИ после CHECK_SLOT: {new_reply}")

@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Импортируем адаптер DeepSeek
-from yandex_gpt import call_llm
+from llm import call_llm
 
 def main():
     print("=== DeepSeek Chat Interactive ===")

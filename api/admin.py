@@ -7,7 +7,7 @@ import json
 import logging
 from database import store
 from core.security import verify_admin_key
-from yandex_gpt import clear_prompt_cache
+from llm import clear_prompt_cache
 from rag_search import KB_DIR, load_and_index_kb, search_kb
 
 logger = logging.getLogger("ai_admin")

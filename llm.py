@@ -76,7 +76,7 @@ def get_system_prompt(business_type: str) -> str:
 class DynamicSystemPrompts:
     """
     Класс-заглушка под словарь, обеспечивающий динамическую загрузку промптов 
-    без необходимости менять обращения к yandex_gpt.SYSTEM_PROMPTS во всем проекте.
+    без необходимости менять обращения к llm.SYSTEM_PROMPTS во всем проекте.
     """
     def get(self, business_type: str, default: str = "") -> str:
         val = get_system_prompt(business_type)
