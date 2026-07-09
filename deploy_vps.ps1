@@ -2,7 +2,7 @@
 param(
     [string]$SshUser = "root",
     [string]$SshHost = "156-67-63-13.nip.io", # Automatically derived from crm-nginx.conf
-    [string]$DestDir = "/root/crm-backend"
+    [string]$DestDir = "/app/crm-backend"
 )
 
 $ErrorActionPreference = "Stop"
