@@ -64,8 +64,8 @@ Remove-Item $stagingDir -Recurse -Force
 
 # 3. Create dest folder on VPS and copy the zip file
 Write-Output "Uploading deployment package to VPS..."
-ssh "${SshUser}@${SshHost}" "mkdir -p $DestDir"
-scp $tempZip "${SshUser}@${SshHost}:${DestDir}/deploy_temp.zip"
+ssh -o StrictHostKeyChecking=no "${SshUser}@${SshHost}" "mkdir -p $DestDir"
+scp -o StrictHostKeyChecking=no $tempZip "${SshUser}@${SshHost}:${DestDir}/deploy_temp.zip"
 
 # 4. Unzip, build and run on VPS
 Write-Output "Extracting files and rebuilding Docker containers on VPS..."
@@ -76,7 +76,7 @@ rm deploy_temp.zip
 docker compose up -d --build
 "@
 
-ssh "${SshUser}@${SshHost}" $remoteCommands
+ssh -o StrictHostKeyChecking=no "${SshUser}@${SshHost}" $remoteCommands
 
 # 5. Clean up local zip
 if (Test-Path $tempZip) { Remove-Item $tempZip -Force }
