@@ -1,1 +1,0 @@
-ubuntu:ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBO214e/kZlbwIe8Smn4gzeOYd7LNtAiXuyWiRNq3+qE vanya@Vladimir-PC

@@ -308,67 +308,39 @@ docker-compose up --build -d
 
 ---
 
-### ☁️ Продакшен-деплой в Yandex Cloud (Serverless) через Cloudflare Workers proxy
+### 🖥️ Продакшен-деплой на VPS
 
-Для надежной работы 24/7 без локального компьютера проект разворачивается в **Yandex Serverless Containers**.
+Проект разворачивается на VPS с Docker и Nginx. Все зависимости от Yandex Cloud полностью исключены.
 
-Поскольку Telegram не может общаться с Yandex Cloud напрямую (из-за ограничений сетевых подключений), используется промежуточный **Cloudflare Worker** в качестве прокси:
-
-1. **Контейнеризация**: Соберите и отправьте образ в Yandex Container Registry:
-   ```bash
-   docker build -t cr.yandex/<REGISTRY_ID>/crm-backend:latest .
-   docker push cr.yandex/<REGISTRY_ID>/crm-backend:latest
-   ```
-2. **Деплой ревизии**: Создайте ревизию контейнера в Yandex Serverless Containers с привязкой базы данных YDB (для хранения сессий) и нужных `.env` переменных.
-3. **Настройка прокси (Cloudflare Workers)**:
-   Разверните скрипт Worker, который прозрачно пересылает запросы на публичный URL вашего контейнера без перезаписи путей:
-   ```javascript
-   export default {
-     async fetch(request, env) {
-       const url = new URL(request.url);
-       if (url.pathname.startsWith('/api/')) {
-         const targetUrl = new URL(url.pathname + url.search, 'https://<CONTAINER_ID>.containers.yandexcloud.net');
-         const requestInit = { method: request.method, headers: new Headers(request.headers), redirect: 'manual' };
-         if (request.method !== 'GET' && request.method !== 'HEAD') requestInit.body = request.body;
-         return await fetch(new Request(targetUrl, requestInit));
-       }
-       if (env.ASSETS) return env.ASSETS.fetch(request);
-       return new Response("Not Found", { status: 404 });
-     }
-   };
-   ```
-4. **Установка вебхука**: Зарегистрируйте вебхук Telegram на адрес вашего Cloudflare Worker:
-   ```text
-   https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<WORKER_NAME>.<SUBDOMAIN>.workers.dev/
-   ```
-
----
-
-## 🖥️ Деплой на VPS (альтернативный способ)
-
-Вместо Yandex Serverless Containers проект можно развернуть на любом VPS с Docker и nginx.
-
-### Схема работы на VPS
+#### Схема работы на VPS
 ```
 WhatsApp/Telegram → Green-API/Telegram API
         ↓
-  nginx (443 HTTPS) → Docker контейнер (8080)
+  nginx (443 HTTPS) → Docker-контейнер (8080)
         ↓
-  FastAPI + YandexGPT → self-invocation (127.0.0.1:8080)
+  FastAPI + DeepSeek/LLM → self-invocation (127.0.0.1:8080)
         ↓
   Ответ → клиент
 ```
 
 > **Важно**: self-invocation (внутренний вызов обработчика) должен идти напрямую на `http://127.0.0.1:<PORT>` внутри контейнера, **минуя nginx**. Иначе nginx-редирект HTTP→HTTPS превращает POST в GET (405 Method Not Allowed), и бот перестаёт отвечать.
 
-### Шаги развёртывания
+#### Шаги развёртывания
 
-1. **Запуск контейнера**:
-   ```bash
-   docker build -t crm-backend .
-   docker run -d --name crm-backend-web-1 -p 8000:8080 --env-file .env crm-backend
+1. **Автоматический деплой с локальной машины** (рекомендуется):
+   Запустите скрипт деплоя в PowerShell:
+   ```powershell
+   .\deploy_vps.ps1 -SshUser root -SshHost 156-67-63-13.nip.io
    ```
-2. **Настройка nginx** (файл `crm-nginx.conf`):
+   *Скрипт автоматически упакует исходный код (исключая локальную БД и кэш), перенесет его на VPS по SSH/SCP и выполнит сборку образа прямо на сервере.*
+
+2. **Ручной запуск на VPS**:
+   Если файлы уже перенесены на сервер, перейдите в папку проекта и выполните сборку и запуск:
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. **Настройка nginx** (файл `crm-nginx-8443.conf`):
    ```nginx
    server {
        server_name 156-67-63-13.nip.io;
@@ -381,14 +353,16 @@ WhatsApp/Telegram → Green-API/Telegram API
        # ssl_certificate ...
    }
    ```
-3. **Установка вебхука Green-API**:
+
+4. **Установка вебхука Green-API**:
    ```bash
    python set_green_api_webhook.py
    # Проверка:
    python check_green_api_webhook.py
    ```
-4. **Диагностика** — если бот не отвечает:
+
+5. **Диагностика** — если бот не отвечает:
    ```bash
-   docker logs crm-backend-web-1 --tail 50
-   # Ищите строку "Sending self-invocation" и проверьте код ответа
-   # Должно быть POST 200, а не GET 405
+   docker compose logs web --tail 50
+   # Ищите строку "Sending self-invocation" и проверьте код ответа (должно быть POST 200, а не GET 405)
+   ```

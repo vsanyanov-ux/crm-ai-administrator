@@ -4,7 +4,7 @@ services:
   web:
     build: .
     ports:
-      - "8003:8080"
+      - "${PORT:-8000}:8080"
     volumes:
       - ./crm.db:/app/crm.db
     env_file:
