@@ -176,24 +176,29 @@ def get_phoenix_prompt(prompt_name: str) -> Optional[str]:
     try:
         prompt = client.prompts.get(prompt_identifier=prompt_name)
         if prompt:
-            # Phoenix returns a prompt object; extract the text content
+            # Phoenix returns a prompt object; extract the text content using internal _dumps() or fields
             prompt_text = None
-            if hasattr(prompt, "template"):
-                template = prompt.template
-                # ChatPromptTemplate: grab the first user/system message text
-                if hasattr(template, "messages") and template.messages:
-                    parts = []
-                    for msg in template.messages:
-                        content = getattr(msg, "content", None)
-                        if isinstance(content, str):
-                            parts.append(content)
-                        elif isinstance(content, list):
-                            for part in content:
-                                if isinstance(part, dict) and part.get("type") == "text":
-                                    parts.append(part.get("text", ""))
-                    prompt_text = "\n".join(parts) if parts else None
-                elif hasattr(template, "template"):
-                    prompt_text = template.template
+            try:
+                prompt_data = prompt._dumps()
+                template = prompt_data.get("template") or {}
+                if template:
+                    messages = template.get("messages") or []
+                    if messages:
+                        parts = []
+                        for msg in messages:
+                            content = msg.get("content")
+                            if isinstance(content, str):
+                                parts.append(content)
+                            elif isinstance(content, list):
+                                for part in content:
+                                    if isinstance(part, dict) and part.get("type") == "text":
+                                        parts.append(part.get("text", ""))
+                        prompt_text = "\n".join(parts) if parts else None
+                    elif "template" in template:
+                        prompt_text = template.get("template")
+            except Exception as ex:
+                logger.debug(f"Failed to dump PromptVersion details: {ex}")
+
             if not prompt_text and hasattr(prompt, "text"):
                 prompt_text = prompt.text
 
