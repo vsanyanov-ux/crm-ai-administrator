@@ -1,0 +1,12 @@
+version: '3.8'
+
+services:
+  web:
+    build: .
+    ports:
+      - "${PORT:-8003}:8080"
+    volumes:
+      - ./crm.db:/app/crm.db
+    env_file:
+      - .env
+    restart: always

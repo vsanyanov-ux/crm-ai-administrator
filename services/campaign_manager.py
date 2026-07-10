@@ -2,6 +2,10 @@ import xml.etree.ElementTree as ET
 import os
 import re
 import json
+import csv
+import logging
+
+logger = logging.getLogger("ai_admin")
 
 # Список распространенных мужских имен в России для эвристического анализа
 MALE_NAMES = {
@@ -142,6 +146,53 @@ def parse_balance(balance_str: str) -> tuple:
     return balance_type, 0.0, balance_str_clean
 
 
+def load_salon_clients():
+    """
+    Парсит файл 'Forma Customers DB/Очищенные_клиенты_июль.csv'
+    Возвращает список клиентов для проверки принадлежности к базе.
+    """
+    csv_path = os.path.join("Forma Customers DB", "Очищенные_клиенты_июль.csv")
+    if not os.path.exists(csv_path):
+        logger.warning(f"CSV file not found at {csv_path}")
+        return []
+        
+    clients = []
+    try:
+        with open(csv_path, mode="r", encoding="utf-8") as f:
+            # Читаем первую строчку для проверки разделителя и полей
+            content = f.read(100)
+            delimiter = ";" if ";" in content else ","
+            f.seek(0)
+            
+            reader = csv.DictReader(f, delimiter=delimiter)
+            for row in reader:
+                # Очищаем ключи от BOM
+                clean_row = {k.lstrip('\ufeff'): v for k, v in row.items()}
+                fio = clean_row.get("ФИО", "")
+                if not fio:
+                    continue
+                # Убираем суффикс " уч" (ученик/учетная запись)
+                if fio.endswith(" уч"):
+                    fio = fio[:-3]
+                    
+                phone = clean_row.get("Телефон", "").strip()
+                balance = clean_row.get("Баланс в Клатч", "").strip()
+                message_text = clean_row.get("Текст Сообщения", "").strip()
+                
+                clients.append({
+                    "name": fio.strip(),
+                    "phone": phone,
+                    "balance": balance if balance else "Депозит: 0,00 р.",
+                    "previous_service": "Маникюр / Стрижка",
+                    "status": "Спит",
+                    "message": message_text
+                })
+    except Exception as e:
+        logger.error(f"Error parsing Salon CSV: {e}")
+        
+    return clients
+
+
 def generate_personal_message(fio: str, balance_str: str) -> str:
     """Генерирует индивидуальный текст сообщения для клиента с учетом баланса."""
     first_name = "клиент"
@@ -182,6 +233,25 @@ def generate_personal_message(fio: str, balance_str: str) -> str:
     message = f"Здравствуйте, {first_name}! 🌸\n\n" + message
     
     return message
+
+
+def is_client_in_database(phone: str) -> bool:
+    """
+    Проверяет, есть ли клиент с указанным номером телефона в клиентской базе.
+    Используется для фильтрации сообщений от неизвестных номеров.
+    """
+    if not phone:
+        return False
+    
+    # Нормализуем номер (убираем @c.us если есть)
+    clean_phone_num = phone.replace("@c.us", "").replace("@s.whatsapp.net", "").strip()
+    
+    clients = load_salon_clients()
+    for client in clients:
+        client_phone = client.get("phone", "").strip()
+        if client_phone == clean_phone_num:
+            return True
+    return False
 
 
 def process_campaign_database(xls_path: str) -> dict:

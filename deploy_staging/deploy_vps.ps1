@@ -1,0 +1,84 @@
+# VPS deployment script for CRM Backend (replaces Yandex Cloud registry deployment)
+param(
+    [string]$SshUser = "root",
+    [string]$SshHost = "156-67-63-13.nip.io", # Automatically derived from crm-nginx.conf
+    [string]$DestDir = "/app/crm-backend"
+)
+
+$ErrorActionPreference = "Stop"
+
+$tempZip = Join-Path $PSScriptRoot "deploy_temp.zip"
+if (Test-Path $tempZip) { Remove-Item $tempZip -Force }
+
+Write-Output "=== Starting VPS Deployment ==="
+Write-Output "Target: ${SshUser}@${SshHost}:${DestDir}"
+
+# 1. Gather files to include (excluding large/local/sensitive files)
+Write-Output "Filtering project files..."
+$excludePatterns = @(
+    "\.git",
+    "\.venv",
+    "__pycache__",
+    "\.vscode",
+    "crm\.db",
+    "deploy_temp\.zip",
+    "yc-sa-key\.json",
+    "\.env$", # Avoid overwriting the production VPS env file
+    "logs.*\.txt$"
+)
+
+$files = Get-ChildItem -Path $PSScriptRoot -Recurse | Where-Object {
+    $relativePath = $_.FullName.Substring($PSScriptRoot.Length + 1)
+    $exclude = $false
+    foreach ($pattern in $excludePatterns) {
+        if ($relativePath -match $pattern) {
+            $exclude = $true
+            break
+        }
+    }
+    return -not $exclude -and -not $_.PSIsContainer
+}
+
+# Create temp staging folder to compress files from correct relative paths
+$stagingDir = Join-Path $PSScriptRoot "deploy_staging"
+if (Test-Path $stagingDir) { Remove-Item $stagingDir -Recurse -Force }
+New-Item -ItemType Directory -Path $stagingDir | Out-Null
+
+Write-Output "Staging files..."
+foreach ($file in $files) {
+    $relPath = $file.FullName.Substring($PSScriptRoot.Length + 1)
+    $destFile = Join-Path $stagingDir $relPath
+    $parentDir = Split-Path $destFile -Parent
+    if (-not (Test-Path $parentDir)) {
+        New-Item -ItemType Directory -Path $parentDir | Out-Null
+    }
+    Copy-Item $file.FullName $destFile
+}
+
+# 2. Compress the staging folder
+Write-Output "Creating deployment package..."
+Compress-Archive -Path "$stagingDir\*" -DestinationPath $tempZip
+
+# Cleanup staging dir
+Remove-Item $stagingDir -Recurse -Force
+
+# 3. Create dest folder on VPS and copy the zip file
+Write-Output "Uploading deployment package to VPS..."
+ssh -o StrictHostKeyChecking=no "${SshUser}@${SshHost}" "mkdir -p $DestDir"
+scp -o StrictHostKeyChecking=no $tempZip "${SshUser}@${SshHost}:${DestDir}/deploy_temp.zip"
+
+# 4. Unzip, build and run on VPS
+Write-Output "Extracting files and rebuilding Docker containers on VPS..."
+$remoteCommands = @"
+cd $DestDir
+unzip -o deploy_temp.zip
+rm deploy_temp.zip
+docker compose up -d --build
+"@
+
+ssh -o StrictHostKeyChecking=no "${SshUser}@${SshHost}" $remoteCommands
+
+# 5. Clean up local zip
+if (Test-Path $tempZip) { Remove-Item $tempZip -Force }
+
+Write-Output "=== Deployment Successfully Completed! ==="

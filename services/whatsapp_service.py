@@ -2,8 +2,22 @@ import os
 import logging
 import requests
 import time
+import re
 
 logger = logging.getLogger("ai_admin")
+
+def convert_markdown_to_whatsapp(text: str) -> str:
+    """
+    Конвертирует markdown-разметку в формат WhatsApp API (Green-API).
+    В WhatsApp для жирного текста используется *текст* (одна звездочка с каждой стороны),
+    а не **текст** как в обычном markdown.
+    """
+    # Жирный: **текст** -> *текст*
+    text = re.sub(r'\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*', r'*\1*', text)
+    # Курсив: *текст* -> уже правильный формат для WhatsApp (оставляем как есть)
+    # Зачеркивание: ~~текст~~ -> ~текст~ (WhatsApp поддерживает)
+    text = re.sub(r'~~(?=\S)([^\n~]+?)(?<=\S)~~', r'~\1~', text)
+    return text
 
 def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
     """
@@ -11,6 +25,9 @@ def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
     """
     id_instance = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
     token_instance = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
+    
+    # Конвертируем markdown в формат WhatsApp
+    text = convert_markdown_to_whatsapp(text)
     
     if not id_instance or not token_instance:
         logger.warning(f"[MOCK] Green-API Credentials отсутствуют. Имитируем отправку сообщения в chat_id {chat_id}: {text}")

@@ -20,6 +20,7 @@ from services.telegram_service import send_telegram_message
 from services.crm_service import get_crm_connector
 from services.order_service import validate_order_data, normalize_order_keys
 from services.chat_service import update_session_state
+from services.campaign_manager import is_client_in_database
 
 logger = logging.getLogger("ai_admin")
 router = APIRouter()
@@ -335,6 +336,10 @@ def process_whatsapp_outgoing_bg(update: dict):
         except Exception as e:
             logger.error(f"Ошибка сохранения истории в фоновом outgoing WhatsApp: {e}")
             
+    # Устанавливаем флаг session_active, чтобы бот мог отвечать на ответы клиента
+    session_state["session_active"] = True
+    store.save_session_state(session_id, session_state)
+        
     if session_state.get("ai_paused"):
         logger.info(f"Сессия WhatsApp {session_id} уже на паузе. Игнорируем повторный ручной ответ в фоне.")
         return
@@ -383,6 +388,8 @@ def process_whatsapp_incoming_bg(update: dict):
     """
     Фоновый обработчик входящего сообщения от клиента.
     Проверяет статус обработки в YDB/SQLite и запускает генерацию ответа.
+    ВАЖНО: Бот отвечает только на сообщения в рамках инициированной сессии
+    (сообщение, на которое бот сам написал первым) КЛИЕНТАМ ИЗ БАЗЫ.
     """
     id_message = update.get("idMessage")
     sender_data = update.get("senderData", {})
@@ -392,22 +399,48 @@ def process_whatsapp_incoming_bg(update: dict):
     if not id_message or not chat_id:
         return
         
+    # КРИТИЧЕСКАЯ ПРОВЕРКА: Клиент должен быть в базе для реактивации
+    # Бот реагирует ТОЛЬКО на сообщения от клиентов, которые есть в клиентской базе
+    if not is_client_in_database(chat_id):
+        logger.info(f"WhatsApp {chat_id} не из клиентской базы. Игнорируем входящее сообщение (режим реактивации).")
+        return
+        
+    # ПРОВЕРКА ИНИЦИАЦИИ: Сессия должна быть инициирована (бот написал первым)
+    # Сессия считается инициированной, если:
+    # 1. Есть история сообщений, ИЛИ
+    # 2. Есть reactivation_message (бот уже написал первым в рамках рассылки), ИЛИ
+    # 3. Есть флаг session_active (был ручной ответ оператора)
+    session_messages = store.get_session_messages(session_id)
+    session_state = store.get_session_state(session_id)
+    
+    # Проверяем, была ли инициация сессии
+    has_initiation = (
+        bool(session_messages) or 
+        session_state.get("reactivation_message") or 
+        session_state.get("session_active")
+    )
+    
+    # Если сессия не инициирована - игнорируем сообщение от спящего клиента
+    if not has_initiation:
+        logger.info(f"Сессия WhatsApp {session_id} не инициирована (спящий клиент). Игнорируем входящее сообщение.")
+        return
+        
     try:
-        session_state = store.get_session_state(session_id)
+        session_state_check = store.get_session_state(session_id)
         now_ts = time.time()
-        processing_start = session_state.get("whatsapp_processing_start_time", 0.0)
+        processing_start = session_state_check.get("whatsapp_processing_start_time", 0.0)
         is_stale_processing = (now_ts - processing_start > 15.0)
         
-        is_processing = session_state.get("whatsapp_processing_id") == id_message
-        is_processed = session_state.get("whatsapp_last_processed_id") == id_message
+        is_processing = session_state_check.get("whatsapp_processing_id") == id_message
+        is_processed = session_state_check.get("whatsapp_last_processed_id") == id_message
         
         if is_processed or (is_processing and not is_stale_processing):
             logger.info(f"WhatsApp background task: idMessage {id_message} already processed or processing in YDB. Skipping.")
             return
             
-        session_state["whatsapp_processing_id"] = id_message
-        session_state["whatsapp_processing_start_time"] = now_ts
-        store.save_session_state(session_id, session_state)
+        session_state_check["whatsapp_processing_id"] = id_message
+        session_state_check["whatsapp_processing_start_time"] = now_ts
+        store.save_session_state(session_id, session_state_check)
     except Exception as state_err:
         logger.error(f"Error checking/saving update state in background: {state_err}")
         

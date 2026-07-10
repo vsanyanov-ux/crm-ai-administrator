@@ -1,0 +1,105 @@
+import logging
+import re
+import requests
+import time
+
+from core.config import get_telegram_token
+
+logger = logging.getLogger("ai_admin")
+
+def markdown_to_html(text: str) -> str:
+    """
+    Преобразует базовые теги Markdown в HTML, которые поддерживаются Telegram.
+    При этом сохраняет уже существующие валидные HTML-теги (например, <i>),
+    и экранирует прочие символы <, > и & во избежание ошибок парсинга Telegram API.
+    """
+    tag_pattern = re.compile(
+        r"<\/?(?:b|strong|i|em|u|ins|s|strike|del|span|tg-spoiler|a|code|pre|blockquote)(?:\s+[^>]+)?/?>",
+        re.IGNORECASE
+    )
+    
+    placeholders = []
+    def tag_replacer(match):
+        placeholders.append(match.group(0))
+        return f"HTMLTAGPLACEHOLDER{len(placeholders) - 1}XYZ"
+        
+    # Заменяем валидные HTML-теги на плейсхолдеры
+    text_with_placeholders = tag_pattern.sub(tag_replacer, text)
+    
+    # Экранируем спецсимволы в оставшемся тексте
+    escaped_text = text_with_placeholders.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    
+    # Преобразуем Markdown разметку в HTML
+    # Блоки кода (```)
+    escaped_text = re.compile(r"```(?:[a-zA-Z]*\n)?(.*?)```", re.DOTALL).sub(r"<pre>\1</pre>", escaped_text)
+    # Инлайн-код (`code`)
+    escaped_text = re.compile(r"`([^`\n]+)`").sub(r"<code>\1</code>", escaped_text)
+    # Жирный (**text**)
+    escaped_text = re.compile(r"\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*").sub(r"<b>\1</b>", escaped_text)
+    # Курсив (*text*)
+    escaped_text = re.compile(r"\*(?=\S)([^\n*]+?)(?<=\S)\*").sub(r"<i>\1</i>", escaped_text)
+    # Подчеркивание (__text__)
+    escaped_text = re.compile(r"__(?=\S)([^\n_]+?)(?<=\S)__").sub(r"<u>\1</u>", escaped_text)
+    # Зачеркивание (~~text~~)
+    escaped_text = re.compile(r"~~(?=\S)([^\n~]+?)(?<=\S)~~").sub(r"<s>\1</s>", escaped_text)
+    # Ссылки ([text](url))
+    escaped_text = re.compile(r"\[([^\]\n]+)\]\(([^)\n]+)\)").sub(r'<a href="\2">\1</a>', escaped_text)
+    
+    # Восстанавливаем оригинальные HTML-теги из плейсхолдеров
+    for i, original_tag in enumerate(placeholders):
+        escaped_text = escaped_text.replace(f"HTMLTAGPLACEHOLDER{i}XYZ", original_tag)
+        
+    return escaped_text
+
+def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, business_type: str = "cyberschool", reply_markup: dict = None):
+    """
+    Отправляет текстовое сообщение в Telegram через Bot API с повторными попытками.
+    """
+    token = get_telegram_token(business_type)
+    if not token or "your_telegram" in token:
+        logger.warning(f"[MOCK] Telegram Token для {business_type} отсутствует. Имитируем отправку сообщения в chat_id {chat_id}: {text}")
+        return
+        
+    formatted_text = markdown_to_html(text)
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = {
+        "chat_id": chat_id,
+        "text": formatted_text,
+        "parse_mode": "HTML"
+    }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    
+    for attempt in range(1, max_retries + 1):
+        try:
+            logger.info(f"Отправка сообщения в Telegram chat_id {chat_id} (попытка {attempt}/{max_retries}): {text[:100]}...")
+            res = requests.post(url, json=payload, timeout=2)
+            if res.status_code != 200:
+                logger.error(f"Ошибка отправки в Telegram (попытка {attempt}): {res.status_code}, Ответ: {res.text}")
+                
+                # Если ошибка вызвана некорректными HTML-тегами (например, сгенерированными ИИ), пробуем отправить как простой текст
+                if res.status_code == 400 and ("can't parse entities" in res.text or "parse" in res.text.lower()):
+                    logger.warning("Обнаружена ошибка разметки. Повторяю отправку сообщения в Telegram без HTML-форматирования...")
+                    plain_payload = payload.copy()
+                    plain_payload.pop("parse_mode", None)
+                    # Дополнительно очищаем текст от любых XML-подобных тегов для надежности
+                    import re
+                    plain_payload["text"] = re.sub(r"<[^>]*>", "", text)
+                    res_plain = requests.post(url, json=plain_payload, timeout=2)
+                    if res_plain.status_code == 200:
+                        logger.info("Сообщение успешно отправлено в Telegram в текстовом режиме без HTML.")
+                        return
+                
+                if attempt == max_retries:
+                    break
+                time.sleep(0.2)
+            else:
+                logger.info(f"Сообщение успешно отправлено в Telegram chat_id {chat_id}")
+                return
+        except Exception as e:
+            logger.warning(f"Исключение при отправке сообщения в Telegram (попытка {attempt}): {e}")
+            if attempt == max_retries:
+                logger.exception("Все попытки отправки сообщения в Telegram исчерпаны")
+                break
+            time.sleep(0.2)
+

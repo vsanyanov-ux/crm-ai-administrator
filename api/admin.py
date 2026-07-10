@@ -520,6 +520,8 @@ async def send_manual_message(phone: str, req: SendMessageRequest):
         
         state = store.get_session_state(session_id)
         state["ai_paused"] = True
+        # Устанавливаем флаг session_active, чтобы бот мог отвечать на ответы клиента
+        state["session_active"] = True
         if "reactivation_message" in state:
             state["reactivation_message"] = ""
         store.save_session_state(session_id, state)
