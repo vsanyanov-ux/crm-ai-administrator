@@ -1,6 +1,6 @@
 # Умный реактиватор базы клиентов (FastAPI + YandexGPT + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-2.4.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-2.7.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через Green-API, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента Анатолия (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM, Frontpad) и Telegram-уведомления администратору.
 
@@ -93,6 +93,10 @@
     * **Phoenix Sessions**: Передача `session_id` и бизнес-метаданных в каждый спан через `propagate_attributes()` — полная история диалога в одной сессии.
     * **Phoenix Prompt Registry**: Динамическая загрузка промптов через `get_phoenix_prompt()` с кэшем TTL 5 мин (аналог Langfuse Prompt Registry).
     * **Корректный Kind/Status**: Span `kind` = `SERVER` для хендлеров, `CLIENT` для LLM-вызовов; `status` = `OK`/`ERROR` — никаких «undefined» / «unknown» на дашборде.
+
+14. **Мониторинг ресурсов хоста и резервное копирование (v2.7.0)**:
+    * **Uptime Kuma**: Добавлен официальный контейнер `uptime-kuma` в `docker-compose.yml`. Реализован эндпоинт `/api/system-health` для мониторинга использования диска, RAM и CPU на VPS с настраиваемыми лимитами.
+    * **Бэкап с rclone**: Настроен bash-скрипт `backup.sh` для создания горячей SQLite резервной копии базы `crm.db`, сжатия в gzip и отправки в Google Drive с ротацией (удаление архивов старше 7 дней).
 
 ---
 
@@ -399,7 +403,98 @@ WhatsApp/Telegram → Green-API/Telegram API
    ```
 
 5. **Диагностика** — если бот не отвечает:
+    ```bash
+    docker compose logs web --tail 50
+    # Ищите строку "Sending self-invocation" и проверьте код ответа (должно быть POST 200, а не GET 405)
+    ```
+
+---
+
+## 📈 Мониторинг Uptime Kuma
+
+Проект включает сервис **Uptime Kuma** для визуального мониторинга всех внешних сервисов. После запуска вы получите интерактивную карту архитектуры с индикаторами доступности (зелёные/красные полоски).
+
+### Запуск мониторинга
+
+```bash
+docker-compose up -d uptime-kuma
+```
+
+Панель доступна по адресу: <http://localhost:3001> (или через домен на VPS).
+
+### Настройка мониторов
+
+После первого запуска создайте следующие мониторы в веб-интерфейсе Uptime Kuma:
+
+| № | Монитор | Тип | URL/Хост:Порт | Описание |
+|---|---------|-----|-----------------|----------|
+| 1 | `[Вход] FastAPI Backend` | HTTP(s) | `https://156-67-63-13.nip.io/` | Основной API |
+| 2 | `[Канал] WhatsApp (Green API)` | HTTP(s) | `https://api.green-api.com` | WhatsApp интеграция |
+| 3 | `[Канал] Telegram API` | TCP Port | `api.telegram.org:443` | Telegram Bot API |
+| 4 | `[ИИ] YandexGPT completion` | HTTP(s) | `https://llm.api.cloud.yandex.net` | YandexGPT |
+| 5 | `[ИИ] DeepSeek (AI Tunnel)` | HTTP(s) | `https://api.aitunnel.ru` | DeepSeek через AI Tunnel |
+| 6 | `[Аналитика] Arize Phoenix` | HTTP(s) | `https://app.phoenix.arize.com` | Observability |
+| 7 | `[CRM] AlfaCRM` | HTTP(s) | `https://<ваш-subdomain>.s20.online` | CRM для кибершколы |
+| 8 | `[CRM] Frontpad` | HTTP(s) | `https://app.frontpad.ru` | CRM для пиццерии |
+| 9 | `[CRM] Bitrix24` | HTTP(s) | `https://<ваш-subdomain>.bitrix24.ru` | CRM для салона |
+| 10 | `[Система] VPS Resources` | HTTP(s) | `https://156-67-63-13.nip.io/api/system-health` | Мониторинг CPU, RAM, Disk |
+
+### SSL (опционально)
+
+Для доступа через домен с SSL добавьте в `crm-nginx-8443.conf`:
+
+```nginx
+location /status/ {
+    proxy_pass http://127.0.0.1:3001/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+Затем перезагрузите nginx: `nginx -s reload`.
+
+---
+
+## 💾 Резервное копирование (Backup c rclone)
+
+Скрипт `backup.sh` автоматизирует создание горячих резервных копий SQLite базы данных `crm.db` и их отправку в облачное хранилище (по умолчанию Google Drive) с помощью утилиты `rclone`.
+
+### Алгоритм работы скрипта:
+1. Выполняется SQLite hot backup базы данных (`/usr/bin/sqlite3 ".backup ..."`), что предотвращает повреждение базы при копировании во время активных транзакций.
+2. Файл сжимается с помощью `gzip` для экономии места.
+3. Полученный архив `crm_backup_YYYYMMDD_HHMMSS.db.gz` загружается в облачную папку Google Drive через `rclone`.
+4. Локальные бэкапы старше 7 дней автоматически удаляются.
+
+### Настройка на VPS:
+
+1. **Установка необходимых утилит**:
+   Убедитесь, что на сервере установлены `sqlite3` и `rclone`:
    ```bash
-   docker compose logs web --tail 50
-   # Ищите строку "Sending self-invocation" и проверьте код ответа (должно быть POST 200, а не GET 405)
+   sudo apt update
+   sudo apt install sqlite3 rclone -y
+   ```
+
+2. **Настройка rclone**:
+   Запустите интерактивную конфигурацию `rclone` для создания подключения к вашему облаку (Google Drive):
+   ```bash
+   rclone config
+   ```
+   *Создайте новый пульт (new remote) с именем `gdrive` и типом `drive` (Google Drive), затем пройдите авторизацию.*
+
+3. **Права на выполнение скрипта**:
+   Сделайте скрипт `backup.sh` исполняемым:
+   ```bash
+   chmod +x /app/crm-backend/backup.sh
+   ```
+
+4. **Настройка расписания (Cron)**:
+   Откройте редактор cron:
+   ```bash
+   crontab -e
+   ```
+   Добавьте в конец файла строку для запуска бэкапа каждый день в 3:00 ночи:
+   ```cron
+   0 3 * * * /app/crm-backend/backup.sh >> /app/crm-backend/backups/backup.log 2>&1
    ```

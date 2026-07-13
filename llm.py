@@ -159,6 +159,19 @@ def extract_text_from_llm_result(result: dict) -> str:
     return json.dumps(result, ensure_ascii=False)
 
 
+def calculate_cost_usd(model_name: str, input_tokens: int, output_tokens: int) -> tuple[float, float]:
+    """
+    Calculate LLM cost directly in USD.
+    Uses model-specific pricing and converts RUB to USD if needed.
+    """
+    from metrics import calculate_cost_rub
+    usd_rate = float(os.getenv("USD_TO_RUB_RATE", 74.77))
+    input_cost_rub, output_cost_rub = calculate_cost_rub(model_name, input_tokens, output_tokens)
+    input_cost_usd = input_cost_rub / usd_rate
+    output_cost_usd = output_cost_rub / usd_rate
+    return input_cost_usd, output_cost_usd
+
+
 def generate_mock_response(user_text: str, history: list, business_type: str = "pizza") -> str:
     """
     Универсальный генератор MOCK ответов на базе конфигурации агента.
@@ -420,14 +433,16 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
                         input_tokens = int(usage.get("inputTextTokens", 0))
                         output_tokens = int(usage.get("completionTokens", 0))
 
-                        input_cost_rub, output_cost_rub = calculate_cost_rub(model_name, input_tokens, output_tokens)
-                        usd_rate = float(os.getenv("USD_TO_RUB_RATE", 74.77))
+                        input_cost_usd, output_cost_usd = calculate_cost_usd(model_name, input_tokens, output_tokens)
 
                         span.set_attribute(SpanAttributes.OUTPUT_VALUE, text)
                         span.set_attribute(SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value)
                         span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_PROMPT, input_tokens)
                         span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_COMPLETION, output_tokens)
                         span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_TOTAL, input_tokens + output_tokens)
+                        span.set_attribute(SpanAttributes.LLM_COST_PROMPT, input_cost_usd)
+                        span.set_attribute(SpanAttributes.LLM_COST_COMPLETION, output_cost_usd)
+                        span.set_attribute(SpanAttributes.LLM_COST_TOTAL, input_cost_usd + output_cost_usd)
                         span.set_status(StatusCode.OK)
                         return LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
                     else:
@@ -603,7 +618,7 @@ def call_deepseek(api_key: str, history: list, business_type: str = "pizza", ses
     if tracer:
         try:
             from metrics import calculate_cost_rub
-            from opentelemetry.trace import SpanKind
+            from opentelemetry.trace import SpanKind, StatusCode
             from openinference.semconv.trace import SpanAttributes, OpenInferenceMimeTypeValues
 
             with tracer.start_as_current_span(
@@ -622,24 +637,36 @@ def call_deepseek(api_key: str, history: list, business_type: str = "pizza", ses
                         result = response.json()
                         text = extract_text_from_llm_result(result)
                         usage = result.get("usage", {}) if isinstance(result, dict) else {}
+                        logger.info(f"DeepSeek API response usage: {usage}")
                         input_tokens = int(usage.get("prompt_tokens", 0) or usage.get("input_tokens", 0) or usage.get("inputTokens", 0) or 0)
                         output_tokens = int(usage.get("completion_tokens", 0) or usage.get("output_tokens", 0) or usage.get("completionTokens", 0) or 0)
+
+                        input_cost_usd, output_cost_usd = calculate_cost_usd(model_name, input_tokens, output_tokens)
+                        
+                        logger.info(f"DeepSeek cost: input_tokens={input_tokens}, output_tokens={output_tokens}, input_cost_usd={input_cost_usd}, output_cost_usd={output_cost_usd}")
 
                         span.set_attribute(SpanAttributes.OUTPUT_VALUE, text)
                         span.set_attribute(SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value)
                         span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_PROMPT, input_tokens)
                         span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_COMPLETION, output_tokens)
                         span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_TOTAL, input_tokens + output_tokens)
+                        span.set_attribute(SpanAttributes.LLM_COST_PROMPT, input_cost_usd)
+                        span.set_attribute(SpanAttributes.LLM_COST_COMPLETION, output_cost_usd)
+                        span.set_attribute(SpanAttributes.LLM_COST_TOTAL, input_cost_usd + output_cost_usd)
+                        span.set_status(StatusCode.OK)
                         return LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
                     else:
                         logger.error(f"DeepSeek API Error: {response.status_code}, Response: {response.text}")
                         err_text = f"Ошибка DeepSeek API ({response.status_code}). Попробуйте позже."
+                        span.set_status(StatusCode.ERROR, f"HTTP {response.status_code}")
                         span.set_attribute("error", True)
                         span.set_attribute("error.message", f"HTTP {response.status_code}")
                         return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
                 except Exception as e:
                     logger.exception("Исключение при обращении к DeepSeek")
                     err_text = f"Ошибка при подключении к DeepSeek: {str(e)}"
+                    span.set_status(StatusCode.ERROR, str(e))
+                    span.record_exception(e)
                     span.set_attribute("error", True)
                     span.set_attribute("error.message", str(e))
                     return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)

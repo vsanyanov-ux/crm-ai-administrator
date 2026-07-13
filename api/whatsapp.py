@@ -31,7 +31,7 @@ _messages_lock = threading.Lock()
 
 @router.post("/whatsapp/webhook") # Note: we just decorate the inner webhook handler below
 @observe(name="whatsapp-webhook")
-async def process_whatsapp_message(update: dict, background_tasks: BackgroundTasks):
+async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks):
     """
     Внутренний обработчик вебхука для WhatsApp (Green-API).
     """

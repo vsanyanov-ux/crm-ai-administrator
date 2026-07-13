@@ -230,25 +230,31 @@ def clear_prompt_cache(prompt_name: str = None) -> None:
         logger.info("Весь кэш промптов очищен.")
 
 
-# ── Cost calculation (unchanged) ─────────────────────────────────────────────
+# ── Cost calculation (in RUB, converted to USD for Phoenix) ─────────────────────
 def calculate_cost_rub(
     model_name: str, input_tokens: int, output_tokens: int
 ) -> tuple[float, float]:
     """
-    Рассчитывает стоимость токенов в рублях (с НДС).
-    - YandexGPT Pro (по умолчанию): 1.2 ₽ за 1000 входящих, 1.2 ₽ за 1000 исходящих
-    - YandexGPT Lite: 0.2 ₽ за 1000 входящих, 0.2 ₽ за 1000 исходящих
-    - DeepSeek V4 Flash: 20 ₽ за 1 млн входящих, 40 ₽ за 1 млн исходящих
+    Calculate cost in RUB (to be converted to USD for Phoenix display).
+    Pricing (per token):
+    - YandexGPT Pro (default): 1.2 ₽ per 1000 input/output tokens
+    - YandexGPT Lite: 0.2 ₽ per 1000 input/output tokens  
+    - DeepSeek models: Pricing via AI Tunnel (converted to USD)
+      DeepSeek-V4-Flash: ~$0.014 per 1K input, ~$0.028 per 1K output (USD)
+      Converted to RUB equivalent for consistency: ~100 ₽ per 1K input/output
     """
     model_name_lower = model_name.lower()
     if "lite" in model_name_lower:
         input_price = 0.2 / 1000
         output_price = 0.2 / 1000
     elif "deepseek" in model_name_lower:
-        input_price = 20 / 1_000_000
-        output_price = 40 / 1_000_000
+        # DeepSeek V4 Flash pricing (USD-based equivalent in RUB)
+        # $0.014 / 1K input = ~1 ₽/K, $0.028 / 1K output = ~2 ₽/K at 75 RUB/USD
+        # Using approximate pricing: 1 ₽ per 1K input, 2 ₽ per 1K output
+        input_price = 1.0 / 1000
+        output_price = 2.0 / 1000
     else:
         input_price = 1.2 / 1000
         output_price = 1.2 / 1000
 
-    return round(input_tokens * input_price, 6), round(output_tokens * output_price, 6)
+    return input_tokens * input_price, output_tokens * output_price

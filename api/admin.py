@@ -9,6 +9,7 @@ from database import store
 from core.security import verify_admin_key
 from llm import clear_prompt_cache
 from rag_search import KB_DIR, load_and_index_kb, search_kb
+from services.order_service import normalize_phone
 
 logger = logging.getLogger("ai_admin")
 router = APIRouter()
@@ -60,6 +61,209 @@ def test_telegram(business_type: str = "cyberschool"):
         results["ydb"] = {"status": "error", "error": str(e)}
         
     return results
+
+
+@router.get("/system-health")
+async def system_health(
+    disk_threshold: float = 90.0,
+    ram_threshold: float = 95.0,
+    cpu_threshold: float = 95.0
+):
+    """
+    Эндпоинт мониторинга системных ресурсов VPS (место на диске, ОЗУ и CPU) для Uptime Kuma.
+    Возвращает HTTP 200 если ресурсы в норме, и HTTP 500 если превышены лимиты.
+    """
+    import shutil
+    import time
+    from fastapi.responses import JSONResponse
+
+    # 1. Disk Usage
+    try:
+        # Для докера проверяем путь бд или корень контейнера, который примонтирован
+        db_path = "/app/crm.db" if os.path.exists("/app/crm.db") else os.getcwd()
+        total, used, free = shutil.disk_usage(db_path)
+        disk_percent = (used / total) * 100 if total > 0 else 0
+        disk_stats = {
+            "total_gb": round(total / (1024**3), 2),
+            "used_gb": round(used / (1024**3), 2),
+            "free_gb": round(free / (1024**3), 2),
+            "percent": round(disk_percent, 1)
+        }
+    except Exception as e:
+        logger.error(f"Error checking disk usage: {e}")
+        disk_stats = {"error": str(e), "percent": 0.0}
+
+    # 2. RAM Usage
+    ram_stats = {
+        "total_mb": 0.0,
+        "used_mb": 0.0,
+        "free_mb": 0.0,
+        "percent": 0.0
+    }
+    if os.path.exists("/proc/meminfo"):
+        try:
+            with open("/proc/meminfo", "r") as f:
+                lines = f.readlines()
+            meminfo = {}
+            for line in lines:
+                parts = line.split(":")
+                if len(parts) == 2:
+                    name = parts[0].strip()
+                    value = parts[1].split()[0].strip()
+                    meminfo[name] = int(value)
+            
+            total_kb = meminfo.get("MemTotal", 0)
+            if "MemAvailable" in meminfo:
+                avail_kb = meminfo["MemAvailable"]
+            else:
+                free_kb = meminfo.get("MemFree", 0)
+                buffers_kb = meminfo.get("Buffers", 0)
+                cached_kb = meminfo.get("Cached", 0)
+                sreclaimable_kb = meminfo.get("SReclaimable", 0)
+                avail_kb = free_kb + buffers_kb + cached_kb + sreclaimable_kb
+            
+            used_kb = total_kb - avail_kb
+            ram_percent = (used_kb / total_kb) * 100 if total_kb > 0 else 0
+            ram_stats = {
+                "total_mb": round((total_kb * 1024) / (1024**2), 1),
+                "used_mb": round((used_kb * 1024) / (1024**2), 1),
+                "free_mb": round((avail_kb * 1024) / (1024**2), 1),
+                "percent": round(ram_percent, 1)
+            }
+        except Exception as e:
+            logger.error(f"Error parsing /proc/meminfo: {e}")
+            ram_stats["error"] = str(e)
+    else:
+        # Windows fallback (e.g. for development)
+        try:
+            import ctypes
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ('dwLength', ctypes.c_ulong),
+                    ('dwMemoryLoad', ctypes.c_ulong),
+                    ('ullTotalPhys', ctypes.c_ulonglong),
+                    ('ullAvailPhys', ctypes.c_ulonglong),
+                    ('ullTotalPageFile', ctypes.c_ulonglong),
+                    ('ullAvailPageFile', ctypes.c_ulonglong),
+                    ('ullTotalVirtual', ctypes.c_ulonglong),
+                    ('ullAvailVirtual', ctypes.c_ulonglong),
+                    ('ullAvailExtendedVirtual', ctypes.c_ulonglong),
+                ]
+            stat = MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                total = stat.ullTotalPhys
+                avail = stat.ullAvailPhys
+                used = total - avail
+                ram_percent = (used / total) * 100 if total > 0 else 0
+                ram_stats = {
+                    "total_mb": round(total / (1024**2), 1),
+                    "used_mb": round(used / (1024**2), 1),
+                    "free_mb": round(avail / (1024**2), 1),
+                    "percent": round(ram_percent, 1)
+                }
+        except Exception as e:
+            logger.debug(f"Windows GlobalMemoryStatusEx fallback failed: {e}")
+            ram_stats["error"] = str(e)
+
+    # 3. CPU Usage
+    cpu_percent = 0.0
+    cpu_measured = False
+    
+    if os.path.exists("/proc/stat"):
+        try:
+            def read_cpu_times():
+                with open("/proc/stat", "r") as f:
+                    line = f.readline()
+                parts = line.split()
+                if len(parts) >= 5 and parts[0] == "cpu":
+                    # Columns: user, nice, system, idle, iowait, irq, softirq, steal
+                    times = [float(x) for x in parts[1:9]]
+                    total = sum(times)
+                    idle = times[3] + times[4]  # idle + iowait
+                    return total, idle
+                return None
+
+            t1 = read_cpu_times()
+            if t1:
+                time.sleep(0.1)
+                t2 = read_cpu_times()
+                if t2:
+                    diff_total = t2[0] - t1[0]
+                    diff_idle = t2[1] - t1[1]
+                    if diff_total > 0:
+                        cpu_percent = round((1.0 - diff_idle / diff_total) * 100, 1)
+                        cpu_measured = True
+        except Exception as e:
+            logger.error(f"Error checking CPU usage on Linux: {e}")
+            
+    if not cpu_measured:
+        # Windows fallback (e.g. for development)
+        try:
+            import ctypes
+            class FILETIME(ctypes.Structure):
+                _fields_ = [("dwLowDateTime", ctypes.c_ulong), ("dwHighDateTime", ctypes.c_ulong)]
+
+            def get_times():
+                idle = FILETIME()
+                kernel = FILETIME()
+                user = FILETIME()
+                if ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+                    idle_val = (idle.dwHighDateTime << 32) + idle.dwLowDateTime
+                    kernel_val = (kernel.dwHighDateTime << 32) + kernel.dwLowDateTime
+                    user_val = (user.dwHighDateTime << 32) + user.dwLowDateTime
+                    return idle_val, kernel_val + user_val
+                return 0, 0
+
+            idle1, total1 = get_times()
+            time.sleep(0.1)
+            idle2, total2 = get_times()
+            diff_idle = idle2 - idle1
+            diff_total = total2 - total1
+            if diff_total > 0:
+                cpu_percent = round((1.0 - diff_idle / diff_total) * 100, 1)
+                cpu_measured = True
+        except Exception as e:
+            logger.debug(f"Windows GetSystemTimes fallback failed: {e}")
+
+    cpu_stats = {"percent": cpu_percent}
+    if not cpu_measured:
+        cpu_stats["error"] = "Could not measure CPU usage"
+
+    # 4. Determine Health Status
+    is_healthy = True
+    issues = []
+    
+    if disk_stats.get("percent", 0.0) >= disk_threshold:
+        is_healthy = False
+        issues.append(f"Disk usage ({disk_stats['percent']}%) is above threshold ({disk_threshold}%)")
+        
+    if ram_stats.get("percent", 0.0) >= ram_threshold:
+        is_healthy = False
+        issues.append(f"RAM usage ({ram_stats['percent']}%) is above threshold ({ram_threshold}%)")
+
+    if cpu_stats.get("percent", 0.0) >= cpu_threshold and cpu_measured:
+        is_healthy = False
+        issues.append(f"CPU load ({cpu_stats['percent']}%) is above threshold ({cpu_threshold}%)")
+
+    status_code = 200 if is_healthy else 500
+    
+    response_content = {
+        "status": "healthy" if is_healthy else "unhealthy",
+        "disk": disk_stats,
+        "ram": ram_stats,
+        "cpu": cpu_stats,
+        "thresholds": {
+            "disk_percent_limit": disk_threshold,
+            "ram_percent_limit": ram_threshold,
+            "cpu_percent_limit": cpu_threshold
+        }
+    }
+    if issues:
+        response_content["issues"] = issues
+        
+    return JSONResponse(status_code=status_code, content=response_content)
+
 
 
 # --------------------------------------------------------------------------
@@ -320,9 +524,10 @@ async def get_reactivation_clients(business_type: str = "salon"):
         logger.error(f"Error fetching orders: {e}")
         orders = []
         
+    # НОРМАЛИЗУЕМ ТЕЛЕФОНЫ ПРИ СРАВНЕНИИ
     reactivated_phones = set()
     for o in orders:
-        phone = o.get("phone", "").strip()
+        phone = normalize_phone(o.get("phone", ""))
         if phone:
             reactivated_phones.add(phone)
             
@@ -337,7 +542,9 @@ async def get_reactivation_clients(business_type: str = "salon"):
         if not phone:
             continue
             
-        if phone in reactivated_phones:
+        # НОРМАЛИЗУЕМ ТЕЛЕФОН ИЗ CSV ДЛЯ СРАВНЕНИЯ
+        normalized_phone = normalize_phone(phone)
+        if normalized_phone in reactivated_phones:
             client["status"] = "reactivated"
             continue
             
@@ -370,7 +577,12 @@ async def get_reactivation_stats(business_type: str = "salon"):
             
     try:
         orders = store.get_all_orders()
-        reactivated_phones = {o.get("phone", "").strip() for o in orders if o.get("phone")}
+        # НОРМАЛИЗУЕМ ТЕЛЕФОНЫ ПРИ СРАВНЕНИИ
+        reactivated_phones = set()
+        for o in orders:
+            phone = normalize_phone(o.get("phone", ""))
+            if phone:
+                reactivated_phones.add(phone)
     except Exception:
         reactivated_phones = set()
         
@@ -386,7 +598,9 @@ async def get_reactivation_stats(business_type: str = "salon"):
     
     for c in clients:
         phone = c.get("phone", "").strip()
-        if phone in reactivated_phones:
+        # НОРМАЛИЗУЕМ ТЕЛЕФОН ИЗ CSV ДЛЯ СРАВНЕНИЯ
+        normalized_phone = normalize_phone(phone)
+        if normalized_phone in reactivated_phones:
             reactivated_count += 1
         elif f"whatsapp_{phone}@c.us" in all_sessions:
             state = store.get_session_state(f"whatsapp_{phone}@c.us")
@@ -585,10 +799,12 @@ async def record_reactivation_order(req: RecordReactivationOrderRequest):
     """
     Регистрирует успешный заказ/запись в CRM.
     """
+    # НОРМАЛИЗУЕМ ТЕЛЕФОН ПРИ СОХРАНЕНИИ
+    normalized_phone = normalize_phone(req.phone)
     mock_order = {
         "business_type": req.business_type,
         "name": req.name,
-        "phone": req.phone,
+        "phone": normalized_phone,
         "address": req.address,
         "products": req.products,
         "descr": req.descr,
@@ -622,6 +838,3 @@ async def reset_client_status_and_chat(phone: str):
     except Exception as e:
         logger.error(f"Ошибка при сбросе клиента {phone}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
-
-
-

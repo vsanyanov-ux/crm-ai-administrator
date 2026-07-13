@@ -4,6 +4,7 @@ import re
 import json
 import csv
 import logging
+from services.order_service import normalize_phone
 
 logger = logging.getLogger("ai_admin")
 
@@ -243,13 +244,15 @@ def is_client_in_database(phone: str) -> bool:
     if not phone:
         return False
     
-    # Нормализуем номер (убираем @c.us если есть)
-    clean_phone_num = phone.replace("@c.us", "").replace("@s.whatsapp.net", "").strip()
+    # НОРМАЛИЗУЕМ телефон для корректного сравнения
+    normalized_phone = normalize_phone(phone)
     
     clients = load_salon_clients()
     for client in clients:
         client_phone = client.get("phone", "").strip()
-        if client_phone == clean_phone_num:
+        # Также нормализуем телефон из CSV для сравнения
+        normalized_client_phone = normalize_phone(client_phone)
+        if normalized_client_phone == normalized_phone:
             return True
     return False
 

@@ -1,7 +1,34 @@
 import logging
+import re
 from agent_manager import agent_manager
 
 logger = logging.getLogger("ai_admin")
+
+
+def normalize_phone(phone: str) -> str:
+    """
+    Нормализует телефон в формат 7XXXXXXXXXX (11 цифр, начинается с 7).
+    Обрабатывает форматы: 8XXXXXXXXXX, +7XXXXXXXXXX, 7XXXXXXXXXX, XXXXXXXXXX (10 цифр).
+    """
+    if not phone:
+        return ""
+    
+    # Извлекаем только цифры
+    digits = re.sub(r"\D", "", str(phone).strip())
+    
+    if len(digits) == 11:
+        # Если 11 цифр и начинается с 8 - заменяем на 7
+        if digits.startswith("8"):
+            return "7" + digits[1:]
+        # Если 11 цифр и начинается с 7 - оставляем как есть
+        if digits.startswith("7"):
+            return digits
+    elif len(digits) == 10:
+        # Если 10 цифр - добавляем префикс 7
+        return "7" + digits
+    
+    return digits
+
 
 def validate_order_data(order_data: dict, business_type: str) -> tuple[bool, str]:
     """
@@ -38,6 +65,7 @@ def validate_order_data(order_data: dict, business_type: str) -> tuple[bool, str
                 
     return True, "OK"
 
+
 def normalize_order_keys(order_data: dict, business_type: str) -> dict:
     """
     Автоматически переводит старые/альтернативные ключи JSON в новые семантические
@@ -45,6 +73,10 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
     """
     if not order_data:
         return order_data
+    
+    # НОРМАЛИЗУЕМ ТЕЛЕФОН ПРИ СОХРАНЕНИИ
+    if "phone" in order_data:
+        order_data["phone"] = normalize_phone(order_data["phone"])
     
     if business_type == "cyberschool":
         if "name" in order_data and "parent_name" not in order_data:

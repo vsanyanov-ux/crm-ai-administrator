@@ -20,7 +20,7 @@ logger.info(f"LLM MODULE IMPORTED FROM: {llm.__file__}")
 metrics.get_tracer()
 logger.info("Arize Phoenix трейсер инициализирован при запуске.")
 
-app = FastAPI(title="Ассистент Мульти-Бизнес")
+app = FastAPI(title="Reactivator")
 
 from api import admin, orders, chat, telegram, maxbot, whatsapp
 
@@ -61,4 +61,4 @@ async def root():
                 "Expires": "0"
             }
         )
-    return {"message": "Ассистент Мульти-Бизнес: API работает, но фронтенд не найден в /static/"}
+    return {"message": "Reactivator: API работает, но фронтенд не найден в /static/"}
