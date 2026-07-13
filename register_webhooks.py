@@ -17,7 +17,7 @@ def main():
 
     load_dotenv()
 
-    businesses = ["cyberschool", "pizza", "realty", "salon", "assistant"]
+    businesses = ["cyberschool", "pizza", "realty", "salon"]
     tokens = {}
     maxbot_tokens = {}
 

@@ -1,6 +1,6 @@
 # Умный реактиватор базы клиентов (FastAPI + YandexGPT + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-2.7.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-2.7.1-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через Green-API, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента Анатолия (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM, Frontpad) и Telegram-уведомления администратору.
 
@@ -10,15 +10,14 @@
 
 ## 🌟 Основные возможности
 
-1. **Поддержка 5 направлений бизнеса**:
+1. **Поддержка 4 направлений бизнеса**:
    * 🍕 **Пиццерия "Pizza da Mamma"** (интеграция с Frontpad CRM, сценарий апсейла соусов/напитков).
    * 🚀 **Детская кибершкола "Кибершкола"** (интеграция с AlfaCRM, запись на бесплатный пробный урок).
    * 🏢 **Центр недвижимости "Салита"** (запись на консультации, квалификация лидов, срочный выкуп, одобрение ипотеки в г. Волгодонск).
    * 🌸 **Салон красоты и здоровья "Форма"** (бронирование услуг и мастеров с интеграцией в CRM Битрикс24).
-   * 💼 **Личный бизнес-ассистент "Ассистент"** (расшифровка и анализ голосовых сообщений из Telegram, составление списка задач с дедлайнами).
 
 2. **Интеграция с мессенджерами и каналами связи**:
-   * **Telegram-бот** — прием сообщений и аудиозаписей через вебхуки, отправка форматированного HTML с автоматическим преобразованием разметки Markdown в HTML.
+   * **Telegram-бот** — прием сообщений через вебхуки, отправка форматированного HTML с автоматическим преобразованием разметки Markdown в HTML.
    * **MaxBot (VK Teams)** — поддержка работы в корпоративном мессенджере с изоляцией сессий по токенам.
    * **WhatsApp (Green-API)** — модуль приема вебхуков от клиентов и отправки ответов через Green-API.
    * **Умные рассылки** — менеджер рассылок по базе клиентов с эвристическим определением пола (имени/отчества) для персонализации текстов рассылок.
@@ -61,11 +60,6 @@
    * **Дифференциация пробных уроков**: Пробные занятия предоставляются бесплатно только на IT-направления и Робототехнику; на образовательные предметы и подготовку к экзаменам пробные уроки не проводятся.
    * **Источник лидов**: Автоматическая передача `ALFACRM_LEAD_SOURCE_ID=24` (Telegram) для точной аналитики.
 
-9. **Голосовой Бизнес-Ассистент (v1.7.0)**:
-   * **STT (Speech-to-Text)**: Распознавание голосовых сообщений из Telegram с помощью `whisper-large-v3-turbo`.
-   * **Извлечение задач**: Автоматический парсинг Action Items (задач с дедлайнами), краткой сути и фактов из аудиосообщений с помощью LLM.
-   * **Проксирование**: Интеграция с AI Tunnel для прозрачной оплаты STT-запросов.
-
 10. **Интеграция с Bitrix24 и изолированный RAG по бизнесам (v1.9.0)**:
     * **Интеграция с Bitrix24 CRM**: Добавлен Bitrix24CRMConnector для отправки сделок/лидов в Битрикс24 через REST API вебхуки с передачей параметров квалификации (бюджет, ипотека, цель покупки) и локальным MOCK-режимом.
     * **Изолированный RAG по BM25**: Раздельные базы знаний RAG по направлениям бизнеса (на основе имен файлов), исключающие перекрестное загрязнение контекстов. Скрыты пути файлов из контекста промпта.
@@ -76,7 +70,6 @@
     * **Прием и отправка WhatsApp**: Интегрирован прием вебхуков от Green-API `/api/whatsapp/webhook` и отправка текстовых сообщений с повторными попытками и MOCK-режимом.
     * **Умные рассылки**: Реализован модуль рассылок `campaign_manager.py` (например, для июльской рассылки от лица ассистента Анатолия с акциями салона "Форма") с эвристическим распознаванием пола клиентов (по имени, отчеству, ключевым словам) для подстановки персонализированного контента.
     * **Миграция салона красоты на Bitrix24**: Салон "Форма" переведен с Frontpad на CRM Битрикс24. Записи тегируются как `салон-красоты` и содержат информацию об услуге, мастере и времени.
-    * **Личный бизнес-ассистент**: Добавлен и зарегистрирован агент `assistant` ("Личный бизнес-ассистент") для анализа аудиосообщений.
     * **Авто-исправление разметки Telegram**: Добавлено автоматическое преобразование Markdown -> HTML во избежание падения Telegram API при невалидном синтаксисе.
 
 12. **Интеграция Реактиватора базы клиентов и гибридный чат (v2.2.0)**:
@@ -152,7 +145,6 @@ flowchart TD
             end
 
             AgentMgr["agent_manager.py"]
-            AudioSvc["audio_service.py"]
             SessionMgr["database.py"]
             RAGSearch["rag_search.py"]
             Parser["Парсер JSON"]
@@ -164,10 +156,8 @@ flowchart TD
 
     subgraph AI_Engines["Интеллектуальная обработка"]
         CallLLM["llm.py"]
-        DS["DeepSeek API"]
         YGPT["YandexGPT API"]
         AITunnel["AI Tunnel"]
-        Whisper["Whisper API"]
     end
 
     subgraph CRM_Bridge["CRM интеграции"]
@@ -182,16 +172,11 @@ flowchart TD
     Bitrix24["Bitrix24 CRM"]
     WhatsAppCloud["Green-API Cloud"]
 
-    TGClient -->|"HTTP POST: текст или голос"| WebhookEP
+    TGClient -->|"HTTP POST: текст"| WebhookEP
     MaxClient -->|"HTTP POST: текст"| MaxbotEP
     WhaClient -->|"HTTP POST: текст"| WhaEP
     WebClient -->|"HTTP POST /api/chat"| ChatEP
 
-    WebhookEP -->|"Аудиофайл OGG"| AudioSvc
-    AudioSvc -->|"STT запрос"| AITunnel
-    AITunnel -->|"Распознавание речи"| Whisper
-
-    AudioSvc -->|"Расшифрованный текст"| TGSvc
     WebhookEP -->|"Текстовое сообщение"| TGSvc
     MaxbotEP -->|"Текстовое сообщение"| MaxSvc
     WhaEP -->|"Текстовое сообщение"| WhaSvc
@@ -217,7 +202,7 @@ flowchart TD
     ChatSvc --> AgentMgr
 
     AgentMgr <-->|"Генерация ответа и задач"| CallLLM
-    CallLLM <-->|"provider deepseek"| DS
+    CallLLM <-->|"provider deepseek"| AITunnel
     CallLLM <-->|"provider yandex"| YGPT
 
     CallLLM -->|"Сырой текст и ORDER_JSON"| Parser
@@ -274,7 +259,7 @@ USE_PHOENIX_PROMPT_REGISTRY=false
 * `services/` — сервисный слой с бизнес-логикой (работа с чатом, заказами, CRM).
 * `core/` — базовые утилиты, конфигурация и безопасность.
 * `agent_manager.py` — менеджер ИИ-агентов, отвечающий за выбор промптов и конфигурацию по направлениям бизнеса.
-* `llm.py` — адаптер для вызова YandexGPT / DeepSeek API и парсинга ответов.
+* `llm.py` — адаптер для вызова YandexGPT / DeepSeek (через AI Tunnel) и парсинга ответов.
 * `metrics.py` — интеграция Arize Phoenix (OTEL-трейсинг, промпты, расчёт стоимости).
 * `database.py` — работа с сессиями в SQLite.
 * `alfacrm_api.py` / `frontpad_api.py` — API-клиенты для CRM.

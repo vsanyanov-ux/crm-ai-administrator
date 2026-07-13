@@ -18,8 +18,6 @@ from agent_manager import agent_manager
 import llm
 from llm import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
 from rag_search import get_kb_context
-
-from audio_service import download_file, transcribe_audio
 from services.slots_service import get_multiple_free_slots, get_upcoming_saturday_str
 from services.chat_service import check_and_process_slot_request, check_booking_slot_availability, update_session_state
 from services.order_service import validate_order_data, normalize_order_keys
@@ -64,30 +62,8 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
         with propagate_attributes(session_id=session_id, metadata={"business_type": business_type}):
 
             if voice:
-                file_id = voice.get("file_id")
-                send_telegram_message(chat_id, "🎧 Скачиваю и расшифровываю голосовое сообщение...", business_type=business_type)
-
-                tg_token = get_telegram_token(business_type)
-                file_url = f"https://api.telegram.org/bot{tg_token}/getFile?file_id={file_id}"
-                try:
-                    resp = requests.get(file_url).json()
-                    if resp.get("ok"):
-                        file_path = resp["result"]["file_path"]
-                        download_url = f"https://api.telegram.org/file/bot{tg_token}/{file_path}"
-
-                        with tempfile.NamedTemporaryFile(delete=False, suffix=".ogg") as temp_audio:
-                            temp_audio_path = temp_audio.name
-
-                        await download_file(download_url, temp_audio_path)
-                        text = await transcribe_audio(temp_audio_path)
-                        os.remove(temp_audio_path)
-                    else:
-                        send_telegram_message(chat_id, "❌ Ошибка получения файла от Telegram.", business_type=business_type)
-                        return {"status": "error"}
-                except Exception as e:
-                    logger.error(f"Ошибка обработки аудио: {e}")
-                    send_telegram_message(chat_id, "❌ Произошла ошибка при расшифровке голосового сообщения.", business_type=business_type)
-                    return {"status": "error"}
+                send_telegram_message(chat_id, "❌ Извините, голосовые сообщения временно отключены. Пожалуйста, отправьте текстовое сообщение.", business_type=business_type)
+                return {"status": "ignored"}
 
             agent = agent_manager.get_agent(business_type)
 

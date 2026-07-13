@@ -106,13 +106,3 @@ agents:
         min_length: 3
         error_msg: "Удобная дата/время отсутствуют."
 
-  assistant:
-    name: "Личный бизнес-ассистент"
-    crm_connector: "none"
-    features: []
-    welcome_message: "Здравствуйте, {first_name}! Вас приветствует личный бизнес-ассистент. 💼\nЯ помогу вам расшифровать и проанализировать голосовые сообщения, составить список задач с дедлайнами и сделать краткую выжимку.\n\nПросто пришлите мне голосовое сообщение!"
-    status_text_new: "Анализ аудио"
-    status_suffix_success: ""
-    status_suffix_error: ""
-    validation: []
-
