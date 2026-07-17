@@ -149,10 +149,10 @@ def parse_balance(balance_str: str) -> tuple:
 
 def load_salon_clients():
     """
-    Парсит файл 'Forma Customers DB/Очищенные_клиенты_июль.csv'
+    Парсит файл 'Forma Customers DB/cleaned_clients_july.csv'
     Возвращает список клиентов для проверки принадлежности к базе.
     """
-    csv_path = os.path.join("Forma Customers DB", "Очищенные_клиенты_июль.csv")
+    csv_path = os.path.join("Forma Customers DB", "cleaned_clients_july.csv")
     if not os.path.exists(csv_path):
         logger.warning(f"CSV file not found at {csv_path}")
         return []

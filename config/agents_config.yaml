@@ -1,32 +1,4 @@
 agents:
-  pizza:
-    name: "Ассистент Pizza Bella"
-    crm_connector: "frontpad"
-    features: []
-    prompt_init_cart: "<system_feedback>Я уже добавил в корзину на сайте следующие товары: {cart_items_desc}. Поприветствуй меня, назови товары из моей корзины и помоги быстро оформить доставку, предложив соус или напиток</system_feedback>"
-    welcome_message: "Здравствуйте, {first_name}! Вас приветствует ассистент пиццерии «Pizza Bella». 🍕\nЯ помогу вам заказать вкусную пиццу и закуски, а также быстро оформить доставку!\n\nЧто бы вы хотели заказать?"
-    status_text_new: "Новый заказ (пицца)"
-    status_suffix_success: "\n\n🤖 <i>Заказ успешно передан на кухню.</i>"
-    status_suffix_error: "\n\n⚠️ <i>Не удалось отправить заказ в CRM. Сохранен локально.</i>"
-    frontpad_mapping:
-      name: "name"
-      street: "street"
-      home: "home"
-      apart: "apart"
-    validation:
-      - field: "name"
-        min_length: 2
-        error_msg: "Имя контакта отсутствует или слишком короткое."
-      - field: "phone"
-        min_length: 10
-        error_msg: "Номер телефона отсутствует или введен некорректно (нужно хотя бы 10 цифр)."
-      - field: "street"
-        min_length: 2
-        error_msg: "Название улицы отсутствует или слишком короткое."
-      - field: "home"
-        min_length: 1
-        error_msg: "Номер дома отсутствует."
-
   cyberschool:
     name: "Консультант Кибершколы"
     crm_connector: "alfacrm"
@@ -55,29 +27,6 @@ agents:
         min_length: 3
         error_msg: "Желаемое время пробного урока отсутствует или введено неполно."
 
-  realty:
-    name: "Брокер Центра недвижимости «Салита»"
-    crm_connector: "bitrix24"
-    features: ["kb"]
-    prompt_init_cart: "<system_feedback>Я интересуюсь следующими объектами/услугами в Центре недвижимости «Салита»: {cart_items_desc}. Поприветствуй меня, назови их и помоги оформить заявку для дежурного броера, спросив мои пожелания по бюджету, цель покупки (для себя или инвестиции) и отношение к ипотеке</system_feedback>"
-    welcome_message: "Здравствуйте, {first_name}! Вас приветствует брокер Центра недвижимости «Салита». 🏢\nЯ помогу вам подобрать идеальный объект в Волгодонске, проконсультирую по ипотеке или срочному выкупу, отвечу на все вопросы и мгновенно передам ваши пожелания дежурному брокеру!\n\nКакой объект или услуга вас интересует?"
-    status_text_new: "Новый лид (недвижимость)"
-    status_suffix_success: "\n\n🤖 <i>Лид успешно зарегистрирован в CRM Битрикс24. Дежурный брокер свяжется с вами в течение 5 минут!</i>"
-    status_suffix_error: "\n\n⚠️ <i>Не удалось отправить лид в CRM Битрикс24. Сохранено локально, дежурный брокер уведомлен.</i>"
-    frontpad_mapping:
-      name: "client_name"
-      street: "booking_time"
-      home: "property_type"
-      apart: "budget"
-    validation:
-      - field: "client_name"
-        min_length: 2
-        error_msg: "Имя контакта отсутствует или слишком короткое."
-      - field: "phone"
-        min_length: 10
-        error_msg: "Номер телефона отсутствует или введен некорректно (нужно хотя бы 10 цифр)."
-
-
   salon:
     name: "Ассистент салона «Форма»"
     crm_connector: "bitrix24"
@@ -87,7 +36,7 @@ agents:
     status_text_new: "Новая запись (салон)"
     status_suffix_success: "\n\n🤖 <i>Запись успешно внесена в CRM Битрикс24.</i>"
     status_suffix_error: "\n\n⚠️ <i>Не удалось отправить запись в CRM Битрикс24. Сохранено локально.</i>"
-    frontpad_mapping:
+    field_mapping:
       name: "client_name"
       street: "booking_time"
       home: "service"
@@ -105,4 +54,3 @@ agents:
       - field: "booking_time"
         min_length: 3
         error_msg: "Удобная дата/время отсутствуют."
-

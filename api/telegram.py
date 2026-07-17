@@ -186,7 +186,7 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                 is_free, system_feedback = check_booking_slot_availability(session_id, order_data, business_type)
                 if not is_free:
                     logger.warning(f"Сессия Telegram {session_id}. Попытка записаться на занятое время. Блокируем.")
-                    cleaned_raw = re.sub(r"\[ORDER_JSON\].*?\[/ORDER_JSON\]", "", ai_raw_reply, flags=re.DOTALL | re.IGNORECASE).strip()
+                    cleaned_raw = re.sub(r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]", "", ai_raw_reply, flags=re.DOTALL | re.IGNORECASE).strip()
                     if not cleaned_raw:
                         cleaned_raw = "Минутку, сейчас проверю расписание..."
 
@@ -273,7 +273,7 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
 
 
                     status_text = agent.status_text_new
-                    customer_name = order_data.get(agent.frontpad_mapping.get("name", "name"), first_name)
+                    customer_name = order_data.get(agent.field_mapping.get("name", "name"), first_name)
 
                     if "master" in order_data:
                         fp_descr = f"Мастер: {order_data.get('master', '')}. {fp_descr}".strip()

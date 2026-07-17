@@ -5,47 +5,13 @@ if (!sessionId) {
 }
 
 // Текущий активный бизнес
-let currentBusiness = 'pizza';
+let currentBusiness = 'salon';
 
 // Массив выбранных элементов (корзины)
 let cart = [];
 
 // Глобальная база данных по бизнесам
 const businessesDatabase = {
-    pizza: {
-        title: "Pizza Bella — Доставка итальянской пиццы",
-        address: "ул. Карла Маркса, 21",
-        time: "ежедневно, 10:00–22:00",
-        currency: "₽",
-        cartLabel: "Корзина",
-        cartIcon: "fa-basket-shopping",
-        cartTitle: "Ваша корзина",
-        cartEmpty: "Ваша корзина пуста.<br>Добавьте вкусные блюда из меню!",
-        cartTotalLabel: "Итого к оплате:",
-        checkoutText: "Оформить через ИИ-ассистента",
-        sectionTitle: "Наше меню",
-        sectionDesc: "Традиционные рецепты итальянской кухни",
-        botName: "ИИ-Консультант",
-        botSubtitle: "Оформление заказа 24/7",
-        botIcon: "fa-robot",
-        welcomeMessage: "Здравствуйте! Вас приветствует цифровой администратор пиццерии 'Pizza Bella'. 🍕 Что бы вы хотели заказать? У нас есть легендарные Маргарита (600р) и Пепперони (700р)!",
-        logoHtml: `<img src="https://static.tildacdn.com/tild6162-6534-4362-b766-346130356361/pizza-logo.png" alt="Pizza Bella" class="header-logo-img">`,
-        navLinks: [
-            { text: "Пицца", active: true },
-            { text: "Блины", active: false },
-            { text: "Снеки", active: false },
-            { text: "Напитки", active: false },
-            { text: "Соусы", active: false }
-        ],
-        menu: {
-            101: { name: "Маргарита (30см)", price: 600, desc: "Томатный соус, нежная моцарелла, свежий базилик, итальянские травы.", img: "images/margherita.png", icon: "fa-pizza-slice", gradient: "linear-gradient(135deg, #ff9d00 0%, #ff5100 100%)" },
-            102: { name: "Пепперони (30см)", price: 700, desc: "Томатный соус, моцарелла, пикантные колбаски пепперони, орегано.", img: "images/pepperoni.png", icon: "fa-pizza-slice", gradient: "linear-gradient(135deg, #ff2a00 0%, #990000 100%)" },
-            501: { name: "Блины с ветчиной и сыром", price: 250, desc: "Тонкие домашние блины с начинкой из сочной ветчины и плавленного сыра.", img: "images/bliny.png", icon: "fa-stroopwafel", gradient: "linear-gradient(135deg, #ffc048 0%, #ffdd59 100%)" },
-            601: { name: "Сырные палочки (снеки)", price: 200, desc: "Хрустящие палочки из моцареллы в панировке, обжаренные до золотистой корочки.", img: "images/cheese_sticks.png", icon: "fa-cheese", gradient: "linear-gradient(135deg, #ffd32a 0%, #ffc048 100%)" },
-            301: { name: "Кока-Кола (0.5л)", price: 150, desc: "Классический газированный освежающий напиток в пластиковой бутылке.", img: "images/cola.png", icon: "fa-bottle-water", gradient: "linear-gradient(135deg, #ff4d4d 0%, #c30000 100%)" },
-            202: { name: "Чесночный соус", price: 50, desc: "Фирменный белый соус с чесноком и свежей зеленью для пышных бортиков пиццы.", img: "images/garlic_sauce.png", icon: "fa-jar", gradient: "linear-gradient(135deg, #d2dae2 0%, #808e9b 100%)" }
-        }
-    },
     cyberschool: {
         title: "Новое поколение — Детская международная школа программирования",
         address: "пр-т Строителей, 2Б (IT-Центр)",
@@ -77,41 +43,6 @@ const businessesDatabase = {
             104: { name: "Программирование Python (10-14 лет)", price: 4800, desc: "Изучение синтаксиса Python, переменных, структур данных. Разработка текстовых чат-ботов.", img: "images/python.png" , icon: "fa-brands fa-python", gradient: "linear-gradient(135deg, #f8c291 0%, #e55039 100%)" },
             105: { name: "Web-дизайн HTML/CSS (11-15 лет)", price: 4200, desc: "Создание собственных веб-страниц, основы адаптивной верстки и UX/UI дизайна сайтов.", img: "images/web.png" , icon: "fa-globe", gradient: "linear-gradient(135deg, #60a3bc 0%, #0a3d62 100%)" },
             106: { name: "Создание игр на Unity 3D (12-16 лет)", price: 5200, desc: "Разработка трехмерных игр на профессиональном движке Unity с написанием кода на C#.", img: "images/unity.png" , icon: "fa-gamepad", gradient: "linear-gradient(135deg, #82589f 0%, #5f27cd 100%)" }
-        }
-    },
-    realty: {
-        title: "Салита — Центр недвижимости",
-        address: "ул. Ленина, 65",
-        time: "Пн-Пт 09:00–17:30",
-        currency: "₽",
-        cartLabel: "Выбрать",
-        cartIcon: "fa-building",
-        cartTitle: "Выбранные объекты",
-        cartEmpty: "Вы не выбрали объекты или услуги.<br>Добавьте варианты, чтобы записаться на просмотр или консультацию!",
-        cartTotalLabel: "Выбрано позиций:",
-        checkoutText: "Записаться на просмотр / встречу через ИИ",
-        sectionTitle: "Каталог недвижимости и услуг",
-        sectionDesc: "Профессиональный подбор жилья, одобрение ипотеки, срочный выкуп и юридическое сопровождение сделок в Волгодонске",
-        botName: "ИИ-Брокер Салита",
-        botSubtitle: "Брокер по недвижимости 24/7",
-        botIcon: "fa-house-chimney",
-        welcomeMessage: "Здравствуйте! Вас приветствует ИИ-брокер Центра недвижимости «Салита». 🏢 Расскажите, какой объект или услуга вас интересует? Каковы ваши пожелания по бюджету, цель покупки (для себя или инвестиции) и планируете ли вы ипотеку? Я с удовольствием отвечу на все вопросы и мгновенно передам ваши пожелания дежурному брокеру!",
-
-        logoHtml: `<div class="header-logo-text-realty" style="font-family: 'Montserrat', sans-serif; display: flex; flex-direction: column; line-height: 0.95;"><span style="color: #1e3d59; font-weight: 900; font-size: 1.5rem; letter-spacing: 1px;">САЛИТА</span><span style="color: #c5a880; font-size: 0.65rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;">Центр недвижимости</span></div>`,
-        navLinks: [
-            { text: "Каталог", active: true },
-            { text: "О компании", active: false },
-            { text: "Ипотека", active: false },
-            { text: "Контакты", active: false }
-        ],
-        menu: {
-            101: { name: "Консультация по ипотеке", price: 0, desc: "Подбор выгодных кредитных программ в банках-партнерах, расчет платежа и помощь в одобрении ипотеки.", img: "images/mortgage.png", icon: "fa-percent", gradient: "linear-gradient(135deg, #1e3d59 0%, #17b978 100%)" },
-            102: { name: "Подбор квартиры или дома", price: 0, desc: "Анализ рынка Волгодонска, выбор лучших предложений от собственников и застройщиков, организация показов.", img: "images/new_build.png", icon: "fa-magnifying-glass-chart", gradient: "linear-gradient(135deg, #0f172a 0%, #c5a880 100%)" },
-            103: { name: "Оценка стоимости недвижимости", price: 3000, desc: "Выезд нашего эксперта для точной оценки рыночной стоимости вашей квартиры перед продажей.", img: "images/valuation.png", icon: "fa-calculator", gradient: "linear-gradient(135deg, #34495e 0%, #7f8c8d 100%)" },
-            104: { name: "Просмотр квартиры в ЖК 'Молодежный'", price: 0, desc: "Показ квартир в ЖК 'Молодежный'. Удобные планировки, качественная отделка, благоустроенная территория.", img: "images/apt1.png", icon: "fa-key", gradient: "linear-gradient(135deg, #1e3d59 0%, #c5a880 100%)" },
-            105: { name: "Просмотр квартиры в ЖК 'Звездный'", price: 0, desc: "Показ видовых квартир в современном ЖК 'Звездный'. Развитая инфраструктура, благоустроенный двор, детские площадки.", img: "images/apt2.png", icon: "fa-house-user", gradient: "linear-gradient(135deg, #1e3d59 0%, #b3956d 100%)" },
-            106: { name: "Сопровождение сделки купли-продажи", price: 15000, desc: "Полная юридическая проверка участников и объекта недвижимости, составление договоров купли-продажи, безопасные расчеты.", img: "images/legal.png", icon: "fa-gavel", gradient: "linear-gradient(135deg, #2c3e50 0%, #bdc3c7 100%)" },
-            107: { name: "Срочный выкуп недвижимости", price: 0, desc: "Срочный выкуп квартир, домов и участков до 90% от рыночной стоимости всего за 2 дня с гарантией.", img: "images/buyout.png", icon: "fa-handshake", gradient: "linear-gradient(135deg, #d35400 0%, #e67e22 100%)" }
         }
     },
     salon: {
@@ -151,7 +82,7 @@ const businessesDatabase = {
 
 // Инициализация при старте страницы
 document.getElementById('session-id').innerText = sessionId;
-switchBusiness('pizza'); // Инициализируем пиццерию по умолчанию
+switchBusiness('salon'); // Инициализируем салон по умолчанию
 fetchOrders();
 
 // ==========================================================================
@@ -260,9 +191,7 @@ function switchBusiness(businessType) {
 }
 
 function getFriendlyBusinessName(type) {
-    if (type === 'pizza') return 'Пиццерия';
     if (type === 'cyberschool') return 'Кибершкола';
-    if (type === 'realty') return 'Агентство недвижимости';
     if (type === 'salon') return 'Салон красоты';
     return type;
 }
@@ -582,14 +511,14 @@ async function sendMessageInternal(messageText, currentCart) {
             
             if (data.order_created) {
                 addLog('CRM API', `Запись успешно добавлена в CRM! Ответ: ${JSON.stringify(data.crm_result)}`, 'crm');
-                updateStatusBadge('frontpad-status', 'connected', 'Подключен (Успех)');
+                updateStatusBadge('crm-status', 'connected', 'Подключен (Успех)');
             } else {
                 addLog('CRM API', `Запись сохранена локально в эмуляторе CRM.`, 'crm');
                 if (data.crm_result && data.crm_result.mock) {
-                    updateStatusBadge('frontpad-status', 'mock', 'Эмуляция (Успех)');
+                    updateStatusBadge('crm-status', 'mock', 'Эмуляция (Успех)');
                 } else {
                     addLog('Ошибка CRM', `Не удалось отправить в CRM. Ошибка: ${JSON.stringify(data.crm_result)}`, 'error');
-                    updateStatusBadge('frontpad-status', 'error', 'Ошибка API');
+                    updateStatusBadge('crm-status', 'error', 'Ошибка API');
                 }
             }
             
@@ -602,7 +531,7 @@ async function sendMessageInternal(messageText, currentCart) {
             
             // Автопереключение на вкладку CRM через 2.5 секунды для WOW-эффекта
             setTimeout(() => {
-                switchTab('frontpad');
+                switchTab('crm');
                 addLog('Система', 'Автопереключение на панель CRM для демонстрации созданного лида.', 'system');
             }, 2500);
         }

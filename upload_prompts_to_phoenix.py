@@ -53,8 +53,6 @@ client = Client(
 DESCRIPTIONS = {
     "assistant":   "Lichnyi biznes-assistent rukovoditelya - analiz golosovykh soobshcheniy",
     "cyberschool": "IT-shkola Novoe Pokolenie - konsultatsii, zapis na probnyy urok",
-    "pizza":       "Tsifrovoy assistent pizzerii Pizza Bella - priyom zakazov, doprodazhi",
-    "realty":      "Broker Tsentry nedvizhimosti Salita - kvalifikatsiya lidov, CRM",
     "salon":       "ИИ-administrator Tsentra podologii i estetiki Forma - zapis klientov",
 }
 

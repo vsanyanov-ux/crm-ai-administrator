@@ -593,9 +593,9 @@
                 <i data-lucide="flower2" style="width: 18px; height: 18px;"></i>
                 <span>Салон красоты</span>
             </button>
-            <button class="tab-btn" id="tab-realty" onclick="switchSector('realty')">
-                <i data-lucide="building" style="width: 18px; height: 18px;"></i>
-                <span>Агентство недвижимости</span>
+            <button class="tab-btn" id="tab-school" onclick="switchSector('school')">
+                <i data-lucide="graduation-cap" style="width: 18px; height: 18px;"></i>
+                <span>IT-Школа</span>
             </button>
         </div>
 
@@ -669,42 +669,51 @@
                     </div>
                 </div>
 
-                <!-- Sliders for Realty -->
-                <div class="sliders-list" id="realty-sliders" style="display: none;">
+                <!-- Sliders for School -->
+                <div class="sliders-list" id="school-sliders" style="display: none;">
                     <!-- Leads / month -->
                     <div class="slider-group">
                         <div class="slider-label-row">
-                            <span class="slider-title">Входящих заявок / звонков по объектам (в месяц)</span>
-                            <span class="slider-value" id="r-leads-val">80</span>
+                            <span class="slider-title">Входящих заявок на пробные уроки (в месяц)</span>
+                            <span class="slider-value" id="sc-leads-val">100</span>
                         </div>
-                        <input type="range" id="r-leads" min="20" max="300" step="5" value="80" oninput="calculate()">
+                        <input type="range" id="sc-leads" min="20" max="500" step="10" value="100" oninput="calculate()">
                     </div>
 
-                    <!-- Avg Commission -->
+                    <!-- Avg Price -->
                     <div class="slider-group">
                         <div class="slider-label-row">
-                            <span class="slider-title">Средняя комиссия агентства со сделки</span>
-                            <span class="slider-value" id="r-commission-val">120 000 ₽</span>
+                            <span class="slider-title">Средняя стоимость абонемента за месяц</span>
+                            <span class="slider-value" id="sc-price-val">5 000 ₽</span>
                         </div>
-                        <input type="range" id="r-commission" min="30000" max="400000" step="5000" value="120000" oninput="calculate()">
+                        <input type="range" id="sc-price" min="2000" max="15000" step="500" value="5000" oninput="calculate()">
                     </div>
 
-                    <!-- Current Lead Closing Rate without AI -->
+                    <!-- Avg LTV (months) -->
                     <div class="slider-group">
                         <div class="slider-label-row">
-                            <span class="slider-title">Конверсия лида в сделку без ИИ (забыли ответить/долго обрабатывали)</span>
-                            <span class="slider-value" id="r-conv-no-val">2.5%</span>
+                            <span class="slider-title">Средний срок обучения клиента (LTV в месяцах)</span>
+                            <span class="slider-value" id="sc-ltv-val">6 мес</span>
                         </div>
-                        <input type="range" id="r-conv-no" min="0.5" max="8" step="0.5" value="2.5" oninput="calculate()">
+                        <input type="range" id="sc-ltv" min="1" max="24" step="1" value="6" oninput="calculate()">
                     </div>
 
-                    <!-- Closing Rate with AI (due to immediate qualification, warm-up, instant hook-up) -->
+                    <!-- Current closing rate without AI -->
                     <div class="slider-group">
                         <div class="slider-label-row">
-                            <span class="slider-title">Конверсия лида в сделку с ИИ (моментальный захват 24/7)</span>
-                            <span class="slider-value" id="r-conv-yes-val">5.0%</span>
+                            <span class="slider-title">Конверсия лида в оплату без ИИ (ручной обзвон с задержкой)</span>
+                            <span class="slider-value" id="sc-conv-no-val">20%</span>
                         </div>
-                        <input type="range" id="r-conv-yes" min="3" max="15" step="0.5" value="5.0" oninput="calculate()">
+                        <input type="range" id="sc-conv-no" min="5" max="40" step="1" value="20" oninput="calculate()">
+                    </div>
+
+                    <!-- Closing rate with AI -->
+                    <div class="slider-group">
+                        <div class="slider-label-row">
+                            <span class="slider-title">Конверсия лида в оплату с ИИ (мгновенный догрев и запись 24/7)</span>
+                            <span class="slider-value" id="sc-conv-yes-val">45%</span>
+                        </div>
+                        <input type="range" id="sc-conv-yes" min="30" max="80" step="5" value="45" oninput="calculate()">
                     </div>
                 </div>
             </div>
@@ -792,11 +801,11 @@
             
             // Toggle active tabs
             document.getElementById('tab-salon').classList.toggle('active', sector === 'salon');
-            document.getElementById('tab-realty').classList.toggle('active', sector === 'realty');
+            document.getElementById('tab-school').classList.toggle('active', sector === 'school');
             
             // Toggle active slider blocks
             document.getElementById('salon-sliders').style.display = sector === 'salon' ? 'flex' : 'none';
-            document.getElementById('realty-sliders').style.display = sector === 'realty' ? 'flex' : 'none';
+            document.getElementById('school-sliders').style.display = sector === 'school' ? 'flex' : 'none';
             
             // Change body theme class for CSS variables and background colors
             if (sector === 'salon') {
@@ -805,10 +814,10 @@
                 document.getElementById('owner-name').value = 'Ольга';
                 document.getElementById('business-name').value = 'Эстетика';
             } else {
-                document.body.className = 'theme-realty';
-                document.getElementById('header-badge').innerHTML = '<i data-lucide="building" style="width: 14px; height: 14px;"></i><span>Агентство недвижимости</span>';
-                document.getElementById('owner-name').value = 'Сергей';
-                document.getElementById('business-name').value = 'Метры';
+                document.body.className = 'theme-cyberschool';
+                document.getElementById('header-badge').innerHTML = '<i data-lucide="graduation-cap" style="width: 14px; height: 14px;"></i><span>IT-Школа программирования</span>';
+                document.getElementById('owner-name').value = 'Дмитрий';
+                document.getElementById('business-name').value = 'Новое Поколение';
             }
             
             // Re-render lucide inside badge
@@ -903,69 +912,60 @@
                 `;
 
             } else {
-                const leads = parseInt(document.getElementById('r-leads').value);
-                const commission = parseInt(document.getElementById('r-commission').value);
-                const convNo = parseFloat(document.getElementById('r-conv-no').value) / 100;
-                const convYes = parseFloat(document.getElementById('r-conv-yes').value) / 100;
+                const leads = parseInt(document.getElementById('sc-leads').value);
+                const price = parseInt(document.getElementById('sc-price').value);
+                const ltv = parseInt(document.getElementById('sc-ltv').value);
+                const convNo = parseInt(document.getElementById('sc-conv-no').value) / 100;
+                const convYes = parseInt(document.getElementById('sc-conv-yes').value) / 100;
 
                 // Update slider indicators
-                document.getElementById('r-leads-val').textContent = leads;
-                document.getElementById('r-commission-val').textContent = commission.toLocaleString('ru-RU') + ' ₽';
-                document.getElementById('r-conv-no-val').textContent = (convNo * 100).toFixed(1) + '%';
-                document.getElementById('r-conv-yes-val').textContent = (convYes * 100).toFixed(1) + '%';
+                document.getElementById('sc-leads-val').textContent = leads;
+                document.getElementById('sc-price-val').textContent = price.toLocaleString('ru-RU') + ' ₽';
+                document.getElementById('sc-ltv-val').textContent = ltv + ' мес';
+                document.getElementById('sc-conv-no-val').textContent = (convNo * 100).toFixed(0) + '%';
+                document.getElementById('sc-conv-yes-val').textContent = (convYes * 100).toFixed(0) + '%';
 
-                // Math for Realty:
-                // Lead Closing without AI: leads * convNo
-                // Lead Closing with AI: leads * convYes
-                const extraDealsPerMonth = leads * (convYes - convNo);
-                const lostDealsPerMonth = leads * (1 - convNo);
+                // Math for School:
+                const savedStudentsPerMonth = leads * (convYes - convNo);
+                const immediateSaved = savedStudentsPerMonth * price;
+                const ltvSavedValue = savedStudentsPerMonth * price * ltv;
                 
-                // Commission lost:
-                const lostRevenue = leads * (1 - convNo) * 0.1 * commission; // Assume 10% of lost leads could have closed over time, or just simply (leads * lost conversion * commission)
-                // Let's keep it simple and ultra realistic: 
-                // Immediate monthly loss = leads * (0.05 - convNo) * commission (based on target conversion)
-                const realLostRevenue = leads * (convYes - convNo) * commission;
-                
-                monthlyLoss = realLostRevenue;
-                monthlySaved = extraDealsPerMonth * commission;
-                roi = (monthlySaved / subscriptionCost) * 100;
+                monthlyLoss = leads * (1 - convNo) * price;
+                monthlySaved = immediateSaved;
+                roi = (immediateSaved / subscriptionCost) * 100;
 
                 // Update metrics DOM
-                document.getElementById('monthly-loss').textContent = `${realLostRevenue.toLocaleString('ru-RU')} ₽`;
-                document.getElementById('monthly-loss-sub').textContent = `Теряется из-за утечки ~${Math.round(leads * (1 - convNo))} потенциальных лидов`;
+                document.getElementById('monthly-loss').textContent = `${(leads * (1 - convNo) * price).toLocaleString('ru-RU')} ₽`;
+                document.getElementById('monthly-loss-sub').textContent = `Теряется на ${leads - Math.round(leads * convNo)} необработанных заявках`;
                 
-                document.getElementById('monthly-saved').textContent = `+${monthlySaved.toLocaleString('ru-RU')} ₽`;
-                document.getElementById('monthly-saved-sub').textContent = `Благодаря закрытию еще +${extraDealsPerMonth.toFixed(1)} сделок в месяц`;
+                document.getElementById('monthly-saved').textContent = `+${immediateSaved.toLocaleString('ru-RU')} ₽`;
+                document.getElementById('monthly-saved-sub').textContent = `+${Math.round(savedStudentsPerMonth)} учеников в первый месяц (LTV: ${ltvSavedValue.toLocaleString('ru-RU')} ₽ за цикл)`;
                 
                 document.getElementById('roi-ratio').textContent = `${Math.round(roi)}%`;
-                document.getElementById('roi-sub-text').textContent = `Окупаемость ИИ в первый же месяц: в ${Math.round(monthlySaved / subscriptionCost)} раз`;
+                document.getElementById('roi-sub-text').textContent = `ИИ окупает себя в ${(immediateSaved / subscriptionCost).toFixed(1)} раз`;
 
                 // Pitch text generation
-                pitchText = `— ${ownerName}, в твоем агентстве «${businessName}» каждый лид на вес золота. Давай посмотрим на экономику твоих сделок.
+                pitchText = `— ${ownerName}, я проанализировал показатели твоей IT-школы «${businessName}». Давай посмотрим на цифры.
 
-Вы получаете около <strong>${leads} входящих обращений</strong> по объектам в месяц. Но риелторы заняты на показах, не успевают отвечать моментально, а ночные лиды просто «остывают» и уходят звонить другим агентствам. Сейчас ваша конверсия из обращения в сделку — около <strong>${(convNo * 100).toFixed(1)}%</strong>.
+У вас приходит около <strong>${leads} заявок</strong> на пробные уроки в месяц. Администраторы не всегда могут ответить мгновенно (вечером, в выходные), из-за чего часть клиентов остывает. Сейчас ваша конверсия из заявки в покупку абонемента — около <strong>${Math.round(convNo * 100)}%</strong>.
 
-Если бы вы отвечали клиентам мгновенно, квалифицировали их потребности и отправляли презентации объектов за 10 секунд, конверсия выросла бы до <strong>${(convYes * 100).toFixed(1)}%</strong>. 
+Если отвечать клиенту за 10 секунд, сразу квалифицировать его (узнавать имя и возраст ребенка, подбирать удобное время) и автоматически напоминать о занятии, конверсия вырастет до <strong>${Math.round(convYes * 100)}%</strong>. 
 
-Это значит, что из-за медленного ответа вы теряете минимум <strong>${extraDealsPerMonth.toFixed(1)} сделок</strong> в месяц. При средней комиссии со сделки в <strong>${commission.toLocaleString('ru-RU')} ₽</strong> это прямая упущенная выгода в размере <strong>${realLostRevenue.toLocaleString('ru-RU')} ₽</strong> ежемесячно.
+Это принесет вам дополнительно <strong>+${Math.round(savedStudentsPerMonth)} купленных абонементов</strong> в первый же месяц. При стоимости обучения <strong>${price.toLocaleString('ru-RU')} ₽ в месяц</strong> и среднем цикле обучения в <strong>${ltv} месяцев</strong>, мгновенный ответ сохраняет вам <strong>+${immediateSaved.toLocaleString('ru-RU')} ₽</strong> в первый месяц, а на протяжении всего цикла обучения ребенка (LTV) это принесет <strong>+${ltvSavedValue.toLocaleString('ru-RU')} ₽</strong> дополнительной выручки!
 
-Я не продаю «чат-ботов». Я забираю эти утерянные <strong>${realLostRevenue.toLocaleString('ru-RU')} ₽</strong> из рук твоих конкурентов и возвращаю в твою кассу.
-
-Мы внедряем ИИ-Администратора, интегрированного с вашей CRM. Он перехватывает лид с Авито/Циан/сайта мгновенно 24/7, задает квалифицирующие вопросы (бюджет, комнатность, ипотека) и выдает риелтору готового «горячего» клиента.
-
-Стоимость системы под ключ — 15 000 ₽ в месяц. Спасенная сделка окупает это в ${Math.round(monthlySaved / subscriptionCost)} раз. Начнем интеграцию на этой неделе?`;
+Я внедряю ИИ-ассистента, интегрированного с вашей AlfaCRM, который берет на себя весь первичный контакт 24/7 и запись на пробные. Стоимость системы — всего 15 000 ₽ в месяц. Вы окупаете ее уже с первых сохраненных учеников. Начнем интеграцию?`;
 
                 // Arguments
                 argumentsHtml = `
                     <div class="arg-card">
                         <div class="arg-icon"><i data-lucide="zap" style="width: 20px; height: 20px;"></i></div>
-                        <h3 class="arg-title">Скорость захвата лида</h3>
-                        <p class="arg-desc">На Авито и Циан покупатель звонит/пишет 5 агентствам подряд. Кто первый ответил и прислал подборку в Telegram — тот и забрал клиента. ИИ отвечает за 10 секунд.</p>
+                        <h3 class="arg-title">Мгновенная запись 24/7</h3>
+                        <p class="arg-desc">Когда родители ищут кружки ребенку, они оставляют заявки в 3-4 места одновременно. Тот, кто первый ответит и запишет на пробный — забирает клиента. ИИ делает это за 10 секунд.</p>
                     </div>
                     <div class="arg-card">
-                        <div class="arg-icon"><i data-lucide="filter" style="width: 20px; height: 20px;"></i></div>
-                        <h3 class="arg-title">Слив холодных звонков</h3>
-                        <p class="arg-desc">ИИ квалифицирует клиента на входе. Брокерам больше не нужно тратить часы на вопросы: «Какая у вас ипотека?» или «Когда планируете покупку?». Они звонят только готовым.</p>
+                        <div class="arg-icon"><i data-lucide="bell" style="width: 20px; height: 20px;"></i></div>
+                        <h3 class="arg-title">Контроль доходимости</h3>
+                        <p class="arg-desc">Главная проблема пробных уроков — доходимость. ИИ-ассистент бережно напоминает родителям о занятии в WhatsApp, предлагая перенести время при необходимости, что повышает явку на 40%.</p>
                     </div>
                 `;
             }

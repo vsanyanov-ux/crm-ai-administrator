@@ -10,15 +10,14 @@ if os.getenv("DEEPSEEK_API_KEY") == "sk-aitunnel-vFHtSCJ0HsZ6YAGE4eF1I2ojVLkLOnU
 # Настройки API
 YANDEX_API_KEY = os.getenv("YANDEX_API_KEY", "")
 YANDEX_FOLDER_ID = os.getenv("YANDEX_FOLDER_ID", "")
-FRONTPAD_API_SECRET = os.getenv("FRONTPAD_API_SECRET", "")
 
 # Настройки Telegram
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_BOT_BUSINESS_TYPE = os.getenv("TELEGRAM_BOT_BUSINESS_TYPE", "cyberschool")
+TELEGRAM_BOT_BUSINESS_TYPE = os.getenv("TELEGRAM_BOT_BUSINESS_TYPE", "salon")
 
 def get_telegram_token(business_type: str) -> str:
     """Возвращает токен бота для конкретного типа бизнеса.
-    Если специфичный токен (напр. TELEGRAM_BOT_TOKEN_PIZZA) не задан, возвращает дефолтный TELEGRAM_BOT_TOKEN.
+    Если специфичный токен (напр. TELEGRAM_BOT_TOKEN_SALON) не задан, возвращает дефолтный TELEGRAM_BOT_TOKEN.
     """
     env_key = f"TELEGRAM_BOT_TOKEN_{business_type.upper()}"
     return os.getenv(env_key, TELEGRAM_BOT_TOKEN)
@@ -28,7 +27,7 @@ MAXBOT_TOKEN = os.getenv("MAXBOT_TOKEN", "")
 
 def get_maxbot_token(business_type: str) -> str:
     """Возвращает токен MaxBot для конкретного типа бизнеса.
-    Если специфичный токен (напр. MAXBOT_TOKEN_PIZZA) не задан, возвращает дефолтный MAXBOT_TOKEN.
+    Если специфичный токен (напр. MAXBOT_TOKEN_SALON) не задан, возвращает дефолтный MAXBOT_TOKEN.
     """
     env_key = f"MAXBOT_TOKEN_{business_type.upper()}"
     return os.getenv(env_key, MAXBOT_TOKEN)

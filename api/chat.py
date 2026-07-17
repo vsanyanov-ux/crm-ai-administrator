@@ -124,7 +124,7 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
             is_free, system_feedback = check_booking_slot_availability(session_id, order_data, business_type)
             if not is_free:
                 logger.warning(f"Сессия {session_id}. Попытка записаться на занятое время. Блокируем.")
-                cleaned_raw = re.sub(r"\[ORDER_JSON\].*?\[/ORDER_JSON\]", "", ai_raw_reply, flags=re.DOTALL | re.IGNORECASE).strip()
+                cleaned_raw = re.sub(r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]", "", ai_raw_reply, flags=re.DOTALL | re.IGNORECASE).strip()
                 if not cleaned_raw:
                     cleaned_raw = "Минутку, сейчас проверю расписание..."
                 
@@ -211,7 +211,7 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
                 formatted_address = " | ".join(formatted_address_parts)
                 
                 status_text = agent.status_text_new
-                customer_name = order_data.get(agent.frontpad_mapping.get("name", "name"), "Клиент")
+                customer_name = order_data.get(agent.field_mapping.get("name", "name"), "Клиент")
                 
                 if "master" in order_data:
                     fp_descr = f"Мастер: {order_data.get('master', '')}. {fp_descr}".strip()

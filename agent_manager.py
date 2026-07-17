@@ -13,7 +13,7 @@ class AgentConfig:
         self.crm_connector = data.get("crm_connector", "frontpad")
         self.features = data.get("features", [])
         self.validation = data.get("validation", [])
-        self.frontpad_mapping = data.get("frontpad_mapping", {})
+        self.field_mapping = data.get("field_mapping", {})
         
         self.prompt_init_cart = data.get("prompt_init_cart", "<system_feedback>Инициализация чата с корзиной. Товары: {cart_items_desc}</system_feedback>")
         self.welcome_message = data.get("welcome_message", "Здравствуйте, {first_name}! Чем могу помочь?")
@@ -42,6 +42,12 @@ class AgentManager:
             logger.error(f"Error loading agent config: {e}")
 
     def get_agent(self, business_type: str) -> AgentConfig:
-        return self.agents.get(business_type, self.agents.get("pizza", AgentConfig({})))
+        if business_type in self.agents:
+            return self.agents[business_type]
+        if "salon" in self.agents:
+            return self.agents["salon"]
+        if self.agents:
+            return next(iter(self.agents.values()))
+        return AgentConfig({})
 
 agent_manager = AgentManager()

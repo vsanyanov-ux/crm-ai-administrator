@@ -174,7 +174,7 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                         
             cleaned_reply = clean_response_text(ai_raw_reply)
             
-            # 5. Обработка успешного лида
+            # 5. Обработка успешного лида (только если ИИ вернул структуру данных)
             if order_data:
                 is_valid, err_msg = validate_order_data(order_data, business_type)
                 if is_valid:
@@ -186,61 +186,65 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                         session_id,
                         extra_info={"whatsapp": True, "first_name": sender_name}
                     )
-                    
-                    # 5.2 Сохранение локально
-                    formatted_address_parts = []
-                    key_map = {
-                        "booking_time": "Время записи",
-                        "service": "Услуга",
-                        "master": "Мастер",
-                    }
-                    for k, v in order_data.items():
-                        if k not in ("phone", "products", "descr", "master", "name", "client_name", "parent_name"):
-                            display_key = key_map.get(k, k)
-                            formatted_address_parts.append(f"{display_key}: {v}")
-                    formatted_address = " | ".join(formatted_address_parts)
-                    
-                    fp_descr = order_data.get("descr", "")
-                    if "master" in order_data:
-                        fp_descr = f"Мастер: {order_data.get('master', '')}. {fp_descr}".strip()
-                        
                     status_text = "Новая запись (салон WhatsApp)"
                     if crm_result.get("result") == "success":
                         status_text += " (Отправлено в CRM)"
-                        
-                    mock_order = {
-                        "business_type": business_type,
-                        "name": order_data.get("client_name", sender_name),
-                        "phone": chat_id.split("@")[0],  # Сохраняем реальный телефон из WhatsApp для сопоставления статусов
-                        "address": formatted_address,
-                        "products": [],
-                        "descr": fp_descr,
-                        "status": status_text
-                    }
-                    store.add_order(mock_order)
-                    
-                    # 5.3 Отправка в Telegram
-                    admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-                    if admin_chat_id:
-                        lead_card = (
-                            f"🚨 <b>Новый лид из WhatsApp!</b>\n\n"
-                            f"👤 <b>Имя клиента:</b> {order_data.get('client_name', sender_name)}\n"
-                            f"📞 <b>Телефон:</b> {order_data.get('phone', '')}\n"
-                            f"💅 <b>Услуга:</b> {order_data.get('service', 'Не указана')}\n"
-                            f"⏰ <b>Время:</b> {order_data.get('booking_time', 'Не указано')}\n"
-                            f"👩‍🎨 <b>Мастер:</b> {order_data.get('master', 'Не выбран')}\n"
-                            f"📝 <b>Описание:</b> {fp_descr}\n\n"
-                            f"📱 <i>Перешли этот лид администратору салона.</i>"
+                else:
+                    status_text = f"Новая запись (салон WhatsApp) - ОШИБКА ВАЛИДАЦИИ: {err_msg}"
+                    logger.warning(f"Сессия WhatsApp {session_id}. Валидация не пройдена, но сохраняем данные: {err_msg}")
+                
+                # 5.2 Сохранение локально (всегда, даже если валидация не пройдена)
+                formatted_address_parts = []
+                key_map = {
+                    "booking_time": "Время записи",
+                    "service": "Услуга",
+                    "master": "Мастер",
+                }
+                for k, v in order_data.items():
+                    if k not in ("phone", "products", "descr", "master", "name", "client_name", "parent_name"):
+                        display_key = key_map.get(k, k)
+                        formatted_address_parts.append(f"{display_key}: {v}")
+                formatted_address = " | ".join(formatted_address_parts)
+                
+                fp_descr = order_data.get("descr", "")
+                if "master" in order_data:
+                    fp_descr = f"Мастер: {order_data.get('master', '')}. {fp_descr}".strip()
+                
+                mock_order = {
+                    "business_type": business_type,
+                    "name": order_data.get("client_name", sender_name),
+                    "phone": chat_id.split("@")[0],  # Сохраняем реальный телефон из WhatsApp для сопоставления статусов
+                    "address": formatted_address,
+                    "products": [],
+                    "descr": fp_descr,
+                    "status": status_text
+                }
+                store.add_order(mock_order)
+                
+                # 5.3 Отправка в Telegram (всегда, даже если валидация не пройдена)
+                admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+                if admin_chat_id:
+                    lead_card = (
+                        f"🚨 <b>Новый лид из WhatsApp!</b>\n\n"
+                        f"👤 <b>Имя клиента:</b> {order_data.get('client_name', sender_name)}\n"
+                        f"📞 <b>Телефон:</b> {order_data.get('phone', '')}\n"
+                        f"💅 <b>Услуга:</b> {order_data.get('service', 'Не указана')}\n"
+                        f"⏰ <b>Время:</b> {order_data.get('booking_time', 'Не указано')}\n"
+                        f"👩\u200d🎨 <b>Мастер:</b> {order_data.get('master', 'Не выбран')}\n"
+                        f"📝 <b>Описание:</b> {fp_descr}\n\n"
+                    )
+                    if not is_valid:
+                        lead_card += f"⚠️ <b>Внимание:</b> Валидация не пройдена - {err_msg}\n\n"
+                    lead_card += f"📱 <i>Перешли этот лид администратору салона.</i>"
+                    try:
+                        send_telegram_message(
+                            chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
+                            text=lead_card,
+                            business_type="salon"
                         )
-                        try:
-                            send_telegram_message(
-                                chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
-                                text=lead_card,
-                                business_type="salon"
-                            )
-                        except Exception as tg_err:
-                            logger.error(f"Не удалось отправить уведомление в Telegram: {tg_err}")
-                            
+                    except Exception as tg_err:
+                        logger.error(f"Не удалось отправить уведомление в Telegram: {tg_err}")
+                        
             # 6. Установка input/output на root span для Phoenix Sessions
             try:
                 from openinference.semconv.trace import SpanAttributes, OpenInferenceMimeTypeValues
@@ -400,8 +404,9 @@ def process_whatsapp_incoming_bg(update: dict):
         return
         
     # КРИТИЧЕСКАЯ ПРОВЕРКА: Клиент должен быть в базе для реактивации
-    # Бот реагирует ТОЛЬКО на сообщения от клиентов, которые есть в клиентской базе
-    if not is_client_in_database(chat_id):
+    # Режим WHATSAPP_ALLOW_UNKNOWN_SENDERS позволяет временно отключить эту проверку для тестирования
+    allow_unknown = os.getenv("WHATSAPP_ALLOW_UNKNOWN_SENDERS", "false").strip().lower() in ("true", "1", "yes")
+    if not allow_unknown and not is_client_in_database(chat_id):
         logger.info(f"WhatsApp {chat_id} не из клиентской базы. Игнорируем входящее сообщение (режим реактивации).")
         return
         
@@ -409,15 +414,31 @@ def process_whatsapp_incoming_bg(update: dict):
     # Сессия считается инициированной, если:
     # 1. Есть история сообщений, ИЛИ
     # 2. Есть reactivation_message (бот уже написал первым в рамках рассылки), ИЛИ
-    # 3. Есть флаг session_active (был ручной ответ оператора)
+    # 3. Есть флаг session_active (был ручной ответ оператора), ИЛИ
+    # 4. Есть заказы от этого клиента (бот уже писал ранее)
     session_messages = store.get_session_messages(session_id)
     session_state = store.get_session_state(session_id)
+    
+    # Проверяем, есть ли заказы от этого клиента (признак инициации после перезагрузки сервера)
+    has_existing_orders = False
+    try:
+        orders = store.get_all_orders()
+        for o in orders:
+            if o.get("phone"):
+                whatsapp_phone = chat_id.split("@")[0]
+                from services.order_service import normalize_phone
+                if normalize_phone(o.get("phone")) == normalize_phone(whatsapp_phone):
+                    has_existing_orders = True
+                    break
+    except Exception as oe:
+        logger.error(f"Error checking existing orders for initiation: {oe}")
     
     # Проверяем, была ли инициация сессии
     has_initiation = (
         bool(session_messages) or 
         session_state.get("reactivation_message") or 
-        session_state.get("session_active")
+        session_state.get("session_active") or
+        has_existing_orders
     )
     
     # Если сессия не инициирована - игнорируем сообщение от спящего клиента

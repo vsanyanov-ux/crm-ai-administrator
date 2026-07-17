@@ -88,23 +88,7 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
         if "apart" in order_data and "child_name" not in order_data:
             order_data["child_name"] = order_data["apart"]
             
-    elif business_type == "realty":
-        if "name" in order_data and "client_name" not in order_data:
-            order_data["client_name"] = order_data["name"]
-        if "street" in order_data and "booking_time" not in order_data:
-            order_data["booking_time"] = order_data["street"]
-        if "home" in order_data and "property_type" not in order_data:
-            order_data["property_type"] = order_data["home"]
-        if "apart" in order_data and "budget" not in order_data:
-            order_data["budget"] = order_data["apart"]
-        if "needs_mortgage" in order_data and "mortgage_needed" not in order_data:
-            order_data["mortgage_needed"] = order_data["needs_mortgage"]
-        if "mortgage_needed" in order_data and "needs_mortgage" not in order_data:
-            order_data["needs_mortgage"] = order_data["mortgage_needed"]
-        if "purpose" in order_data and "purchase_purpose" not in order_data:
-            order_data["purchase_purpose"] = order_data["purpose"]
-        if "mortgage" in order_data and "mortgage_needed" not in order_data:
-            order_data["mortgage_needed"] = order_data["mortgage"]
+
 
             
     elif business_type == "salon":

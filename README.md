@@ -1,8 +1,8 @@
 # Умный реактиватор базы клиентов (FastAPI + YandexGPT + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-2.7.1-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-2.7.2-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
-Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через Green-API, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента Анатолия (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM, Frontpad) и Telegram-уведомления администратору.
+Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через Green-API, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента Анатолия (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM) и Telegram-уведомления администратору.
 
 **🚀 Статус**: Проект успешно мигрировал с Яндекс.Облака на турецкий VPS — теперь работает напрямую без промежуточных прокси и Cloudflare Workers!
 
@@ -10,10 +10,8 @@
 
 ## 🌟 Основные возможности
 
-1. **Поддержка 4 направлений бизнеса**:
-   * 🍕 **Пиццерия "Pizza da Mamma"** (интеграция с Frontpad CRM, сценарий апсейла соусов/напитков).
+1. **Поддержка 2 направлений бизнеса**:
    * 🚀 **Детская кибершкола "Кибершкола"** (интеграция с AlfaCRM, запись на бесплатный пробный урок).
-   * 🏢 **Центр недвижимости "Салита"** (запись на консультации, квалификация лидов, срочный выкуп, одобрение ипотеки в г. Волгодонск).
    * 🌸 **Салон красоты и здоровья "Форма"** (бронирование услуг и мастеров с интеграцией в CRM Битрикс24).
 
 2. **Интеграция с мессенджерами и каналами связи**:
@@ -22,10 +20,9 @@
    * **WhatsApp (Green-API)** — модуль приема вебхуков от клиентов и отправки ответов через Green-API.
    * **Умные рассылки** — менеджер рассылок по базе клиентов с эвристическим определением пола (имени/отчества) для персонализации текстов рассылок.
 
-3. **Три CRM-интеграции**:
-   * **Frontpad API** — создание новых заказов с SKU товаров, адресом доставки и комментариями.
+3. **Две CRM-интеграции**:
    * **AlfaCRM API v2** — двухэтапная авторизация (получение сессионного токена) и создание карточек клиентов в статусе лидов (`is_study=0`, `legal_type=1`) с примечаниями и контактными данными.
-   * **Bitrix24 REST API** — создание лидов через входящие вебхуки с передачей подробных параметров квалификации для недвижимости и деталями записи с тегом `салон-красоты` для салона "Форма".
+   * **Bitrix24 REST API** — создание лидов через входящие вебхуки с деталями записи для салона "Форма" с тегом `салон-красоты`.
 
 3. **Telegram-бот**:
    * Прием сообщений через POST-вебхук `/api/telegram/webhook`.
@@ -161,15 +158,15 @@ flowchart TD
     end
 
     subgraph CRM_Bridge["CRM интеграции"]
-        AlfaAPI["alfacrm_api.py"]
-        FrontpadAPI["frontpad_api.py"]
-        BitrixAPI["Bitrix24 REST API"]
-        WhaAPI["Green-API client"]
+        AlfaCRMAPI["alfacrm_api.py"]
+        Bitrix24API["bitrix24_api.py"]
     end
 
-    AlfaCRM["AlfaCRM Cloud"]
-    Frontpad["Frontpad CRM"]
-    Bitrix24["Bitrix24 CRM"]
+    subgraph CRMs ["CRM-системы"]
+        AlfaCRM["AlfaCRM"]
+        Bitrix24["Bitrix24"]
+    end
+
     WhatsAppCloud["Green-API Cloud"]
 
     TGClient -->|"HTTP POST: текст"| WebhookEP
@@ -210,15 +207,13 @@ flowchart TD
     Parser -->|"Валидные данные"| CRMSvc
     Parser -->|"Нормализация ключей"| OrderSvc
 
-    CRMSvc --> AlfaAPI
-    CRMSvc --> FrontpadAPI
-    CRMSvc --> BitrixAPI
+    CRMSvc --> AlfaCRMAPI
+    CRMSvc --> Bitrix24API
     WhaSvc --> WhaAPI
     WhaAPI --> WhatsAppCloud
 
-    AlfaAPI -->|"Авторизация и запись в календарь"| AlfaCRM
-    FrontpadAPI -->|"POST new_order"| Frontpad
-    BitrixAPI -->|"POST crm.lead.add.json"| Bitrix24
+    AlfaCRMAPI -->|"POST new_lead"| AlfaCRM
+    Bitrix24API -->|"POST lead.add"| Bitrix24
 ```
 
 ---
@@ -262,7 +257,7 @@ USE_PHOENIX_PROMPT_REGISTRY=false
 * `llm.py` — адаптер для вызова YandexGPT / DeepSeek (через AI Tunnel) и парсинга ответов.
 * `metrics.py` — интеграция Arize Phoenix (OTEL-трейсинг, промпты, расчёт стоимости).
 * `database.py` — работа с сессиями в SQLite.
-* `alfacrm_api.py` / `frontpad_api.py` — API-клиенты для CRM.
+* `alfacrm_api.py` — API-клиент для CRM.
 * `Dockerfile` / `docker-compose.yml` — конфигурация деплоя.
 * `static/` — интерактивный веб-интерфейс (чат-симулятор и консоль разработчика для отладки).
 
@@ -277,9 +272,6 @@ USE_PHOENIX_PROMPT_REGISTRY=false
 # Yandex Cloud (YandexGPT) Credentials
 YANDEX_API_KEY=ваш_api_ключ_от_яндекс_облака
 YANDEX_FOLDER_ID=ваш_folder_id_каталога
-
-# Frontpad API Credentials
-FRONTPAD_API_SECRET=ваш_секрет_api_из_настроек_frontpad
 
 # Telegram Bot Credentials
 TELEGRAM_BOT_TOKEN=токен_вашего_телеграм_бота
@@ -420,8 +412,7 @@ docker-compose up -d uptime-kuma
 | 5 | `[ИИ] DeepSeek (AI Tunnel)` | HTTP(s) | `https://api.aitunnel.ru` | DeepSeek через AI Tunnel |
 | 6 | `[Аналитика] Arize Phoenix` | HTTP(s) | `https://app.phoenix.arize.com` | Observability |
 | 7 | `[CRM] AlfaCRM` | HTTP(s) | `https://<ваш-subdomain>.s20.online` | CRM для кибершколы |
-| 8 | `[CRM] Frontpad` | HTTP(s) | `https://app.frontpad.ru` | CRM для пиццерии |
-| 9 | `[CRM] Bitrix24` | HTTP(s) | `https://<ваш-subdomain>.bitrix24.ru` | CRM для салона |
+| 8 | `[CRM] Bitrix24` | HTTP(s) | `https://<ваш-subdomain>.bitrix24.ru` | CRM для салона |
 | 10 | `[Система] VPS Resources` | HTTP(s) | `https://156-67-63-13.nip.io/api/system-health` | Мониторинг CPU, RAM, Disk |
 
 ### SSL (опционально)

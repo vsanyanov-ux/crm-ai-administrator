@@ -230,9 +230,34 @@ async def system_health(
     if not cpu_measured:
         cpu_stats["error"] = "Could not measure CPU usage"
 
+    # 3.5. Check Green-API Status
+    green_api = {"status": "⚠️", "message": "Not configured"}
+    id_instance = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
+    token_instance = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
+    
+    if id_instance and token_instance and "your_green" not in id_instance:
+        try:
+            state_url = f"https://api.green-api.com/waInstance{id_instance}/getStateInstance/{token_instance}"
+            res = requests.get(state_url, timeout=5)
+            if res.status_code == 200:
+                state = res.json().get("stateInstance", "")
+                if state == "authorized":
+                    green_api = {"status": "🟢", "message": f"Instance authorized (state: {state})"}
+                else:
+                    green_api = {"status": "🔴", "message": f"Instance not authorized (state: {state})"}
+            else:
+                green_api = {"status": "🔴", "message": f"HTTP {res.status_code}: {res.text[:50]}"}
+        except Exception as e:
+            green_api = {"status": "🔴", "message": f"Connection failed: {str(e)}"}
+
     # 4. Determine Health Status
     is_healthy = True
     issues = []
+    
+    # Check if Green-API is unauthorized (treat as unhealthy)
+    if green_api.get("status") == "🔴":
+        is_healthy = False
+        issues.append(f"Green-API: {green_api.get('message', 'unknown error')}")
     
     if disk_stats.get("percent", 0.0) >= disk_threshold:
         is_healthy = False
@@ -253,6 +278,7 @@ async def system_health(
         "disk": disk_stats,
         "ram": ram_stats,
         "cpu": cpu_stats,
+        "green_api": green_api,
         "thresholds": {
             "disk_percent_limit": disk_threshold,
             "ram_percent_limit": ram_threshold,
@@ -295,12 +321,10 @@ async def get_kb_files(business_type: str = "cyberschool"):
                 # Фильтруем файлы по бизнесу
                 f_lower = f.lower()
                 belongs_to = "cyberschool"
-                if "salita" in f_lower or "realty" in f_lower:
-                    belongs_to = "realty"
-                elif "pizza" in f_lower:
-                    belongs_to = "pizza"
-                elif "salon" in f_lower:
+                if "salon" in f_lower:
                     belongs_to = "salon"
+                else:
+                    belongs_to = "cyberschool"
                 
                 if belongs_to == business_type:
                     file_path = os.path.join(KB_DIR, f)
@@ -347,13 +371,8 @@ async def save_kb_file(req: SaveFileRequest):
         business_type = req.filename.replace(".md", "")
     else:
         file_path = os.path.join(KB_DIR, req.filename)
-        # Выделяем тип бизнеса по имени файла для очистки
         fn_lower = req.filename.lower()
-        if "salita" in fn_lower or "realty" in fn_lower:
-            business_type = "realty"
-        elif "pizza" in fn_lower:
-            business_type = "pizza"
-        elif "salon" in fn_lower:
+        if "salon" in fn_lower:
             business_type = "salon"
         else:
             business_type = "cyberschool"
@@ -414,9 +433,9 @@ async def test_kb_search(query: str, business_type: str = "cyberschool"):
 
 def load_salon_clients():
     """
-    Парсит файл 'Forma Customers DB/Очищенные_клиенты_июль.csv'
+    Парсит файл 'Forma Customers DB/cleaned_clients_july.csv'
     """
-    csv_path = os.path.join("Forma Customers DB", "Очищенные_клиенты_июль.csv")
+    csv_path = os.path.join("Forma Customers DB", "cleaned_clients_july.csv")
     if not os.path.exists(csv_path):
         logger.warning(f"CSV file not found at {csv_path}")
         return []
@@ -826,6 +845,10 @@ async def reset_client_status_and_chat(phone: str):
         
         # 2. Очищаем историю сообщений и состояние ИИ
         store.clear_session(session_id)
+        
+        # 2.1 Дополнительно очищаем симуляторные сессии, содержащие этот телефон
+        if hasattr(store, "clear_session_by_phone"):
+            store.clear_session_by_phone(phone)
         
         # 3. Также сбрасываем ai_paused и reactivation_message в session_state
         state = store.get_session_state(session_id)

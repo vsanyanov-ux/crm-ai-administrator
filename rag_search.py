@@ -116,11 +116,7 @@ def load_local_kb():
 
 def get_business_type_from_filename(filename: str) -> str:
     fn = filename.lower()
-    if "salita" in fn or "realty" in fn:
-        return "realty"
-    elif "pizza" in fn:
-        return "pizza"
-    elif "salon" in fn:
+    if "salon" in fn:
         return "salon"
     else:
         return "cyberschool"
@@ -200,7 +196,7 @@ def search_kb(query: str, business_type: str = None, top_n: int = 6, min_score: 
         logger.info("Lazy loading and indexing knowledge base...")
         load_and_index_kb()
 
-    effective_business = business_type if business_type else "cyberschool"
+    effective_business = business_type if business_type else "salon"
     
     # Пытаемся получить индекс конкретного бизнеса
     b_index = BM25_INDEXES.get(effective_business)
@@ -252,11 +248,9 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
                     span.set_status(StatusCode.OK)
                     return None
                 lines = [f"- {chunk['text']}" for chunk in chunks]
-                effective_business = business_type if business_type else "cyberschool"
-                if effective_business == "realty":
-                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ АГЕНТСТВА САЛИТА]"
-                elif effective_business == "cyberschool":
-                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ШКОЛЫ]"
+                effective_business = business_type if business_type else "salon"
+                if effective_business == "salon":
+                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ САЛОНА ФОРМА]"
                 else:
                     header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ]"
                 context_str = (
@@ -276,11 +270,9 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
     if not chunks:
         return None
     lines = [f"- {chunk['text']}" for chunk in chunks]
-    effective_business = business_type if business_type else "cyberschool"
-    if effective_business == "realty":
-        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ АГЕНТСТВА САЛИТА]"
-    elif effective_business == "cyberschool":
-        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ШКОЛЫ]"
+    effective_business = business_type if business_type else "salon"
+    if effective_business == "salon":
+        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ САЛОНА ФОРМА]"
     else:
         header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ]"
     return (

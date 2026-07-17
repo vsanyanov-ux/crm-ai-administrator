@@ -19,7 +19,7 @@ PROMPT_CACHE_TTL_SECONDS = 300.0  # 5 minutes TTL
 
 def load_prompt_from_file(business_type: str) -> str:
     """
-    Загружает промпт из локального файла prompts/<business_type>.md с фолбеком на pizza.md.
+    Загружает промпт из локального файла prompts/<business_type>.md с фолбеком на salon.md.
     """
     file_path = PROMPTS_DIR / f"{business_type}.md"
     if file_path.exists():
@@ -28,8 +28,8 @@ def load_prompt_from_file(business_type: str) -> str:
         except Exception as e:
             logger.error(f"Ошибка при чтении файла промпта {file_path}: {e}")
             
-    # Фолбек на дефолтный бизнес (pizza)
-    default_path = PROMPTS_DIR / "pizza.md"
+    # Фолбек на дефолтный бизнес (salon)
+    default_path = PROMPTS_DIR / "salon.md"
     if default_path.exists():
         try:
             return default_path.read_text(encoding="utf-8")
@@ -172,7 +172,7 @@ def calculate_cost_usd(model_name: str, input_tokens: int, output_tokens: int) -
     return input_cost_usd, output_cost_usd
 
 
-def generate_mock_response(user_text: str, history: list, business_type: str = "pizza") -> str:
+def generate_mock_response(user_text: str, history: list, business_type: str = "salon") -> str:
     """
     Универсальный генератор MOCK ответов на базе конфигурации агента.
     """
@@ -268,13 +268,13 @@ def trim_history_by_tokens(history: list, max_tokens: int = 2500) -> list:
         total_tokens += tokens
     return list(reversed(trimmed))
 
-def call_yandex_provider(api_key: str, folder_id: str, history: list, business_type: str = "pizza", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
+def call_yandex_provider(api_key: str, folder_id: str, history: list, business_type: str = "salon", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
     """
     Отправляет историю переписки с соответствующим системным промптом в YandexGPT.
     Возвращает LLMResponse (который наследует str и содержит input_tokens и output_tokens).
     """
     # Выбираем промпт под текущий бизнес
-    prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["pizza"])
+    prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["salon"])
     
     # Динамически подставляем текущую дату с указанием дня недели
     from datetime import datetime
@@ -485,8 +485,8 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
 
 
 
-def call_deepseek(api_key: str, history: list, business_type: str = "pizza", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
-    prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["pizza"])
+def call_deepseek(api_key: str, history: list, business_type: str = "salon", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
+    prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["salon"])
     from datetime import datetime
     now_dt = datetime.now()
     weekdays_ru = {
@@ -694,7 +694,7 @@ def call_deepseek(api_key: str, history: list, business_type: str = "pizza", ses
 
 
 
-def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "pizza", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
+def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "salon", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
     provider = os.getenv("LLM_PROVIDER", LLM_PROVIDER).strip().lower()
     if provider == "deepseek":
         effective_key = os.getenv("DEEPSEEK_API_KEY", DEEPSEEK_API_KEY) or api_key
@@ -709,14 +709,21 @@ def extract_order_json(text: str) -> dict:
     """
     Ищет теги [ORDER_JSON] и [/ORDER_JSON] в тексте и парсит JSON, 
     очищая его от возможных markdown-тегов разметки кода.
+    Поддерживает теги, содержащие экранирующие бэкслеши (\\), генерируемые некоторыми моделями.
     """
-    pattern = r"\[ORDER_JSON\](.*?)\[/ORDER_JSON\]"
-    match = re.search(pattern, text, re.DOTALL | re.IGNORECASE)
-    if match:
-        json_str = match.group(1).strip()
+    start_pattern = r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\]"
+    end_pattern = r"\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]"
+    
+    start_match = re.search(start_pattern, text, re.IGNORECASE)
+    end_match = re.search(end_pattern, text, re.IGNORECASE)
+    
+    if start_match and end_match and start_match.end() < end_match.start():
+        json_str = text[start_match.end():end_match.start()].strip()
         # Очищаем от ```json и ```
         json_str = re.sub(r"^```[a-zA-Z]*", "", json_str).strip()
         json_str = re.sub(r"```$", "", json_str).strip()
+        # Очищаем от экранирующих бэкслешей в JSON-структуре (кроме валидных escape-последовательностей)
+        json_str = re.sub(r'\\(?!["\\/bfnrtu])', '', json_str)
         try:
             order_data = json.loads(json_str)
             return order_data
@@ -728,8 +735,12 @@ def extract_order_json(text: str) -> dict:
 def clean_response_text(text: str) -> str:
     """
     Удаляет JSON-структуру из текста ответа и зачищает галлюцинации диалога (для Lite моделей).
+    Поддерживает теги, содержащие экранирующие бэкслеши (\\).
     """
-    pattern = r"\[ORDER_JSON\].*?\[/ORDER_JSON\]"
+    start_pattern = r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\]"
+    end_pattern = r"\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]"
+    pattern = f"{start_pattern}.*?{end_pattern}"
+    
     cleaned = re.sub(pattern, "", text, flags=re.DOTALL | re.IGNORECASE)
     
     # 1. Если модель повторила историю диалога и вывела "Ассистент: ...",

@@ -111,6 +111,26 @@ class SQLiteStore:
             conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
             conn.commit()
 
+    def clear_session_by_phone(self, phone: str):
+        from services.order_service import normalize_phone
+        target = normalize_phone(phone)
+        if not target:
+            return
+        with self._get_conn() as conn:
+            rows = conn.execute("SELECT session_id, session_state_json FROM sessions").fetchall()
+            for row in rows:
+                sid = row["session_id"]
+                state_json = row["session_state_json"]
+                if state_json:
+                    try:
+                        state = json.loads(state_json)
+                        s_phone = state.get("phone")
+                        if s_phone and normalize_phone(s_phone) == target:
+                            conn.execute("DELETE FROM sessions WHERE session_id = ?", (sid,))
+                    except Exception:
+                        pass
+            conn.commit()
+
     def get_all_sessions(self) -> dict:
         try:
             with self._get_conn() as conn:
@@ -165,8 +185,20 @@ class SQLiteStore:
             conn.commit()
 
     def delete_orders_by_phone(self, phone: str):
+        from services.order_service import normalize_phone
+        norm = normalize_phone(phone)
+        variants = [phone]
+        if norm:
+            variants.extend([
+                norm,
+                f"+{norm}",
+                f"8{norm[1:]}" if len(norm) > 1 else norm,
+                norm[1:] if len(norm) > 1 else norm
+            ])
+        variants = list(set(variants))
         with self._get_conn() as conn:
-            conn.execute("DELETE FROM orders WHERE phone = ?", (phone,))
+            placeholders = ",".join("?" for _ in variants)
+            conn.execute(f"DELETE FROM orders WHERE phone IN ({placeholders})", tuple(variants))
             conn.commit()
 
 
@@ -371,6 +403,41 @@ class YDBStore:
         except Exception as e:
             logger.error(f"YDBStore: clear_session failed: {e}")
 
+    def clear_session_by_phone(self, phone: str):
+        from services.order_service import normalize_phone
+        target = normalize_phone(phone)
+        if not target:
+            return
+        query = "SELECT session_id, session_state_json FROM sessions;"
+        def callee(session):
+            return session.transaction().execute(query, commit_tx=True)
+        try:
+            result_sets = self.pool.retry_operation_sync(callee)
+            if result_sets and result_sets[0].rows:
+                sids_to_delete = []
+                for row in result_sets[0].rows:
+                    state_json = row.session_state_json
+                    if state_json:
+                        try:
+                            state = json.loads(state_json)
+                            s_phone = state.get("phone")
+                            if s_phone and normalize_phone(s_phone) == target:
+                                sids_to_delete.append(row.session_id)
+                        except Exception:
+                            pass
+                if sids_to_delete:
+                    def delete_callee(session):
+                        for sid in sids_to_delete:
+                            del_query = "DECLARE $session_id AS Utf8; DELETE FROM sessions WHERE session_id = $session_id;"
+                            session.transaction().execute(
+                                del_query,
+                                {"$session_id": sid},
+                                commit_tx=True
+                            )
+                    self.pool.retry_operation_sync(delete_callee)
+        except Exception as e:
+            logger.error(f"YDBStore: clear_session_by_phone failed: {e}")
+
     def get_all_sessions(self) -> dict:
         query = """
             SELECT session_id, messages_json FROM sessions;
@@ -465,13 +532,25 @@ class YDBStore:
             logger.error(f"YDBStore: clear_orders failed: {e}")
 
     def delete_orders_by_phone(self, phone: str):
-        query = "DECLARE $phone AS Utf8; DELETE FROM orders WHERE phone = $phone;"
+        from services.order_service import normalize_phone
+        norm = normalize_phone(phone)
+        variants = [phone]
+        if norm:
+            variants.extend([
+                norm,
+                f"+{norm}",
+                f"8{norm[1:]}" if len(norm) > 1 else norm,
+                norm[1:] if len(norm) > 1 else norm
+            ])
+        variants = list(set(variants))
         def callee(session):
-            session.transaction().execute(
-                query,
-                {"$phone": phone},
-                commit_tx=True
-            )
+            for v in variants:
+                query = "DECLARE $phone AS Utf8; DELETE FROM orders WHERE phone = $phone;"
+                session.transaction().execute(
+                    query,
+                    {"$phone": v},
+                    commit_tx=True
+                )
         try:
             self.pool.retry_operation_sync(callee)
         except Exception as e:
@@ -535,6 +614,28 @@ class RedisStore:
         except Exception:
             pass
 
+    def clear_session_by_phone(self, phone: str):
+        from services.order_service import normalize_phone
+        target = normalize_phone(phone)
+        if not target:
+            return
+        try:
+            keys = self.client.keys("session_state:*")
+            for key in keys:
+                val = self.client.get(key)
+                if val:
+                    try:
+                        state = json.loads(val)
+                        s_phone = state.get("phone")
+                        if s_phone and normalize_phone(s_phone) == target:
+                            session_id = key.split("session_state:", 1)[1]
+                            self.client.delete(f"session:{session_id}")
+                            self.client.delete(f"session_state:{session_id}")
+                    except Exception:
+                        pass
+        except Exception as e:
+            logger.error(f"RedisStore: clear_session_by_phone failed: {e}")
+
     def get_all_sessions(self) -> dict:
         try:
             keys = self.client.keys("session:*")
@@ -583,12 +684,20 @@ class RedisStore:
             pass
 
     def delete_orders_by_phone(self, phone: str):
+        from services.order_service import normalize_phone
+        norm = normalize_phone(phone)
+        variants = {phone}
+        if norm:
+            variants.add(norm)
+            variants.add(f"+{norm}")
+            variants.add(f"8{norm[1:]}" if len(norm) > 1 else norm)
+            variants.add(norm[1:] if len(norm) > 1 else norm)
         try:
             vals = self.client.lrange("orders", 0, -1)
             self.client.delete("orders")
             for val in vals:
                 order = json.loads(val)
-                if order.get("phone") != phone:
+                if order.get("phone") not in variants:
                     self.client.rpush("orders", val)
         except Exception as e:
             logger.error(f"RedisStore: delete_orders_by_phone failed: {e}")
