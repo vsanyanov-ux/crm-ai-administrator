@@ -86,7 +86,8 @@ def main():
 
     if id_instance and token_instance and "your_green" not in id_instance:
         webhook_url = f"{tunnel_url.rstrip('/')}/api/whatsapp/webhook"
-        api_url = f"https://api.green-api.com/waInstance{id_instance}/setWebhook/{token_instance}?webhookUrl={urllib.parse.quote(webhook_url, safe='')}"
+        # Добавляем reqN=1 (outgoingMessageReceived) и ackN=1 (outgoingMessageStatus) для отслеживания ответов оператора
+        api_url = f"https://api.green-api.com/waInstance{id_instance}/setWebhook/{token_instance}?webhookUrl={urllib.parse.quote(webhook_url, safe='')}&reqN=1&ackN=1"
         print(f"WhatsApp (Green-API): Регистрация {webhook_url}")
         try:
             req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})

@@ -5,6 +5,7 @@ import os
 import csv
 import json
 import logging
+import time
 from database import store
 from core.security import verify_admin_key
 from llm import clear_prompt_cache
@@ -230,35 +231,10 @@ async def system_health(
     if not cpu_measured:
         cpu_stats["error"] = "Could not measure CPU usage"
 
-    # 3.5. Check Green-API Status
-    green_api = {"status": "⚠️", "message": "Not configured"}
-    id_instance = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
-    token_instance = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
-    
-    if id_instance and token_instance and "your_green" not in id_instance:
-        try:
-            state_url = f"https://api.green-api.com/waInstance{id_instance}/getStateInstance/{token_instance}"
-            res = requests.get(state_url, timeout=5)
-            if res.status_code == 200:
-                state = res.json().get("stateInstance", "")
-                if state == "authorized":
-                    green_api = {"status": "🟢", "message": f"Instance authorized (state: {state})"}
-                else:
-                    green_api = {"status": "🔴", "message": f"Instance not authorized (state: {state})"}
-            else:
-                green_api = {"status": "🔴", "message": f"HTTP {res.status_code}: {res.text[:50]}"}
-        except Exception as e:
-            green_api = {"status": "🔴", "message": f"Connection failed: {str(e)}"}
-
     # 4. Determine Health Status
     is_healthy = True
     issues = []
-    
-    # Check if Green-API is unauthorized (treat as unhealthy)
-    if green_api.get("status") == "🔴":
-        is_healthy = False
-        issues.append(f"Green-API: {green_api.get('message', 'unknown error')}")
-    
+
     if disk_stats.get("percent", 0.0) >= disk_threshold:
         is_healthy = False
         issues.append(f"Disk usage ({disk_stats['percent']}%) is above threshold ({disk_threshold}%)")
@@ -278,7 +254,6 @@ async def system_health(
         "disk": disk_stats,
         "ram": ram_stats,
         "cpu": cpu_stats,
-        "green_api": green_api,
         "thresholds": {
             "disk_percent_limit": disk_threshold,
             "ram_percent_limit": ram_threshold,
@@ -687,12 +662,21 @@ async def start_reactivation(req: StartReactivationRequest):
     }
 
 
+def get_normalized_session(phone_str: str):
+    raw = phone_str.replace("@c.us", "").strip()
+    digits = re.sub(r"\D", "", raw)
+    clean = digits if digits else raw
+    chat_id = f"{clean}@c.us"
+    session_id = f"whatsapp_{chat_id}"
+    return clean, chat_id, session_id
+
+
 @router.get("/reactivation/chat/{phone}")
 async def get_reactivation_chat(phone: str):
     """
     Возвращает историю переписки и состояние ИИ для конкретного клиента.
     """
-    session_id = f"whatsapp_{phone}@c.us"
+    clean_phone, chat_id, session_id = get_normalized_session(phone)
     try:
         messages = store.get_session_messages(session_id)
         state = store.get_session_state(session_id)
@@ -702,7 +686,7 @@ async def get_reactivation_chat(phone: str):
         state = {}
         
     return {
-        "phone": phone,
+        "phone": clean_phone,
         "messages": messages,
         "ai_paused": state.get("ai_paused", False),
         "reactivation_message": state.get("reactivation_message", "")
@@ -714,12 +698,25 @@ async def toggle_ai(phone: str, ai_paused: bool):
     """
     Включает или выключает ИИ для конкретного клиента.
     """
-    session_id = f"whatsapp_{phone}@c.us"
+    clean_phone, chat_id, session_id = get_normalized_session(phone)
     try:
         state = store.get_session_state(session_id)
         state["ai_paused"] = ai_paused
+        if not ai_paused:
+            state["last_paused_notify_time"] = 0.0
         store.save_session_state(session_id, state)
-        logger.info(f"AI state for {phone} set to paused={ai_paused}")
+        logger.info(f"AI state for {clean_phone} ({session_id}) set to paused={ai_paused}")
+        
+        # Если ИИ включен обратно через веб-панель, запускаем автоответ ИИ
+        if not ai_paused:
+            from api.whatsapp import trigger_whatsapp_reply
+            client_name = state.get("client_name") or "Клиент"
+            try:
+                import asyncio
+                asyncio.run(trigger_whatsapp_reply(chat_id, client_name, None))
+            except Exception as trg_err:
+                logger.error(f"Ошибка при вызове trigger_whatsapp_reply в toggle_ai: {trg_err}")
+                
         return {"status": "success", "ai_paused": ai_paused}
     except Exception as e:
         logger.error(f"Error toggling AI for {phone}: {e}")
@@ -736,14 +733,13 @@ async def send_manual_message(phone: str, req: SendMessageRequest):
     Отправляет ручное сообщение клиенту в WhatsApp, записывает его в историю
     и автоматически отключает ИИ (ai_paused = True).
     """
-    chat_id = f"{phone}@c.us"
-    session_id = f"whatsapp_{chat_id}"
+    clean_phone, chat_id, session_id = get_normalized_session(phone)
     
     try:
         from services.whatsapp_service import send_whatsapp_message
         send_whatsapp_message(chat_id, req.text)
     except Exception as e:
-        logger.error(f"Failed to send WhatsApp message to {phone}: {e}")
+        logger.error(f"Failed to send WhatsApp message to {clean_phone}: {e}")
         raise HTTPException(status_code=500, detail="Ошибка при отправке WhatsApp сообщения")
         
     try:
@@ -753,15 +749,16 @@ async def send_manual_message(phone: str, req: SendMessageRequest):
         
         state = store.get_session_state(session_id)
         state["ai_paused"] = True
-        # Устанавливаем флаг session_active, чтобы бот мог отвечать на ответы клиента
+        # Устанавливаем флаг session_active и время ответа оператора
         state["session_active"] = True
+        state["last_operator_message_time"] = time.time()
         if "reactivation_message" in state:
             state["reactivation_message"] = ""
         store.save_session_state(session_id, state)
         
         return {"status": "success", "messages": messages}
     except Exception as e:
-        logger.error(f"Failed to save manual message to DB for {phone}: {e}")
+        logger.error(f"Failed to save manual message to DB for {clean_phone}: {e}")
         raise HTTPException(status_code=500, detail="Сообщение отправлено, но произошла ошибка при сохранении в базу данных")
 
 
@@ -838,9 +835,10 @@ async def reset_client_status_and_chat(phone: str):
     """
     Сбрасывает статус "записан" и историю переписки клиента для отладки.
     """
-    session_id = f"whatsapp_{phone}@c.us"
+    clean_phone, chat_id, session_id = get_normalized_session(phone)
     try:
         # 1. Удаляем заказы/записи, привязанные к этому телефону
+        store.delete_orders_by_phone(clean_phone)
         store.delete_orders_by_phone(phone)
         
         # 2. Очищаем историю сообщений и состояние ИИ
@@ -848,7 +846,7 @@ async def reset_client_status_and_chat(phone: str):
         
         # 2.1 Дополнительно очищаем симуляторные сессии, содержащие этот телефон
         if hasattr(store, "clear_session_by_phone"):
-            store.clear_session_by_phone(phone)
+            store.clear_session_by_phone(clean_phone)
         
         # 3. Также сбрасываем ai_paused и reactivation_message в session_state
         state = store.get_session_state(session_id)
@@ -856,7 +854,7 @@ async def reset_client_status_and_chat(phone: str):
         state.pop("reactivation_message", None)
         store.save_session_state(session_id, state)
         
-        logger.info(f"Сброшен статус и история для клиента с телефоном {phone}")
+        logger.info(f"Сброшен статус и история для клиента с телефоном {clean_phone} ({session_id})")
         return {"status": "success", "message": "Статус и история переписки успешно сброшены"}
     except Exception as e:
         logger.error(f"Ошибка при сбросе клиента {phone}: {e}")

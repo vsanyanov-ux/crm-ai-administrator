@@ -324,7 +324,7 @@ async def maxbot_webhook(business_type: str, update: dict, background_tasks: Bac
             session_state = store.get_session_state(session_id)
             now_ts = time.time()
             processing_start = session_state.get("processing_start_time", 0.0)
-            is_stale_processing = (now_ts - processing_start > 15.0)
+            is_stale_processing = (now_ts - processing_start > 60.0)
             
             is_processing = session_state.get("processing_update_id") == update_id
             is_processed = session_state.get("last_processed_update_id") == update_id

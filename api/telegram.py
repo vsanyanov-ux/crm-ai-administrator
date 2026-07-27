@@ -12,7 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Request
 from core.config import (
     YANDEX_API_KEY, YANDEX_FOLDER_ID, get_telegram_token
 )
-from core.utils import sanitize_user_input, resolve_date_from_trial_time
+from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested
 from database import store
 from agent_manager import agent_manager
 import llm
@@ -65,6 +65,14 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                 send_telegram_message(chat_id, "❌ Извините, голосовые сообщения временно отключены. Пожалуйста, отправьте текстовое сообщение.", business_type=business_type)
                 return {"status": "ignored"}
 
+            session_state = store.get_session_state(session_id)
+            if session_state.get("ai_paused"):
+                logger.info(f"Сессия Telegram {session_id} на паузе (ИИ отключен). Записываем входящее сообщение в историю и игнорируем автоответ ИИ.")
+                session_messages = store.get_session_messages(session_id)
+                session_messages.append({"role": "user", "text": sanitize_user_input(text)})
+                store.save_session_messages(session_id, session_messages)
+                return {"status": "ignored", "reason": "ai_paused"}
+
             agent = agent_manager.get_agent(business_type)
 
             if text.lower() == "/start":
@@ -72,6 +80,61 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                 welcome_text = agent.welcome_message.format(first_name=first_name)
                 send_telegram_message(chat_id, welcome_text, business_type=business_type)
                 return {"status": "ok"}
+
+            # Пре-интерцепция запроса человека (если клиент просит позвать администратора)
+            if is_human_handover_requested(text):
+                logger.info(f"Сессия Telegram {session_id}. Обнаружен запрос человека/администратора в тексте: '{text}'. Переводим на паузу.")
+                
+                # Сохраняем сообщение в историю
+                session_messages = store.get_session_messages(session_id)
+                sanitized_text = sanitize_user_input(text)
+                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+                if not (user_msgs and user_msgs[-1] == sanitized_text):
+                    session_messages.append({"role": "user", "text": sanitized_text})
+                    store.save_session_messages(session_id, session_messages)
+                
+                # Ставим сессию на паузу
+                session_state = store.get_session_state(session_id)
+                session_state["ai_paused"] = True
+                session_state["session_active"] = True
+                session_state["last_paused_notify_time"] = time.time()
+                store.save_session_state(session_id, session_state)
+                
+                # Отправляем вежливый автоответ клиенту в Telegram
+                handover_reply = "Минутку, передаю ваш запрос администратору. Пожалуйста, подождите, наш сотрудник свяжется с вами в ближайшее время! 🌸"
+                session_messages.append({"role": "assistant", "text": handover_reply})
+                store.save_session_messages(session_id, session_messages)
+                send_telegram_message(chat_id, handover_reply, business_type=business_type)
+                
+                # Отправляем уведомление администратору в Telegram (если это не сам админский чат)
+                admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+                if admin_chat_id and str(chat_id) != admin_chat_id:
+                    client_name = first_name or session_state.get("client_name") or "Клиент"
+                    notify_text = (
+                        f"⚠️ <b>Клиент попросил позвать администратора в Telegram!</b>\n\n"
+                        f"👤 <b>Клиент:</b> {client_name} (ID: {chat_id})\n"
+                        f"💬 <b>Сообщение:</b> \"{sanitized_text}\"\n\n"
+                        f"ℹ️ <i>ИИ автоматически переведен на паузу. Ответьте вручную или верните управление боту.</i>"
+                    )
+                    reply_markup = {
+                        "inline_keyboard": [
+                            [
+                                {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_tg_{chat_id}"}
+                            ]
+                        ]
+                    }
+                    try:
+                        send_telegram_message(
+                            chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
+                            text=notify_text,
+                            business_type=business_type,
+                            reply_markup=reply_markup
+                        )
+                    except Exception as tg_err:
+                        logger.error(f"Не удалось отправить уведомление о переходе в паузу в Telegram: {tg_err}")
+                
+                return {"status": "ok"}
+
 
             additional_context = None
             if "check_slot" in agent.features:
@@ -157,7 +220,13 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                 except Exception as loop_err:
                     logger.error(f"Ошибка в детекторе зависшего цикла: {loop_err}")
 
-            session_messages.append({"role": "user", "text": sanitize_user_input(text)})
+            sanitized_text = sanitize_user_input(text)
+            user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+            if user_msgs and user_msgs[-1] == sanitized_text:
+                logger.warning(f"Сессия Telegram {session_id}. Запрос '{sanitized_text}' уже был обработан в истории. Пропускаем повторный вебхук.")
+                return {"status": "ok"}
+                
+            session_messages.append({"role": "user", "text": sanitized_text})
             store.save_session_messages(session_id, session_messages)
             history = trim_history_by_tokens(session_messages)
 
@@ -171,6 +240,59 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                     store.save_session_messages(session_id, session_messages)
                 send_telegram_message(chat_id, "Извините, сервис ассистента временно недоступен. Пожалуйста, попробуйте написать позже.", business_type=business_type)
                 return {"status": "ok"}
+
+            # Проверка, запросил ли ИИ передачу человеку
+            is_llm_transfer = "[TRANSFER_TO_HUMAN]" in ai_raw_reply
+            if is_llm_transfer:
+                ai_raw_reply = ai_raw_reply.replace("[TRANSFER_TO_HUMAN]", "").strip()
+                cleaned_reply = clean_response_text(ai_raw_reply)
+                if not cleaned_reply:
+                    cleaned_reply = "Передаю ваш запрос администратору. Пожалуйста, подождите немного! 🌸"
+
+                # Сохраняем ответ ассистента в историю
+                session_messages = store.get_session_messages(session_id)
+                session_messages.append({"role": "assistant", "text": cleaned_reply})
+                store.save_session_messages(session_id, session_messages)
+                
+                # Переводим сессию в паузу
+                latest_state = store.get_session_state(session_id)
+                latest_state["ai_paused"] = True
+                latest_state["session_active"] = True
+                latest_state["last_paused_notify_time"] = time.time()
+                store.save_session_state(session_id, latest_state)
+                
+                # Отправляем сообщение клиенту в Telegram
+                send_telegram_message(chat_id, cleaned_reply, business_type=business_type)
+                
+                # Отправляем уведомление администратору в Telegram (если это не сам админский чат)
+                admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+                if admin_chat_id and str(chat_id) != admin_chat_id:
+                    client_name = first_name or latest_state.get("client_name") or "Клиент"
+                    notify_text = (
+                        f"⚠️ <b>ИИ передал диалог человеку в Telegram!</b>\n\n"
+                        f"👤 <b>Клиент:</b> {client_name} (ID: {chat_id})\n"
+                        f"💬 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
+                        f"ℹ️ <i>ИИ автоматически отключен. Пожалуйста, продолжите диалог вручную.</i>"
+                    )
+                    reply_markup = {
+                        "inline_keyboard": [
+                            [
+                                {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_tg_{chat_id}"}
+                            ]
+                        ]
+                    }
+                    try:
+                        send_telegram_message(
+                            chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
+                            text=notify_text,
+                            business_type=business_type,
+                            reply_markup=reply_markup
+                        )
+                    except Exception as tg_err:
+                        logger.error(f"Не удалось отправить уведомление о передаче в Telegram: {tg_err}")
+                
+                return {"status": "ok"}
+
 
             ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type, trace_id=trace_id, additional_context=additional_context)
 
@@ -333,9 +455,10 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         session_id = f"whatsapp_{wa_chat_id}"
         
         try:
-            # Сбрасываем флаг паузы
+            # Сбрасываем флаг паузы и таймер уведомлений
             session_state = store.get_session_state(session_id)
             session_state["ai_paused"] = False
+            session_state["last_paused_notify_time"] = 0.0
             store.save_session_state(session_id, session_state)
             logger.info(f"Сессия {session_id}. ИИ-ассистент успешно разблокирован кнопкой из Telegram в фоновом режиме.")
         except Exception as e:
@@ -376,28 +499,59 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
             asyncio.run(trigger_whatsapp_reply(wa_chat_id, client_name, None))
         except Exception as e:
             logger.error(f"Ошибка при запуске фонового автоответа WhatsApp: {e}")
+            
+    elif data.startswith("unpause_tg_"):
+        tg_chat_id = data.replace("unpause_tg_", "")
+        session_id = f"tg_{business_type}_{tg_chat_id}"
+        
+        try:
+            # Сбрасываем флаг паузы и таймер уведомлений
+            session_state = store.get_session_state(session_id)
+            session_state["ai_paused"] = False
+            session_state["last_paused_notify_time"] = 0.0
+            store.save_session_state(session_id, session_state)
+            logger.info(f"Сессия {session_id}. ИИ-ассистент успешно разблокирован для Telegram кнопкой.")
+        except Exception as e:
+            logger.error(f"Ошибка при unpause tg в фоновом callback: {e}")
+            session_state = {}
+            
+        # Отвечаем на callback_query, чтобы убрать часики на кнопке в Telegram
+        ans_url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
+        try:
+            requests.post(ans_url, json={"callback_query_id": query_id, "text": "🤖 ИИ-ассистент снова включен для Telegram!"}, timeout=5)
+        except Exception as e:
+            logger.error(f"Ошибка ответа на callback_query: {e}")
+            
+        # Обновляем сообщение в Telegram, убирая кнопку и добавляя статус
+        orig_text = message.get("text", "")
+        new_text = orig_text
+        if "🟢 ИИ-ассистент успешно включен обратно" not in new_text:
+            new_text += "\n\n🟢 <b>ИИ-ассистент успешно включен обратно.</b>"
+            
+        edit_url = f"https://api.telegram.org/bot{token}/editMessageText"
+        try:
+            requests.post(edit_url, json={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": new_text,
+                "parse_mode": "HTML",
+                "reply_markup": {"inline_keyboard": []}
+            }, timeout=5)
+        except Exception as e:
+            logger.error(f"Ошибка редактирования сообщения в Telegram: {e}")
+
 
 
 async def handle_telegram_callback(business_type: str, callback_query: dict, request: Request):
     """
-    Принимает клик в Telegram, запускает фоновую обработку через self-invocation и мгновенно возвращает ответ.
+    Принимает клик в Telegram, запускает фоновую обработку через прямой поток и мгновенно возвращает ответ.
     """
-    logger.info(f"Получен Telegram callback_query: {callback_query}. Запуск self-invocation.")
+    logger.info(f"Получен Telegram callback_query: {callback_query}. Запуск фоновой обработки.")
     query_id = callback_query.get("id")
     if not query_id:
         return {"status": "ignored"}
         
-    base_url = str(request.base_url)
-    self_url = f"{base_url.rstrip('/')}/api/telegram/{business_type}/process_callback_bg"
-    
-    def call_self():
-        try:
-            logger.info(f"Sending self-invocation callback request to {self_url}")
-            requests.post(self_url, json=callback_query, timeout=5)
-        except Exception as e:
-            logger.error(f"Error calling self process_callback_bg: {e}")
-            
-    threading.Thread(target=call_self).start()
+    threading.Thread(target=process_telegram_callback_bg, args=(business_type, callback_query)).start()
     return {"status": "ok"}
 
 
@@ -416,10 +570,11 @@ def process_telegram_message_bg(business_type: str, update: dict):
             session_state = store.get_session_state(session_id)
             now_ts = time.time()
             processing_start = session_state.get("processing_start_time", 0.0)
-            is_stale_processing = (now_ts - processing_start > 15.0)
+            is_stale_processing = (now_ts - processing_start > 60.0)
             
+            processed_list = session_state.get("processed_update_ids", [])
             is_processing = session_state.get("processing_update_id") == update_id
-            is_processed = session_state.get("last_processed_update_id") == update_id
+            is_processed = (update_id in processed_list) or (session_state.get("last_processed_update_id") == update_id)
             
             if is_processed or (is_processing and not is_stale_processing):
                 logger.info(f"Telegram background task: update_id {update_id} already processed or processing in YDB. Skipping.")
@@ -449,6 +604,11 @@ def process_telegram_message_bg(business_type: str, update: dict):
                         pass
             try:
                 state = store.get_session_state(session_id)
+                processed_list = state.get("processed_update_ids", [])
+                if update_id not in processed_list:
+                    processed_list.append(update_id)
+                    processed_list = processed_list[-100:]
+                state["processed_update_ids"] = processed_list
                 state["last_processed_update_id"] = update_id
                 if state.get("processing_update_id") == update_id:
                     state["processing_update_id"] = None
@@ -504,15 +664,5 @@ async def telegram_webhook(business_type: str, update: dict, request: Request):
                 return {"status": "ok"}
             _processing_updates.add(update_id)
             
-    base_url = str(request.base_url)
-    self_url = f"{base_url.rstrip('/')}/api/telegram/{business_type}/process_bg"
-    
-    def call_self():
-        try:
-            logger.info(f"Sending self-invocation message request to {self_url}")
-            requests.post(self_url, json=update, timeout=5)
-        except Exception as e:
-            logger.error(f"Error calling self process_bg: {e}")
-            
-    threading.Thread(target=call_self).start()
+    threading.Thread(target=process_telegram_message_bg, args=(business_type, update)).start()
     return {"status": "ok"}

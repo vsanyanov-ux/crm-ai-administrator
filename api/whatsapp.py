@@ -9,13 +9,13 @@ import requests
 
 from fastapi import APIRouter, BackgroundTasks, Request
 from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
-from core.utils import sanitize_user_input
+from core.utils import sanitize_user_input, is_human_handover_requested
 from database import store
 from agent_manager import agent_manager
 from llm import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
 from rag_search import get_kb_context
 
-from services.whatsapp_service import send_whatsapp_message
+from services.whatsapp_service import send_whatsapp_message, is_recent_bot_message
 from services.telegram_service import send_telegram_message
 from services.crm_service import get_crm_connector
 from services.order_service import validate_order_data, normalize_order_keys
@@ -29,9 +29,8 @@ _processing_messages = set()
 _processed_messages = set()
 _messages_lock = threading.Lock()
 
-@router.post("/whatsapp/webhook") # Note: we just decorate the inner webhook handler below
 @observe(name="whatsapp-webhook")
-async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks):
+async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks = None):
     """
     Внутренний обработчик вебхука для WhatsApp (Green-API).
     """
@@ -42,7 +41,10 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
         return {"status": "ignored", "reason": f"unsupported webhook type: {type_webhook}"}
         
     sender_data = update.get("senderData", {})
-    chat_id = sender_data.get("chatId")  # e.g., 79001234567@c.us
+    chat_id = sender_data.get("chatId") or update.get("chatId")
+    # УНИФИЦИКАЦИЯ chatId: приводим к формату 79001234567@c.us
+    if chat_id:
+        chat_id = str(chat_id).split("@")[0] + "@c.us"
     sender_name = sender_data.get("senderName") or sender_data.get("senderContactName") or "Клиент"
     
     message_data = update.get("messageData", {})
@@ -64,12 +66,122 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
 
     try:
         with propagate_attributes(session_id=session_id, metadata={"business_type": business_type}):
+            # Сброс сессии при команде /start или аналогичной (включая снятие паузы)
+            if text.strip().lower() == "/start":
+                store.clear_session(session_id)
+                session_state = store.get_session_state(session_id)
+                session_state["ai_paused"] = False
+                session_state["session_active"] = True
+                store.save_session_state(session_id, session_state)
+                agent = agent_manager.get_agent(business_type)
+                welcome_text = agent.welcome_message.format(first_name=sender_name)
+                send_whatsapp_message(chat_id, welcome_text)
+                return {"status": "ok"}
+
+            # Пре-интерцепция запроса человека (если клиент просит позвать администратора)
+            if is_human_handover_requested(text):
+                logger.info(f"Сессия WhatsApp {session_id}. Обнаружен запрос человека/администратора в тексте: '{text}'. Переводим на паузу.")
+                
+                # Сохраняем сообщение в историю
+                session_messages = store.get_session_messages(session_id)
+                sanitized_text = sanitize_user_input(text)
+                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+                if not (user_msgs and user_msgs[-1] == sanitized_text):
+                    session_messages.append({"role": "user", "text": sanitized_text})
+                    store.save_session_messages(session_id, session_messages)
+                
+                # Ставим сессию на паузу
+                session_state = store.get_session_state(session_id)
+                session_state["ai_paused"] = True
+                session_state["session_active"] = True
+                session_state["last_paused_notify_time"] = time.time()
+                store.save_session_state(session_id, session_state)
+                
+                # Отправляем вежливый автоответ клиенту в WhatsApp
+                handover_reply = "Минутку, передаю ваш запрос администратору. Пожалуйста, подождите, наш сотрудник свяжется с вами в ближайшее время! 🌸"
+                session_messages.append({"role": "assistant", "text": handover_reply})
+                store.save_session_messages(session_id, session_messages)
+                send_whatsapp_message(chat_id, handover_reply)
+                
+                # Отправляем уведомление администратору в Telegram
+                admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+                if admin_chat_id:
+                    phone = chat_id.split("@")[0]
+                    client_name = sender_name or session_state.get("client_name") or "Клиент"
+                    notify_text = (
+                        f"⚠️ <b>Клиент попросил позвать администратора!</b>\n\n"
+                        f"👤 <b>Клиент:</b> {client_name}\n"
+                        f"📞 <b>Телефон:</b> +{phone}\n"
+                        f"💬 <b>Сообщение:</b> \"{sanitized_text}\"\n\n"
+                        f"ℹ️ <i>ИИ автоматически переведен на паузу. Ответьте вручную или верните управление боту.</i>"
+                    )
+                    reply_markup = {
+                        "inline_keyboard": [
+                            [
+                                {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
+                            ]
+                        ]
+                    }
+                    try:
+                        send_telegram_message(
+                            chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
+                            text=notify_text,
+                            business_type=business_type,
+                            reply_markup=reply_markup
+                        )
+                    except Exception as tg_err:
+                        logger.error(f"Не удалось отправить уведомление о переходе в паузу в Telegram: {tg_err}")
+                
+                return {"status": "ok"}
+
             session_state = store.get_session_state(session_id)
             if session_state.get("ai_paused"):
-                logger.info(f"Сессия WhatsApp {session_id} на паузе (ИИ отключен). Записываем входящее сообщение в историю и выходим.")
+                logger.info(f"Сессия WhatsApp {session_id} на паузе (ИИ отключен). Записываем входящее сообщение в историю и проверяем необходимость уведомления.")
                 session_messages = store.get_session_messages(session_id)
-                session_messages.append({"role": "user", "text": sanitize_user_input(text)})
-                store.save_session_messages(session_id, session_messages)
+                sanitized_text = sanitize_user_input(text)
+                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+                if not (user_msgs and user_msgs[-1] == sanitized_text):
+                    session_messages.append({"role": "user", "text": sanitized_text})
+                    store.save_session_messages(session_id, session_messages)
+                
+                # УМНОЕ УВЕДОМЛЕНИЕ В TELEGRAM: Отправляем пуш, если оператор не ответил в течение 3 минут
+                last_op_time = session_state.get("last_operator_message_time", 0.0)
+                last_notify_time = session_state.get("last_paused_notify_time", 0.0)
+                now_ts = time.time()
+                
+                # Уведомляем, если оператор отложил телефон (> 3 мин) и мы не спамили в последние 3 мин
+                if (now_ts - last_op_time > 180.0 or last_op_time == 0.0) and (now_ts - last_notify_time > 180.0):
+                    admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+                    if admin_chat_id:
+                        phone = chat_id.split("@")[0]
+                        client_name = sender_name or session_state.get("client_name") or "Клиент"
+                        notify_text = (
+                            f"⚠️ <b>Клиент ждёт ответа человека!</b>\n\n"
+                            f"👤 <b>Клиент:</b> {client_name}\n"
+                            f"📞 <b>Телефон:</b> +{phone}\n"
+                            f"💬 <b>Сообщение:</b> \"{sanitize_user_input(text)}\"\n\n"
+                            f"ℹ️ <i>ИИ на паузе. Ответьте вручную из WhatsApp или передайте диалог ИИ.</i>"
+                        )
+                        reply_markup = {
+                            "inline_keyboard": [
+                                [
+                                    {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
+                                ]
+                            ]
+                        }
+                        try:
+                            send_telegram_message(
+                                chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
+                                text=notify_text,
+                                business_type="salon",
+                                reply_markup=reply_markup
+                            )
+                            session_state["last_paused_notify_time"] = now_ts
+                            store.save_session_state(session_id, session_state)
+                            logger.info(f"Сессия {session_id}. Отправлено Telegram-уведомление о сообщении клиента на паузе.")
+                        except Exception as tg_err:
+                            logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
+                            
                 return {"status": "ignored", "reason": "ai_paused"}
                 
             agent = agent_manager.get_agent(business_type)
@@ -85,14 +197,13 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
             # 2. Получение и обновление истории
             session_messages = store.get_session_messages(session_id)
             
-            # Сброс сессии при команде /start или аналогичной
-            if text.lower() == "/start":
-                store.clear_session(session_id)
-                welcome_text = agent.welcome_message.format(first_name=sender_name)
-                send_whatsapp_message(chat_id, welcome_text)
-                return {"status": "ok"}
+            sanitized_text = sanitize_user_input(text)
+            user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+            if user_msgs and user_msgs[-1] == sanitized_text:
+                logger.warning(f"Сессия WhatsApp {session_id}. Запрос '{sanitized_text}' уже был обработан в истории. Пропускаем повторный вебхук.")
+                return {"status": "ok", "reason": "duplicate_user_message"}
                 
-            session_messages.append({"role": "user", "text": sanitize_user_input(text)})
+            session_messages.append({"role": "user", "text": sanitized_text})
             store.save_session_messages(session_id, session_messages)
             
             # 3. Вызов модели
@@ -115,6 +226,61 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                     store.save_session_messages(session_id, session_messages)
                 send_whatsapp_message(chat_id, "Извините, сервис ассистента временно недоступен. Пожалуйста, попробуйте написать позже.")
                 return {"status": "error"}
+
+            # Проверка, запросил ли ИИ передачу человеку
+            is_llm_transfer = "[TRANSFER_TO_HUMAN]" in ai_raw_reply
+            if is_llm_transfer:
+                ai_raw_reply = ai_raw_reply.replace("[TRANSFER_TO_HUMAN]", "").strip()
+                cleaned_reply = clean_response_text(ai_raw_reply)
+                if not cleaned_reply:
+                    cleaned_reply = "Передаю ваш запрос администратору. Пожалуйста, подождите немного! 🌸"
+
+                # Сохраняем ответ ассистента в историю
+                session_messages = store.get_session_messages(session_id)
+                session_messages.append({"role": "assistant", "text": cleaned_reply})
+                store.save_session_messages(session_id, session_messages)
+                
+                # Переводим сессию в паузу
+                latest_state = store.get_session_state(session_id)
+                latest_state["ai_paused"] = True
+                latest_state["session_active"] = True
+                latest_state["last_paused_notify_time"] = time.time()
+                latest_state["last_ai_response_time"] = time.time()
+                store.save_session_state(session_id, latest_state)
+                
+                # Отправляем сообщение клиенту в WhatsApp
+                send_whatsapp_message(chat_id, cleaned_reply)
+                
+                # Отправляем уведомление администратору в Telegram
+                admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+                if admin_chat_id:
+                    phone = chat_id.split("@")[0]
+                    client_name = sender_name or latest_state.get("client_name") or "Клиент"
+                    notify_text = (
+                        f"⚠️ <b>ИИ передал диалог человеку!</b>\n\n"
+                        f"👤 <b>Клиент:</b> {client_name}\n"
+                        f"📞 <b>Телефон:</b> +{phone}\n"
+                        f"💬 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
+                        f"ℹ️ <i>ИИ автоматически отключен. Пожалуйста, продолжите диалог вручную.</i>"
+                    )
+                    reply_markup = {
+                        "inline_keyboard": [
+                            [
+                                {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
+                            ]
+                        ]
+                    }
+                    try:
+                        send_telegram_message(
+                            chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
+                            text=notify_text,
+                            business_type=business_type,
+                            reply_markup=reply_markup
+                        )
+                    except Exception as tg_err:
+                        logger.error(f"Не удалось отправить уведомление о передаче в Telegram: {tg_err}")
+                
+                return {"status": "ok"}
                 
             # Сохраняем первый ответ ассистента
             session_messages = store.get_session_messages(session_id)
@@ -257,7 +423,16 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
             except Exception as _span_err:
                 logger.debug(f"Не удалось установить input/output на root span (WA): {_span_err}")
 
-            # 7. Отправка ответа пользователю в WhatsApp
+            # 7. Отправка ответа пользователю в WhatsApp (с финальной проверкой на паузу)
+            latest_state = store.get_session_state(session_id)
+            if latest_state.get("ai_paused"):
+                logger.info(f"Сессия WhatsApp {session_id} переведена на паузу во время генерации. Отмена отправки ответа ИИ.")
+                return {"status": "ignored", "reason": "ai_paused_during_generation"}
+
+            # Записываем время последнего ответа ИИ для автоматического определения ручного ответа оператора
+            latest_state["last_ai_response_time"] = time.time()
+            store.save_session_state(session_id, latest_state)
+            
             send_whatsapp_message(chat_id, cleaned_reply)
             return {"status": "ok"}
     finally:
@@ -266,8 +441,7 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
 
 async def trigger_whatsapp_reply(chat_id: str, sender_name: str, background_tasks: BackgroundTasks):
     """
-    Генерирует и отправляет ответ ИИ на последнее сообщение пользователя в истории, 
-    если оно осталось неотвеченным (вызывается после разблокировки ИИ).
+    Генерирует и отправляет ответ ИИ на последнее сообщение пользователя или после передачи управления от оператора.
     """
     session_id = f"whatsapp_{chat_id}"
     session_messages = store.get_session_messages(session_id)
@@ -275,16 +449,17 @@ async def trigger_whatsapp_reply(chat_id: str, sender_name: str, background_task
         return
         
     last_msg = session_messages[-1]
-    if last_msg.get("role") != "user":
-        logger.info(f"Сессия {session_id}. Последнее сообщение не от пользователя. Автоответ не требуется.")
-        return
-        
-    last_msg_text = last_msg.get("text", "")
     
-    # Удаляем последнее сообщение из истории перед вызовом webhook_inner,
-    # чтобы избежать дублирования, так как webhook_inner добавит его заново.
-    session_messages.pop()
-    store.save_session_messages(session_id, session_messages)
+    if last_msg.get("role") == "user":
+        last_msg_text = last_msg.get("text", "")
+        # Удаляем последнее сообщение пользователя из истории перед вызовом webhook_inner,
+        # чтобы избежать дублирования, так как webhook_inner добавит его заново.
+        session_messages.pop()
+        store.save_session_messages(session_id, session_messages)
+    else:
+        # Если последнее сообщение от оператора (assistant), инжектируем системную подсказку для подхвата диалога ИИ
+        last_msg_text = "<system_feedback>Оператор передал управление ИИ-ассистенту. Пожалуйста, вежливо продолжите диалог с клиентом и предложите выбрать удобное время для записи.</system_feedback>"
+        logger.info(f"Сессия {session_id}. Последнее сообщение от оператора. Инжектируем системный prompt для передачи диалога ИИ.")
     
     mock_update = {
         "typeWebhook": "incomingMessageReceived",
@@ -301,7 +476,7 @@ async def trigger_whatsapp_reply(chat_id: str, sender_name: str, background_task
         }
     }
     
-    logger.info(f"Сессия {session_id}. Запуск фонового автоответа на неотвеченное сообщение после разблокировки.")
+    logger.info(f"Сессия {session_id}. Запуск фонового автоответа ИИ после снятия с паузы.")
     await whatsapp_webhook_inner(mock_update, background_tasks)
 
 
@@ -312,16 +487,30 @@ def process_whatsapp_outgoing_bg(update: dict):
     """
     logger.info(f"Запущена фоновая обработка исходящего сообщения WhatsApp: {update}")
     sender_data = update.get("senderData", {})
-    chat_id = sender_data.get("chatId")
+    chat_id = update.get("chatId") or sender_data.get("chatId")
+    # УНИФИЦИКАЦИЯ chatId: приводим к формату 79001234567@c.us
+    if chat_id:
+        chat_id = str(chat_id).split("@")[0] + "@c.us"
     if not chat_id:
+        logger.warning(f"process_whatsapp_outgoing_bg: chat_id не найден в webhook. Игнорируем.")
         return
         
     session_id = f"whatsapp_{chat_id}"
-    try:
-        session_state = store.get_session_state(session_id)
-    except Exception as e:
-        logger.error(f"Ошибка чтения session_state в фоновом outgoing WhatsApp: {e}")
+    
+    # ВАЖНО: Фоновая обработка сообщения оператора работает ВСЕГДА, независимо от того, в базе клиент или нет.
+    # Это позволяет оператору взять диалог на себя в любой момент.
+    # Флаги уже должны быть установлены в синхронном webhook (whatsapp_webhook), но гарантируем их наличие.
+    
+    # Гарантируем, что флаги установлены (они уже должны быть установлены в синхронном webhook)
+    session_state = store.get_session_state(session_id)
+    if not session_state:
+        logger.info(f"process_whatsapp_outgoing_bg: Сессия {session_id} не найдена. Создаем новую.")
         session_state = {}
+    session_state["ai_paused"] = True
+    session_state["session_active"] = True
+    session_state["last_operator_message_time"] = time.time()
+    store.save_session_state(session_id, session_state)
+    logger.info(f"Сессия WhatsApp {session_id} подтверждена в режиме паузы (ИИ отключен).")
         
     message_data = update.get("messageData", {})
     type_message = message_data.get("typeMessage")
@@ -330,7 +519,7 @@ def process_whatsapp_outgoing_bg(update: dict):
         out_text = message_data.get("textMessageData", {}).get("textMessage", "").strip()
     elif type_message == "extendedTextMessage":
         out_text = message_data.get("extendedTextMessageData", {}).get("text", "").strip()
-        
+            
     if out_text:
         try:
             session_messages = store.get_session_messages(session_id)
@@ -339,34 +528,21 @@ def process_whatsapp_outgoing_bg(update: dict):
             logger.info(f"Сессия {session_id}. Ручной ответ оператора сохранен в историю в фоновом режиме.")
         except Exception as e:
             logger.error(f"Ошибка сохранения истории в фоновом outgoing WhatsApp: {e}")
-            
-    # Устанавливаем флаг session_active, чтобы бот мог отвечать на ответы клиента
-    session_state["session_active"] = True
-    store.save_session_state(session_id, session_state)
         
-    if session_state.get("ai_paused"):
-        logger.info(f"Сессия WhatsApp {session_id} уже на паузе. Игнорируем повторный ручной ответ в фоне.")
-        return
-        
-    try:
-        # Устанавливаем флаг паузы
-        session_state["ai_paused"] = True
-        store.save_session_state(session_id, session_state)
-        logger.info(f"Сессия WhatsApp {session_id} переведена в режим паузы (ИИ отключен) в фоновом режиме.")
-    except Exception as e:
-        logger.error(f"Ошибка сохранения статуса паузы в фоновом outgoing WhatsApp: {e}")
-        
-    # Отвечаем на callback_query через API
+    # Отвечаем в Telegram (ОТПРАВЛЯЕМ 1 РАЗ при переходе в паузу, с защитой от дублей)
     admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-    if admin_chat_id:
+    now_ts = time.time()
+    last_notify_time = session_state.get("last_paused_notify_time", 0.0)
+    
+    if admin_chat_id and (now_ts - last_notify_time > 60.0):
         client_name = sender_data.get("chatName") or session_state.get("client_name") or "Клиент"
-        phone = chat_id.split("@")[0]
+        phone = chat_id.split("@")[0] if "@" in chat_id else chat_id
         
         notify_text = (
             f"⚠️ <b>ИИ отключен для клиента!</b>\n\n"
             f"👤 <b>Клиент:</b> {client_name}\n"
             f"📞 <b>Телефон:</b> +{phone}\n\n"
-            f"ℹ️ <i>ИИ-ассистент приостановил автоответы, так как оператор ответил вручную с телефона.</i>"
+            f"ℹ️ <i>ИИ-ассистент приостановил автоответы, так как оператор ответил вручную.</i>"
         )
         
         reply_markup = {
@@ -379,13 +555,18 @@ def process_whatsapp_outgoing_bg(update: dict):
         
         try:
             send_telegram_message(
-                chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
+                chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
                 text=notify_text,
                 business_type="salon",
                 reply_markup=reply_markup
             )
+            session_state["last_paused_notify_time"] = now_ts
+            store.save_session_state(session_id, session_state)
+            logger.info(f"Сессия {session_id}. Отправлено Telegram-уведомление о паузе ИИ оператором.")
         except Exception as tg_err:
             logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
+    else:
+        logger.info(f"Сессия {session_id}. Уведомление о паузе ИИ уже отправлялось недавно ({now_ts - last_notify_time:.1f}s назад). Пропускаем повтор в Telegram.")
 
 
 def process_whatsapp_incoming_bg(update: dict):
@@ -397,30 +578,33 @@ def process_whatsapp_incoming_bg(update: dict):
     """
     id_message = update.get("idMessage")
     sender_data = update.get("senderData", {})
-    chat_id = sender_data.get("chatId")
+    chat_id = sender_data.get("chatId") or update.get("chatId")
+    # УНИФИЦИКАЦИЯ chatId: убираем возможные суффиксы и приводим к формату 79001234567@c.us
+    if chat_id:
+        chat_id = str(chat_id).split("@")[0] + "@c.us"
     session_id = f"whatsapp_{chat_id}"
     
     if not id_message or not chat_id:
         return
         
+    session_state = store.get_session_state(session_id)
+    if session_state.get("ai_paused"):
+        logger.info(f"Сессия WhatsApp {session_id} на паузе. Сообщение сохраняется в истории без автоответа.")
+
     # КРИТИЧЕСКАЯ ПРОВЕРКА: Клиент должен быть в базе для реактивации
-    # Режим WHATSAPP_ALLOW_UNKNOWN_SENDERS позволяет временно отключить эту проверку для тестирования
+    # ПРОВЕРЯЕМ ТЕЛЕФОН ИЗ chat_id (без суффикса @c.us)
     allow_unknown = os.getenv("WHATSAPP_ALLOW_UNKNOWN_SENDERS", "false").strip().lower() in ("true", "1", "yes")
-    if not allow_unknown and not is_client_in_database(chat_id):
-        logger.info(f"WhatsApp {chat_id} не из клиентской базы. Игнорируем входящее сообщение (режим реактивации).")
+    client_phone = chat_id.split("@")[0] if chat_id else ""
+    if not allow_unknown and not is_client_in_database(client_phone):
+        logger.info(f"WhatsApp {chat_id} ({client_phone}) не из клиентской базы. Игнорируем входящее сообщение (режим реактивации).")
         return
         
     # ПРОВЕРКА ИНИЦИАЦИИ: Сессия должна быть инициирована (бот написал первым)
-    # Сессия считается инициированной, если:
-    # 1. Есть история сообщений, ИЛИ
-    # 2. Есть reactivation_message (бот уже написал первым в рамках рассылки), ИЛИ
-    # 3. Есть флаг session_active (был ручной ответ оператора), ИЛИ
-    # 4. Есть заказы от этого клиента (бот уже писал ранее)
     session_messages = store.get_session_messages(session_id)
-    session_state = store.get_session_state(session_id)
     
     # Проверяем, есть ли заказы от этого клиента (признак инициации после перезагрузки сервера)
     has_existing_orders = False
+    
     try:
         orders = store.get_all_orders()
         for o in orders:
@@ -435,6 +619,7 @@ def process_whatsapp_incoming_bg(update: dict):
     
     # Проверяем, была ли инициация сессии
     has_initiation = (
+        allow_unknown or
         bool(session_messages) or 
         session_state.get("reactivation_message") or 
         session_state.get("session_active") or
@@ -450,10 +635,11 @@ def process_whatsapp_incoming_bg(update: dict):
         session_state_check = store.get_session_state(session_id)
         now_ts = time.time()
         processing_start = session_state_check.get("whatsapp_processing_start_time", 0.0)
-        is_stale_processing = (now_ts - processing_start > 15.0)
+        is_stale_processing = (now_ts - processing_start > 60.0)
         
+        processed_list = session_state_check.get("whatsapp_processed_ids", [])
         is_processing = session_state_check.get("whatsapp_processing_id") == id_message
-        is_processed = session_state_check.get("whatsapp_last_processed_id") == id_message
+        is_processed = (id_message in processed_list) or (session_state_check.get("whatsapp_last_processed_id") == id_message)
         
         if is_processed or (is_processing and not is_stale_processing):
             logger.info(f"WhatsApp background task: idMessage {id_message} already processed or processing in YDB. Skipping.")
@@ -482,6 +668,11 @@ def process_whatsapp_incoming_bg(update: dict):
                     pass
         try:
             state = store.get_session_state(session_id)
+            processed_list = state.get("whatsapp_processed_ids", [])
+            if id_message not in processed_list:
+                processed_list.append(id_message)
+                processed_list = processed_list[-100:]
+            state["whatsapp_processed_ids"] = processed_list
             state["whatsapp_last_processed_id"] = id_message
             if state.get("whatsapp_processing_id") == id_message:
                 state["whatsapp_processing_id"] = None
@@ -510,56 +701,139 @@ def whatsapp_process_outgoing_bg_endpoint(update: dict):
     return {"status": "ok"}
 
 
+@router.post("/whatsapp/pause/{phone}")
+def pause_ai_for_client(phone: str):
+    """
+    Ручной эндпоинт для перевода ИИ в режим паузы для клиента.
+    Используется когда webhook от оператора не приходит (например, оператор отвечает с того же аккаунта).
+    """
+    from fastapi import Path
+    normalized_phone = phone.replace("@c.us", "").replace("+", "").strip()
+    chat_id = f"{normalized_phone}@c.us"
+    session_id = f"whatsapp_{chat_id}"
+    
+    try:
+        now_ts = time.time()
+        session_state = store.get_session_state(session_id)
+        last_notify_time = session_state.get("last_paused_notify_time", 0.0)
+        session_state["ai_paused"] = True
+        session_state["session_active"] = True
+        session_state["last_operator_message_time"] = now_ts
+        store.save_session_state(session_id, session_state)
+        logger.info(f"Сессия WhatsApp {session_id} ручное перевод в паузу (pause endpoint).")
+        
+        # Отправляем уведомление в Telegram только если не отправляли за последние 60 секунд
+        admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+        if admin_chat_id and (now_ts - last_notify_time > 60.0):
+            from services.telegram_service import send_telegram_message
+            notify_text = (
+                f"⚠️ <b>ИИ отключен для клиента (ручное управление)!</b>\n\n"
+                f"📞 <b>Телефон:</b> +{normalized_phone}\n\n"
+                f"ℹ️ <i>Оператор ответил вручную. ИИ на паузе.</i>"
+            )
+            reply_markup = {
+                "inline_keyboard": [
+                    [
+                        {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
+                    ]
+                ]
+            }
+            send_telegram_message(
+                chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
+                text=notify_text,
+                business_type="salon",
+                reply_markup=reply_markup
+            )
+            session_state["last_paused_notify_time"] = now_ts
+            store.save_session_state(session_id, session_state)
+        return {"status": "ok", "message": f"ИИ отключен для {chat_id}"}
+    except Exception as e:
+        logger.error(f"Ошибка при ручном переводе в паузу: {e}")
+        return {"status": "error", "error": str(e)}
+
+
+@router.post("/whatsapp/unpause/{phone}")
+def unpause_ai_for_client(phone: str):
+    """
+    Ручной эндпоинт для снятия ИИ с паузы для клиента.
+    """
+    normalized_phone = phone.replace("@c.us", "").replace("+", "").strip()
+    chat_id = f"{normalized_phone}@c.us"
+    session_id = f"whatsapp_{chat_id}"
+    
+    try:
+        session_state = store.get_session_state(session_id)
+        session_state["ai_paused"] = False
+        session_state["last_paused_notify_time"] = 0.0
+        store.save_session_state(session_id, session_state)
+        logger.info(f"Сессия WhatsApp {session_id} ручное снятие с паузы (unpause endpoint).")
+        return {"status": "ok", "message": f"ИИ включен для {chat_id}"}
+    except Exception as e:
+        logger.error(f"Ошибка при ручном снятии с паузы: {e}")
+        return {"status": "error", "error": str(e)}
+
+
 @router.post("/whatsapp/webhook")
 @observe(name="whatsapp-webhook")
 async def whatsapp_webhook(update: dict, request: Request):
     """
-    Основной вебхук для Green-API с моментальным ответом и фоновым вызовом через self-invocation.
+    Основной вебхук для Green-API с мгновенным ответом и фоновой обработкой.
+    При ответе оператора ИИ отключается МГНОВЕННО и СИНХРОННО.
     """
     logger.info(f"Получен внешний вебхук от WhatsApp: {update}")
     
     type_webhook = update.get("typeWebhook")
-    # Используем прямой вызов на localhost, минуя nginx (избегаем редиректов и GET/POST проблем)
-    server_port = 8080
-    if request.scope and "server" in request.scope:
-        server_val = request.scope["server"]
-        if server_val and len(server_val) > 1:
-            server_port = server_val[1]
-    base_url = f"http://127.0.0.1:{server_port}"
+    id_message = update.get("idMessage")
     
-    # Обработка ручного ответа оператора с телефона (Сценарий А)
-    if type_webhook == "outgoingMessageReceived":
+    # Обработка ручного ответа оператора (телефон, CRM, веб-интерфейс или статус со свойствами sendByApi=False)
+    is_outgoing_type = type_webhook in ("outgoingMessageReceived", "outgoingAPIMessageReceived")
+    is_operator_status = (type_webhook == "outgoingMessageStatus" and update.get("sendByApi") is False)
+    
+    if is_outgoing_type or is_operator_status:
         sender_data = update.get("senderData", {})
-        chat_id = sender_data.get("chatId")
+        chat_id = update.get("chatId") or sender_data.get("chatId")
+        # УНИФИЦИКАЦИЯ chatId: приводим к формату 79001234567@c.us
+        if chat_id:
+            chat_id = str(chat_id).split("@")[0] + "@c.us"
         if not chat_id:
-            return {"status": "ignored", "reason": "no chatId in senderData"}
+            return {"status": "ignored", "reason": "no chatId in webhook"}
             
-        self_url = f"{base_url.rstrip('/')}/api/whatsapp/process_outgoing_bg"
-        def call_self_outgoing():
-            try:
-                logger.info(f"Sending self-invocation outgoing request to {self_url}")
-                requests.post(self_url, json=update, timeout=60)
-            except Exception as e:
-                logger.error(f"Error calling self process_outgoing_bg: {e}")
-                
-        threading.Thread(target=call_self_outgoing).start()
+        message_data = update.get("messageData", {})
+        type_message = message_data.get("typeMessage")
+        out_text = ""
+        if type_message == "textMessage":
+            out_text = message_data.get("textMessageData", {}).get("textMessage", "").strip()
+        elif type_message == "extendedTextMessage":
+            out_text = message_data.get("extendedTextMessageData", {}).get("text", "").strip()
+            
+        # Проверяем, является ли исходящее сообщение автоответом самого бота
+        if is_recent_bot_message(chat_id, out_text, id_message):
+            logger.info(f"Исходящий вебхук {type_webhook} (idMessage={id_message}) для {chat_id} является автоответом бота. Игнорируем.")
+            return {"status": "ok", "reason": "bot_own_message"}
+        
+        # ВАЖНО: Webhook от оператора работает ВСЕГДА, независимо от того, в базе клиент или нет.
+        # Это позволяет оператору взять диалог на себя в любой момент.
+        session_id = f"whatsapp_{chat_id}"
+        try:
+            # МГНОВЕННЫЙ И СИНХРОННЫЙ СБРОС ИИ В ПАУЗУ В БАЗЕ ДАННЫХ
+            session_state = store.get_session_state(session_id)
+            session_state["ai_paused"] = True
+            session_state["session_active"] = True
+            session_state["last_operator_message_time"] = time.time()
+            store.save_session_state(session_id, session_state)
+            logger.info(f"Сессия WhatsApp {session_id} МГНОВЕННО и СИНХРОННО переведена на паузу (ответ оператора).")
+        except Exception as state_err:
+            logger.error(f"Ошибка мгновенного сброса ai_paused в вебхуке: {state_err}")
+            
+        # Запускаем фоновую обработку (Telegram уведомление + запись в историю) через прямой поток
+        threading.Thread(target=process_whatsapp_outgoing_bg, args=(update,)).start()
         return {"status": "ok"}
         
     if type_webhook != "incomingMessageReceived":
         return {"status": "ignored", "reason": f"unsupported webhook type: {type_webhook}"}
         
-    id_message = update.get("idMessage")
     if not id_message:
-        # Если нет idMessage, обрабатываем в фоне без дедупликации через self-invocation
-        self_url = f"{base_url.rstrip('/')}/api/whatsapp/process_incoming_bg"
-        def call_self_incoming_no_id():
-            try:
-                logger.info(f"Sending self-invocation incoming request (no idMessage) to {self_url}")
-                requests.post(self_url, json=update, timeout=60)
-            except Exception as e:
-                logger.error(f"Error calling self process_incoming_bg: {e}")
-                
-        threading.Thread(target=call_self_incoming_no_id).start()
+        threading.Thread(target=process_whatsapp_incoming_bg, args=(update,)).start()
         return {"status": "ok"}
         
     with _messages_lock:
@@ -568,13 +842,5 @@ async def whatsapp_webhook(update: dict, request: Request):
             return {"status": "ok"}
         _processing_messages.add(id_message)
         
-    self_url = f"{base_url.rstrip('/')}/api/whatsapp/process_incoming_bg"
-    def call_self_incoming():
-        try:
-            logger.info(f"Sending self-invocation incoming request to {self_url}")
-            requests.post(self_url, json=update, timeout=60)
-        except Exception as e:
-            logger.error(f"Error calling self process_incoming_bg: {e}")
-            
-    threading.Thread(target=call_self_incoming).start()
+    threading.Thread(target=process_whatsapp_incoming_bg, args=(update,)).start()
     return {"status": "ok"}

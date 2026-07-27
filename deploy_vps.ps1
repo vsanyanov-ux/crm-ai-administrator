@@ -24,7 +24,8 @@ $excludePatterns = @(
     "deploy_temp\.zip",
     "yc-sa-key\.json",
     "\.env$", # Avoid overwriting the production VPS env file
-    "logs.*\.txt$"
+    "logs.*\.txt$",
+    "scratch"
 )
 
 $files = Get-ChildItem -Path $PSScriptRoot -Recurse | Where-Object {
