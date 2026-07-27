@@ -38,3 +38,7 @@ scratch/
 .dev.vars*
 !.dev.vars.example
 !.env.example
+
+# Node.js
+node_modules/
+
