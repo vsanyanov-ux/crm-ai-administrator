@@ -9,6 +9,21 @@ services:
       - ./crm.db:/app/crm.db
     env_file:
       - .env
+    environment:
+      - WHATSAPP_BRIDGE_URL=http://whatsapp-bridge:3001
+    restart: always
+    depends_on:
+      - whatsapp-bridge
+
+  whatsapp-bridge:
+    build: ./whatsapp_bridge
+    container_name: whatsapp-bridge
+    ports:
+      - "3002:3001"
+    volumes:
+      - whatsapp-auth-data:/app/.wwebjs_auth
+    environment:
+      - FASTAPI_WEBHOOK_URL=http://web:8080/api/whatsapp/webhook
     restart: always
 
   uptime-kuma:
@@ -30,3 +45,4 @@ services:
 
 volumes:
   uptime-kuma-data:
+  whatsapp-auth-data:

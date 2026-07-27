@@ -23,7 +23,8 @@ $excludePatterns = @(
     "crm\.db",
     "deploy_temp\.zip",
     "yc-sa-key\.json",
-    "\.env$", # Avoid overwriting the production VPS env file
+    "node_modules",
+    "\.wwebjs_auth",
     "logs.*\.txt$",
     "scratch"
 )

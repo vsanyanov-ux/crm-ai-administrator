@@ -469,9 +469,27 @@ def has_deposit(balance_str: str) -> bool:
         return False
 
 
+def extract_first_name(fio: str) -> str:
+    if not fio:
+        return "Клиент"
+    parts = [p.strip() for p in re.split(r'[\s,()]+', fio) if p.strip()]
+    clean_parts = [p for p in parts if p.lower() not in {'нет', 'рассылке', 'рассылки', 'акция', 'вк', 'новая', 'серебро', 'уч'}]
+    if not clean_parts:
+        return "Клиент"
+    if len(clean_parts) >= 2:
+        candidate = clean_parts[1]
+        if candidate.lower().endswith(('вна', 'вич', 'ович', 'евич', 'ична')):
+            first_name = clean_parts[0]
+        else:
+            first_name = candidate
+    else:
+        first_name = clean_parts[0]
+    return first_name.capitalize()
+
+
 def generate_personalized_message_salon(client: dict, prompt: str) -> str:
     """Генерирует стандартное сообщение для рассылки салона"""
-    name = client.get("name", "").strip().split()[0] if client.get("name") else "Клиент"
+    name = extract_first_name(client.get("name", ""))
     balance = client.get("balance", "Депозит: 0,00 р.")
     
     base_message = f"Здравствуйте, {name}! 🌸\n\n"
@@ -919,3 +937,42 @@ async def reset_client_status_and_chat(phone: str):
     except Exception as e:
         logger.error(f"Ошибка при сбросе клиента {phone}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+class LaunchCampaignRequest(BaseModel):
+    prompt: str = ""
+    delay_sec: float = 6.0
+    limit: int = 0
+    target_phones: list = None
+
+
+@router.get("/whatsapp/status")
+async def get_whatsapp_status_endpoint():
+    """
+    Возвращает статус подключения WhatsApp Web Моста и QR код для автосканирования.
+    """
+    from services.whatsapp_service import get_whatsapp_bridge_status
+    return get_whatsapp_bridge_status()
+
+
+@router.post("/reactivation/launch")
+async def launch_reactivation_campaign_endpoint(req: LaunchCampaignRequest):
+    """
+    Запускает автоматическую рассылку персональных сообщений клиентам в WhatsApp.
+    """
+    from services.campaign_manager import launch_campaign_async
+    return launch_campaign_async(
+        prompt=req.prompt,
+        delay_sec=req.delay_sec,
+        limit=req.limit,
+        target_phones=req.target_phones
+    )
+
+
+@router.get("/reactivation/campaign_status")
+async def get_campaign_status_endpoint():
+    """
+    Возвращает прогресс выполнения активной рассылки и последние логи.
+    """
+    from services.campaign_manager import get_campaign_status
+    return get_campaign_status()

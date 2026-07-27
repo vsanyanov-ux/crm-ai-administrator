@@ -1,0 +1,299 @@
+const express = require('express');
+const { Client, LocalAuth } = require('whatsapp-web.js');
+const qrcodeTerminal = require('qrcode-terminal');
+const QRCode = require('qrcode');
+const http = require('http');
+
+const app = express();
+app.use(express.json());
+
+const PORT = process.env.PORT || 3001;
+const FASTAPI_WEBHOOK_URL = process.env.FASTAPI_WEBHOOK_URL || 'http://localhost:8000/api/whatsapp/webhook';
+
+let clientStatus = 'INITIALIZING'; // INITIALIZING, QR_READY, AUTHENTICATED, READY, DISCONNECTED
+let currentQrDataUrl = null;
+let currentQrRaw = null;
+
+const client = new Client({
+    authStrategy: new LocalAuth({ dataPath: './.wwebjs_auth' }),
+    authTimeoutMs: 600000, // 10 минут на авторизацию
+    qrMaxRetries: 0, // Неограниченное количество генераций QR-кода
+    puppeteer: {
+        headless: true,
+        executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+        args: [
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-dev-shm-usage',
+            '--disable-accelerated-2d-canvas',
+            '--no-first-run',
+            '--no-zygote',
+            '--disable-gpu'
+        ]
+    }
+});
+
+client.on('qr', async (qr) => {
+    console.log('[WhatsApp Bridge] Received QR code scan request:');
+    qrcodeTerminal.generate(qr, { small: true });
+    
+    currentQrRaw = qr;
+    clientStatus = 'QR_READY';
+    
+    try {
+        currentQrDataUrl = await QRCode.toDataURL(qr);
+    } catch (err) {
+        console.error('[WhatsApp Bridge] Error generating QR DataURL:', err);
+    }
+});
+
+client.on('authenticated', () => {
+    console.log('[WhatsApp Bridge] Client authenticated successfully!');
+    clientStatus = 'AUTHENTICATED';
+    currentQrDataUrl = null;
+    currentQrRaw = null;
+});
+
+client.on('auth_failure', (msg) => {
+    console.error('[WhatsApp Bridge] Authentication failure:', msg);
+    clientStatus = 'DISCONNECTED';
+});
+
+client.on('ready', () => {
+    console.log('[WhatsApp Bridge] WhatsApp Client is READY to send and receive messages!');
+    clientStatus = 'READY';
+    currentQrDataUrl = null;
+    currentQrRaw = null;
+});
+
+client.on('disconnected', (reason) => {
+    console.log('[WhatsApp Bridge] Client was disconnected:', reason);
+    clientStatus = 'DISCONNECTED';
+    currentQrDataUrl = null;
+    currentQrRaw = null;
+});
+
+// Unified message handler (incoming & outgoing) -> forward to FastAPI Webhook
+client.on('message_create', async (msg) => {
+    try {
+        if (!msg.body && !msg.type) return;
+
+        const isOutgoing = msg.fromMe === true;
+        const typeWebhook = isOutgoing ? 'outgoingMessageReceived' : 'incomingMessageReceived';
+        let targetChatId = isOutgoing ? (msg.to || msg.from) : (msg.from || msg.to);
+
+        // 1. Мгновенная проверка прямых атрибутов сообщения (msg.id.remote, msg.author, msg._data)
+        const servicePhone = client.info && client.info.wid ? client.info.wid.user : null;
+        const candidates = [
+            msg.id ? msg.id.remote : null,
+            isOutgoing ? msg.to : msg.from,
+            msg.author,
+            msg._data ? msg._data.author : null,
+            msg._data ? msg._data.from : null,
+            msg._data ? msg._data.to : null
+        ];
+
+        let extractedPhone = null;
+        for (const cand of candidates) {
+            if (!cand) continue;
+            const str = typeof cand === 'string' ? cand : (cand._serialized || (cand.user ? cand.user + '@c.us' : ''));
+            const userNum = str.split('@')[0];
+            if (str && str.endsWith('@c.us') && !str.includes('75179') && userNum.length <= 12 && userNum !== servicePhone) {
+                extractedPhone = str;
+                break;
+            }
+        }
+
+        if (extractedPhone) {
+            targetChatId = extractedPhone;
+            console.log(`[WhatsApp Bridge] Extracted phone number: ${targetChatId}`);
+        } else if (targetChatId && (targetChatId.endsWith('@lid') || targetChatId.includes('75179') || targetChatId.length > 15)) {
+            let resolvedPhone = null;
+            try {
+                resolvedPhone = await client.pupPage.evaluate(async (lid) => {
+                    try {
+                        const cleanLid = lid.replace('@c.us', '').replace('@lid', '').split('@')[0];
+                        if (window.Store && window.Store.Chat && window.Store.Chat.models) {
+                            for (const c of window.Store.Chat.models) {
+                                const cId = c.id ? (c.id._serialized || (c.id.user ? c.id.user + '@c.us' : '')) : '';
+                                const cLidUser = c.lid ? (c.lid.user || (c.lid._serialized ? c.lid._serialized.split('@')[0] : '')) : '';
+                                const cContactLidUser = (c.contact && c.contact.id) ? (c.contact.id.user || '') : '';
+                                
+                                if ((cLidUser === cleanLid || cContactLidUser === cleanLid) && cId.endsWith('@c.us')) {
+                                    return cId;
+                                }
+                            }
+                        }
+                        if (window.Store && window.Store.Contact && window.Store.Contact.models) {
+                            for (const cnt of window.Store.Contact.models) {
+                                const cntIdUser = cnt.id ? cnt.id.user : '';
+                                const phoneUser = cnt.phoneNumber ? cnt.phoneNumber.user : (cnt.number || '');
+                                if (cntIdUser === cleanLid && phoneUser) {
+                                    return phoneUser.endsWith('@c.us') ? phoneUser : `${phoneUser}@c.us`;
+                                }
+                            }
+                        }
+                    } catch (e) {}
+                    return null;
+                }, targetChatId);
+            } catch (evalErr) {
+                console.error('[WhatsApp Bridge] Error evaluating LID store:', evalErr.message);
+            }
+
+            if (resolvedPhone && resolvedPhone.endsWith('@c.us')) {
+                console.log(`[WhatsApp Bridge] Successfully mapped LID ${targetChatId} -> ${resolvedPhone}`);
+                targetChatId = resolvedPhone;
+            } else {
+                console.warn(`[WhatsApp Bridge] Could not resolve LID ${targetChatId} from store models.`);
+            }
+        }
+
+        console.log(`[WhatsApp Bridge] ${isOutgoing ? 'Outgoing' : 'Incoming'} message for ${targetChatId}: ${msg.body}`);
+
+        const payload = {
+            typeWebhook: typeWebhook,
+            source: 'whatsapp-web',
+            idMessage: msg.id ? msg.id.id : null,
+            chatId: targetChatId,
+            instanceData: {
+                idInstance: 1000,
+                wid: client.info ? client.info.wid._serialized : ''
+            },
+            senderData: {
+                chatId: targetChatId,
+                sender: msg.from,
+                senderName: isOutgoing ? 'Оператор' : (msg._data && msg._data.notifyName ? msg._data.notifyName : 'Клиент'),
+                senderContactName: isOutgoing ? 'Оператор' : (msg._data && msg._data.notifyName ? msg._data.notifyName : 'Клиент')
+            },
+            messageData: {
+                typeMessage: 'textMessage',
+                textMessageData: {
+                    textMessage: msg.body || ''
+                }
+            }
+        };
+
+        const postData = JSON.stringify(payload);
+        const url = new URL(FASTAPI_WEBHOOK_URL);
+
+        const options = {
+            hostname: url.hostname,
+            port: url.port || (url.protocol === 'https:' ? 443 : 80),
+            path: url.pathname,
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(postData)
+            }
+        };
+
+        const req = http.request(options, (res) => {
+            res.on('data', () => {});
+        });
+
+        req.on('error', (e) => {
+            console.error(`[WhatsApp Bridge] Error forwarding webhook to FastAPI: ${e.message}`);
+        });
+
+        req.write(postData);
+        req.end();
+    } catch (e) {
+        console.error('[WhatsApp Bridge] Error handling message_create event:', e);
+    }
+});
+
+// API Routes
+app.get('/status', (req, res) => {
+    res.json({
+        status: clientStatus,
+        authenticated: clientStatus === 'READY' || clientStatus === 'AUTHENTICATED',
+        qr: currentQrDataUrl,
+        raw_qr: currentQrRaw,
+        phone: client.info ? client.info.wid.user : null
+    });
+});
+
+app.get('/qr', (req, res) => {
+    res.json({
+        qr: currentQrDataUrl,
+        status: clientStatus
+    });
+});
+
+app.post('/send-message', async (req, res) => {
+    const { chatId, message } = req.body;
+    
+    if (!chatId || !message) {
+        return res.status(400).json({ status: 'error', message: 'Missing chatId or message' });
+    }
+
+    if (clientStatus !== 'READY' && clientStatus !== 'AUTHENTICATED') {
+        return res.status(503).json({ 
+            status: 'error', 
+            message: `WhatsApp bridge is not ready. Current status: ${clientStatus}` 
+        });
+    }
+
+    try {
+        let formattedChatId = chatId.toString().trim();
+        if (!formattedChatId.endsWith('@c.us') && !formattedChatId.endsWith('@g.us')) {
+            formattedChatId = `${formattedChatId}@c.us`;
+        }
+
+        console.log(`[WhatsApp Bridge] Sending message to ${formattedChatId}...`);
+        const sentMsg = await client.sendMessage(formattedChatId, message);
+
+        return res.json({
+            status: 'success',
+            idMessage: sentMsg.id ? sentMsg.id.id : null,
+            chatId: formattedChatId
+        });
+    } catch (err) {
+        console.error(`[WhatsApp Bridge] Failed to send message to ${chatId}:`, err);
+        return res.status(500).json({ status: 'error', message: err.message });
+    }
+});
+
+const fs = require('fs');
+const path = require('path');
+
+function removeLockFiles(dirPath) {
+    if (!fs.existsSync(dirPath)) return;
+    try {
+        const files = fs.readdirSync(dirPath);
+        for (const file of files) {
+            const fullPath = path.join(dirPath, file);
+            try {
+                // Используем lstatSync для обнаружения симлинков (SingletonLock — это symlink!)
+                const stat = fs.lstatSync(fullPath);
+                if (stat.isDirectory()) {
+                    removeLockFiles(fullPath);
+                } else if (file.includes('Singleton') || file === 'lockfile' || file === 'DevToolsActivePort') {
+                    fs.unlinkSync(fullPath);
+                    console.log(`[WhatsApp Bridge] Cleaned lock file: ${fullPath}`);
+                }
+            } catch (err) {
+                try {
+                    fs.unlinkSync(fullPath);
+                    console.log(`[WhatsApp Bridge] Force unlinked lock file: ${fullPath}`);
+                } catch (e) {}
+            }
+        }
+    } catch (e) {
+        console.error(`[WhatsApp Bridge] Error cleaning lock files in ${dirPath}:`, e.message);
+    }
+}
+
+// Clean stale Chromium locks before start
+removeLockFiles('./.wwebjs_auth');
+
+// Safe Initialize with error catching
+console.log('[WhatsApp Bridge] Starting WhatsApp Client initialization...');
+client.initialize().catch(err => {
+    console.error('[WhatsApp Bridge] Failed to initialize WhatsApp client:', err);
+    clientStatus = 'DISCONNECTED';
+});
+
+app.listen(PORT, () => {
+    console.log(`[WhatsApp Bridge] HTTP Server listening on port ${PORT}`);
+});

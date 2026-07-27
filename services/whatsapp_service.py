@@ -10,10 +10,11 @@ logger = logging.getLogger("ai_admin")
 _recent_bot_messages = {}
 _recent_bot_lock = threading.Lock()
 
+BRIDGE_URL = os.getenv("WHATSAPP_BRIDGE_URL", "http://localhost:3001").rstrip("/")
+
 def _normalize_text_for_comparison(text: str) -> str:
     if not text:
         return ""
-    # Normalizes newlines, removes markdown formatting symbols, and trims extra whitespace
     t = text.replace("\r\n", "\n").replace("\r", "\n")
     t = re.sub(r'[*_~`]', '', t)
     t = re.sub(r'\s+', ' ', t).strip().lower()
@@ -36,7 +37,6 @@ def register_recent_bot_message(chat_id: str, text: str, id_message: str = None)
             "idMessage": id_message, 
             "ts": now
         })
-        # Очистка устаревших записей (> 300 сек)
         _recent_bot_messages[chat_id] = [m for m in _recent_bot_messages[chat_id] if now - m["ts"] < 300.0]
 
 def is_recent_bot_message(chat_id: str, text: str = "", id_message: str = None) -> bool:
@@ -52,75 +52,143 @@ def is_recent_bot_message(chat_id: str, text: str = "", id_message: str = None) 
         for m in msgs:
             if now - m["ts"] >= 300.0:
                 continue
-            # 1. Точное совпадение по idMessage (если передано)
             if id_message and m.get("idMessage") and m["idMessage"] == id_message:
                 return True
-            # 2. Совпадение по нормализованному тексту (точный поверхностный текст)
             if norm and m.get("norm") and norm == m["norm"]:
                 return True
-            # 3. Точное совпадение по исходному тексту
             if clean and m.get("text") and m["text"] == clean:
                 return True
     return False
 
 def convert_markdown_to_whatsapp(text: str) -> str:
     """
-    Конвертирует markdown-разметку в формат WhatsApp API (Green-API).
-    В WhatsApp для жирного текста используется *текст* (одна звездочка с каждой стороны),
-    а не **текст** как в обычном markdown.
+    Конвертирует markdown-разметку в формат WhatsApp API.
     """
-    # Жирный: **текст** -> *текст*
     text = re.sub(r'\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*', r'*\1*', text)
-    # Курсив: *текст* -> уже правильный формат для WhatsApp (оставляем как есть)
-    # Зачеркивание: ~~текст~~ -> ~текст~ (WhatsApp поддерживает)
     text = re.sub(r'~~(?=\S)([^\n~]+?)(?<=\S)~~', r'~\1~', text)
     return text
 
-def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
+def get_whatsapp_provider() -> str:
     """
-    Отправляет текстовое сообщение в WhatsApp через Green-API.
+    Возвращает текущий активный провайдер отправки WhatsApp сообщений.
+    По умолчанию: whatsapp-web (если доступен), затем greenapi (если ключи в .env), иначе mock.
     """
+    env_provider = os.getenv("WHATSAPP_PROVIDER", "").strip().lower()
+    if env_provider:
+        return env_provider
+
+    # Проверяем доступность локального моста whatsapp-web
+    try:
+        res = requests.get(f"{BRIDGE_URL}/status", timeout=1)
+        if res.status_code == 200:
+            return "whatsapp-web"
+    except Exception:
+        pass
+
+    # Проверяем ключи Green-API
     id_instance = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
     token_instance = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
+    if id_instance and token_instance:
+        return "greenapi"
+
+    return "mock"
+
+def get_whatsapp_bridge_status() -> dict:
+    """
+    Возвращает состояние локального WhatsApp Web моста (включая QR код для сканирования).
+    """
+    provider = get_whatsapp_provider()
     
-    # Конвертируем markdown в формат WhatsApp
+    if provider == "greenapi":
+        return {
+            "provider": "greenapi",
+            "status": "READY",
+            "authenticated": True,
+            "qr": None,
+            "message": "Используется Green-API Инстанс"
+        }
+        
+    try:
+        res = requests.get(f"{BRIDGE_URL}/status", timeout=2)
+        if res.status_code == 200:
+            data = res.json()
+            data["provider"] = "whatsapp-web"
+            return data
+    except Exception as e:
+        logger.debug(f"Не удалось связаться с WhatsApp Bridge по адресу {BRIDGE_URL}: {e}")
+        
+    return {
+        "provider": "mock" if provider == "mock" else "whatsapp-web",
+        "status": "DISCONNECTED",
+        "authenticated": False,
+        "qr": None,
+        "message": "Мост WhatsApp Web не запущен. Для запуска выполните `npm start` в папке `whatsapp_bridge`."
+    }
+
+def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
+    """
+    Отправляет текстовое сообщение в WhatsApp через активный провайдер (WhatsApp Web Bridge / GreenAPI / Mock).
+    """
+    provider = get_whatsapp_provider()
     text = convert_markdown_to_whatsapp(text)
-    
-    # Регистрируем отправляемое ботом сообщение в реестре
     register_recent_bot_message(chat_id, text)
     
-    if not id_instance or not token_instance:
-        logger.warning(f"[MOCK] Green-API Credentials отсутствуют. Имитируем отправку сообщения в chat_id {chat_id}: {text}")
-        return
-        
-    url = f"https://api.green-api.com/waInstance{id_instance}/sendMessage/{token_instance}"
-    payload = {
-        "chatId": chat_id,
-        "message": text
-    }
-    
-    for attempt in range(1, max_retries + 1):
-        try:
-            logger.info(f"Отправка сообщения в WhatsApp {chat_id} (попытка {attempt}/{max_retries}): {text[:100]}...")
-            res = requests.post(url, json=payload, timeout=5)
-            if res.status_code != 200:
-                logger.error(f"Ошибка отправки в WhatsApp (попытка {attempt}): {res.status_code}, Ответ: {res.text}")
-                if attempt == max_retries:
-                    break
-                time.sleep(0.5)
-            else:
-                try:
+    # 1. ПРОВАЙДЕР WHATSAPP-WEB (Node.js Sidecar)
+    if provider == "whatsapp-web":
+        url = f"{BRIDGE_URL}/send-message"
+        payload = {"chatId": chat_id, "message": text}
+        for attempt in range(1, max_retries + 1):
+            try:
+                logger.info(f"[WhatsApp Web] Отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
+                res = requests.post(url, json=payload, timeout=8)
+                if res.status_code == 200:
                     res_data = res.json()
                     sent_id = res_data.get("idMessage")
                     if sent_id:
                         register_recent_bot_message(chat_id, text, id_message=sent_id)
-                except Exception as json_err:
-                    logger.debug(f"Не удалось извлечь idMessage из ответа Green-API: {json_err}")
-                logger.info(f"Сообщение успешно отправлено в WhatsApp {chat_id}")
-                return
-        except Exception as e:
-            logger.warning(f"Исключение при отправке сообщения в WhatsApp (попытка {attempt}): {e}")
-            if attempt == max_retries:
-                logger.exception("Все попытки отправки сообщения в WhatsApp исчерпаны")
-                break
-            time.sleep(0.5)
+                    logger.info(f"[WhatsApp Web] Сообщение успешно отправлено в {chat_id}")
+                    return res_data
+                else:
+                    logger.error(f"[WhatsApp Web] Ошибка отправки ({res.status_code}): {res.text}")
+                    if attempt < max_retries:
+                        time.sleep(1)
+            except Exception as e:
+                logger.warning(f"[WhatsApp Web] Исключение при отправке (попытка {attempt}): {e}")
+                if attempt == max_retries:
+                    logger.error("Все попытки отправки через WhatsApp Web исчерпаны. Переключаемся в Mock.")
+                    break
+                time.sleep(1)
+        # Fallback на mock при ошибке
+        provider = "mock"
+
+    # 2. ПРОВАЙДЕР GREENAPI
+    if provider == "greenapi":
+        id_instance = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
+        token_instance = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
+        if id_instance and token_instance:
+            url = f"https://api.green-api.com/waInstance{id_instance}/sendMessage/{token_instance}"
+            payload = {"chatId": chat_id, "message": text}
+            for attempt in range(1, max_retries + 1):
+                try:
+                    logger.info(f"[GreenAPI] Отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
+                    res = requests.post(url, json=payload, timeout=5)
+                    if res.status_code == 200:
+                        try:
+                            res_data = res.json()
+                            sent_id = res_data.get("idMessage")
+                            if sent_id:
+                                register_recent_bot_message(chat_id, text, id_message=sent_id)
+                        except Exception:
+                            pass
+                        logger.info(f"[GreenAPI] Сообщение успешно отправлено в {chat_id}")
+                        return
+                    else:
+                        logger.error(f"[GreenAPI] Ошибка ({res.status_code}): {res.text}")
+                        time.sleep(0.5)
+                except Exception as e:
+                    logger.warning(f"[GreenAPI] Исключение: {e}")
+                    time.sleep(0.5)
+
+    # 3. MOCK ПРОВАЙДЕР (Симуляция для тестов без ключей/моста)
+    logger.info(f"[MOCK WhatsApp] Имитация отправки в chat_id {chat_id}: {text}")
+    return {"status": "mock", "chatId": chat_id}

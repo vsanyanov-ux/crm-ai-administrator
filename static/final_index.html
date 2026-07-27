@@ -724,6 +724,88 @@
         .terminal-row.system { color: #74b9ff; }
         .terminal-row.success { color: #55efc4; font-weight: bold; }
         .terminal-row.error { color: #ff7675; }
+
+        .btn-success {
+            background: linear-gradient(135deg, #00b894 0%, #00cec9 100%);
+            color: white;
+            box-shadow: 0 4px 15px rgba(0, 184, 148, 0.3);
+        }
+
+        .btn-success:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 184, 148, 0.4);
+        }
+
+        .wa-status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .wa-status-ready {
+            background: rgba(0, 184, 148, 0.15);
+            color: #00b894;
+            border: 1px solid rgba(0, 184, 148, 0.4);
+        }
+
+        .wa-status-qr {
+            background: rgba(253, 203, 110, 0.15);
+            color: #fdcb6e;
+            border: 1px solid rgba(253, 203, 110, 0.4);
+            animation: pulse 1.5s infinite;
+        }
+
+        .wa-status-disconnected {
+            background: rgba(214, 48, 49, 0.15);
+            color: #ff7675;
+            border: 1px solid rgba(214, 48, 49, 0.4);
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.7; }
+            50% { opacity: 1; }
+            100% { opacity: 0.7; }
+        }
+
+        .modal-backdrop {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(8px);
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal-content {
+            background: #15102a;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 16px;
+            width: 90%;
+            max-width: 450px;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.5);
+            overflow: hidden;
+        }
+
+        .modal-header {
+            padding: 20px;
+            background: rgba(108, 92, 231, 0.2);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .modal-header h3 { color: white; font-size: 1.1rem; }
+        .close-btn { background: none; border: none; color: #a0aec0; font-size: 1.5rem; cursor: pointer; }
+        .modal-body { padding: 25px; text-align: center; color: #e2e8f0; }
     </style>
 </head>
 <body>
@@ -734,7 +816,10 @@
                 <h1>🔥 Реактиватор Базы Данных</h1>
                 <p>Салон красоты и подологии "Форма" Ольги Потаповой</p>
             </div>
-            <div>
+            <div style="display: flex; gap: 12px; align-items: center;">
+                <div id="wa-status-pill" class="wa-status-pill wa-status-disconnected" onclick="showQrModal()" title="Нажмите для привязки WhatsApp">
+                    <i class="fab fa-whatsapp"></i> <span id="wa-status-text">WA: Проверка...</span>
+                </div>
                 <button class="btn btn-secondary" onclick="exportMessages()">
                     <i class="fas fa-download"></i> Экспортировать JSON
                 </button>
@@ -794,7 +879,10 @@
 
                     <div class="button-group">
                         <button class="btn btn-primary" id="start-campaign" onclick="startCampaign()">
-                            <i class="fas fa-magic"></i> Сгенерировать сообщения (Черновики)
+                            <i class="fas fa-magic"></i> Сгенерировать черновики
+                        </button>
+                        <button class="btn btn-success" id="launch-campaign" onclick="launchCampaign()">
+                            <i class="fab fa-whatsapp"></i> Запустить рассылку в WA
                         </button>
                         <button class="btn btn-secondary" onclick="refreshData()">
                             <i class="fas fa-sync-alt"></i> Обновить данные
@@ -1408,6 +1496,122 @@
             terminal.appendChild(row);
             terminal.scrollTop = terminal.scrollHeight;
         }
+
+        // WhatsApp Web Status & Modal Logic
+        let waStatus = 'UNKNOWN';
+        let campaignPollIntervalId = null;
+
+        async function checkWhatsAppStatus() {
+            try {
+                const res = await fetch('/api/whatsapp/status');
+                if (!res.ok) return;
+                const data = await res.json();
+                waStatus = data.status;
+
+                const pill = document.getElementById('wa-status-pill');
+                const text = document.getElementById('wa-status-text');
+
+                if (data.authenticated || data.status === 'READY') {
+                    pill.className = 'wa-status-pill wa-status-ready';
+                    text.textContent = 'WA: Подключен';
+                    if (document.getElementById('qr-modal').style.display === 'flex') {
+                        closeQrModal();
+                        addLog('WhatsApp успешно подключен и готов к рассылке!', 'success');
+                    }
+                } else if (data.status === 'QR_READY' && data.qr) {
+                    pill.className = 'wa-status-pill wa-status-qr';
+                    text.textContent = 'WA: Сканируйте QR';
+                    const qrContainer = document.getElementById('qr-container');
+                    qrContainer.innerHTML = `<img src="${data.qr}" alt="WhatsApp QR Code" style="width: 250px; height: 250px; border-radius: 12px; border: 4px solid white;" />`;
+                } else {
+                    pill.className = 'wa-status-pill wa-status-disconnected';
+                    text.textContent = 'WA: Отключен';
+                    const qrContainer = document.getElementById('qr-container');
+                    qrContainer.innerHTML = `<div style="color: #ff7675; padding: 20px;"><i class="fas fa-plug fa-2x"></i><br><br>${data.message || 'Мост WhatsApp Web не подключен.'}</div>`;
+                }
+            } catch (e) {
+                console.error('Error checking WhatsApp status:', e);
+            }
+        }
+
+        function showQrModal() {
+            document.getElementById('qr-modal').style.display = 'flex';
+            checkWhatsAppStatus();
+        }
+
+        function closeQrModal() {
+            document.getElementById('qr-modal').style.display = 'none';
+        }
+
+        async function launchCampaign() {
+            if (!confirm('Вы действительно хотите запустить автоматическую рассылку сообщений клиентам в WhatsApp?')) {
+                return;
+            }
+
+            const promptText = document.getElementById('campaign-prompt').value;
+            document.getElementById('terminal-section').style.display = 'block';
+            addLog('Инициализация автоматической рассылки в WhatsApp...', 'system');
+
+            try {
+                const res = await fetch('/api/reactivation/launch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ prompt: promptText, delay_sec: 6.0 })
+                });
+                if (!res.ok) throw new Error('Не удалось запустить рассылку');
+                const data = await res.json();
+                addLog(data.message, 'success');
+
+                if (campaignPollIntervalId) clearInterval(campaignPollIntervalId);
+                campaignPollIntervalId = setInterval(pollCampaignStatus, 1500);
+            } catch (e) {
+                addLog('Ошибка запуска рассылки: ' + e.message, 'error');
+            }
+        }
+
+        let lastLogCount = 0;
+        async function pollCampaignStatus() {
+            try {
+                const res = await fetch('/api/reactivation/campaign_status');
+                if (!res.ok) return;
+                const data = await res.json();
+
+                if (data.logs && data.logs.length > lastLogCount) {
+                    for (let i = lastLogCount; i < data.logs.length; i++) {
+                        addLog(data.logs[i], 'system');
+                    }
+                    lastLogCount = data.logs.length;
+                }
+
+                if (!data.is_running && campaignPollIntervalId) {
+                    clearInterval(campaignPollIntervalId);
+                    campaignPollIntervalId = null;
+                    addLog('Фоновая рассылка завершена!', 'success');
+                    await refreshData();
+                }
+            } catch (e) {
+                console.error('Error polling campaign status:', e);
+            }
+        }
+
+        setInterval(checkWhatsAppStatus, 5000);
+        checkWhatsAppStatus();
     </script>
+
+    <!-- Modal for WhatsApp QR Code -->
+    <div id="qr-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><i class="fab fa-whatsapp"></i> Подключение WhatsApp Web</h3>
+                <button class="close-btn" onclick="closeQrModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p id="qr-modal-msg">Откройте WhatsApp на вашем телефоне &rarr; Связанные устройства &rarr; Привязать устройство и отсканируйте код:</p>
+                <div id="qr-container" style="text-align: center; padding: 20px;">
+                    <i class="fas fa-spinner fa-spin fa-3x" style="color:#a29bfe;"></i>
+                </div>
+            </div>
+        </div>
+    </div>
 </body>
 </html>
