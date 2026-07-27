@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "crm-ai-administrator-2",
+  "name": "crm-ai-administrator",
   "compatibility_date": "2026-06-04",
   "main": "worker.js",
   "observability": {
