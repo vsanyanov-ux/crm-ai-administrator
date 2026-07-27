@@ -78,7 +78,58 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                 send_whatsapp_message(chat_id, welcome_text)
                 return {"status": "ok"}
 
-            # Пре-интерцепция запроса человека (если клиент просит позвать администратора)
+            # Проверка состояния паузы (если ИИ отключен, сохраняем сообщение и НЕ отвечаем клиенту)
+            session_state = store.get_session_state(session_id)
+            if session_state.get("ai_paused"):
+                logger.info(f"Сессия WhatsApp {session_id} на паузе (ИИ отключен). Записываем входящее сообщение в историю и проверяем необходимость уведомления.")
+                session_messages = store.get_session_messages(session_id)
+                sanitized_text = sanitize_user_input(text)
+                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+                if not (user_msgs and user_msgs[-1] == sanitized_text):
+                    session_messages.append({"role": "user", "text": sanitized_text})
+                    store.save_session_messages(session_id, session_messages)
+                
+                # УМНОЕ УВЕДОМЛЕНИЕ В TELEGRAM: Отправляем пуш, если оператор не ответил в течение 3 минут
+                last_op_time = session_state.get("last_operator_message_time", 0.0)
+                last_notify_time = session_state.get("last_paused_notify_time", 0.0)
+                now_ts = time.time()
+                
+                # Уведомляем, если оператор отложил телефон (> 3 мин) и мы не спамили в последние 3 мин
+                if (now_ts - last_op_time > 180.0 or last_op_time == 0.0) and (now_ts - last_notify_time > 180.0):
+                    admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+                    if admin_chat_id:
+                        phone = chat_id.split("@")[0]
+                        client_name = sender_name or session_state.get("client_name") or "Клиент"
+                        notify_text = (
+                            f"⚠️ <b>Клиент ждёт ответа человека!</b>\n\n"
+                            f"👤 <b>Клиент:</b> {client_name}\n"
+                            f"📞 <b>Телефон:</b> +{phone}\n"
+                            f"💬 <b>Сообщение:</b> \"{sanitize_user_input(text)}\"\n\n"
+                            f"ℹ️ <i>ИИ на паузе. Ответьте вручную из WhatsApp или передайте диалог ИИ.</i>"
+                        )
+                        reply_markup = {
+                            "inline_keyboard": [
+                                [
+                                    {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
+                                ]
+                            ]
+                        }
+                        try:
+                            send_telegram_message(
+                                chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
+                                text=notify_text,
+                                business_type="salon",
+                                reply_markup=reply_markup
+                            )
+                            session_state["last_paused_notify_time"] = now_ts
+                            store.save_session_state(session_id, session_state)
+                            logger.info(f"Сессия {session_id}. Отправлено Telegram-уведомление о сообщении клиента на паузе.")
+                        except Exception as tg_err:
+                            logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
+                            
+                return {"status": "ignored", "reason": "ai_paused"}
+
+            # Пре-интерцепция запроса человека (если клиент просит позвать администратора, КОГДА ИИ НЕ НА ПАУЗЕ)
             if is_human_handover_requested(text):
                 logger.info(f"Сессия WhatsApp {session_id}. Обнаружен запрос человека/администратора в тексте: '{text}'. Переводим на паузу.")
                 
@@ -133,56 +184,6 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                         logger.error(f"Не удалось отправить уведомление о переходе в паузу в Telegram: {tg_err}")
                 
                 return {"status": "ok"}
-
-            session_state = store.get_session_state(session_id)
-            if session_state.get("ai_paused"):
-                logger.info(f"Сессия WhatsApp {session_id} на паузе (ИИ отключен). Записываем входящее сообщение в историю и проверяем необходимость уведомления.")
-                session_messages = store.get_session_messages(session_id)
-                sanitized_text = sanitize_user_input(text)
-                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
-                if not (user_msgs and user_msgs[-1] == sanitized_text):
-                    session_messages.append({"role": "user", "text": sanitized_text})
-                    store.save_session_messages(session_id, session_messages)
-                
-                # УМНОЕ УВЕДОМЛЕНИЕ В TELEGRAM: Отправляем пуш, если оператор не ответил в течение 3 минут
-                last_op_time = session_state.get("last_operator_message_time", 0.0)
-                last_notify_time = session_state.get("last_paused_notify_time", 0.0)
-                now_ts = time.time()
-                
-                # Уведомляем, если оператор отложил телефон (> 3 мин) и мы не спамили в последние 3 мин
-                if (now_ts - last_op_time > 180.0 or last_op_time == 0.0) and (now_ts - last_notify_time > 180.0):
-                    admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-                    if admin_chat_id:
-                        phone = chat_id.split("@")[0]
-                        client_name = sender_name or session_state.get("client_name") or "Клиент"
-                        notify_text = (
-                            f"⚠️ <b>Клиент ждёт ответа человека!</b>\n\n"
-                            f"👤 <b>Клиент:</b> {client_name}\n"
-                            f"📞 <b>Телефон:</b> +{phone}\n"
-                            f"💬 <b>Сообщение:</b> \"{sanitize_user_input(text)}\"\n\n"
-                            f"ℹ️ <i>ИИ на паузе. Ответьте вручную из WhatsApp или передайте диалог ИИ.</i>"
-                        )
-                        reply_markup = {
-                            "inline_keyboard": [
-                                [
-                                    {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
-                                ]
-                            ]
-                        }
-                        try:
-                            send_telegram_message(
-                                chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
-                                text=notify_text,
-                                business_type="salon",
-                                reply_markup=reply_markup
-                            )
-                            session_state["last_paused_notify_time"] = now_ts
-                            store.save_session_state(session_id, session_state)
-                            logger.info(f"Сессия {session_id}. Отправлено Telegram-уведомление о сообщении клиента на паузе.")
-                        except Exception as tg_err:
-                            logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
-                            
-                return {"status": "ignored", "reason": "ai_paused"}
                 
             agent = agent_manager.get_agent(business_type)
             

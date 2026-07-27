@@ -115,20 +115,20 @@ class SQLiteStore:
         from services.order_service import normalize_phone
         target = normalize_phone(phone)
         if not target:
+            target = phone.strip()
+        if not target:
             return
+        core_digits = target[1:] if len(target) == 11 else target
         with self._get_conn() as conn:
             rows = conn.execute("SELECT session_id, session_state_json FROM sessions").fetchall()
+            sids_to_del = []
             for row in rows:
                 sid = row["session_id"]
-                state_json = row["session_state_json"]
-                if state_json:
-                    try:
-                        state = json.loads(state_json)
-                        s_phone = state.get("phone")
-                        if s_phone and normalize_phone(s_phone) == target:
-                            conn.execute("DELETE FROM sessions WHERE session_id = ?", (sid,))
-                    except Exception:
-                        pass
+                state_json = row["session_state_json"] or ""
+                if (target in sid) or (core_digits and len(core_digits) >= 7 and core_digits in sid) or (target in state_json):
+                    sids_to_del.append(sid)
+            for sid in sids_to_del:
+                conn.execute("DELETE FROM sessions WHERE session_id = ?", (sid,))
             conn.commit()
 
     def get_all_sessions(self) -> dict:

@@ -521,6 +521,12 @@
             border: 1px solid rgba(214, 48, 49, 0.3);
         }
 
+        .ai-status-sleeping {
+            background: rgba(108, 92, 231, 0.2);
+            color: #a29bfe;
+            border: 1px solid rgba(108, 92, 231, 0.3);
+        }
+
         .btn-toggle-ai {
             background: rgba(255, 255, 255, 0.06);
             border: 1px solid rgba(255, 255, 255, 0.1);
@@ -945,7 +951,7 @@
                 if (!response.ok) throw new Error('Ошибка получения статистики');
                 const stats = await response.json();
 
-                document.getElementById('total-clients').textContent = stats.total_clients;
+                document.getElementById('total-clients').textContent = stats.sleeping;
                 document.getElementById('with-deposit').textContent = stats.clients_with_deposit;
                 document.getElementById('active-count').textContent = stats.active;
                 document.getElementById('paused-count').textContent = stats.paused;
@@ -1125,13 +1131,19 @@
                 const statusBadge = document.getElementById('chat-ai-status-badge');
                 const toggleBtn = document.getElementById('btn-toggle-ai');
 
-                if (isAiPaused) {
+                if (data.is_sleeping || data.status === 'sleeping') {
+                    statusBadge.textContent = 'Спящий (Ждет рассылки)';
+                    statusBadge.className = 'ai-status-indicator ai-status-sleeping';
+                    toggleBtn.style.display = 'none';
+                } else if (isAiPaused) {
                     statusBadge.textContent = 'ИИ на паузе (Ручной режим)';
                     statusBadge.className = 'ai-status-indicator ai-status-off';
+                    toggleBtn.style.display = 'inline-flex';
                     toggleBtn.innerHTML = '<i class="fas fa-play"></i> Включить ИИ';
                 } else {
                     statusBadge.textContent = 'ИИ-Ассистент активен';
                     statusBadge.className = 'ai-status-indicator ai-status-on';
+                    toggleBtn.style.display = 'inline-flex';
                     toggleBtn.innerHTML = '<i class="fas fa-pause"></i> Пауза ИИ';
                 }
 
@@ -1223,7 +1235,8 @@
             addLog(`Сброс статуса и истории для +${selectedClientPhone}...`, 'system');
 
             try {
-                const response = await fetch(`/api/reactivation/chat/${selectedClientPhone}/reset`, {
+                const encodedPhone = encodeURIComponent(selectedClientPhone);
+                const response = await fetch(`/api/reactivation/chat/${encodedPhone}/reset`, {
                     method: 'POST'
                 });
 
@@ -1232,9 +1245,13 @@
                 const data = await response.json();
                 addLog(data.message, 'success');
 
-                // Update stats and local client list & chat
-                await refreshStats();
-                await loadClients();
+                // Если стоял фильтр (например "На паузе"), переключаем вкладку на "Спящие", чтобы сброшенный клиент сразу был виден
+                if (activeFilter !== 'all' && activeFilter !== 'sleeping') {
+                    filterByStatus('sleeping');
+                } else {
+                    await refreshStats();
+                    await loadClients();
+                }
                 await loadChat(selectedClientPhone);
             } catch (error) {
                 console.error(error);

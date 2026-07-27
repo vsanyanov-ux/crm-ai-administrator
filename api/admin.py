@@ -6,6 +6,7 @@ import csv
 import json
 import logging
 import time
+import re
 from database import store
 from core.security import verify_admin_key
 from llm import clear_prompt_cache
@@ -505,6 +506,43 @@ def generate_personalized_message_salon(client: dict, prompt: str) -> str:
     return message
 
 
+def find_target_session(phone: str, normalized_phone: str, all_sessions: dict):
+    if not phone:
+        return None
+    session_id = f"whatsapp_{phone}@c.us"
+    session_id_norm = f"whatsapp_{normalized_phone}@c.us" if normalized_phone else ""
+    core_digits = normalized_phone[1:] if len(normalized_phone) == 11 else normalized_phone
+    
+    if session_id in all_sessions:
+        return session_id
+    if session_id_norm and session_id_norm in all_sessions:
+        return session_id_norm
+        
+    for s_id in all_sessions.keys():
+        if (normalized_phone and normalized_phone in s_id) or (core_digits and len(core_digits) >= 7 and core_digits in s_id) or (phone and phone in s_id):
+            return s_id
+    return None
+
+
+def determine_client_status(phone: str, normalized_phone: str, reactivated_phones: set, all_sessions: dict):
+    if normalized_phone and normalized_phone in reactivated_phones:
+        return "reactivated"
+        
+    target_session = find_target_session(phone, normalized_phone, all_sessions)
+    if not target_session:
+        return "sleeping"
+        
+    state = store.get_session_state(target_session)
+    messages = store.get_session_messages(target_session)
+    
+    if state.get("ai_paused"):
+        return "paused"
+    elif len(messages) > 0 or "ai_paused" in state:
+        return "active"
+    else:
+        return "sleeping"
+
+
 @router.get("/reactivation/clients")
 async def get_reactivation_clients(business_type: str = "salon"):
     """
@@ -538,19 +576,7 @@ async def get_reactivation_clients(business_type: str = "salon"):
             
         # НОРМАЛИЗУЕМ ТЕЛЕФОН ИЗ CSV ДЛЯ СРАВНЕНИЯ
         normalized_phone = normalize_phone(phone)
-        if normalized_phone in reactivated_phones:
-            client["status"] = "reactivated"
-            continue
-            
-        session_id = f"whatsapp_{phone}@c.us"
-        if session_id in all_sessions:
-            state = store.get_session_state(session_id)
-            if state.get("ai_paused"):
-                client["status"] = "paused"
-            else:
-                client["status"] = "active"
-        else:
-            client["status"] = "sleeping"
+        client["status"] = determine_client_status(phone, normalized_phone, reactivated_phones, all_sessions)
             
     return clients
 
@@ -571,12 +597,7 @@ async def get_reactivation_stats(business_type: str = "salon"):
             
     try:
         orders = store.get_all_orders()
-        # НОРМАЛИЗУЕМ ТЕЛЕФОНЫ ПРИ СРАВНЕНИИ
-        reactivated_phones = set()
-        for o in orders:
-            phone = normalize_phone(o.get("phone", ""))
-            if phone:
-                reactivated_phones.add(phone)
+        reactivated_phones = set(normalize_phone(o.get("phone", "")) for o in orders if o.get("phone"))
     except Exception:
         reactivated_phones = set()
         
@@ -592,16 +613,14 @@ async def get_reactivation_stats(business_type: str = "salon"):
     
     for c in clients:
         phone = c.get("phone", "").strip()
-        # НОРМАЛИЗУЕМ ТЕЛЕФОН ИЗ CSV ДЛЯ СРАВНЕНИЯ
         normalized_phone = normalize_phone(phone)
-        if normalized_phone in reactivated_phones:
+        status = determine_client_status(phone, normalized_phone, reactivated_phones, all_sessions)
+        if status == "reactivated":
             reactivated_count += 1
-        elif f"whatsapp_{phone}@c.us" in all_sessions:
-            state = store.get_session_state(f"whatsapp_{phone}@c.us")
-            if state.get("ai_paused"):
-                paused_count += 1
-            else:
-                active_count += 1
+        elif status == "paused":
+            paused_count += 1
+        elif status == "active":
+            active_count += 1
         else:
             sleeping_count += 1
             
@@ -677,20 +696,52 @@ async def get_reactivation_chat(phone: str):
     Возвращает историю переписки и состояние ИИ для конкретного клиента.
     """
     clean_phone, chat_id, session_id = get_normalized_session(phone)
+    norm_phone = normalize_phone(phone)
+    
     try:
-        messages = store.get_session_messages(session_id)
-        state = store.get_session_state(session_id)
+        all_sessions = store.get_all_sessions()
+        try:
+            orders = store.get_all_orders()
+            reactivated_phones = set(normalize_phone(o.get("phone", "")) for o in orders if o.get("phone"))
+        except Exception:
+            reactivated_phones = set()
+
+        target_session = find_target_session(phone, norm_phone, all_sessions)
+        status = determine_client_status(phone, norm_phone, reactivated_phones, all_sessions)
+        is_sleeping = (status == "sleeping")
+        
+        if not target_session:
+            return {
+                "phone": clean_phone,
+                "messages": [],
+                "ai_paused": False,
+                "is_sleeping": True,
+                "status": "sleeping",
+                "reactivation_message": ""
+            }
+            
+        messages = store.get_session_messages(target_session)
+        state = store.get_session_state(target_session)
+        ai_paused = state.get("ai_paused", False)
+        
+        return {
+            "phone": clean_phone,
+            "messages": messages,
+            "ai_paused": ai_paused,
+            "is_sleeping": is_sleeping,
+            "status": status,
+            "reactivation_message": state.get("reactivation_message", "")
+        }
     except Exception as e:
         logger.error(f"Error reading chat for {phone}: {e}")
-        messages = []
-        state = {}
-        
-    return {
-        "phone": clean_phone,
-        "messages": messages,
-        "ai_paused": state.get("ai_paused", False),
-        "reactivation_message": state.get("reactivation_message", "")
-    }
+        return {
+            "phone": clean_phone,
+            "messages": [],
+            "ai_paused": False,
+            "is_sleeping": True,
+            "status": "sleeping",
+            "reactivation_message": ""
+        }
 
 
 @router.post("/reactivation/chat/{phone}/toggle_ai")
@@ -713,7 +764,7 @@ async def toggle_ai(phone: str, ai_paused: bool):
             client_name = state.get("client_name") or "Клиент"
             try:
                 import asyncio
-                asyncio.run(trigger_whatsapp_reply(chat_id, client_name, None))
+                asyncio.create_task(trigger_whatsapp_reply(chat_id, client_name, None))
             except Exception as trg_err:
                 logger.error(f"Ошибка при вызове trigger_whatsapp_reply в toggle_ai: {trg_err}")
                 
@@ -836,23 +887,32 @@ async def reset_client_status_and_chat(phone: str):
     Сбрасывает статус "записан" и историю переписки клиента для отладки.
     """
     clean_phone, chat_id, session_id = get_normalized_session(phone)
+    norm_phone = normalize_phone(phone)
+    
     try:
         # 1. Удаляем заказы/записи, привязанные к этому телефону
-        store.delete_orders_by_phone(clean_phone)
-        store.delete_orders_by_phone(phone)
+        for p in set([clean_phone, phone, norm_phone, f"+{norm_phone}" if norm_phone else ""]):
+            if p:
+                store.delete_orders_by_phone(p)
         
-        # 2. Очищаем историю сообщений и состояние ИИ
-        store.clear_session(session_id)
-        
-        # 2.1 Дополнительно очищаем симуляторные сессии, содержащие этот телефон
+        # 2. Очищаем историю сообщений и состояние ИИ по всем вариациям сессий
         if hasattr(store, "clear_session_by_phone"):
             store.clear_session_by_phone(clean_phone)
-        
-        # 3. Также сбрасываем ai_paused и reactivation_message в session_state
-        state = store.get_session_state(session_id)
-        state.pop("ai_paused", None)
-        state.pop("reactivation_message", None)
-        store.save_session_state(session_id, state)
+            if norm_phone and norm_phone != clean_phone:
+                store.clear_session_by_phone(norm_phone)
+            if phone and phone not in (clean_phone, norm_phone):
+                store.clear_session_by_phone(phone)
+                
+        # Также явно удаляем прямые ключи сессий
+        session_ids_to_clear = set([
+            session_id,
+            f"whatsapp_{phone}@c.us",
+            f"whatsapp_{norm_phone}@c.us",
+            f"whatsapp_+{norm_phone}@c.us"
+        ])
+        for s_id in session_ids_to_clear:
+            if s_id:
+                store.clear_session(s_id)
         
         logger.info(f"Сброшен статус и история для клиента с телефоном {clean_phone} ({session_id})")
         return {"status": "success", "message": "Статус и история переписки успешно сброшены"}

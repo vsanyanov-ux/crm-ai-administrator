@@ -65,21 +65,28 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                 send_telegram_message(chat_id, "❌ Извините, голосовые сообщения временно отключены. Пожалуйста, отправьте текстовое сообщение.", business_type=business_type)
                 return {"status": "ignored"}
 
-            session_state = store.get_session_state(session_id)
-            if session_state.get("ai_paused"):
-                logger.info(f"Сессия Telegram {session_id} на паузе (ИИ отключен). Записываем входящее сообщение в историю и игнорируем автоответ ИИ.")
-                session_messages = store.get_session_messages(session_id)
-                session_messages.append({"role": "user", "text": sanitize_user_input(text)})
-                store.save_session_messages(session_id, session_messages)
-                return {"status": "ignored", "reason": "ai_paused"}
-
             agent = agent_manager.get_agent(business_type)
 
             if text.lower() == "/start":
                 store.clear_session(session_id)
+                session_state = store.get_session_state(session_id)
+                session_state["ai_paused"] = False
+                session_state["session_active"] = True
+                store.save_session_state(session_id, session_state)
                 welcome_text = agent.welcome_message.format(first_name=first_name)
                 send_telegram_message(chat_id, welcome_text, business_type=business_type)
                 return {"status": "ok"}
+
+            session_state = store.get_session_state(session_id)
+            if session_state.get("ai_paused"):
+                logger.info(f"Сессия Telegram {session_id} на паузе (ИИ отключен). Записываем входящее сообщение в историю и игнорируем автоответ ИИ.")
+                session_messages = store.get_session_messages(session_id)
+                sanitized_text = sanitize_user_input(text)
+                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+                if not (user_msgs and user_msgs[-1] == sanitized_text):
+                    session_messages.append({"role": "user", "text": sanitized_text})
+                    store.save_session_messages(session_id, session_messages)
+                return {"status": "ignored", "reason": "ai_paused"}
 
             # Пре-интерцепция запроса человека (если клиент просит позвать администратора)
             if is_human_handover_requested(text):
