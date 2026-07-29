@@ -80,7 +80,20 @@ def tokenize(text):
     return stemmed
 
 
-def process_kb_content(filename: str, content: str):
+def normalize_business_type(b_type: str | None) -> str:
+    """Приводит алиасы и имена типов бизнеса к каноническим именам папок."""
+    if not b_type:
+        return "forma"
+    b = str(b_type).lower().strip()
+    if b in ("salon", "forma"):
+        return "forma"
+    if b in ("cyberschool", "new_generation"):
+        return "new_generation"
+    if b in ("gladkaya", "myata"):
+        return "gladkaya"
+    return b
+
+def process_kb_content(filename: str, content: str, business_type: str = None):
     """Разбивает содержимое файла базы знаний на чанки и добавляет их в CHUNKS."""
     pages = content.split("--- PAGE BREAK ---")
     for page_num, page_content in enumerate(pages):
@@ -92,34 +105,48 @@ def process_kb_content(filename: str, content: str):
                 CHUNKS.append({
                     "source": filename,
                     "page": page_num + 1,
-                    "text": cleaned
+                    "text": cleaned,
+                    "business_type": business_type
                 })
 
 
 def load_local_kb():
-    """Загружает базу знаний из локальной папки."""
+    """Загружает базу знаний из локальной папки (с поддержкой подпапок по клиентам)."""
     if not os.path.exists(KB_DIR):
         logger.warning(f"Knowledge base directory {KB_DIR} does not exist.")
         return
         
     logger.info(f"Indexing knowledge base from local path: {KB_DIR}")
-    for filename in os.listdir(KB_DIR):
-        if filename.lower().endswith(".txt"):
-            file_path = os.path.join(KB_DIR, filename)
-            try:
-                with open(file_path, "r", encoding="utf-8") as f:
-                    content = f.read()
-                process_kb_content(filename, content)
-            except Exception as e:
-                logger.error(f"Error indexing local file {filename}: {e}")
+    for root, _, files in os.walk(KB_DIR):
+        rel_dir = os.path.relpath(root, KB_DIR)
+        for filename in files:
+            if filename.lower().endswith((".txt", ".md")):
+                file_path = os.path.join(root, filename)
+                display_name = filename if rel_dir == "." else os.path.join(rel_dir, filename)
+                
+                # Определяем бизнес-тип по имени клиентской подпапки
+                if rel_dir != ".":
+                    folder_name = rel_dir.split(os.sep)[0]
+                    b_type = normalize_business_type(folder_name)
+                else:
+                    b_type = get_business_type_from_filename(filename)
+                
+                try:
+                    with open(file_path, "r", encoding="utf-8") as f:
+                        content = f.read()
+                    process_kb_content(display_name, content, business_type=b_type)
+                except Exception as e:
+                    logger.error(f"Error indexing local file {display_name}: {e}")
 
 
 def get_business_type_from_filename(filename: str) -> str:
     fn = filename.lower()
-    if "salon" in fn:
-        return "salon"
+    if "myata" in fn or "gladkaya" in fn:
+        return "gladkaya"
+    elif "salon" in fn or "forma" in fn:
+        return "forma"
     else:
-        return "cyberschool"
+        return "new_generation"
 
 
 def load_and_index_kb():
@@ -148,11 +175,12 @@ def load_and_index_kb():
             if 'Contents' in response:
                 for obj in response['Contents']:
                     key = obj['Key']
-                    if key.lower().endswith('.txt'):
+                    if key.lower().endswith(('.txt', '.md')):
                         logger.info(f"Loading and indexing S3 object: {key}")
                         file_obj = s3.get_object(Bucket=bucket_name, Key=key)
                         content = file_obj['Body'].read().decode('utf-8', errors='ignore')
-                        process_kb_content(key, content)
+                        b_type = normalize_business_type(key.split('/')[0] if '/' in key else get_business_type_from_filename(key))
+                        process_kb_content(key, content, business_type=b_type)
             else:
                 logger.warning(f"S3 Bucket {bucket_name} contains no files or is empty.")
         except Exception as e:
@@ -169,15 +197,24 @@ def load_and_index_kb():
         
         # Построение индексов раздельно для каждого бизнеса
         for chunk in CHUNKS:
-            b_type = get_business_type_from_filename(chunk["source"])
+            b_type = chunk.get("business_type") or get_business_type_from_filename(chunk["source"])
+            b_type = normalize_business_type(b_type)
             if b_type not in CHUNKS_BY_BUSINESS:
                 CHUNKS_BY_BUSINESS[b_type] = []
             CHUNKS_BY_BUSINESS[b_type].append(chunk)
             
-        for b_type, b_chunks in CHUNKS_BY_BUSINESS.items():
+        for b_type, b_chunks in list(CHUNKS_BY_BUSINESS.items()):
             b_tokenized = [tokenize(c["text"]) for c in b_chunks]
             BM25_INDEXES[b_type] = BM25Okapi(b_tokenized)
             logger.info(f"Indexed {len(b_chunks)} chunks for business type '{b_type}'.")
+            
+        # Добавляем алиасы для поиска
+        if "forma" in BM25_INDEXES:
+            BM25_INDEXES["salon"] = BM25_INDEXES["forma"]
+            CHUNKS_BY_BUSINESS["salon"] = CHUNKS_BY_BUSINESS["forma"]
+        if "new_generation" in BM25_INDEXES:
+            BM25_INDEXES["cyberschool"] = BM25_INDEXES["new_generation"]
+            CHUNKS_BY_BUSINESS["cyberschool"] = CHUNKS_BY_BUSINESS["new_generation"]
             
         logger.info(f"Successfully indexed {len(CHUNKS)} knowledge base chunks globally.")
     else:
@@ -196,11 +233,11 @@ def search_kb(query: str, business_type: str = None, top_n: int = 6, min_score: 
         logger.info("Lazy loading and indexing knowledge base...")
         load_and_index_kb()
 
-    effective_business = business_type if business_type else "salon"
+    norm_biz = normalize_business_type(business_type)
     
     # Пытаемся получить индекс конкретного бизнеса
-    b_index = BM25_INDEXES.get(effective_business)
-    b_chunks = CHUNKS_BY_BUSINESS.get(effective_business)
+    b_index = BM25_INDEXES.get(norm_biz) or BM25_INDEXES.get(business_type)
+    b_chunks = CHUNKS_BY_BUSINESS.get(norm_biz) or CHUNKS_BY_BUSINESS.get(business_type)
     
     # Фолбек на глобальный индекс, если для этого бизнеса ничего не проиндексировано
     if not b_index or not b_chunks:
@@ -234,6 +271,7 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
     Ищет релевантные куски в базе знаний по запросу и форматирует их в строку контекста.
     Если совпадений нет (балл ниже min_score), возвращает None.
     """
+    norm_biz = normalize_business_type(business_type)
     tracer = get_tracer()
     if tracer:
         try:
@@ -248,9 +286,12 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
                     span.set_status(StatusCode.OK)
                     return None
                 lines = [f"- {chunk['text']}" for chunk in chunks]
-                effective_business = business_type if business_type else "salon"
-                if effective_business == "salon":
+                if norm_biz == "forma":
                     header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ САЛОНА ФОРМА]"
+                elif norm_biz == "gladkaya":
+                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ КОСМЕТОЛОГИИ ИП ГЛАДКАЯ]"
+                elif norm_biz == "new_generation":
+                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ IT-ШКОЛЫ НОВОЕ ПОКОЛЕНИЕ]"
                 else:
                     header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ]"
                 context_str = (
@@ -270,9 +311,12 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
     if not chunks:
         return None
     lines = [f"- {chunk['text']}" for chunk in chunks]
-    effective_business = business_type if business_type else "salon"
-    if effective_business == "salon":
+    if norm_biz == "forma":
         header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ САЛОНА ФОРМА]"
+    elif norm_biz == "gladkaya":
+        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ КОСМЕТОЛОГИИ ИП ГЛАДКАЯ]"
+    elif norm_biz == "new_generation":
+        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ IT-ШКОЛЫ НОВОЕ ПОКОЛЕНИЕ]"
     else:
         header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ]"
     return (

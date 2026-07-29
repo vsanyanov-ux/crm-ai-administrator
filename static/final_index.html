@@ -877,6 +877,17 @@
                         <textarea id="campaign-prompt" placeholder="Инструкция для генерации персональных сообщений. Если пусто, используется стандартная акция июля центра «Форма»..."></textarea>
                     </div>
 
+                    <div class="control-group" style="display: flex; gap: 15px; margin-bottom: 15px;">
+                        <div style="flex: 1;">
+                            <label for="campaign-delay" style="font-weight: 500; font-size: 13px;"><i class="fas fa-clock"></i> Пауза между сообщениями (сек):</label>
+                            <input type="number" id="campaign-delay" value="60" min="5" max="600" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box;">
+                        </div>
+                        <div style="flex: 1;">
+                            <label for="campaign-limit" style="font-weight: 500; font-size: 13px;"><i class="fas fa-users-slash"></i> Лимит отправок (0 = без лимита):</label>
+                            <input type="number" id="campaign-limit" value="15" min="0" max="1000" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box;">
+                        </div>
+                    </div>
+
                     <div class="button-group">
                         <button class="btn btn-primary" id="start-campaign" onclick="startCampaign()">
                             <i class="fas fa-magic"></i> Сгенерировать черновики
@@ -1549,14 +1560,17 @@
             }
 
             const promptText = document.getElementById('campaign-prompt').value;
+            const delaySec = parseFloat(document.getElementById('campaign-delay').value) || 60.0;
+            const limitVal = parseInt(document.getElementById('campaign-limit').value) || 15;
+
             document.getElementById('terminal-section').style.display = 'block';
-            addLog('Инициализация автоматической рассылки в WhatsApp...', 'system');
+            addLog(`Инициализация рассылки (пауза: ${delaySec}с, лимит: ${limitVal})...`, 'system');
 
             try {
                 const res = await fetch('/api/reactivation/launch', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ prompt: promptText, delay_sec: 6.0 })
+                    body: JSON.stringify({ prompt: promptText, delay_sec: delaySec, limit: limitVal })
                 });
                 if (!res.ok) throw new Error('Не удалось запустить рассылку');
                 const data = await res.json();

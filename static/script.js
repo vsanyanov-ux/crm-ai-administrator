@@ -80,6 +80,39 @@ const businessesDatabase = {
     }
 };
 
+// Поддержка новых ключей клиентов
+businessesDatabase.new_generation = businessesDatabase.cyberschool;
+businessesDatabase.forma = businessesDatabase.salon;
+businessesDatabase.gladkaya = {
+    title: "ИП Гладкая — Косметология и уход за кожей",
+    address: "Консультации и подбор косметики",
+    time: "Пн-Сб, 10:00–20:00",
+    currency: "₽",
+    cartLabel: "Выбрать",
+    cartIcon: "fa-pump-soap",
+    cartTitle: "Выбранные средства / процедуры",
+    cartEmpty: "Вы не выбрали средства.<br>Добавьте уходовую косметику для консультации!",
+    cartTotalLabel: "Выбрано:",
+    checkoutText: "Получить консультацию косметолога",
+    sectionTitle: "Уходовые средства и процедуры",
+    sectionDesc: "Профессиональный подбор домашнего ухода, кремов, сывороток и чисток лица",
+    botName: "Консультант Косметолога",
+    botSubtitle: "Подбор ухода 24/7",
+    botIcon: "fa-sparkles",
+    welcomeMessage: "Здравствуйте! Вас приветствует ИИ-консультант косметолога ИП Гладкая (Татьяна Гладкая). ✨ Я помогу подобрать вам идеальный домашний уход за кожей или записать на процедуру. Расскажите, какой у вас тип кожи?",
+    logoHtml: `<div class="header-logo-text-luxury">ИП ГЛАДКАЯ <span class="sub-logo">косметология</span></div>`,
+    navLinks: [
+        { text: "Средства", active: true },
+        { text: "Процедуры", active: false },
+        { text: "Консультация", active: false }
+    ],
+    menu: {
+        101: { name: "Увлажняющий крем для лица", price: 2500, desc: "Глубокое увлажнение и защита липидного барьера для всех типов кожи.", img: "images/cream.png", icon: "fa-pump-soap", gradient: "linear-gradient(135deg, #a8e6cf 0%, #38ef7d 100%)" },
+        102: { name: "Восстанавливающая сыворотка", price: 3200, desc: "Концентрированный уход с пептидами и гиалуроновой кислотой.", img: "images/serum.png", icon: "fa-flask", gradient: "linear-gradient(135deg, #ffb8b8 0%, #ff7675 100%)" },
+        103: { name: "Комбинированная чистка лица", price: 3000, desc: "Очищение пор, ультразвук и восстанавливающая маска.", img: "images/facial.png", icon: "fa-spa", gradient: "linear-gradient(135deg, #fd79a8 0%, #e84393 100%)" }
+    }
+};
+
 // Инициализация при старте страницы
 document.getElementById('session-id').innerText = sessionId;
 switchBusiness('salon'); // Инициализируем салон по умолчанию

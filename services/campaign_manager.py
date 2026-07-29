@@ -285,7 +285,7 @@ def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phone
         _campaign_state["is_running"] = False
         _campaign_state["logs"].append(f"Рассылка завершена! Отправлено: {_campaign_state['sent']}, Ошибок: {_campaign_state['failed']}")
 
-def launch_campaign_async(prompt: str = "", delay_sec: float = 6.0, limit: int = 0, target_phones: list = None) -> dict:
+def launch_campaign_async(prompt: str = "", delay_sec: float = 60.0, limit: int = 0, target_phones: list = None) -> dict:
     with _campaign_lock:
         if _campaign_state["is_running"]:
             return {"status": "error", "message": "Рассылка уже выполняется!"}

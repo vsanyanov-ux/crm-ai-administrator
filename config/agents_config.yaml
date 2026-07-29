@@ -1,6 +1,6 @@
 agents:
-  cyberschool:
-    name: "Консультант Кибершколы"
+  new_generation:
+    name: "Консультант IT-школы «Новое поколение»"
     crm_connector: "alfacrm"
     features: ["check_slot", "kb"]
     prompt_init_cart: "<system_feedback>Я интересуюсь следующими курсами: {cart_items_desc}. Поприветствуй меня, назови эти направления и предложи записать ребенка на бесплатное пробное занятие, спросив имя ребенка, возраст и удобное время</system_feedback>"
@@ -27,7 +27,7 @@ agents:
         min_length: 3
         error_msg: "Желаемое время пробного урока отсутствует или введено неполно."
 
-  salon:
+  forma:
     name: "Ассистент салона «Форма»"
     crm_connector: "bitrix24"
     features: []
@@ -54,3 +54,23 @@ agents:
       - field: "booking_time"
         min_length: 3
         error_msg: "Удобная дата/время отсутствуют."
+
+  gladkaya:
+    name: "Консультант ИП Гладкая (Косметология)"
+    crm_connector: "local"
+    features: ["kb"]
+    prompt_init_cart: "<system_feedback>Я интересуюсь уходовыми средствами / процедурами: {cart_items_desc}. Поприветствуй меня и подбери подходящий уход</system_feedback>"
+    welcome_message: "Здравствуйте, {first_name}! Вас приветствует ИИ-ассистент косметолога ИП Гладкая (Татьяна Гладкая). ✨\nЯ помогу подобрать идеальный домашний уход за кожей (кремы, сыворотки, пилинги) или записать вас на косметологическую процедуру.\n\nРасскажите, какой у вас тип кожи или какая задача перед нами стоит?"
+    status_text_new: "Новая заявка (Косметология)"
+    status_suffix_success: "\n\n🤖 <i>Заявка успешно сохранена.</i>"
+    status_suffix_error: "\n\n⚠️ <i>Не удалось сохранить заявку.</i>"
+    validation:
+      - field: "client_name"
+        min_length: 2
+        error_msg: "Имя контакта отсутствует или слишком короткое."
+      - field: "phone"
+        min_length: 10
+        error_msg: "Номер телефона отсутствует или введен некорректно."
+      - field: "service"
+        min_length: 2
+        error_msg: "Услуга или выбранные средства отсутствуют."

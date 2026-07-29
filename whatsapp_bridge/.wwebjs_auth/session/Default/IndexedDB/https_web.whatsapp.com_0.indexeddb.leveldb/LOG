@@ -1,0 +1,23 @@
+2026/07/27-17:11:52.330 4020 Creating DB C:\Users\vanya\Antigravity Projects\Corporate\AI Admin\whatsapp_bridge\.wwebjs_auth\session\Default\IndexedDB\https_web.whatsapp.com_0.indexeddb.leveldb since it was missing.
+2026/07/27-17:11:52.342 4020 Reusing MANIFEST C:\Users\vanya\Antigravity Projects\Corporate\AI Admin\whatsapp_bridge\.wwebjs_auth\session\Default\IndexedDB\https_web.whatsapp.com_0.indexeddb.leveldb/MANIFEST-000001
+2026/07/27-21:00:44.447 11ac Level-0 table #5: started
+2026/07/27-21:00:44.462 11ac Level-0 table #5: 1121305 bytes OK
+2026/07/27-21:00:44.463 11ac Delete type=0 #3
+2026/07/27-22:05:01.954 11ac Level-0 table #7: started
+2026/07/27-22:05:01.967 11ac Level-0 table #7: 907278 bytes OK
+2026/07/27-22:05:01.969 11ac Delete type=0 #4
+2026/07/27-22:07:37.573 4020 Compacting 1@1 + 1@2 files
+2026/07/27-22:07:37.603 4020 Generated table #8@1: 14567 keys, 857881 bytes
+2026/07/27-22:07:37.603 4020 Compacted 1@1 + 1@2 files => 857881 bytes
+2026/07/27-22:07:37.603 4020 compacted to: files[ 0 0 1 0 0 0 0 ]
+2026/07/27-22:07:37.604 4020 Delete type=2 #5
+2026/07/27-22:07:37.604 4020 Delete type=2 #7
+2026/07/27-22:53:32.240 4020 Level-0 table #10: started
+2026/07/27-22:53:32.252 4020 Level-0 table #10: 794676 bytes OK
+2026/07/27-22:53:32.253 4020 Delete type=0 #6
+2026/07/27-22:54:18.324 41e8 Compacting 1@1 + 1@2 files
+2026/07/27-22:54:18.370 41e8 Generated table #11@1: 17084 keys, 1195519 bytes
+2026/07/27-22:54:18.370 41e8 Compacted 1@1 + 1@2 files => 1195519 bytes
+2026/07/27-22:54:18.372 41e8 compacted to: files[ 0 0 1 0 0 0 0 ]
+2026/07/27-22:54:18.373 41e8 Delete type=2 #8
+2026/07/27-22:54:18.373 41e8 Delete type=2 #10

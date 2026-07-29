@@ -5,13 +5,20 @@ param(
     [Parameter(Mandatory=$true)]
     [string]$Version,
     
-    [string]$ReleaseTitle = "Release $Version",
-    [string]$CommitMessage = "release: $Version"
+    [string]$ReleaseTitle = "",
+    [string]$CommitMessage = ""
 )
 
-# Проверяем, что версия передана в правильном формате
 if (-not $Version.StartsWith("v")) {
     $Version = "v$Version"
+}
+
+if (-not $ReleaseTitle) {
+    $ReleaseTitle = "Release $Version"
+}
+
+if (-not $CommitMessage) {
+    $CommitMessage = "release: $Version"
 }
 
 Write-Host "🚀 Создание релиза $Version..." -ForegroundColor Green
@@ -37,34 +44,21 @@ git tag -a $Version -m "Release $Version"
 Write-Host "⬆️ Пушим на GitHub..." -ForegroundColor Cyan
 git push origin main --tags
 
-# 5. Генерируем changelog из git
-Write-Host "📝 Генерируем changelog для релиза..." -ForegroundColor Cyan
-$previousTag = git describe --tags --abbrev=0 $Version 2>$null
-if ($previousTag) {
-    $previousTag = $previousTag.Split("`n")[1].Trim()
-} else {
-    $previousTag = ""
-}
-
-# 6. Создаем релиз на GitHub
+# 5. Создаем релиз на GitHub
 Write-Host "🎉 Создаем релиз на GitHub..." -ForegroundColor Cyan
 $releaseNotes = @"
-## 🚀 Release $Version
+## 🚀 Release $Version (2026-07-29)
 
-Автоматически сгенерированный changelog.
+### 🌟 Мультиагентная архитектура и поддержка 3 клиентов:
+- 🚀 **IT-школа «Новое Поколение»** (`new_generation`)
+- 🌸 **Салон красоты и здоровья «Форма»** (`forma`)
+- ✨ **Косметология «ИП Гладкая»** (`gladkaya`)
 
-### Изменения
-$(git log --oneline ${previousTag}..HEAD 2>$null | ForEach-Object { "• $_" })
+См. [CHANGELOG.md](https://github.com/vsanyanov-ux/crm-ai-administrator/blob/main/CHANGELOG.md) для подробного списка изменений.
 "@
 
-# Проверяем, существует ли уже релиз
-$existingRelease = gh release view $Version 2>$null
-if (-not $existingRelease) {
-    gh release create $Version --title "$ReleaseTitle" --notes "$releaseNotes"
-    Write-Host "✅ Релиз $Version успешно создан!" -ForegroundColor Green
-    Write-Host "🔗 https://github.com/vsanyanov-ux/crm-ai-administrator/releases/tag/$Version" -ForegroundColor Blue
-} else {
-    Write-Host "⚠️ Релиз $Version уже существует" -ForegroundColor Yellow
-}
+gh release create $Version --title "$ReleaseTitle" --notes "$releaseNotes"
+Write-Host "✅ Релиз $Version успешно создан!" -ForegroundColor Green
+Write-Host "🔗 https://github.com/vsanyanov-ux/crm-ai-administrator/releases/tag/$Version" -ForegroundColor Blue
 
 Write-Host "✨ Готово!" -ForegroundColor Green

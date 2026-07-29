@@ -28,8 +28,8 @@ def load_prompt_from_file(business_type: str) -> str:
         except Exception as e:
             logger.error(f"Ошибка при чтении файла промпта {file_path}: {e}")
             
-    # Фолбек на дефолтный бизнес (salon)
-    default_path = PROMPTS_DIR / "salon.md"
+    # Фолбек на дефолтный бизнес (forma)
+    default_path = PROMPTS_DIR / "forma.md"
     if default_path.exists():
         try:
             return default_path.read_text(encoding="utf-8")

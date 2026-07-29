@@ -78,7 +78,7 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
     if "phone" in order_data:
         order_data["phone"] = normalize_phone(order_data["phone"])
     
-    if business_type == "cyberschool":
+    if business_type in ("cyberschool", "new_generation"):
         if "name" in order_data and "parent_name" not in order_data:
             order_data["parent_name"] = order_data["name"]
         if "street" in order_data and "trial_time" not in order_data:
@@ -88,10 +88,7 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
         if "apart" in order_data and "child_name" not in order_data:
             order_data["child_name"] = order_data["apart"]
             
-
-
-            
-    elif business_type == "salon":
+    elif business_type in ("salon", "forma", "gladkaya"):
         if "name" in order_data and "client_name" not in order_data:
             order_data["client_name"] = order_data["name"]
         if "street" in order_data and "booking_time" not in order_data:
