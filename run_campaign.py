@@ -12,7 +12,7 @@ from services.whatsapp_service import send_whatsapp_message, get_whatsapp_provid
 
 def main():
     parser = argparse.ArgumentParser(description="Автономный скрипт рассылки реактивации базы клиентов в WhatsApp.")
-    parser.add_argument("--file", type=str, default="Forma Customers DB/cleaned_clients_july.csv", help="Путь к файлу базы клиентов")
+    parser.add_argument("--file", type=str, default="database/forma/cleaned_clients_july.csv", help="Путь к файлу базы клиентов")
     parser.add_argument("--dry-run", action="store_true", help="Симуляция рассылки без реальной отправки сообщений")
     parser.add_argument("--limit", type=int, default=0, help="Ограничение по количеству отправляемых контактов (0 = без ограничений)")
     parser.add_argument("--delay", type=float, default=6.0, help="Задержка между сообщениями в секундах")

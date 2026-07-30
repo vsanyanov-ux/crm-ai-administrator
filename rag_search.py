@@ -186,8 +186,8 @@ def load_and_index_kb():
         except Exception as e:
             logger.error(f"Error loading database from S3 ({e}). Falling back to local files.")
             load_local_kb()
-    else:
-        logger.info("S3 configuration not complete. Using local files.")
+    if not CHUNKS:
+        logger.info("Using local knowledge base files.")
         load_local_kb()
         
     if CHUNKS:

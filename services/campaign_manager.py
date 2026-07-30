@@ -128,11 +128,34 @@ def parse_balance(balance_str: str) -> tuple:
             pass
     return balance_type, 0.0, balance_str_clean
 
-def load_salon_clients():
-    csv_path = os.path.join("Forma Customers DB", "cleaned_clients_july.csv")
-    if not os.path.exists(csv_path):
-        logger.warning(f"CSV file not found at {csv_path}")
+def load_salon_clients(business_type: str = "forma") -> list:
+    """Загружает список клиентов из таблицы в директории database/<business_type>/"""
+    target_biz = "forma" if business_type in ("salon", "forma") else business_type
+    possible_paths = [
+        os.path.join("database", target_biz, "cleaned_clients_july.csv"),
+        os.path.join("database", target_biz, "Клиенты.xls"),
+        os.path.join("Forma Customers DB", "cleaned_clients_july.csv"),
+        os.path.join("database", "cleaned_clients_july.csv")
+    ]
+    
+    csv_path = None
+    for p in possible_paths:
+        if os.path.exists(p):
+            csv_path = p
+            break
+
+    if not csv_path:
+        biz_dir = os.path.join("database", target_biz)
+        if os.path.exists(biz_dir):
+            for fname in os.listdir(biz_dir):
+                if fname.lower().endswith((".csv", ".xls", ".xlsx")):
+                    csv_path = os.path.join(biz_dir, fname)
+                    break
+
+    if not csv_path or not os.path.exists(csv_path):
+        logger.warning(f"Client database file for '{business_type}' not found in database/{target_biz}")
         return []
+
     clients = []
     try:
         with open(csv_path, mode="r", encoding="utf-8") as f:
@@ -142,13 +165,13 @@ def load_salon_clients():
             reader = csv.DictReader(f, delimiter=delimiter)
             for row in reader:
                 clean_row = {k.lstrip('\ufeff'): v for k, v in row.items()}
-                fio = clean_row.get("ФИО", "")
+                fio = clean_row.get("ФИО", "") or clean_row.get("Имя", "")
                 if not fio:
                     continue
                 if fio.endswith(" уч"):
                     fio = fio[:-3]
                 phone = clean_row.get("Телефон", "").strip()
-                balance = clean_row.get("Баланс в Клатч", "").strip()
+                balance = clean_row.get("Баланс в Клатч", "").strip() or clean_row.get("Баланс", "").strip()
                 message_text = clean_row.get("Текст Сообщения", "").strip()
                 clients.append({
                     "name": fio.strip(),
@@ -159,7 +182,7 @@ def load_salon_clients():
                     "message": message_text
                 })
     except Exception as e:
-        logger.error(f"Error parsing Salon CSV: {e}")
+        logger.error(f"Error parsing client CSV {csv_path}: {e}")
     return clients
 
 def generate_personal_message(fio: str, balance_str: str) -> str:
@@ -188,15 +211,27 @@ def generate_personal_message(fio: str, balance_str: str) -> str:
     message = f"Здравствуйте, {first_name}! 🌸\n\n" + message
     return message
 
-def is_client_in_database(phone: str) -> bool:
+def is_client_in_database(phone: str, business_type: str = None) -> bool:
     if not phone:
         return False
     normalized_phone = normalize_phone(phone)
-    clients = load_salon_clients()
-    for client in clients:
-        client_phone = client.get("phone", "").strip()
-        if normalize_phone(client_phone) == normalized_phone:
-            return True
+    
+    # Определяем, какие клиентские папки проверять
+    if business_type:
+        businesses = [business_type]
+    else:
+        db_dir = "database"
+        if os.path.exists(db_dir):
+            businesses = [d for d in os.listdir(db_dir) if os.path.isdir(os.path.join(db_dir, d))]
+        else:
+            businesses = ["forma", "gladkaya", "new_generation"]
+
+    for b in businesses:
+        clients = load_salon_clients(business_type=b)
+        for client in clients:
+            client_phone = client.get("phone", "").strip()
+            if normalize_phone(client_phone) == normalized_phone:
+                return True
     return False
 
 def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phones: list = None):

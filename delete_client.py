@@ -75,7 +75,10 @@ print("\n" + "=" * 50)
 print("Поиск в CSV файле клиентов...")
 print("=" * 50)
 
-csv_path = 'Forma Customers DB/cleaned_clients_july.csv'
+import os
+csv_path = 'database/forma/cleaned_clients_july.csv'
+if not os.path.exists(csv_path):
+    csv_path = 'Forma Customers DB/cleaned_clients_july.csv'
 rows_before = []
 rows_after = []
 deleted_count = 0

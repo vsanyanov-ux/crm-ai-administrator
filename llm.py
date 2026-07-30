@@ -19,8 +19,10 @@ PROMPT_CACHE_TTL_SECONDS = 300.0  # 5 minutes TTL
 
 def load_prompt_from_file(business_type: str) -> str:
     """
-    Загружает промпт из локального файла prompts/<business_type>.md с фолбеком на salon.md.
+    Загружает промпт из локального файла prompts/<business_type>.md с фолбеком на forma.md.
     """
+    if business_type == "salon":
+        business_type = "forma"
     file_path = PROMPTS_DIR / f"{business_type}.md"
     if file_path.exists():
         try:

@@ -62,3 +62,19 @@ async def root():
             }
         )
     return {"message": "Reactivator: API работает, но фронтенд не найден в /static/"}
+
+@app.get("/crm")
+@app.get("/dashboard")
+async def crm_dashboard():
+    crm_path = os.path.join(static_dir, "crm.html")
+    if os.path.exists(crm_path):
+        return FileResponse(
+            crm_path,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0"
+            }
+        )
+    return {"message": "CRMDashboard: crm.html не найден в /static/"}
+

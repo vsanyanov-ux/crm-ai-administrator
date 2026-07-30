@@ -18,6 +18,10 @@ const client = new Client({
     authStrategy: new LocalAuth({ dataPath: './.wwebjs_auth' }),
     authTimeoutMs: 600000, // 10 минут на авторизацию
     qrMaxRetries: 0, // Неограниченное количество генераций QR-кода
+    webVersionCache: {
+        type: 'remote',
+        remotePath: 'https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/2.3000.1018944887-alpha.html',
+    },
     puppeteer: {
         headless: true,
         executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
@@ -27,7 +31,6 @@ const client = new Client({
             '--disable-dev-shm-usage',
             '--disable-accelerated-2d-canvas',
             '--no-first-run',
-            '--no-zygote',
             '--disable-gpu'
         ]
     }
@@ -236,17 +239,33 @@ app.post('/send-message', async (req, res) => {
 
     try {
         let formattedChatId = chatId.toString().trim();
-        if (!formattedChatId.endsWith('@c.us') && !formattedChatId.endsWith('@g.us')) {
-            formattedChatId = `${formattedChatId}@c.us`;
+        let targetId = formattedChatId;
+
+        if (!targetId.endsWith('@c.us') && !targetId.endsWith('@g.us') && !targetId.endsWith('@lid')) {
+            targetId = `${targetId}@c.us`;
         }
 
-        console.log(`[WhatsApp Bridge] Sending message to ${formattedChatId}...`);
-        const sentMsg = await client.sendMessage(formattedChatId, message);
+        // Try resolving WID via getNumberId if it's a standard phone number (@c.us)
+        if (targetId.endsWith('@c.us')) {
+            try {
+                const cleanPhone = targetId.replace('@c.us', '').replace('+', '');
+                const numDetails = await client.getNumberId(cleanPhone);
+                if (numDetails && numDetails._serialized) {
+                    targetId = numDetails._serialized;
+                    console.log(`[WhatsApp Bridge] getNumberId resolved ${chatId} -> ${targetId}`);
+                }
+            } catch (numErr) {
+                console.warn(`[WhatsApp Bridge] getNumberId lookup failed for ${chatId}: ${numErr.message}`);
+            }
+        }
+
+        console.log(`[WhatsApp Bridge] Sending message to ${targetId}...`);
+        const sentMsg = await client.sendMessage(targetId, message);
 
         return res.json({
             status: 'success',
-            idMessage: sentMsg.id ? sentMsg.id.id : null,
-            chatId: formattedChatId
+            idMessage: (sentMsg && sentMsg.id) ? sentMsg.id.id : null,
+            chatId: targetId
         });
     } catch (err) {
         console.error(`[WhatsApp Bridge] Failed to send message to ${chatId}:`, err);
@@ -287,12 +306,19 @@ function removeLockFiles(dirPath) {
 // Clean stale Chromium locks before start
 removeLockFiles('./.wwebjs_auth');
 
-// Safe Initialize with error catching
-console.log('[WhatsApp Bridge] Starting WhatsApp Client initialization...');
-client.initialize().catch(err => {
-    console.error('[WhatsApp Bridge] Failed to initialize WhatsApp client:', err);
-    clientStatus = 'DISCONNECTED';
-});
+// Safe Initialize with retry
+async function startClient() {
+    console.log('[WhatsApp Bridge] Starting WhatsApp Client initialization...');
+    try {
+        await client.initialize();
+    } catch (err) {
+        console.error('[WhatsApp Bridge] Failed to initialize WhatsApp client:', err.message);
+        clientStatus = 'DISCONNECTED';
+        console.log('[WhatsApp Bridge] Retrying initialization in 5 seconds...');
+        setTimeout(startClient, 5000);
+    }
+}
+startClient();
 
 app.listen(PORT, () => {
     console.log(`[WhatsApp Bridge] HTTP Server listening on port ${PORT}`);

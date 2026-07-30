@@ -5,7 +5,7 @@ if (!sessionId) {
 }
 
 // Текущий активный бизнес
-let currentBusiness = 'salon';
+let currentBusiness = 'forma';
 
 // Массив выбранных элементов (корзины)
 let cart = [];

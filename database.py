@@ -54,6 +54,32 @@ class SQLiteStore:
             """)
             # Задаем начальное значение автоинкремента для заказов (1001)
             conn.execute("INSERT OR IGNORE INTO sqlite_sequence (name, seq) VALUES ('orders', 1000)")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS clients (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT,
+                    phone TEXT UNIQUE,
+                    balance TEXT,
+                    source TEXT DEFAULT 'direct',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS bookings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    client_id INTEGER,
+                    client_name TEXT,
+                    client_phone TEXT,
+                    service_name TEXT,
+                    booking_date TEXT,
+                    booking_time TEXT,
+                    status TEXT DEFAULT 'new',
+                    notes TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
             conn.commit()
 
     def get_session_messages(self, session_id: str) -> list:
@@ -178,6 +204,74 @@ class SQLiteStore:
             )
             conn.commit()
             return cursor.lastrowid
+
+    def add_client(self, name: str, phone: str, balance: str = "0.00", source: str = "direct") -> int:
+        with self._get_conn() as conn:
+            cursor = conn.execute(
+                """
+                INSERT OR REPLACE INTO clients (name, phone, balance, source)
+                VALUES (?, ?, ?, ?)
+                """,
+                (name, phone, balance, source)
+            )
+            conn.commit()
+            return cursor.lastrowid
+
+    def get_client_by_phone(self, phone: str) -> dict:
+        try:
+            with self._get_conn() as conn:
+                row = conn.execute("SELECT * FROM clients WHERE phone = ?", (phone,)).fetchone()
+                if row:
+                    return dict(row)
+                return None
+        except Exception:
+            return None
+
+    def get_all_clients(self) -> list:
+        try:
+            with self._get_conn() as conn:
+                rows = conn.execute("SELECT * FROM clients ORDER BY id ASC").fetchall()
+                return [dict(r) for r in rows]
+        except Exception:
+            return []
+
+    def add_booking(self, client_name: str, client_phone: str, service_name: str, booking_date: str, booking_time: str, client_id: int = None, status: str = "new", notes: str = "") -> int:
+        with self._get_conn() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO bookings (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes)
+            )
+            conn.commit()
+            return cursor.lastrowid
+
+    def get_all_bookings(self) -> list:
+        try:
+            with self._get_conn() as conn:
+                rows = conn.execute("SELECT * FROM bookings ORDER BY booking_date DESC, booking_time ASC, id DESC").fetchall()
+                return [dict(r) for r in rows]
+        except Exception:
+            return []
+
+    def update_booking_status(self, booking_id: int, status: str) -> bool:
+        try:
+            with self._get_conn() as conn:
+                conn.execute("UPDATE bookings SET status = ? WHERE id = ?", (status, booking_id))
+                conn.commit()
+                return True
+        except Exception:
+            return False
+
+    def delete_booking(self, booking_id: int) -> bool:
+        try:
+            with self._get_conn() as conn:
+                conn.execute("DELETE FROM bookings WHERE id = ?", (booking_id,))
+                conn.commit()
+                return True
+        except Exception:
+            return False
     def clear_orders(self):
         with self._get_conn() as conn:
             conn.execute("DELETE FROM orders")

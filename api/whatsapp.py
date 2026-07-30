@@ -78,7 +78,7 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
         logger.info(f"Сообщение от WhatsApp {chat_id} не содержит текста (тип: {type_message}). Игнорируем.")
         return {"status": "ignored", "reason": "empty text"}
         
-    business_type = "salon"
+    business_type = os.getenv("WHATSAPP_BUSINESS_TYPE", "gladkaya")
     session_id = f"whatsapp_{chat_id}"
     trace_id = uuid.uuid4().hex
 

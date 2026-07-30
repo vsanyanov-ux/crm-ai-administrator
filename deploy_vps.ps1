@@ -26,7 +26,8 @@ $excludePatterns = @(
     "node_modules",
     "\.wwebjs_auth",
     "logs.*\.txt$",
-    "scratch"
+    "scratch",
+    "deploy_staging"
 )
 
 $files = Get-ChildItem -Path $PSScriptRoot -Recurse | Where-Object {

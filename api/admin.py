@@ -407,50 +407,12 @@ async def test_kb_search(query: str, business_type: str = "cyberschool"):
 # ЭНДПОИНТЫ РЕАКТИВАЦИИ КЛИЕНТОВ (CUSTOMER DATABASE REACTIVATION)
 # --------------------------------------------------------------------------
 
-def load_salon_clients():
+def load_salon_clients(business_type: str = "forma"):
     """
-    Парсит файл 'Forma Customers DB/cleaned_clients_july.csv'
+    Парсит файлы клиентов из папок 'database/<business_type>/'
     """
-    csv_path = os.path.join("Forma Customers DB", "cleaned_clients_july.csv")
-    if not os.path.exists(csv_path):
-        logger.warning(f"CSV file not found at {csv_path}")
-        return []
-        
-    clients = []
-    try:
-        with open(csv_path, mode="r", encoding="utf-8") as f:
-            # Читаем первую строчку для проверки разделителя и полей
-            content = f.read(100)
-            delimiter = ";" if ";" in content else ","
-            f.seek(0)
-            
-            reader = csv.DictReader(f, delimiter=delimiter)
-            for row in reader:
-                # Очищаем ключи от BOM
-                clean_row = {k.lstrip('\ufeff'): v for k, v in row.items()}
-                fio = clean_row.get("ФИО", "")
-                if not fio:
-                    continue
-                # Убираем суффикс " уч" (ученик/учетная запись)
-                if fio.endswith(" уч"):
-                    fio = fio[:-3]
-                    
-                phone = clean_row.get("Телефон", "").strip()
-                balance = clean_row.get("Баланс в Клатч", "").strip()
-                message_text = clean_row.get("Текст Сообщения", "").strip()
-                
-                clients.append({
-                    "name": fio.strip(),
-                    "phone": phone,
-                    "balance": balance if balance else "Депозит: 0,00 р.",
-                    "previous_service": "Маникюр / Стрижка",
-                    "status": "Спит",
-                    "message": message_text
-                })
-    except Exception as e:
-        logger.error(f"Error parsing Salon CSV: {e}")
-        
-    return clients
+    from services.campaign_manager import load_salon_clients as _load_clients
+    return _load_clients(business_type=business_type)
 
 def has_deposit(balance_str: str) -> bool:
     """Проверяет, есть ли у клиента реальный депозит (больше 0 рублей)"""
@@ -525,21 +487,34 @@ def generate_personalized_message_salon(client: dict, prompt: str) -> str:
 
 
 def find_target_session(phone: str, normalized_phone: str, all_sessions: dict):
-    if not phone:
+    if not phone and not normalized_phone:
         return None
-    session_id = f"whatsapp_{phone}@c.us"
-    session_id_norm = f"whatsapp_{normalized_phone}@c.us" if normalized_phone else ""
-    core_digits = normalized_phone[1:] if len(normalized_phone) == 11 else normalized_phone
-    
-    if session_id in all_sessions:
-        return session_id
-    if session_id_norm and session_id_norm in all_sessions:
-        return session_id_norm
         
-    for s_id in all_sessions.keys():
-        if (normalized_phone and normalized_phone in s_id) or (core_digits and len(core_digits) >= 7 and core_digits in s_id) or (phone and phone in s_id):
-            return s_id
-    return None
+    norm_phone = normalized_phone or normalize_phone(phone)
+    core_digits = norm_phone[1:] if norm_phone and len(norm_phone) == 11 else (norm_phone if norm_phone else phone)
+    raw_digits = re.sub(r"\D", "", phone) if phone else ""
+    
+    candidates = []
+    for s_id, msgs in all_sessions.items():
+        is_match = False
+        if norm_phone and norm_phone in s_id:
+            is_match = True
+        elif core_digits and len(core_digits) >= 7 and core_digits in s_id:
+            is_match = True
+        elif raw_digits and len(raw_digits) >= 7 and raw_digits in s_id:
+            is_match = True
+            
+        if is_match:
+            msg_count = len(msgs) if isinstance(msgs, list) else 0
+            candidates.append((s_id, msg_count))
+            
+    if not candidates:
+        return None
+        
+    exact_norm_sid = f"whatsapp_{norm_phone}@c.us" if norm_phone else ""
+    candidates.sort(key=lambda c: (c[1], 1 if c[0] == exact_norm_sid else 0), reverse=True)
+    return candidates[0][0]
+
 
 
 def determine_client_status(phone: str, normalized_phone: str, reactivated_phones: set, all_sessions: dict):
@@ -566,7 +541,7 @@ async def get_reactivation_clients(business_type: str = "salon"):
     """
     Возвращает реальный список клиентов из CSV с наложением статусов из БД crm.db.
     """
-    clients = load_salon_clients()
+    clients = load_salon_clients(business_type=business_type)
     
     try:
         orders = store.get_all_orders()
@@ -674,7 +649,7 @@ async def start_reactivation(req: StartReactivationRequest):
             
         message = generate_personalized_message_salon(client, req.prompt)
         
-        session_id = f"whatsapp_{phone}@c.us"
+        clean_phone, chat_id, session_id = get_normalized_session(phone)
         try:
             state = store.get_session_state(session_id)
             state["reactivation_message"] = message
@@ -700,9 +675,10 @@ async def start_reactivation(req: StartReactivationRequest):
 
 
 def get_normalized_session(phone_str: str):
+    norm = normalize_phone(phone_str)
     raw = phone_str.replace("@c.us", "").strip()
     digits = re.sub(r"\D", "", raw)
-    clean = digits if digits else raw
+    clean = norm if norm else (digits if digits else raw)
     chat_id = f"{clean}@c.us"
     session_id = f"whatsapp_{chat_id}"
     return clean, chat_id, session_id
@@ -713,18 +689,23 @@ async def get_reactivation_chat(phone: str):
     """
     Возвращает историю переписки и состояние ИИ для конкретного клиента.
     """
-    clean_phone, chat_id, session_id = get_normalized_session(phone)
     norm_phone = normalize_phone(phone)
+    all_sessions = store.get_all_sessions()
+    target_session = find_target_session(phone, norm_phone, all_sessions)
     
+    if not target_session:
+        clean_phone, chat_id, session_id = get_normalized_session(phone)
+    else:
+        chat_id = target_session.replace("whatsapp_", "")
+        clean_phone = chat_id.replace("@c.us", "")
+
     try:
-        all_sessions = store.get_all_sessions()
         try:
             orders = store.get_all_orders()
             reactivated_phones = set(normalize_phone(o.get("phone", "")) for o in orders if o.get("phone"))
         except Exception:
             reactivated_phones = set()
 
-        target_session = find_target_session(phone, norm_phone, all_sessions)
         status = determine_client_status(phone, norm_phone, reactivated_phones, all_sessions)
         is_sleeping = (status == "sleeping")
         
@@ -767,14 +748,24 @@ async def toggle_ai(phone: str, ai_paused: bool):
     """
     Включает или выключает ИИ для конкретного клиента.
     """
-    clean_phone, chat_id, session_id = get_normalized_session(phone)
+    norm_phone = normalize_phone(phone)
+    all_sessions = store.get_all_sessions()
+    target_session = find_target_session(phone, norm_phone, all_sessions)
+    
+    if not target_session:
+        clean_phone, chat_id, session_id = get_normalized_session(phone)
+        target_session = session_id
+    else:
+        chat_id = target_session.replace("whatsapp_", "")
+        clean_phone = chat_id.replace("@c.us", "")
+
     try:
-        state = store.get_session_state(session_id)
+        state = store.get_session_state(target_session)
         state["ai_paused"] = ai_paused
         if not ai_paused:
             state["last_paused_notify_time"] = 0.0
-        store.save_session_state(session_id, state)
-        logger.info(f"AI state for {clean_phone} ({session_id}) set to paused={ai_paused}")
+        store.save_session_state(target_session, state)
+        logger.info(f"AI state for {clean_phone} ({target_session}) set to paused={ai_paused}")
         
         # Если ИИ включен обратно через веб-панель, запускаем автоответ ИИ
         if not ai_paused:
@@ -802,8 +793,17 @@ async def send_manual_message(phone: str, req: SendMessageRequest):
     Отправляет ручное сообщение клиенту в WhatsApp, записывает его в историю
     и автоматически отключает ИИ (ai_paused = True).
     """
-    clean_phone, chat_id, session_id = get_normalized_session(phone)
+    norm_phone = normalize_phone(phone)
+    all_sessions = store.get_all_sessions()
+    target_session = find_target_session(phone, norm_phone, all_sessions)
     
+    if not target_session:
+        clean_phone, chat_id, session_id = get_normalized_session(phone)
+        target_session = session_id
+    else:
+        chat_id = target_session.replace("whatsapp_", "")
+        clean_phone = chat_id.replace("@c.us", "")
+        
     try:
         from services.whatsapp_service import send_whatsapp_message
         send_whatsapp_message(chat_id, req.text)
@@ -812,18 +812,18 @@ async def send_manual_message(phone: str, req: SendMessageRequest):
         raise HTTPException(status_code=500, detail="Ошибка при отправке WhatsApp сообщения")
         
     try:
-        messages = store.get_session_messages(session_id)
+        messages = store.get_session_messages(target_session)
         messages.append({"role": "assistant", "text": req.text})
-        store.save_session_messages(session_id, messages)
+        store.save_session_messages(target_session, messages)
         
-        state = store.get_session_state(session_id)
+        state = store.get_session_state(target_session)
         state["ai_paused"] = True
         # Устанавливаем флаг session_active и время ответа оператора
         state["session_active"] = True
         state["last_operator_message_time"] = time.time()
         if "reactivation_message" in state:
             state["reactivation_message"] = ""
-        store.save_session_state(session_id, state)
+        store.save_session_state(target_session, state)
         
         return {"status": "success", "messages": messages}
     except Exception as e:
@@ -845,7 +845,7 @@ async def export_reactivation_messages(req: ExportRequest):
     export_data = []
     for client in clients:
         phone = client.get("phone", "").strip()
-        session_id = f"whatsapp_{phone}@c.us"
+        clean_phone, chat_id, session_id = get_normalized_session(phone)
         
         try:
             state = store.get_session_state(session_id)
@@ -975,4 +975,68 @@ async def get_campaign_status_endpoint():
     Возвращает прогресс выполнения активной рассылки и последние логи.
     """
     from services.campaign_manager import get_campaign_status
-    return get_campaign_status()
+    return get_campaign_status()
+
+
+# --------------------------------------------------------------------------
+# ЭНДПОИНТЫ МИНИ-CRM (КЛИЕНТЫ И ЗАПИСИ)
+# --------------------------------------------------------------------------
+
+class BookingCreateRequest(BaseModel):
+    client_name: str
+    client_phone: str
+    service_name: str
+    booking_date: str
+    booking_time: str
+    notes: str = ""
+    status: str = "new"
+
+class BookingStatusRequest(BaseModel):
+    status: str
+
+class ClientCreateRequest(BaseModel):
+    name: str
+    phone: str
+    balance: str = "0.00"
+    source: str = "direct"
+
+@router.get("/clients")
+async def get_clients_endpoint():
+    return store.get_all_clients()
+
+@router.post("/clients")
+async def create_client_endpoint(req: ClientCreateRequest):
+    client_id = store.add_client(name=req.name, phone=req.phone, balance=req.balance, source=req.source)
+    return {"status": "success", "client_id": client_id}
+
+@router.get("/bookings")
+async def get_bookings_endpoint():
+    return store.get_all_bookings()
+
+@router.post("/bookings")
+async def create_booking_endpoint(req: BookingCreateRequest):
+    booking_id = store.add_booking(
+        client_name=req.client_name,
+        client_phone=req.client_phone,
+        service_name=req.service_name,
+        booking_date=req.booking_date,
+        booking_time=req.booking_time,
+        notes=req.notes,
+        status=req.status
+    )
+    return {"status": "success", "booking_id": booking_id}
+
+@router.patch("/bookings/{booking_id}/status")
+async def update_booking_status_endpoint(booking_id: int, req: BookingStatusRequest):
+    res = store.update_booking_status(booking_id, req.status)
+    if res:
+        return {"status": "success", "message": "Статус записи обновлен"}
+    raise HTTPException(status_code=400, detail="Ошибка при обновлении статуса")
+
+@router.delete("/bookings/{booking_id}")
+async def delete_booking_endpoint(booking_id: int):
+    res = store.delete_booking(booking_id)
+    if res:
+        return {"status": "success", "message": "Запись удалена"}
+    raise HTTPException(status_code=400, detail="Ошибка при удалении записи")
+
