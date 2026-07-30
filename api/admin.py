@@ -1039,4 +1039,12 @@ async def delete_booking_endpoint(booking_id: int):
     if res:
         return {"status": "success", "message": "Запись удалена"}
     raise HTTPException(status_code=400, detail="Ошибка при удалении записи")
+
+@router.delete("/clients/{client_id}")
+async def delete_client_endpoint(client_id: int):
+    res = store.delete_client(client_id)
+    if res:
+        return {"status": "success", "message": "Клиент удален"}
+    raise HTTPException(status_code=400, detail="Ошибка при удалении клиента")
+
 

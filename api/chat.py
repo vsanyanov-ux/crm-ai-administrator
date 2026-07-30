@@ -111,6 +111,16 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
         ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
         logger.info(f"Бизнес: {business_type}. Сессия {session_id}. Ответ ИИ: {ai_raw_reply}")
         
+        if "Ошибка" in ai_raw_reply or not ai_raw_reply.strip():
+            if session_messages:
+                session_messages.pop()
+                store.save_session_messages(session_id, session_messages)
+            return JSONResponse(content={
+                "reply": "Извините, сервис ассистента временно недоступен. Пожалуйста, попробуйте написать позже.",
+                "session_id": session_id,
+                "order_created": False
+            })
+
         ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type, trace_id=trace_id, additional_context=additional_context)
         
         session_messages = store.get_session_messages(session_id)

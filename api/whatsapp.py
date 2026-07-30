@@ -18,7 +18,7 @@ from rag_search import get_kb_context
 from services.whatsapp_service import send_whatsapp_message, is_recent_bot_message
 from services.telegram_service import send_telegram_message
 from services.crm_service import get_crm_connector
-from services.order_service import validate_order_data, normalize_order_keys
+from services.order_service import validate_order_data, normalize_order_keys, is_valid_phone, resolve_real_phone, normalize_phone
 from services.chat_service import update_session_state
 from services.campaign_manager import is_client_in_database
 
@@ -42,27 +42,13 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
         
     sender_data = update.get("senderData", {})
     chat_id = sender_data.get("chatId") or update.get("chatId")
+    sender_phone_number = sender_data.get("senderPhoneNumber", "")
     if chat_id:
-        if "@" in str(chat_id):
-            parts = str(chat_id).split("@")
-            if parts[1] == "lid":
-                try:
-                    all_sessions = store.get_all_sessions()
-                    wa_sessions = [s for s in all_sessions if s.startswith("whatsapp_")]
-                    if wa_sessions:
-                        # Берём самую свежую активную сессию WhatsApp
-                        latest = max(wa_sessions, key=lambda s: store.get_session_state(s).get("last_paused_notify_time", 0.0) or 0.0)
-                        chat_id = latest.replace("whatsapp_", "")
-                        logger.info(f"FastAPI LID fallback: smapвали {sender_data.get('chatId')} -> {chat_id}")
-                    else:
-                        chat_id = parts[0] + "@c.us"
-                except Exception as lid_err:
-                    logger.error(f"LID fallback error: {lid_err}")
-                    chat_id = parts[0] + "@c.us"
-            else:
-                chat_id = parts[0] + "@c.us"
+        chat_id_str = str(chat_id).strip()
+        if chat_id_str.endswith("@lid") or chat_id_str.startswith("75179") or len(chat_id_str.split("@")[0]) > 13:
+            chat_id = chat_id_str.split("@")[0] + "@lid"
         else:
-            chat_id = str(chat_id) + "@c.us"
+            chat_id = chat_id_str.split("@")[0] + "@c.us"
     sender_name = sender_data.get("senderName") or sender_data.get("senderContactName") or "Клиент"
     
     message_data = update.get("messageData", {})
@@ -311,10 +297,18 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
             order_data = normalize_order_keys(order_data, business_type)
             
             if order_data:
-                # Автоматически подставляем телефон из WhatsApp, если он не заполнен в ответе ИИ
-                whatsapp_phone = chat_id.split("@")[0]
-                if not order_data.get("phone"):
-                    order_data["phone"] = whatsapp_phone
+                # Определяем реальный телефон из источников (senderPhoneNumber, база, chat_id если не LID)
+                real_phone_candidate = resolve_real_phone(
+                    order_phone=order_data.get("phone"),
+                    sender_phone=sender_phone_number,
+                    chat_id=chat_id,
+                    client_name=order_data.get("client_name", sender_name),
+                    store=store
+                )
+                if real_phone_candidate:
+                    order_data["phone"] = real_phone_candidate
+                elif order_data.get("phone") and not is_valid_phone(order_data.get("phone")):
+                    order_data["phone"] = ""
                     
                 update_session_state(session_id, order_data)
                 is_valid, err_msg = validate_order_data(order_data, business_type)
@@ -351,9 +345,17 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                     order_data = extract_order_json(ai_raw_reply)
                     order_data = normalize_order_keys(order_data, business_type)
                     if order_data:
-                        whatsapp_phone = chat_id.split("@")[0]
-                        if not order_data.get("phone"):
-                            order_data["phone"] = whatsapp_phone
+                        real_phone_candidate = resolve_real_phone(
+                            order_phone=order_data.get("phone"),
+                            sender_phone=sender_phone_number,
+                            chat_id=chat_id,
+                            client_name=order_data.get("client_name", sender_name),
+                            store=store
+                        )
+                        if real_phone_candidate:
+                            order_data["phone"] = real_phone_candidate
+                        elif order_data.get("phone") and not is_valid_phone(order_data.get("phone")):
+                            order_data["phone"] = ""
                         update_session_state(session_id, order_data)
                         is_valid, err_msg = validate_order_data(order_data, business_type)
                         
@@ -395,10 +397,17 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                 if "master" in order_data:
                     fp_descr = f"Мастер: {order_data.get('master', '')}. {fp_descr}".strip()
                 
+                real_phone = resolve_real_phone(
+                    order_phone=order_data.get("phone"),
+                    sender_phone=sender_phone_number,
+                    chat_id=chat_id,
+                    client_name=order_data.get("client_name", sender_name),
+                    store=store
+                )
                 mock_order = {
                     "business_type": business_type,
                     "name": order_data.get("client_name", sender_name),
-                    "phone": chat_id.split("@")[0],  # Сохраняем реальный телефон из WhatsApp для сопоставления статусов
+                    "phone": real_phone,
                     "address": formatted_address,
                     "products": [],
                     "descr": fp_descr,
@@ -516,21 +525,8 @@ def process_whatsapp_outgoing_bg(update: dict):
         
     session_id = f"whatsapp_{chat_id}"
     
-    # ПРОВЕРКА И ПРИВЯЗКА ДЛЯ LID / НЕИЗВЕСТНЫХ ИДЕНТИФИКАТОРОВ:
-    # Если chat_id является LID (75179... или >12 цифр), всегда маппим его на настоящую сессию клиента.
     raw_digits = chat_id.split("@")[0]
-    is_lid_pattern = raw_digits.startswith("75179") or len(raw_digits) > 12 or not is_client_in_database(raw_digits)
-    if is_lid_pattern:
-        try:
-            all_sessions = store.get_all_sessions()
-            wa_sessions = [s for s in all_sessions if s.startswith("whatsapp_") and not s.startswith("whatsapp_75179") and len(s.replace("whatsapp_", "").split("@")[0]) <= 12]
-            if wa_sessions:
-                latest = max(wa_sessions, key=lambda s: store.get_session_state(s).get("last_operator_message_time", 0.0) or store.get_session_state(s).get("last_paused_notify_time", 0.0) or 0.0)
-                session_id = latest
-                chat_id = session_id.replace("whatsapp_", "")
-                logger.info(f"process_whatsapp_outgoing_bg: Смаппили LID/неизвестный chat_id {raw_digits} -> {session_id}")
-        except Exception as map_err:
-            logger.error(f"process_whatsapp_outgoing_bg mapping error: {map_err}")
+    # Уникальный ID чата сохраняется без принудительного маппинга на чужую сессию из базы
     
     # ВАЖНО: Фоновая обработка сообщения оператора работает ВСЕГДА, независимо от того, в базе клиент или нет.
     # Это позволяет оператору взять диалог на себя в любой момент.
@@ -617,9 +613,12 @@ def process_whatsapp_incoming_bg(update: dict):
     id_message = update.get("idMessage")
     sender_data = update.get("senderData", {})
     chat_id = sender_data.get("chatId") or update.get("chatId")
-    # УНИФИЦИКАЦИЯ chatId: убираем возможные суффиксы и приводим к формату 79001234567@c.us
     if chat_id:
-        chat_id = str(chat_id).split("@")[0] + "@c.us"
+        chat_id_str = str(chat_id).strip()
+        if chat_id_str.endswith("@lid") or chat_id_str.startswith("75179") or len(chat_id_str.split("@")[0]) > 13:
+            chat_id = chat_id_str.split("@")[0] + "@lid"
+        else:
+            chat_id = chat_id_str.split("@")[0] + "@c.us"
     session_id = f"whatsapp_{chat_id}"
     
     if not id_message or not chat_id:
@@ -629,58 +628,30 @@ def process_whatsapp_incoming_bg(update: dict):
     if session_state.get("ai_paused"):
         logger.info(f"Сессия WhatsApp {session_id} на паузе. Сообщение сохраняется в истории без автоответа.")
 
-    # КРИТИЧЕСКАЯ ПРОВЕРКА: Клиент должен быть в базе для реактивации
-    # ПРОВЕРЯЕМ ТЕЛЕФОН ИЗ chat_id (без суффикса @c.us)
+    # ПРОВЕРКА ИНИЦИАЦИИ И АКТИВНОЙ СЕССИИ
     allow_unknown = os.getenv("WHATSAPP_ALLOW_UNKNOWN_SENDERS", "false").strip().lower() in ("true", "1", "yes")
     client_phone = chat_id.split("@")[0] if chat_id else ""
-    if not is_client_in_database(client_phone):
-        # Если входящий номер не в базе клиентов, маппим его на активного клиента реактиватора
-        try:
-            all_sessions = store.get_all_sessions()
-            wa_sessions = [s for s in all_sessions if s.startswith("whatsapp_") and is_client_in_database(s.replace("whatsapp_", "").split("@")[0])]
-            if wa_sessions:
-                target_sess = wa_sessions[0]
-                logger.info(f"process_whatsapp_incoming_bg: Неизвестный номер {client_phone} смапплен на сессию клиента {target_sess}")
-                session_id = target_sess
-                chat_id = session_id.replace("whatsapp_", "")
-                client_phone = chat_id.split("@")[0]
-        except Exception as map_err:
-            logger.error(f"Error mapping unknown client in incoming_bg: {map_err}")
+    
+    msg_data = update.get("messageData", {})
+    in_text = (msg_data.get("textMessageData", {}).get("textMessage") or msg_data.get("extendedTextMessageData", {}).get("text") or "").strip()
+    is_start_cmd = (in_text.lower() == "/start")
 
-    if not allow_unknown and not is_client_in_database(client_phone):
-        logger.info(f"WhatsApp {chat_id} ({client_phone}) не из клиентской базы. Игнорируем входящее сообщение (режим реактивации).")
+    session_messages = store.get_session_messages(session_id)
+    is_session_active = bool(session_messages) or session_state.get("session_active") or session_state.get("reactivation_message")
+
+    if not allow_unknown and not is_start_cmd and not is_session_active and not is_client_in_database(client_phone):
+        logger.info(f"WhatsApp {chat_id} ({client_phone}) не из клиентской базы и не инициирован. Игнорируем входящее сообщение.")
         return
         
-    # ПРОВЕРКА ИНИЦИАЦИИ: Сессия должна быть инициирована (бот написал первым)
-    session_messages = store.get_session_messages(session_id)
-    
-    # Проверяем, есть ли заказы от этого клиента (признак инициации после перезагрузки сервера)
-    has_existing_orders = False
-    
-    try:
-        orders = store.get_all_orders()
-        for o in orders:
-            if o.get("phone"):
-                whatsapp_phone = chat_id.split("@")[0]
-                from services.order_service import normalize_phone
-                if normalize_phone(o.get("phone")) == normalize_phone(whatsapp_phone):
-                    has_existing_orders = True
-                    break
-    except Exception as oe:
-        logger.error(f"Error checking existing orders for initiation: {oe}")
-    
-    # Проверяем, была ли инициация сессии
     has_initiation = (
         allow_unknown or
-        bool(session_messages) or 
-        session_state.get("reactivation_message") or 
-        session_state.get("session_active") or
-        has_existing_orders
+        is_start_cmd or
+        is_session_active or
+        is_client_in_database(client_phone)
     )
     
-    # Если сессия не инициирована - игнорируем сообщение от спящего клиента
     if not has_initiation:
-        logger.info(f"Сессия WhatsApp {session_id} не инициирована (спящий клиент). Игнорируем входящее сообщение.")
+        logger.info(f"Сессия WhatsApp {session_id} не инициирована. Игнорируем входящее сообщение.")
         return
         
     try:
@@ -845,23 +816,11 @@ async def whatsapp_webhook(update: dict, request: Request):
         sender_data = update.get("senderData", {})
         chat_id = sender_data.get("chatId") or update.get("chatId")
         if chat_id:
-            raw_digits = str(chat_id).split("@")[0]
-            is_lid = str(chat_id).endswith("@lid") or raw_digits.startswith("75179") or len(raw_digits) > 12
-            if is_lid:
-                try:
-                    all_sessions = store.get_all_sessions()
-                    wa_sessions = [s for s in all_sessions if s.startswith("whatsapp_") and not s.startswith("whatsapp_75179") and len(s.replace("whatsapp_", "").split("@")[0]) <= 12]
-                    if wa_sessions:
-                        latest = max(wa_sessions, key=lambda s: store.get_session_state(s).get("last_paused_notify_time", 0.0) or store.get_session_state(s).get("last_operator_message_time", 0.0) or 0.0)
-                        chat_id = latest.replace("whatsapp_", "")
-                        logger.info(f"FastAPI webhook LID fallback: mapped {sender_data.get('chatId')} -> {chat_id}")
-                    else:
-                        chat_id = raw_digits + "@c.us"
-                except Exception as lid_err:
-                    logger.error(f"LID webhook fallback error: {lid_err}")
-                    chat_id = raw_digits + "@c.us"
+            chat_id_str = str(chat_id).strip()
+            if chat_id_str.endswith("@lid") or chat_id_str.startswith("75179") or len(chat_id_str.split("@")[0]) > 13:
+                chat_id = chat_id_str.split("@")[0] + "@lid"
             else:
-                chat_id = raw_digits + "@c.us"
+                chat_id = chat_id_str.split("@")[0] + "@c.us"
         if not chat_id:
             return {"status": "ignored", "reason": "no chatId in webhook"}
             

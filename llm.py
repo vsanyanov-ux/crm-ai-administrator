@@ -700,7 +700,16 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
     provider = os.getenv("LLM_PROVIDER", LLM_PROVIDER).strip().lower()
     if provider == "deepseek":
         effective_key = os.getenv("DEEPSEEK_API_KEY", DEEPSEEK_API_KEY) or api_key
-        return call_deepseek(effective_key, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
+        try:
+            res = call_deepseek(effective_key, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
+            if res and "Ошибка" not in res and res.strip():
+                return res
+            logger.warning(f"DeepSeek вернул ошибку: '{res}'. Сервис недоступен.")
+            return LLMResponse("Ошибка: Сервис временно недоступен. Попробуйте позже.", 0, 0)
+        except Exception as ds_err:
+            logger.error(f"Исключение при вызове DeepSeek: {ds_err}. Сервис недоступен.")
+            return LLMResponse("Ошибка: Сервис временно недоступен. Попробуйте позже.", 0, 0)
+
     return call_yandex_provider(api_key, folder_id, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
 
 

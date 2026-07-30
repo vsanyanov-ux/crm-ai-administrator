@@ -30,6 +30,71 @@ def normalize_phone(phone: str) -> str:
     return digits
 
 
+def is_valid_phone(phone: str) -> bool:
+    """
+    Проверяет, является ли строка настоящим номером телефона, 
+    а не WhatsApp LID (напр. 75179241779207), Telegram ID или служебным идентификатором.
+    """
+    if not phone:
+        return False
+    phone_str = str(phone).strip()
+    if phone_str.endswith("@lid") or "@" in phone_str:
+        phone_str = phone_str.split("@")[0]
+    
+    # 75179 — диапазон системных WhatsApp LID-идентификаторов (13-14+ цифр)
+    if phone_str.startswith("75179"):
+        return False
+        
+    digits = re.sub(r"\D", "", phone_str)
+    if len(digits) < 10 or len(digits) > 12:
+        return False
+        
+    if digits.startswith("75179"):
+        return False
+        
+    return True
+
+
+def resolve_real_phone(
+    order_phone: str = None,
+    sender_phone: str = None,
+    chat_id: str = None,
+    client_name: str = None,
+    store = None
+) -> str:
+    """
+    Определяет настоящий номер телефона клиента из доступных источников:
+    1. Номер, собранный ИИ в order_phone
+    2. senderPhoneNumber из метаданных WhatsApp (Green API)
+    3. Поиск по имени в базе клиентов (если известно Имя)
+    4. chat_id (если chat_id является обычным номером 10-11 цифр, а не LID)
+    """
+    if order_phone and is_valid_phone(order_phone):
+        return normalize_phone(order_phone)
+        
+    if sender_phone and is_valid_phone(sender_phone):
+        return normalize_phone(sender_phone)
+        
+    if store and client_name:
+        try:
+            clients = store.get_all_clients()
+            clean_name = client_name.strip().lower()
+            for c in clients:
+                c_name = c.get("name", "").strip().lower()
+                if c_name and (clean_name in c_name or c_name in clean_name):
+                    c_phone = c.get("phone", "")
+                    if is_valid_phone(c_phone):
+                        return normalize_phone(c_phone)
+        except Exception as e:
+            logger.error(f"Ошибка сопоставления телефона по имени клиента '{client_name}': {e}")
+            
+    if chat_id and is_valid_phone(chat_id):
+        return normalize_phone(chat_id)
+        
+    return ""
+
+
+
 def validate_order_data(order_data: dict, business_type: str) -> tuple[bool, str]:
     """
     Универсальная проверка корректности собранных данных заказа/записи на базе конфигурации агента.

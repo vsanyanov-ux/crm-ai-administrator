@@ -20,7 +20,7 @@ from llm import call_yandex_gpt, extract_order_json, clean_response_text, trim_h
 from rag_search import get_kb_context
 from services.slots_service import get_multiple_free_slots, get_upcoming_saturday_str
 from services.chat_service import check_and_process_slot_request, check_booking_slot_availability, update_session_state
-from services.order_service import validate_order_data, normalize_order_keys
+from services.order_service import validate_order_data, normalize_order_keys, resolve_real_phone, is_valid_phone
 from services.crm_service import get_crm_connector
 from services.telegram_service import send_telegram_message
 
@@ -419,10 +419,16 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                         status_text += " (Ошибка отправки / Ожидает)"
                         status_suffix = agent.status_suffix_error
 
+                    real_phone = resolve_real_phone(
+                        order_phone=order_data.get("phone"),
+                        chat_id=str(chat_id),
+                        client_name=customer_name,
+                        store=store
+                    )
                     mock_order = {
                         "business_type": business_type,
                         "name": customer_name,
-                        "phone": order_data.get("phone", ""),
+                        "phone": real_phone,
                         "address": formatted_address,
                         "products": order_data.get("products", []),
                         "descr": fp_descr,

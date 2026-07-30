@@ -1,3 +1,19 @@
+function formatDisplayPhone(phone) {
+    if (!phone) return 'Не указан';
+    const str = String(phone).trim();
+    if (str.startsWith('75179') || str.length > 12 || str.includes('@lid')) {
+        return 'Номер не указан';
+    }
+    const digits = str.replace(/\D/g, '');
+    if (digits.length === 11 && (digits.startsWith('7') || digits.startsWith('8'))) {
+        return `+7 (${digits.slice(1,4)}) ${digits.slice(4,7)}-${digits.slice(7,9)}-${digits.slice(9,11)}`;
+    }
+    if (digits.length === 10) {
+        return `+7 (${digits.slice(0,3)}) ${digits.slice(3,6)}-${digits.slice(6,8)}-${digits.slice(8,10)}`;
+    }
+    return str.startsWith('+') ? str : `+${str}`;
+}
+
 let sessionId = localStorage.getItem('demo_session_id');
 if (!sessionId) {
     sessionId = 'session_' + Math.random().toString(36).substr(2, 9);
@@ -804,7 +820,7 @@ function renderOrders(orders) {
             <td><span class="order-id-badge">#${order.id}</span></td>
             <td>
                 <div class="order-client-name">${order.name}</div>
-                <div class="order-client-phone">${order.phone}</div>
+                <div class="order-client-phone">${formatDisplayPhone(order.phone)}</div>
             </td>
             <td>${order.address}</td>
             <td>${itemsHtml}</td>

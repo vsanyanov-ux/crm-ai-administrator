@@ -5,6 +5,7 @@ import redis
 import logging
 import ydb
 import time
+import re
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -185,6 +186,70 @@ class SQLiteStore:
         except Exception:
             return []
 
+    def _sync_order_to_booking(self, order: dict):
+        try:
+            business_type = order.get("business_type", "direct")
+            # Панель /dashboard предназначена для косметолога Татьяны (gladkaya).
+            # Не синхронизируем заказы от IT школы (cyberschool) и бьюти-салона (salon/forma/myata_salon).
+            if business_type in ("cyberschool", "salon", "forma", "myata_salon"):
+                return
+
+            name = (order.get("name") or order.get("client_name") or "Клиент").strip()
+            phone = (order.get("phone") or "").strip()
+            if not phone:
+                return
+
+            client_id = self.add_client(name=name, phone=phone, source=f"bot_{business_type}")
+
+            address = order.get("address", "")
+            descr = order.get("descr", "")
+            status_raw = order.get("status", "")
+
+            service_name = "Запись / Консультация"
+            if "Услуга:" in address:
+                parts = address.split("Услуга:")
+                if len(parts) > 1:
+                    service_name = parts[1].split("|")[0].strip()
+            elif "Пробный урок" in address or "пробный" in status_raw.lower():
+                service_name = "Пробный урок"
+            elif descr and "Выбранный курс:" in descr:
+                service_name = descr.split("Выбранный курс:")[1].strip()
+            elif descr:
+                service_name = descr.split(".")[0].strip()
+
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            booking_date = today_str
+            booking_time = "12:00"
+
+            date_match = re.search(r"(\d{4}-\d{2}-\d{2})", address)
+            if date_match:
+                booking_date = date_match.group(1)
+
+            time_match = re.search(r"(\d{1,2}:\d{2})", address)
+            if time_match:
+                booking_time = time_match.group(1)
+
+            status = "confirmed" if ("Отправлено в CRM" in status_raw or "Урок создан" in status_raw or "Подтверждена" in status_raw) else "new"
+            notes_parts = []
+            if descr:
+                notes_parts.append(descr)
+            if address:
+                notes_parts.append(address)
+            notes = " | ".join(notes_parts)
+
+            self.add_booking(
+                client_name=name,
+                client_phone=phone,
+                service_name=service_name,
+                booking_date=booking_date,
+                booking_time=booking_time,
+                client_id=client_id,
+                status=status,
+                notes=notes
+            )
+        except Exception as e:
+            logger.error(f"Error syncing order to booking: {e}")
+
     def add_order(self, order: dict) -> int:
         with self._get_conn() as conn:
             cursor = conn.execute(
@@ -203,7 +268,10 @@ class SQLiteStore:
                 )
             )
             conn.commit()
-            return cursor.lastrowid
+            last_id = cursor.lastrowid
+
+        self._sync_order_to_booking(order)
+        return last_id
 
     def add_client(self, name: str, phone: str, balance: str = "0.00", source: str = "direct") -> int:
         with self._get_conn() as conn:
@@ -272,6 +340,16 @@ class SQLiteStore:
                 return True
         except Exception:
             return False
+
+    def delete_client(self, client_id: int) -> bool:
+        try:
+            with self._get_conn() as conn:
+                conn.execute("DELETE FROM clients WHERE id = ?", (client_id,))
+                conn.commit()
+                return True
+        except Exception:
+            return False
+
     def clear_orders(self):
         with self._get_conn() as conn:
             conn.execute("DELETE FROM orders")

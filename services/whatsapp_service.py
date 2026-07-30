@@ -42,14 +42,21 @@ def register_recent_bot_message(chat_id: str, text: str, id_message: str = None)
 def is_recent_bot_message(chat_id: str, text: str = "", id_message: str = None) -> bool:
     """
     Проверяет, являлось ли исходящее сообщение ответом самого бота за последние 5 минут.
+    Сравнивает со всеми недавно зарегистрированными сообщениями бота (учитывая возможные различия в LID/phone mapping).
     """
     now = time.time()
     clean = text.strip() if text else ""
     norm = _normalize_text_for_comparison(clean) if clean else ""
     
     with _recent_bot_lock:
-        msgs = _recent_bot_messages.get(chat_id, [])
-        for m in msgs:
+        all_candidate_msgs = []
+        if chat_id in _recent_bot_messages:
+            all_candidate_msgs.extend(_recent_bot_messages[chat_id])
+        for cid, msgs in _recent_bot_messages.items():
+            if cid != chat_id:
+                all_candidate_msgs.extend(msgs)
+                
+        for m in all_candidate_msgs:
             if now - m["ts"] >= 300.0:
                 continue
             if id_message and m.get("idMessage") and m["idMessage"] == id_message:

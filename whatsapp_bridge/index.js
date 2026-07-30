@@ -242,17 +242,23 @@ app.post('/send-message', async (req, res) => {
         let targetId = formattedChatId;
 
         if (!targetId.endsWith('@c.us') && !targetId.endsWith('@g.us') && !targetId.endsWith('@lid')) {
-            targetId = `${targetId}@c.us`;
+            if (targetId.startsWith('75179') || targetId.length > 13) {
+                targetId = `${targetId}@lid`;
+            } else {
+                targetId = `${targetId}@c.us`;
+            }
         }
 
         // Try resolving WID via getNumberId if it's a standard phone number (@c.us)
         if (targetId.endsWith('@c.us')) {
             try {
                 const cleanPhone = targetId.replace('@c.us', '').replace('+', '');
-                const numDetails = await client.getNumberId(cleanPhone);
-                if (numDetails && numDetails._serialized) {
-                    targetId = numDetails._serialized;
-                    console.log(`[WhatsApp Bridge] getNumberId resolved ${chatId} -> ${targetId}`);
+                if (!cleanPhone.startsWith('75179') && cleanPhone.length <= 12) {
+                    const numDetails = await client.getNumberId(cleanPhone);
+                    if (numDetails && numDetails._serialized) {
+                        targetId = numDetails._serialized;
+                        console.log(`[WhatsApp Bridge] getNumberId resolved ${chatId} -> ${targetId}`);
+                    }
                 }
             } catch (numErr) {
                 console.warn(`[WhatsApp Bridge] getNumberId lookup failed for ${chatId}: ${numErr.message}`);
@@ -260,7 +266,25 @@ app.post('/send-message', async (req, res) => {
         }
 
         console.log(`[WhatsApp Bridge] Sending message to ${targetId}...`);
-        const sentMsg = await client.sendMessage(targetId, message);
+        let sentMsg = null;
+        try {
+            sentMsg = await client.sendMessage(targetId, message);
+        } catch (firstErr) {
+            console.warn(`[WhatsApp Bridge] Primary send to ${targetId} failed: ${firstErr.message}`);
+            if (targetId.endsWith('@c.us')) {
+                const altId = targetId.replace('@c.us', '@lid');
+                console.log(`[WhatsApp Bridge] Retrying send with LID format ${altId}...`);
+                sentMsg = await client.sendMessage(altId, message);
+                targetId = altId;
+            } else if (targetId.endsWith('@lid')) {
+                const altId = targetId.replace('@lid', '@c.us');
+                console.log(`[WhatsApp Bridge] Retrying send with c.us format ${altId}...`);
+                sentMsg = await client.sendMessage(altId, message);
+                targetId = altId;
+            } else {
+                throw firstErr;
+            }
+        }
 
         return res.json({
             status: 'success',
