@@ -8,6 +8,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Flatpickr (Russian Locale & Dark Theme) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
     <style>
         :root {
             --bg-main: #0b0f17;
@@ -437,6 +442,34 @@
             border-color: var(--accent-pink);
         }
 
+        /* Flatpickr Dark Theme Customization */
+        .flatpickr-calendar {
+            background: var(--bg-card) !important;
+            border: 1px solid var(--border-color) !important;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5) !important;
+            border-radius: 12px !important;
+            color: var(--text-main) !important;
+        }
+        .flatpickr-day.selected, .flatpickr-day.startRange, .flatpickr-day.endRange {
+            background: var(--accent-purple) !important;
+            border-color: var(--accent-purple) !important;
+        }
+        .flatpickr-day:hover {
+            background: var(--bg-card-hover) !important;
+        }
+        .flatpickr-months .flatpickr-month {
+            background: var(--bg-card) !important;
+            color: var(--text-main) !important;
+            fill: var(--text-main) !important;
+        }
+        .flatpickr-current-month .flatpickr-monthDropdown-months {
+            background: var(--bg-card) !important;
+            color: var(--text-main) !important;
+        }
+        .flatpickr-weekday {
+            color: var(--text-muted) !important;
+        }
+
         .empty-state {
             grid-column: 1 / -1;
             text-align: center;
@@ -568,6 +601,30 @@
         </div>
     </div>
 
+    <!-- Edit Client Modal -->
+    <div class="modal-overlay" id="editClientModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>Редактировать контакт</h2>
+                <button class="btn-close" onclick="closeEditClientModal()">✕</button>
+            </div>
+            <form id="editClientForm" onsubmit="saveClientEdit(event)">
+                <input type="hidden" id="ec_id">
+                <div class="form-group">
+                    <label>ФИО Клиента</label>
+                    <input type="text" id="ec_name" required placeholder="ФИО">
+                </div>
+                <div class="form-group">
+                    <label>Телефон</label>
+                    <input type="tel" id="ec_phone" required placeholder="79991234567">
+                </div>
+                <button type="submit" class="btn-primary" style="width: 100%; justify-content: center; margin-top: 0.5rem;">
+                    Сохранить изменения
+                </button>
+            </form>
+        </div>
+    </div>
+
     <!-- Create Booking Modal -->
     <div class="modal-overlay" id="bookingModal">
         <div class="modal">
@@ -634,13 +691,44 @@
         let allBookings = [];
         let allClients = [];
         let currentTab = 'all';
+        let datePickerInstance = null;
+
+        const RU_MONTHS_GENITIVE = [
+            'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+            'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
+        ];
+
+        function formatRussianDate(dateStr) {
+            if (!dateStr) return '';
+            const parts = dateStr.split('-');
+            if (parts.length === 3) {
+                const year = parts[0];
+                const monthIdx = parseInt(parts[1], 10) - 1;
+                const day = parseInt(parts[2], 10);
+                if (monthIdx >= 0 && monthIdx < 12) {
+                    return `${day} ${RU_MONTHS_GENITIVE[monthIdx]} ${year}`;
+                }
+            }
+            return dateStr;
+        }
 
         // Load data on start
         document.addEventListener('DOMContentLoaded', () => {
-            // Set default date in modal to today
             const todayStr = new Date().toISOString().split('T')[0];
             document.getElementById('m_date').value = todayStr;
-            
+
+            if (typeof flatpickr !== 'undefined') {
+                const ruLoc = (flatpickr.l10ns && flatpickr.l10ns.ru) ? flatpickr.l10ns.ru : 'ru';
+                datePickerInstance = flatpickr("#m_date", {
+                    locale: ruLoc,
+                    dateFormat: "Y-m-d",
+                    altInput: true,
+                    altFormat: "j F Y",
+                    defaultDate: todayStr,
+                    disableMobile: true
+                });
+            }
+
             loadData();
         });
 
@@ -737,7 +825,7 @@
                             </div>
                             <div class="detail-item">
                                 <span class="detail-label">Дата и Время:</span>
-                                <span class="detail-value">🗓️ ${b.booking_date} в ${b.booking_time}</span>
+                                <span class="detail-value">🗓️ ${formatRussianDate(b.booking_date)} в ${b.booking_time}</span>
                             </div>
                             ${b.notes ? `
                             <div class="detail-item">
@@ -774,6 +862,7 @@
                     <td>
                         <div style="display: flex; gap: 0.5rem; align-items: center;">
                             <button class="btn-action" onclick="quickBook('${escapeHtml(c.name)}', '${escapeHtml(c.phone)}')">+ Записать</button>
+                            <button class="btn-action" onclick="openEditClientModal(${c.id})" title="Редактировать контакт" style="padding: 0.4rem 0.65rem; display: inline-flex; align-items: center; justify-content: center; font-size: 0.95rem; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--border-color); color: var(--text-main);">✏️</button>
                             <button class="btn-action cancel" onclick="promptDeleteClient(${c.id})" title="Удалить клиента" style="padding: 0.4rem 0.65rem; display: inline-flex; align-items: center; justify-content: center; font-size: 0.95rem;">🗑️</button>
                         </div>
                     </td>
@@ -838,6 +927,53 @@
         function closeModal() {
             document.getElementById('bookingModal').classList.remove('active');
             document.getElementById('bookingForm').reset();
+            const todayStr = new Date().toISOString().split('T')[0];
+            if (datePickerInstance) {
+                datePickerInstance.setDate(todayStr);
+            } else {
+                document.getElementById('m_date').value = todayStr;
+            }
+        }
+
+        function openEditClientModal(id) {
+            const client = allClients.find(c => c.id === id);
+            if (!client) return;
+            document.getElementById('ec_id').value = client.id;
+            document.getElementById('ec_name').value = client.name || '';
+            document.getElementById('ec_phone').value = client.phone || '';
+            document.getElementById('editClientModal').classList.add('active');
+        }
+
+        function closeEditClientModal() {
+            document.getElementById('editClientModal').classList.remove('active');
+            document.getElementById('editClientForm').reset();
+        }
+
+        async function saveClientEdit(e) {
+            e.preventDefault();
+            const id = document.getElementById('ec_id').value;
+            const data = {
+                name: document.getElementById('ec_name').value.trim(),
+                phone: document.getElementById('ec_phone').value.trim()
+            };
+
+            try {
+                const res = await fetch(`/api/clients/${id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                if (res.ok) {
+                    closeEditClientModal();
+                    loadData();
+                } else {
+                    const errData = await res.json();
+                    alert(errData.detail || "Ошибка при сохранении изменений");
+                }
+            } catch (err) {
+                console.error("Ошибка при редактировании клиента:", err);
+            }
         }
 
         let deleteTarget = null; // { type: 'booking' | 'client', id: number }

@@ -1000,6 +1000,12 @@ class ClientCreateRequest(BaseModel):
     balance: str = "0.00"
     source: str = "direct"
 
+class ClientUpdateRequest(BaseModel):
+    name: str = None
+    phone: str = None
+    balance: str = None
+    source: str = None
+
 @router.get("/clients")
 async def get_clients_endpoint():
     return store.get_all_clients()
@@ -1008,6 +1014,14 @@ async def get_clients_endpoint():
 async def create_client_endpoint(req: ClientCreateRequest):
     client_id = store.add_client(name=req.name, phone=req.phone, balance=req.balance, source=req.source)
     return {"status": "success", "client_id": client_id}
+
+@router.put("/clients/{client_id}")
+@router.patch("/clients/{client_id}")
+async def update_client_endpoint(client_id: int, req: ClientUpdateRequest):
+    res = store.update_client(client_id, name=req.name, phone=req.phone, balance=req.balance, source=req.source)
+    if res:
+        return {"status": "success", "message": "Данные клиента обновлены"}
+    raise HTTPException(status_code=400, detail="Ошибка при обновлении данных клиента")
 
 @router.get("/bookings")
 async def get_bookings_endpoint():

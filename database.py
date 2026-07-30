@@ -350,6 +350,46 @@ class SQLiteStore:
         except Exception:
             return False
 
+    def update_client(self, client_id: int, name: str = None, phone: str = None, balance: str = None, source: str = None) -> bool:
+        try:
+            with self._get_conn() as conn:
+                updates = []
+                params = []
+                if name is not None:
+                    updates.append("name = ?")
+                    params.append(name)
+                if phone is not None:
+                    updates.append("phone = ?")
+                    params.append(phone)
+                if balance is not None:
+                    updates.append("balance = ?")
+                    params.append(balance)
+                if source is not None:
+                    updates.append("source = ?")
+                    params.append(source)
+                if not updates:
+                    return True
+                params.append(client_id)
+                conn.execute(f"UPDATE clients SET {', '.join(updates)} WHERE id = ?", params)
+
+                booking_updates = []
+                b_params = []
+                if name is not None:
+                    booking_updates.append("client_name = ?")
+                    b_params.append(name)
+                if phone is not None:
+                    booking_updates.append("client_phone = ?")
+                    b_params.append(phone)
+                if booking_updates:
+                    b_params.append(client_id)
+                    conn.execute(f"UPDATE bookings SET {', '.join(booking_updates)} WHERE client_id = ?", b_params)
+
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error updating client {client_id}: {e}")
+            return False
+
     def clear_orders(self):
         with self._get_conn() as conn:
             conn.execute("DELETE FROM orders")
