@@ -79,28 +79,7 @@ def main():
                 print(f"❌ Ошибка MAX Bot ({b_type}): {e}")
 
     print("-" * 30)
-
-    # Регистрация WhatsApp (Green-API)
-    id_instance = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
-    token_instance = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
-
-    if id_instance and token_instance and "your_green" not in id_instance:
-        webhook_url = f"{tunnel_url.rstrip('/')}/api/whatsapp/webhook"
-        # Добавляем reqN=1 (outgoingMessageReceived) и ackN=1 (outgoingMessageStatus) для отслеживания ответов оператора
-        api_url = f"https://api.green-api.com/waInstance{id_instance}/setWebhook/{token_instance}?webhookUrl={urllib.parse.quote(webhook_url, safe='')}&reqN=1&ackN=1"
-        print(f"WhatsApp (Green-API): Регистрация {webhook_url}")
-        try:
-            req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req) as response:
-                res_data = json.loads(response.read().decode('utf-8'))
-                if res_data.get('stateWebhook') == 'ok' or res_data.get('save'):
-                    print(f"✅ WhatsApp (Green-API) успешно!")
-                else:
-                    print(f"⚠️ WhatsApp (Green-API) ответ: {res_data}")
-        except Exception as e:
-            print(f"❌ Ошибка WhatsApp (Green-API): {e}")
-    else:
-        print("WhatsApp (Green-API): Пропущено (отсутствуют или незаполнены credentials в .env)")
+    print("WhatsApp: Используется локальный WhatsApp Web Bridge (whatsapp-web).")
 
 
 if __name__ == "__main__":

@@ -9,9 +9,8 @@ load_dotenv()
 id_instance = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
 token_instance = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
 
-if not id_instance or not token_instance:
-    print("❌ GREEN_API_ID_INSTANCE или GREEN_API_TOKEN_INSTANCE не найдены в .env")
-    sys.exit(1)
+print("ℹ️ Green API деактивирован. В проекте используется локальный WhatsApp Web Bridge (whatsapp-web).")
+exit(0)
 
 url = sys.argv[1] if len(sys.argv) > 1 else "https://156-67-63-13.nip.io/api/whatsapp/webhook"
 

@@ -78,7 +78,7 @@ def convert_markdown_to_whatsapp(text: str) -> str:
 def get_whatsapp_provider() -> str:
     """
     Возвращает текущий активный провайдер отправки WhatsApp сообщений.
-    По умолчанию: whatsapp-web (если доступен), затем greenapi (если ключи в .env), иначе mock.
+    По умолчанию: whatsapp-web (если доступен мост whatsapp_bridge), иначе mock.
     """
     env_provider = os.getenv("WHATSAPP_PROVIDER", "").strip().lower()
     if env_provider:
@@ -92,12 +92,6 @@ def get_whatsapp_provider() -> str:
     except Exception:
         pass
 
-    # Проверяем ключи Green-API
-    id_instance = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
-    token_instance = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
-    if id_instance and token_instance:
-        return "greenapi"
-
     return "mock"
 
 def get_whatsapp_bridge_status() -> dict:
@@ -106,15 +100,6 @@ def get_whatsapp_bridge_status() -> dict:
     """
     provider = get_whatsapp_provider()
     
-    if provider == "greenapi":
-        return {
-            "provider": "greenapi",
-            "status": "READY",
-            "authenticated": True,
-            "qr": None,
-            "message": "Используется Green-API Инстанс"
-        }
-        
     try:
         res = requests.get(f"{BRIDGE_URL}/status", timeout=2)
         if res.status_code == 200:
@@ -134,7 +119,7 @@ def get_whatsapp_bridge_status() -> dict:
 
 def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
     """
-    Отправляет текстовое сообщение в WhatsApp через активный провайдер (WhatsApp Web Bridge / GreenAPI / Mock).
+    Отправляет текстовое сообщение в WhatsApp через активный провайдер (WhatsApp Web Bridge / Mock).
     """
     provider = get_whatsapp_provider()
     text = convert_markdown_to_whatsapp(text)
@@ -167,34 +152,6 @@ def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
                 time.sleep(1)
         # Fallback на mock при ошибке
         provider = "mock"
-
-    # 2. ПРОВАЙДЕР GREENAPI
-    if provider == "greenapi":
-        id_instance = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
-        token_instance = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
-        if id_instance and token_instance:
-            url = f"https://api.green-api.com/waInstance{id_instance}/sendMessage/{token_instance}"
-            payload = {"chatId": chat_id, "message": text}
-            for attempt in range(1, max_retries + 1):
-                try:
-                    logger.info(f"[GreenAPI] Отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
-                    res = requests.post(url, json=payload, timeout=5)
-                    if res.status_code == 200:
-                        try:
-                            res_data = res.json()
-                            sent_id = res_data.get("idMessage")
-                            if sent_id:
-                                register_recent_bot_message(chat_id, text, id_message=sent_id)
-                        except Exception:
-                            pass
-                        logger.info(f"[GreenAPI] Сообщение успешно отправлено в {chat_id}")
-                        return
-                    else:
-                        logger.error(f"[GreenAPI] Ошибка ({res.status_code}): {res.text}")
-                        time.sleep(0.5)
-                except Exception as e:
-                    logger.warning(f"[GreenAPI] Исключение: {e}")
-                    time.sleep(0.5)
 
     # 3. MOCK ПРОВАЙДЕР (Симуляция для тестов без ключей/моста)
     logger.info(f"[MOCK WhatsApp] Имитация отправки в chat_id {chat_id}: {text}")

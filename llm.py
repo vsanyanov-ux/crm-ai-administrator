@@ -154,8 +154,10 @@ def extract_text_from_llm_result(result: dict) -> str:
                     return choice[key]
             if "message" in choice and isinstance(choice["message"], dict):
                 for key in ("text", "content"):
-                    if key in choice["message"] and isinstance(choice["message"][key], str):
+                    if key in choice["message"] and isinstance(choice["message"][key], str) and choice["message"][key]:
                         return choice["message"][key]
+                if choice["message"].get("reasoning") and isinstance(choice["message"]["reasoning"], str):
+                    return choice["message"]["reasoning"]
     if "result" in result:
         return extract_text_from_llm_result(result["result"])
     return json.dumps(result, ensure_ascii=False)
@@ -181,26 +183,15 @@ def generate_mock_response(user_text: str, history: list, business_type: str = "
     user_text_lower = user_text.lower()
     from agent_manager import agent_manager
     agent = agent_manager.get_agent(business_type)
+
+    if "договор" in user_text_lower or "человек" in user_text_lower or "менеджер" in user_text_lower or "безнал" in user_text_lower:
+        return "Передаю ваше обращение администратору. Пожалуйста, ожидайте.\n\n[TRANSFER_TO_HUMAN]"
     
     if "инициализация чата" in user_text_lower or "системное уведомление" in user_text_lower:
         return f"Здравствуйте! Вас приветствует {agent.name}. Чем я могу вам помочь?"
 
-    if "привет" in user_text_lower or "здравствуй" in user_text_lower:
-        return f"Здравствуйте! Я {agent.name}. Что вас интересует?"
-        
-    # Обработка перехваченных системных уведомлений в эмуляторе (check_slot)
-    if "check_slot" in agent.features:
-        if "результат проверки расписания:" in user_text_lower:
-            if "свободно" in user_text_lower:
-                return "Отлично! Слот свободен. Напишите ваши данные (имя, телефон) для завершения бронирования."
-            elif "занято" in user_text_lower:
-                return "К сожалению, это время занято. Выберите другое."
-        # Если просят время
-        if "14:00" in user_text_lower or "14.00" in user_text_lower:
-            return "Минутку, сейчас я проверю наше расписание...\n\n[CHECK_SLOT]{\"date\": \"2026-06-06\", \"time\": \"14:00\"}[/CHECK_SLOT]"
-            
     # Если ввели цифры и пытаются отправить заказ
-    if any(char.isdigit() for char in user_text):
+    if any(char.isdigit() for char in user_text) and ("запис" in user_text_lower or "хочу" in user_text_lower or "урок" in user_text_lower or "номер" in user_text_lower or "тел" in user_text_lower or "+" in user_text):
         # Генерируем универсальный JSON
         mock_data = {}
         for rule in agent.validation:
@@ -233,7 +224,21 @@ def generate_mock_response(user_text: str, history: list, business_type: str = "
             f"{json_str}\n"
             "[/ORDER_JSON]"
         )
+
+    if "привет" in user_text_lower or "здравствуй" in user_text_lower:
+        return f"Здравствуйте! Я {agent.name}. Что вас интересует?"
         
+    # Обработка перехваченных системных уведомлений в эмуляторе (check_slot)
+    if "check_slot" in agent.features:
+        if "результат проверки расписания:" in user_text_lower:
+            if "свободно" in user_text_lower:
+                return "Отлично! Слот свободен. Напишите ваши данные (имя, телефон) для завершения бронирования."
+            elif "занято" in user_text_lower:
+                return "К сожалению, это время занято. Выберите другое."
+        # Если просят время
+        if "14:00" in user_text_lower or "14.00" in user_text_lower:
+            return "Минутку, сейчас я проверю наше расписание...\n\n[CHECK_SLOT]{\"date\": \"2026-06-06\", \"time\": \"14:00\"}[/CHECK_SLOT]"
+            
     return "Пожалуйста, предоставьте необходимые данные для оформления."
 
 
@@ -604,14 +609,14 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
             "model": os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
             "messages": messages,
             "temperature": 0.3,
-            "max_tokens": 2000
+            "max_tokens": 4000
         }
     else:
         payload = {
             "model": os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
             "input": build_conversation_input(prompt, history),
             "temperature": 0.3,
-            "max_tokens": 2000
+            "max_tokens": 4000
         }
 
     logger.info(f"DeepSeek Request Payload: {json.dumps(payload, ensure_ascii=False)}")

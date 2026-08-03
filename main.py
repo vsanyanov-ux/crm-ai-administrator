@@ -1,8 +1,9 @@
 import os
 import logging
+import sqlite3
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from core.utils import setup_ipv4_only
 import llm
@@ -78,3 +79,27 @@ async def crm_dashboard():
         )
     return {"message": "CRMDashboard: crm.html не найден в /static/"}
 
+
+@app.get("/healthz")
+async def healthz():
+    """
+    Health-check эндпоинт с верификацией SQLite.
+    """
+    db_url = os.getenv("DATABASE_URL", "sqlite:///./crm.db")
+    db_path = db_url.replace("sqlite:///", "") if db_url.startswith("sqlite:///") else "./crm.db"
+
+    try:
+        conn = sqlite3.connect(db_path, timeout=5.0)
+        try:
+            cursor = conn.cursor()
+            cursor.execute("SELECT 1;")
+            cursor.fetchone()
+        finally:
+            conn.close()
+        return {"status": "ok", "database": "sqlite", "db_status": "connected"}
+    except Exception as e:
+        logger.error(f"Healthz check failed for SQLite database at '{db_path}': {e}")
+        return JSONResponse(
+            status_code=500,
+            content={"status": "error", "database": "sqlite", "detail": str(e)}
+        )

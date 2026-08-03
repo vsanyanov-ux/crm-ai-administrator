@@ -8,9 +8,8 @@ load_dotenv()
 id_instance = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
 token_instance = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
 
-if not id_instance or not token_instance:
-    print("❌ GREEN_API_ID_INSTANCE или GREEN_API_TOKEN_INSTANCE не найдены в .env")
-    exit(1)
+print("ℹ️ Green API деактивирован. В проекте используется локальный WhatsApp Web Bridge (whatsapp-web).")
+exit(0)
 
 print(f"🔍 Диагностика Green-API (Instance ID: {id_instance})...\n")
 
