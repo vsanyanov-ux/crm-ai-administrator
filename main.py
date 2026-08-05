@@ -35,7 +35,7 @@ app.include_router(whatsapp.router, prefix="/api")
 # Подключаем статические файлы фронтенда
 static_dir = os.path.join(os.path.dirname(__file__), "static")
 if os.path.exists(static_dir):
-    app.mount("/static", StaticFiles(directory=static_dir), name="static")
+    app.mount("/static", StaticFiles(directory=static_dir, html=True), name="static")
 
 @app.get("/")
 async def root():

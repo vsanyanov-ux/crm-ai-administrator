@@ -128,10 +128,12 @@ def parse_balance(balance_str: str) -> tuple:
             pass
     return balance_type, 0.0, balance_str_clean
 
-def load_salon_clients(business_type: str = "forma") -> list:
+def load_salon_clients(business_type: str = "gladkaya") -> list:
     """Загружает список клиентов из таблицы в директории database/<business_type>/"""
-    target_biz = "forma" if business_type in ("salon", "forma") else business_type
+    target_biz = "gladkaya" if business_type in ("salon", "gladkaya") else business_type
     possible_paths = [
+        os.path.join("database", target_biz, "clients.csv"),
+        os.path.join("database", "gladkaya", "clients.csv"),
         os.path.join("database", target_biz, "cleaned_clients_july.csv"),
         os.path.join("database", target_biz, "Клиенты.xls"),
         os.path.join("Forma Customers DB", "cleaned_clients_july.csv"),
@@ -158,58 +160,50 @@ def load_salon_clients(business_type: str = "forma") -> list:
 
     clients = []
     try:
-        with open(csv_path, mode="r", encoding="utf-8") as f:
-            content = f.read(100)
-            delimiter = ";" if ";" in content else ","
-            f.seek(0)
-            reader = csv.DictReader(f, delimiter=delimiter)
-            for row in reader:
-                clean_row = {k.lstrip('\ufeff'): v for k, v in row.items()}
-                fio = clean_row.get("ФИО", "") or clean_row.get("Имя", "")
-                if not fio:
-                    continue
-                if fio.endswith(" уч"):
-                    fio = fio[:-3]
-                phone = clean_row.get("Телефон", "").strip()
-                balance = clean_row.get("Баланс в Клатч", "").strip() or clean_row.get("Баланс", "").strip()
-                message_text = clean_row.get("Текст Сообщения", "").strip()
-                clients.append({
-                    "name": fio.strip(),
-                    "phone": phone,
-                    "balance": balance if balance else "Депозит: 0,00 р.",
-                    "previous_service": "Маникюр / Стрижка",
-                    "status": "Спит",
-                    "message": message_text
-                })
+        # Пробуем UTF-8, при неудаче - CP1251
+        raw_lines = None
+        try:
+            with open(csv_path, mode="r", encoding="utf-8") as f:
+                raw_lines = f.read()
+        except UnicodeDecodeError:
+            with open(csv_path, mode="r", encoding="cp1251") as f:
+                raw_lines = f.read()
+
+        import io
+        f = io.StringIO(raw_lines)
+        content = raw_lines[:100]
+        delimiter = ";" if ";" in content else ","
+        reader = csv.DictReader(f, delimiter=delimiter)
+        for row in reader:
+            clean_row = {k.lstrip('\ufeff').replace('"', '').strip(): v.replace('"', '').strip() for k, v in row.items() if k}
+            fio = clean_row.get("ФИО", "") or clean_row.get("Имя", "")
+            if not fio:
+                continue
+            if fio.endswith(" уч"):
+                fio = fio[:-3]
+            phone = clean_row.get("Телефон", "").strip()
+            balance = clean_row.get("Баланс в Клатч", "").strip() or clean_row.get("Баланс", "").strip()
+            message_text = clean_row.get("Текст Сообщения", "").strip()
+            clients.append({
+                "name": fio.strip(),
+                "phone": phone,
+                "balance": balance if balance else "Депозит: 0,00 р.",
+                "previous_service": "Косметология / Уход за кожей",
+                "status": "Спит",
+                "message": message_text
+            })
     except Exception as e:
         logger.error(f"Error parsing client CSV {csv_path}: {e}")
     return clients
 
-def generate_personal_message(fio: str, balance_str: str) -> str:
-    first_name = "клиент"
+def generate_personal_message(fio: str, balance_str: str, prompt: str = "", client: dict = None) -> str:
+    from api.admin import generate_personalized_message_salon
+    c_dict = client.copy() if client else {}
     if fio:
-        parts = [p.strip() for p in re.split(r'[\s,()]+', fio) if p.strip()]
-        clean_parts = [p for p in parts if p.lower() not in {'нет', 'рассылке', 'рассылки', 'акция', 'вк', 'новая', 'серебро'}]
-        if len(clean_parts) >= 2:
-            name_candidate = clean_parts[1]
-            if not name_candidate.endswith('а') and not name_candidate.endswith('я') and not name_candidate.endswith('и') and not name_candidate.endswith('на'):
-                if clean_parts[0].endswith('а') or clean_parts[0].endswith('я'):
-                    first_name = clean_parts[0]
-                else:
-                    first_name = name_candidate
-            else:
-                first_name = name_candidate
-        elif len(clean_parts) == 1:
-            first_name = clean_parts[0]
-    first_name = first_name.capitalize()
-    balance_type, amount, raw_bal = parse_balance(balance_str)
-    balance_info = ""
-    if balance_type and amount > 0:
-        raw_bal_clean = raw_bal.rstrip('.')
-        balance_info = f"💡 Кстати! У вас на балансе есть {raw_bal_clean}. Вы можете полностью или частично оплатить ими процедуры по акции! 🥰\n⠀\n"
-    message = JULY_TEMPLATE.format(balance_info=balance_info)
-    message = f"Здравствуйте, {first_name}! 🌸\n\n" + message
-    return message
+        c_dict["name"] = fio
+    if balance_str:
+        c_dict["balance"] = balance_str
+    return generate_personalized_message_salon(c_dict, prompt)
 
 def is_client_in_database(phone: str, business_type: str = None) -> bool:
     if not phone:
@@ -273,7 +267,7 @@ def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phone
             message = ""
 
         if not message:
-            message = generate_personal_message(name, client.get("balance", ""))
+            message = generate_personal_message(name, client.get("balance", ""), prompt=prompt, client=client)
 
         log_entry = f"[{idx}/{len(clients)}] Отправка для {name} (+{norm_phone})..."
         logger.info(log_entry)

@@ -3,16 +3,20 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Бьюти-Админ CRM | Кабинет Мастера</title>
-    <!-- Google Fonts -->
+    <title>Кабинет Мастера | AI-Реактиватор & CRM</title>
+    
+    <!-- Google Fonts & FontAwesome -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
     <!-- Flatpickr (Russian Locale & Dark Theme) -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
+    
     <style>
         :root {
             --bg-main: #0b0f17;
@@ -20,6 +24,7 @@
             --bg-card-hover: #1e293b;
             --accent-pink: #ec4899;
             --accent-purple: #8b5cf6;
+            --accent-purple-light: #a29bfe;
             --accent-green: #10b981;
             --accent-yellow: #f59e0b;
             --accent-red: #ef4444;
@@ -28,27 +33,36 @@
             --border-color: rgba(255, 255, 255, 0.08);
             --glass-bg: rgba(21, 28, 40, 0.75);
             --glass-border: rgba(255, 255, 255, 0.1);
+            
+            --status-sleeping-bg: #ffeaa7;
+            --status-sleeping-text: #d63031;
+            --status-active-bg: #74b9ff;
+            --status-active-text: #ffffff;
+            --status-paused-bg: #b2bec3;
+            --status-paused-text: #2d3436;
+            --status-reactivated-bg: #00b894;
+            --status-reactivated-text: #ffffff;
         }
 
         * {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: 'Inter', 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
         }
 
         body {
             background-color: var(--bg-main);
             color: var(--text-main);
             min-height: 100vh;
-            padding: 1.5rem;
+            padding: 1.25rem;
             background-image: 
                 radial-gradient(circle at 10% 20%, rgba(236, 72, 153, 0.08) 0%, transparent 40%),
                 radial-gradient(circle at 90% 80%, rgba(139, 92, 246, 0.08) 0%, transparent 40%);
         }
 
         .container {
-            max-width: 1200px;
+            max-width: 1440px;
             margin: 0 auto;
         }
 
@@ -57,9 +71,9 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding-bottom: 1.5rem;
+            padding-bottom: 1.25rem;
             border-bottom: 1px solid var(--border-color);
-            margin-bottom: 2rem;
+            margin-bottom: 1.5rem;
             flex-wrap: wrap;
             gap: 1rem;
         }
@@ -67,23 +81,24 @@
         .logo-area {
             display: flex;
             align-items: center;
-            gap: 0.75rem;
+            gap: 0.85rem;
         }
 
         .logo-icon {
-            width: 44px;
-            height: 44px;
+            width: 46px;
+            height: 46px;
             background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple));
-            border-radius: 12px;
+            border-radius: 14px;
             display: flex;
             align-items: center;
             justify-content: center;
             font-size: 1.4rem;
-            box-shadow: 0 4px 20px rgba(236, 72, 153, 0.3);
+            box-shadow: 0 4px 20px rgba(236, 72, 153, 0.35);
         }
 
         .logo-text h1 {
-            font-size: 1.4rem;
+            font-family: 'Outfit', sans-serif;
+            font-size: 1.5rem;
             font-weight: 700;
             background: linear-gradient(to right, #ffffff, #cbd5e1);
             -webkit-background-clip: text;
@@ -97,21 +112,55 @@
 
         .header-actions {
             display: flex;
+            align-items: center;
             gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        /* WhatsApp Web Status Pill */
+        .wa-status-pill {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            border: 1px solid transparent;
+        }
+
+        .wa-status-ready {
+            background: rgba(16, 185, 129, 0.15);
+            color: var(--accent-green);
+            border-color: rgba(16, 185, 129, 0.3);
+        }
+
+        .wa-status-qr {
+            background: rgba(245, 158, 11, 0.15);
+            color: var(--accent-yellow);
+            border-color: rgba(245, 158, 11, 0.3);
+        }
+
+        .wa-status-disconnected {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--accent-red);
+            border-color: rgba(239, 68, 68, 0.3);
         }
 
         .btn-primary {
             background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple));
             color: white;
             border: none;
-            padding: 0.7rem 1.4rem;
+            padding: 0.65rem 1.3rem;
             border-radius: 10px;
             font-weight: 600;
-            font-size: 0.95rem;
+            font-size: 0.9rem;
             cursor: pointer;
             transition: all 0.2s ease;
             box-shadow: 0 4px 15px rgba(236, 72, 153, 0.25);
-            display: flex;
+            display: inline-flex;
             align-items: center;
             gap: 0.5rem;
         }
@@ -121,12 +170,74 @@
             box-shadow: 0 6px 20px rgba(236, 72, 153, 0.4);
         }
 
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 0.65rem 1.2rem;
+            border-radius: 10px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.15);
+        }
+
+        /* Top Module Navigation Tabs */
+        .main-nav-tabs {
+            display: flex;
+            background: var(--bg-card);
+            padding: 0.35rem;
+            border-radius: 14px;
+            border: 1px solid var(--border-color);
+            gap: 0.35rem;
+            margin-bottom: 1.75rem;
+            overflow-x: auto;
+        }
+
+        .main-nav-tab {
+            padding: 0.75rem 1.4rem;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            white-space: nowrap;
+        }
+
+        .main-nav-tab.active {
+            background: linear-gradient(135deg, var(--accent-purple), #6c5ce7);
+            color: white;
+            box-shadow: 0 4px 15px rgba(139, 92, 246, 0.3);
+        }
+
+        /* Section View Containers */
+        .view-section {
+            display: none;
+        }
+
+        .view-section.active {
+            display: block;
+        }
+
         /* Stats Grid */
         .stats-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
             gap: 1.25rem;
-            margin-bottom: 2rem;
+            margin-bottom: 1.75rem;
         }
 
         .stat-card {
@@ -138,7 +249,7 @@
             display: flex;
             align-items: center;
             gap: 1rem;
-            transition: transform 0.2s;
+            transition: transform 0.2s ease;
         }
 
         .stat-card:hover {
@@ -153,24 +264,27 @@
             align-items: center;
             justify-content: center;
             font-size: 1.5rem;
+            flex-shrink: 0;
         }
 
         .stat-icon.pink { background: rgba(236, 72, 153, 0.15); color: var(--accent-pink); }
         .stat-icon.green { background: rgba(16, 185, 129, 0.15); color: var(--accent-green); }
         .stat-icon.yellow { background: rgba(245, 158, 11, 0.15); color: var(--accent-yellow); }
         .stat-icon.purple { background: rgba(139, 92, 246, 0.15); color: var(--accent-purple); }
+        .stat-icon.blue { background: rgba(116, 185, 255, 0.15); color: #74b9ff; }
 
         .stat-info h3 {
             font-size: 1.6rem;
             font-weight: 700;
+            font-family: 'Outfit', sans-serif;
         }
 
         .stat-info p {
-            font-size: 0.85rem;
+            font-size: 0.82rem;
             color: var(--text-muted);
         }
 
-        /* Control Panel & Filters */
+        /* Controls Panel & Filters */
         .controls-panel {
             display: flex;
             justify-content: space-between;
@@ -180,7 +294,7 @@
             gap: 1rem;
         }
 
-        .tabs {
+        .sub-tabs {
             display: flex;
             background: var(--bg-card);
             padding: 0.3rem;
@@ -189,26 +303,26 @@
             gap: 0.25rem;
         }
 
-        .tab {
+        .sub-tab {
             padding: 0.5rem 1rem;
             border-radius: 8px;
-            font-size: 0.9rem;
+            font-size: 0.85rem;
             font-weight: 500;
             color: var(--text-muted);
             background: transparent;
             border: none;
             cursor: pointer;
-            transition: all 0.2s;
+            transition: all 0.2s ease;
         }
 
-        .tab.active {
+        .sub-tab.active {
             background: var(--accent-purple);
             color: white;
         }
 
         .search-box {
             position: relative;
-            min-width: 250px;
+            min-width: 260px;
         }
 
         .search-box input {
@@ -228,16 +342,16 @@
 
         .search-icon {
             position: absolute;
-            left: 0.8rem;
+            left: 0.85rem;
             top: 50%;
             transform: translateY(-50%);
             color: var(--text-muted);
         }
 
-        /* Bookings List / Cards */
+        /* Bookings Grid */
         .bookings-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
             gap: 1.25rem;
         }
 
@@ -252,7 +366,6 @@
             gap: 1rem;
             transition: all 0.2s ease;
             position: relative;
-            overflow: hidden;
         }
 
         .booking-card:hover {
@@ -286,7 +399,6 @@
             color: var(--accent-pink);
         }
 
-        /* Status Pills */
         .status-badge {
             padding: 0.3rem 0.75rem;
             border-radius: 20px;
@@ -298,6 +410,7 @@
 
         .status-new { background: rgba(245, 158, 11, 0.15); color: var(--accent-yellow); border: 1px solid rgba(245, 158, 11, 0.3); }
         .status-confirmed { background: rgba(16, 185, 129, 0.15); color: var(--accent-green); border: 1px solid rgba(16, 185, 129, 0.3); }
+        .status-completed { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
         .status-cancelled { background: rgba(239, 68, 68, 0.15); color: var(--accent-red); border: 1px solid rgba(239, 68, 68, 0.3); }
 
         .card-body {
@@ -312,17 +425,11 @@
         .detail-item {
             display: flex;
             justify-content: space-between;
-            font-size: 0.9rem;
+            font-size: 0.88rem;
         }
 
-        .detail-label {
-            color: var(--text-muted);
-        }
-
-        .detail-value {
-            font-weight: 500;
-            color: white;
-        }
+        .detail-label { color: var(--text-muted); }
+        .detail-value { font-weight: 500; color: white; }
 
         .card-actions {
             display: flex;
@@ -349,36 +456,411 @@
             color: var(--accent-green);
             border-color: rgba(16, 185, 129, 0.4);
         }
+        .btn-action.confirm:hover { background: var(--accent-green); color: white; }
 
-        .btn-action.confirm:hover {
-            background: var(--accent-green);
-            color: white;
+        .btn-action.complete {
+            background: rgba(59, 130, 246, 0.2);
+            color: #60a5fa;
+            border-color: rgba(59, 130, 246, 0.4);
         }
+        .btn-action.complete:hover { background: #3b82f6; color: white; }
 
         .btn-action.cancel {
             background: rgba(239, 68, 68, 0.15);
             color: var(--accent-red);
             border-color: rgba(239, 68, 68, 0.3);
         }
+        .btn-action.cancel:hover { background: var(--accent-red); color: white; }
 
-        .btn-action.cancel:hover {
-            background: var(--accent-red);
-            color: white;
+        /* Alert Banner */
+        .paused-alert-banner {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.2) 0%, rgba(245, 158, 11, 0.2) 100%);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            border-radius: 12px;
+            padding: 1rem 1.25rem;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
         }
 
-        /* Modal */
+        .paused-alert-banner:hover {
+            transform: translateY(-2px);
+            border-color: rgba(239, 68, 68, 0.7);
+        }
+
+        .paused-alert-banner span {
+            font-weight: 600;
+            font-size: 0.95rem;
+            color: #fca5a5;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+        }
+
+        /* Reactivator Campaign Panel */
+        .campaign-panel {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 18px;
+            padding: 1.5rem;
+            margin-bottom: 1.75rem;
+        }
+
+        .campaign-panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+        }
+
+        .campaign-panel-header h2 {
+            font-size: 1.2rem;
+            font-family: 'Outfit', sans-serif;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+        }
+
+        .quick-prompts-row {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .quick-prompt-btn {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 0.4rem 0.85rem;
+            border-radius: 8px;
+            font-size: 0.82rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .quick-prompt-btn:hover {
+            background: rgba(139, 92, 246, 0.2);
+            border-color: var(--accent-purple);
+        }
+
+        .campaign-prompt-textarea {
+            width: 100%;
+            height: 80px;
+            padding: 0.85rem;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border-color);
+            color: white;
+            border-radius: 10px;
+            font-size: 0.9rem;
+            resize: vertical;
+            outline: none;
+            margin-bottom: 1rem;
+        }
+
+        .campaign-prompt-textarea:focus {
+            border-color: var(--accent-purple);
+        }
+
+        .campaign-controls-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .campaign-inputs-group {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .campaign-input-item {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+
+        .campaign-input-item input {
+            width: 70px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 0.4rem 0.6rem;
+            color: white;
+            text-align: center;
+            font-size: 0.9rem;
+        }
+
+        /* Terminal Window */
+        .terminal-container {
+            background: #06090e;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            margin-top: 1rem;
+            overflow: hidden;
+            display: none;
+        }
+
+        .terminal-header {
+            background: #111722;
+            padding: 0.5rem 0.85rem;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .terminal-body {
+            padding: 0.85rem;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 0.82rem;
+            max-height: 160px;
+            overflow-y: auto;
+            color: #4ade80;
+        }
+
+        .terminal-row { margin-bottom: 0.3rem; }
+        .terminal-row.error { color: #f87171; }
+        .terminal-row.success { color: #4ade80; }
+        .terminal-row.system { color: #60a5fa; }
+
+        /* Reactivator Split Workspace */
+        .reactivator-workspace {
+            display: grid;
+            grid-template-columns: 1fr 480px;
+            gap: 1.5rem;
+            align-items: start;
+        }
+
+        @media (max-width: 1080px) {
+            .reactivator-workspace {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .reactivator-clients-card {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 18px;
+            padding: 1.25rem;
+        }
+
+        .table-responsive {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.88rem;
+        }
+
+        th, td {
+            padding: 0.85rem 1rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        th {
+            color: var(--text-muted);
+            font-weight: 600;
+            background: rgba(0, 0, 0, 0.2);
+        }
+
+        tr { cursor: pointer; transition: background 0.15s; }
+        tr:hover td { background: rgba(255, 255, 255, 0.03); }
+        tr.selected td { background: rgba(139, 92, 246, 0.15); border-color: rgba(139, 92, 246, 0.3); }
+
+        /* Reactivator Client Badges */
+        .badge-chip {
+            padding: 0.25rem 0.65rem;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            display: inline-block;
+        }
+        .badge-sleeping { background: rgba(245, 158, 11, 0.15); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); }
+        .badge-active { background: rgba(116, 185, 255, 0.15); color: #74b9ff; border: 1px solid rgba(116, 185, 255, 0.3); }
+        .badge-paused { background: rgba(239, 68, 68, 0.15); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3); }
+        .badge-reactivated { background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); }
+
+        /* Chat Panel */
+        .chat-panel {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 18px;
+            display: flex;
+            flex-direction: column;
+            height: 650px;
+            overflow: hidden;
+        }
+
+        .chat-placeholder {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: var(--text-muted);
+            padding: 2rem;
+            text-align: center;
+            gap: 1rem;
+        }
+
+        .chat-header {
+            padding: 1.1rem 1.25rem;
+            background: rgba(0, 0, 0, 0.25);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .chat-client-info h3 {
+            font-size: 1.05rem;
+            font-weight: 600;
+        }
+
+        .chat-client-info p {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+        }
+
+        .ai-status-indicator {
+            padding: 0.3rem 0.7rem;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+        .ai-status-on { background: rgba(16, 185, 129, 0.2); color: var(--accent-green); border: 1px solid rgba(16, 185, 129, 0.3); }
+        .ai-status-off { background: rgba(239, 68, 68, 0.2); color: var(--accent-red); border: 1px solid rgba(239, 68, 68, 0.3); }
+        .ai-status-sleeping { background: rgba(245, 158, 11, 0.2); color: var(--accent-yellow); border: 1px solid rgba(245, 158, 11, 0.3); }
+
+        .chat-history {
+            flex: 1;
+            padding: 1.25rem;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 0.85rem;
+            background: rgba(0, 0, 0, 0.15);
+        }
+
+        .chat-bubble {
+            max-width: 80%;
+            padding: 0.75rem 1rem;
+            border-radius: 14px;
+            font-size: 0.88rem;
+            line-height: 1.45;
+            position: relative;
+        }
+
+        .chat-bubble.client {
+            align-self: flex-start;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid var(--border-color);
+            color: white;
+            border-bottom-left-radius: 3px;
+        }
+
+        .chat-bubble.assistant {
+            align-self: flex-end;
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.3) 0%, rgba(236, 72, 153, 0.3) 100%);
+            border: 1px solid rgba(139, 92, 246, 0.4);
+            color: white;
+            border-bottom-right-radius: 3px;
+        }
+
+        .chat-bubble-sender {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            display: block;
+            margin-bottom: 0.25rem;
+            font-weight: 600;
+        }
+
+        .draft-tip-box {
+            background: rgba(245, 158, 11, 0.12);
+            border: 1px solid rgba(245, 158, 11, 0.3);
+            border-radius: 10px;
+            padding: 0.75rem 1rem;
+            margin: 0.75rem 1.25rem 0 1.25rem;
+            font-size: 0.82rem;
+            color: #fef08a;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .chat-footer {
+            padding: 1rem 1.25rem;
+            background: rgba(0, 0, 0, 0.25);
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .chat-input-row {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .chat-input-row textarea {
+            flex: 1;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 0.65rem 0.85rem;
+            color: white;
+            font-size: 0.88rem;
+            resize: none;
+            height: 48px;
+            outline: none;
+        }
+
+        .chat-input-row textarea:focus {
+            border-color: var(--accent-purple);
+        }
+
+        .chat-actions-row {
+            display: flex;
+            gap: 0.5rem;
+            justify-content: space-between;
+        }
+
+        /* Modal Overlay */
         .modal-overlay {
             position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(0, 0, 0, 0.7);
-            backdrop-filter: blur(6px);
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(8px);
             display: flex;
             align-items: center;
             justify-content: center;
             z-index: 1000;
             opacity: 0;
             pointer-events: none;
-            transition: opacity 0.2s;
+            transition: opacity 0.2s ease;
         }
 
         .modal-overlay.active {
@@ -388,12 +870,12 @@
 
         .modal {
             background: var(--bg-card);
-            border: 1px solid var(--border-color);
+            border: 1px solid var(--glass-border);
             border-radius: 20px;
             width: 100%;
             max-width: 480px;
             padding: 1.75rem;
-            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
         }
 
         .modal-header {
@@ -406,13 +888,14 @@
         .modal-header h2 {
             font-size: 1.2rem;
             font-weight: 700;
+            font-family: 'Outfit', sans-serif;
         }
 
         .btn-close {
             background: none;
             border: none;
             color: var(--text-muted);
-            font-size: 1.4rem;
+            font-size: 1.3rem;
             cursor: pointer;
         }
 
@@ -442,34 +925,6 @@
             border-color: var(--accent-pink);
         }
 
-        /* Flatpickr Dark Theme Customization */
-        .flatpickr-calendar {
-            background: var(--bg-card) !important;
-            border: 1px solid var(--border-color) !important;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5) !important;
-            border-radius: 12px !important;
-            color: var(--text-main) !important;
-        }
-        .flatpickr-day.selected, .flatpickr-day.startRange, .flatpickr-day.endRange {
-            background: var(--accent-purple) !important;
-            border-color: var(--accent-purple) !important;
-        }
-        .flatpickr-day:hover {
-            background: var(--bg-card-hover) !important;
-        }
-        .flatpickr-months .flatpickr-month {
-            background: var(--bg-card) !important;
-            color: var(--text-main) !important;
-            fill: var(--text-main) !important;
-        }
-        .flatpickr-current-month .flatpickr-monthDropdown-months {
-            background: var(--bg-card) !important;
-            color: var(--text-main) !important;
-        }
-        .flatpickr-weekday {
-            color: var(--text-muted) !important;
-        }
-
         .empty-state {
             grid-column: 1 / -1;
             text-align: center;
@@ -478,38 +933,6 @@
             background: var(--glass-bg);
             border-radius: 16px;
             border: 1px dashed var(--border-color);
-        }
-
-        /* Clients Tab Table */
-        .clients-table-wrapper {
-            grid-column: 1 / -1;
-            background: var(--glass-bg);
-            backdrop-filter: blur(12px);
-            border: 1px solid var(--glass-border);
-            border-radius: 16px;
-            overflow-x: auto;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            text-align: left;
-            font-size: 0.9rem;
-        }
-
-        th, td {
-            padding: 1rem 1.25rem;
-            border-bottom: 1px solid var(--border-color);
-        }
-
-        th {
-            color: var(--text-muted);
-            font-weight: 500;
-            background: rgba(0, 0, 0, 0.2);
-        }
-
-        tr:hover td {
-            background: rgba(255, 255, 255, 0.02);
         }
     </style>
 </head>
@@ -521,116 +944,334 @@
                 <div class="logo-icon">✨</div>
                 <div class="logo-text">
                     <h1>Кабинет Мастера</h1>
-                    <p>Мини-CRM & Управление записями</p>
+                    <p>AI-Реактиватор & Управление записями</p>
                 </div>
             </div>
+            
             <div class="header-actions">
-                <button class="btn-primary" onclick="openModal()">
+                <!-- WhatsApp Web Status Indicator -->
+                <div id="wa-status-pill" class="wa-status-pill wa-status-disconnected" onclick="showQrModal()">
+                    <i class="fab fa-whatsapp"></i>
+                    <span id="wa-status-text">WA: Проверка...</span>
+                </div>
+
+                <button class="btn-primary" onclick="openBookingModal()">
                     <span>+</span> Новая запись
                 </button>
             </div>
         </header>
 
-        <!-- Stats Grid -->
-        <div class="stats-grid">
-            <div class="stat-card">
-                <div class="stat-icon pink">📅</div>
-                <div class="stat-info">
-                    <h3 id="stat-today">0</h3>
-                    <p>Записей на сегодня</p>
+        <!-- Top Main Navigation Modules -->
+        <div class="main-nav-tabs">
+            <button id="nav-bookings" class="main-nav-tab active" onclick="switchMainTab('bookings')">
+                <i class="fas fa-calendar-alt"></i> Заявки
+            </button>
+            <button id="nav-reactivator" class="main-nav-tab" onclick="switchMainTab('reactivator')">
+                <i class="fas fa-rocket"></i> Рассылки
+            </button>
+            <button id="nav-clients" class="main-nav-tab" onclick="switchMainTab('clients')">
+                <i class="fas fa-address-book"></i> Клиенты
+            </button>
+        </div>
+
+        <!-- ==================================================================== -->
+        <!-- SECTION 1: BOOKINGS & APPOINTMENTS MODULE                           -->
+        <!-- ==================================================================== -->
+        <div id="section-bookings" class="view-section active">
+            <!-- Bookings Stats -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-icon pink"><i class="fas fa-calendar-day"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-today">0</h3>
+                        <p>Записей на сегодня</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon yellow"><i class="fas fa-clock"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-pending">0</h3>
+                        <p>Требуют подтверждения</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon green"><i class="fas fa-check-circle"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-total-bookings">0</h3>
+                        <p>Всего записей</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon purple"><i class="fas fa-users"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-clients">0</h3>
+                        <p>Клиентов в базе</p>
+                    </div>
                 </div>
             </div>
-            <div class="stat-card">
-                <div class="stat-icon yellow">⏳</div>
-                <div class="stat-info">
-                    <h3 id="stat-pending">0</h3>
-                    <p>Требуют подтверждения</p>
+
+            <!-- Controls Panel -->
+            <div class="controls-panel">
+                <div class="sub-tabs">
+                    <button class="sub-tab active" onclick="switchBookingSubTab('all')">Все записи</button>
+                    <button class="sub-tab" onclick="switchBookingSubTab('new')">Ожидают</button>
+                    <button class="sub-tab" onclick="switchBookingSubTab('confirmed')">Подтвержденные</button>
+                    <button class="sub-tab" onclick="switchBookingSubTab('completed')">История</button>
+                </div>
+
+                <div class="search-box">
+                    <span class="search-icon"><i class="fas fa-search"></i></span>
+                    <input type="text" id="bookingSearchInput" placeholder="Поиск записи..." oninput="filterBookings()">
                 </div>
             </div>
-            <div class="stat-card">
-                <div class="stat-icon green">✅</div>
-                <div class="stat-info">
-                    <h3 id="stat-total-bookings">0</h3>
-                    <p>Всего записей</p>
+
+            <!-- Bookings Grid -->
+            <div id="bookingsGrid" class="bookings-grid">
+                <div class="empty-state">Загрузка данных...</div>
+            </div>
+        </div>
+
+        <!-- ==================================================================== -->
+        <!-- SECTION 2: REACTIVATOR & CAMPAIGN MODULE                            -->
+        <!-- ==================================================================== -->
+        <div id="section-reactivator" class="view-section">
+            <!-- Reactivator Stats Row -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-icon yellow"><i class="fas fa-bed"></i></div>
+                    <div class="stat-info">
+                        <h3 id="react-stat-sleeping">0</h3>
+                        <p>Спящих клиентов</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon blue"><i class="fas fa-robot"></i></div>
+                    <div class="stat-info">
+                        <h3 id="react-stat-active">0</h3>
+                        <p>Диалогов с ИИ</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon pink"><i class="fas fa-pause-circle"></i></div>
+                    <div class="stat-info">
+                        <h3 id="react-stat-paused">0</h3>
+                        <p>На паузе ИИ (Ждут)</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon green"><i class="fas fa-user-check"></i></div>
+                    <div class="stat-info">
+                        <h3 id="react-stat-reactivated">0</h3>
+                        <p>Записано / Выручка</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon purple"><i class="fas fa-chart-line"></i></div>
+                    <div class="stat-info">
+                        <h3 id="react-stat-roi">0 ₽</h3>
+                        <p>Прибыль рассылки</p>
+                    </div>
                 </div>
             </div>
-            <div class="stat-card">
-                <div class="stat-icon purple">👥</div>
-                <div class="stat-info">
-                    <h3 id="stat-clients">0</h3>
-                    <p>Клиентов в базе</p>
+
+            <!-- Paused AI Warning Alert Banner -->
+            <div id="paused-alert-banner" class="paused-alert-banner" style="display: none;" onclick="filterReactivationByStatus('paused')">
+                <span id="paused-alert-text">⚠️ Внимание: Есть клиенты на паузе, ожидающие вашего ответа!</span>
+                <button class="btn-secondary" style="padding: 0.35rem 0.8rem; font-size: 0.8rem;">Посмотреть</button>
+            </div>
+
+            <!-- Campaign Control Box -->
+            <div class="campaign-panel">
+                <div class="campaign-panel-header">
+                    <h2><i class="fas fa-paper-plane" style="color: var(--accent-purple-light);"></i> Пульт WhatsApp Рассылки & Реактивации</h2>
+                </div>
+
+                <div class="quick-prompts-row">
+                    <button class="quick-prompt-btn" onclick="setQuickPrompt('promo')">
+                        <i class="fas fa-tags"></i> Акция
+                    </button>
+                    <button class="quick-prompt-btn" onclick="setQuickPrompt('cream')">
+                        <i class="fas fa-pump-soap"></i> Напомнить о креме
+                    </button>
+                    <button class="quick-prompt-btn" onclick="setQuickPrompt('procedure')">
+                        <i class="fas fa-calendar-check"></i> Напомнить о процедуре
+                    </button>
+                </div>
+
+                <textarea id="campaign-prompt" class="campaign-prompt-textarea" placeholder="Введите задачу для рассылки (например: Активировать спящих клиентов, предложить скидку 15% при посещении вдвоем)..."></textarea>
+
+                <div class="campaign-controls-row">
+                    <div class="campaign-inputs-group">
+                        <div class="campaign-input-item">
+                            <label>Пауза (сек):</label>
+                            <input type="number" id="campaign-delay" value="6.0" step="1.0" min="1.0">
+                        </div>
+                        <div class="campaign-input-item">
+                            <label>Лимит (0 = безлим):</label>
+                            <input type="number" id="campaign-limit" value="15" min="0">
+                        </div>
+                    </div>
+
+                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                        <button class="btn-primary" onclick="launchCampaign()">
+                            <i class="fas fa-paper-plane"></i> Запустить в WA
+                        </button>
+                        <button class="btn-secondary" onclick="startCampaign()">
+                            <i class="fas fa-edit"></i> Сгенерировать черновики
+                        </button>
+                        <button class="btn-secondary" onclick="exportMessages()">
+                            <i class="fas fa-download"></i> Экспорт JSON
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Live Terminal Console -->
+                <div id="terminal-section" class="terminal-container">
+                    <div class="terminal-header">
+                        <span><i class="fas fa-terminal"></i> Лог выполнения рассылки</span>
+                        <span style="font-size: 0.75rem; color: #4ade80;">● ONLINE</span>
+                    </div>
+                    <div id="terminal-body" class="terminal-body">
+                        <div class="terminal-row system">> Готов к запуску рассылки...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Reactivator 2-Column Split Workspace -->
+            <div class="reactivator-workspace">
+                <!-- Left Column: Filterable Clients List -->
+                <div class="reactivator-clients-card">
+                    <div class="controls-panel" style="margin-bottom: 1rem;">
+                        <div class="sub-tabs" style="flex-wrap: wrap;">
+                            <button id="chip-all" class="sub-tab active" onclick="filterReactivationByStatus('all')">Все</button>
+                            <button id="chip-sleeping" class="sub-tab" onclick="filterReactivationByStatus('sleeping')">Спят</button>
+                            <button id="chip-active" class="sub-tab" onclick="filterReactivationByStatus('active')">ИИ</button>
+                            <button id="chip-paused" class="sub-tab" onclick="filterReactivationByStatus('paused')">Пауза</button>
+                            <button id="chip-reactivated" class="sub-tab" onclick="filterReactivationByStatus('reactivated')">Записаны</button>
+                        </div>
+                    </div>
+
+                    <div class="search-box" style="width: 100%; margin-bottom: 1rem;">
+                        <span class="search-icon"><i class="fas fa-search"></i></span>
+                        <input type="text" id="reactSearchInput" placeholder="Поиск клиента..." oninput="applyReactivationFilters()">
+                    </div>
+
+                    <div class="table-responsive" style="max-height: 480px; overflow-y: auto;">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Имя</th>
+                                    <th>Телефон</th>
+                                    <th>Депозит</th>
+                                    <th>Статус</th>
+                                </tr>
+                            </thead>
+                            <tbody id="reactClientsTbody">
+                                <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Загрузка...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Right Column: Interactive Chat & Dialogue Panel -->
+                <div class="chat-panel">
+                    <div id="chat-placeholder" class="chat-placeholder">
+                        <i class="far fa-comments fa-3x" style="color: var(--accent-purple-light);"></i>
+                        <p>Выберите клиента из списка слева, чтобы открыть историю диалога в WhatsApp</p>
+                    </div>
+
+                    <div id="chat-active-container" style="display: none; height: 100%; flex-direction: column;">
+                        <!-- Chat Header -->
+                        <div class="chat-header">
+                            <div class="chat-client-info">
+                                <h3 id="chat-client-name">Клиент</h3>
+                                <p id="chat-client-phone">+79990000000</p>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                <span id="chat-ai-status-badge" class="ai-status-indicator ai-status-on">ИИ активен</span>
+                                <button id="btn-toggle-ai" class="btn-secondary" style="padding: 0.4rem 0.75rem; font-size: 0.8rem;" onclick="toggleAI()">
+                                    <i class="fas fa-pause"></i> Пауза ИИ
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Chat Messages History -->
+                        <div id="chat-history" class="chat-history">
+                            <!-- Populated via JS -->
+                        </div>
+
+                        <!-- Draft Tip Box -->
+                        <div id="draft-tip" class="draft-tip-box" style="display: none;">
+                            <span>💡 Есть сгенерированный ИИ-черновик для рассылки</span>
+                            <button class="btn-secondary" style="padding: 0.25rem 0.6rem; font-size: 0.75rem; background: rgba(245, 158, 11, 0.25); color: #fef08a; border-color: rgba(245, 158, 11, 0.4);" onclick="useDraftMessage()">
+                                Вставить
+                            </button>
+                        </div>
+
+                        <!-- Chat Footer -->
+                        <div class="chat-footer">
+                            <div class="chat-input-row">
+                                <textarea id="manual-message-input" placeholder="Напишите сообщение в WhatsApp..."></textarea>
+                                <button class="btn-primary" style="padding: 0.65rem 1rem;" onclick="sendManualMessage()">
+                                    <i class="fas fa-paper-plane"></i>
+                                </button>
+                            </div>
+
+                            <div class="chat-actions-row">
+                                <button class="btn-secondary" style="font-size: 0.8rem; background: rgba(16, 185, 129, 0.15); color: var(--accent-green); border-color: rgba(16, 185, 129, 0.3);" onclick="recordClientBooking()">
+                                    <i class="fas fa-calendar-check"></i> Записать клиента
+                                </button>
+                                <button class="btn-secondary" style="font-size: 0.8rem; color: var(--text-muted);" onclick="resetClientStatus()">
+                                    <i class="fas fa-undo"></i> Сбросить историю
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <!-- Controls & Filters -->
-        <div class="controls-panel">
-            <div class="tabs">
-                <button class="tab active" onclick="switchTab('all')">Все записи</button>
-                <button class="tab" onclick="switchTab('new')">Ожидают</button>
-                <button class="tab" onclick="switchTab('confirmed')">Подтвержденные</button>
-                <button class="tab" onclick="switchTab('clients')">База клиентов</button>
+        <!-- ==================================================================== -->
+        <!-- SECTION 3: CLIENTS DATABASE MODULE                                  -->
+        <!-- ==================================================================== -->
+        <div id="section-clients" class="view-section">
+            <div class="controls-panel">
+                <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif;">База всех клиентов</h2>
+                <div class="search-box">
+                    <span class="search-icon"><i class="fas fa-search"></i></span>
+                    <input type="text" id="fullClientsSearchInput" placeholder="Поиск по контактам..." oninput="filterFullClientsTable()">
+                </div>
             </div>
 
-            <div class="search-box">
-                <span class="search-icon">🔍</span>
-                <input type="text" id="searchInput" placeholder="Поиск по имени или телефону..." oninput="filterData()">
+            <div class="table-responsive" style="background: var(--glass-bg); border-radius: 16px; border: 1px solid var(--glass-border);">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>ФИО Клиента</th>
+                            <th>Телефон</th>
+                            <th>Депозит/Баланс</th>
+                            <th>Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody id="fullClientsTbody">
+                        <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Загрузка клиентов...</td></tr>
+                    </tbody>
+                </table>
             </div>
-        </div>
-
-        <!-- Bookings Container -->
-        <div id="bookingsGrid" class="bookings-grid">
-            <div class="empty-state">Загрузка данных...</div>
-        </div>
-
-        <!-- Clients Container (hidden by default) -->
-        <div id="clientsTable" class="clients-table-wrapper" style="display: none;">
-            <table>
-                <thead>
-                    <tr>
-                        <th>ID</th>
-                        <th>ФИО Клиента</th>
-                        <th>Телефон</th>
-                        <th>Действие</th>
-                    </tr>
-                </thead>
-                <tbody id="clientsTbody">
-                    <!-- Populated via JS -->
-                </tbody>
-            </table>
         </div>
     </div>
 
-    <!-- Edit Client Modal -->
-    <div class="modal-overlay" id="editClientModal">
-        <div class="modal">
-            <div class="modal-header">
-                <h2>Редактировать контакт</h2>
-                <button class="btn-close" onclick="closeEditClientModal()">✕</button>
-            </div>
-            <form id="editClientForm" onsubmit="saveClientEdit(event)">
-                <input type="hidden" id="ec_id">
-                <div class="form-group">
-                    <label>ФИО Клиента</label>
-                    <input type="text" id="ec_name" required placeholder="ФИО">
-                </div>
-                <div class="form-group">
-                    <label>Телефон</label>
-                    <input type="tel" id="ec_phone" required placeholder="79991234567">
-                </div>
-                <button type="submit" class="btn-primary" style="width: 100%; justify-content: center; margin-top: 0.5rem;">
-                    Сохранить изменения
-                </button>
-            </form>
-        </div>
-    </div>
+    <!-- ==================================================================== -->
+    <!-- MODALS                                                               -->
+    <!-- ==================================================================== -->
 
     <!-- Create Booking Modal -->
     <div class="modal-overlay" id="bookingModal">
         <div class="modal">
             <div class="modal-header">
                 <h2>Новая запись клиента</h2>
-                <button class="btn-close" onclick="closeModal()">✕</button>
+                <button class="btn-close" onclick="closeBookingModal()">✕</button>
             </div>
             <form id="bookingForm" onsubmit="saveBooking(event)">
                 <div class="form-group">
@@ -666,14 +1307,61 @@
         </div>
     </div>
 
+    <!-- Edit Client Modal -->
+    <div class="modal-overlay" id="editClientModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>Редактировать контакт</h2>
+                <button class="btn-close" onclick="closeEditClientModal()">✕</button>
+            </div>
+            <form id="editClientForm" onsubmit="saveClientEdit(event)">
+                <input type="hidden" id="ec_id">
+                <div class="form-group">
+                    <label>ФИО Клиента</label>
+                    <input type="text" id="ec_name" required placeholder="ФИО">
+                </div>
+                <div class="form-group">
+                    <label>Телефон</label>
+                    <input type="tel" id="ec_phone" required placeholder="79991234567">
+                </div>
+                <div class="form-group">
+                    <label>Баланс / Депозит (руб)</label>
+                    <input type="text" id="ec_balance" placeholder="0.00">
+                </div>
+                <button type="submit" class="btn-primary" style="width: 100%; justify-content: center; margin-top: 0.5rem;">
+                    Сохранить изменения
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- WhatsApp QR Modal -->
+    <div class="modal-overlay" id="qrModal">
+        <div class="modal" style="text-align: center;">
+            <div class="modal-header">
+                <h2>Подключение WhatsApp</h2>
+                <button class="btn-close" onclick="closeQrModal()">✕</button>
+            </div>
+            <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1rem;">
+                Отсканируйте QR-код в мобильном приложении WhatsApp (Связанные устройства)
+            </p>
+            <div id="qr-container" style="display: flex; justify-content: center; align-items: center; min-height: 250px;">
+                <p style="color: var(--text-muted);">Загрузка QR-кода...</p>
+            </div>
+            <button class="btn-secondary" style="margin-top: 1rem; width: 100%; justify-content: center;" onclick="checkWhatsAppStatus()">
+                <i class="fas fa-sync-alt"></i> Обновить статус
+            </button>
+        </div>
+    </div>
+
     <!-- Confirm Delete Modal -->
     <div class="modal-overlay" id="confirmModal">
         <div class="modal" style="max-width: 400px; text-align: center;">
-            <div class="modal-header" style="justify-content: space-between;">
+            <div class="modal-header">
                 <h2>Подтверждение</h2>
                 <button class="btn-close" onclick="closeConfirmModal()">✕</button>
             </div>
-            <p id="confirmModalText" style="color: var(--text-muted); margin: 1rem 0 1.5rem 0; font-size: 1.05rem;">
+            <p id="confirmModalText" style="color: var(--text-muted); margin: 1rem 0 1.5rem 0; font-size: 1rem;">
                 Вы уверены, что хотите отменить?
             </p>
             <div style="display: flex; gap: 0.75rem; justify-content: center;">
@@ -687,363 +1375,733 @@
         </div>
     </div>
 
+    <!-- ==================================================================== -->
+    <!-- JAVASCRIPT LOGIC                                                     -->
+    <!-- ==================================================================== -->
     <script>
+        // Global States
         let allBookings = [];
-        let allClients = [];
-        let currentTab = 'all';
-        let datePickerInstance = null;
+        let allReactivationClients = [];
+        let filteredReactivationClients = [];
+        let allFullClients = [];
+        let activeBookingTab = 'all';
+        let activeReactivationFilter = 'all';
+        let selectedClientPhone = null;
+        let selectedClientName = null;
+        let selectedClientDraft = '';
+        let bookingToDeleteId = null;
+        let chatPollIntervalId = null;
+        let campaignPollIntervalId = null;
+        let reactivatorTabPollIntervalId = null;
+        let isAiPaused = false;
 
-        const RU_MONTHS_GENITIVE = [
-            'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
-            'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
-        ];
+        const RU_MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 
-        function formatRussianDate(dateStr) {
-            if (!dateStr) return '';
-            const parts = dateStr.split('-');
-            if (parts.length === 3) {
-                const year = parts[0];
-                const monthIdx = parseInt(parts[1], 10) - 1;
-                const day = parseInt(parts[2], 10);
-                if (monthIdx >= 0 && monthIdx < 12) {
-                    return `${day} ${RU_MONTHS_GENITIVE[monthIdx]} ${year}`;
-                }
-            }
-            return dateStr;
-        }
-
-        // Load data on start
         document.addEventListener('DOMContentLoaded', () => {
-            const todayStr = new Date().toISOString().split('T')[0];
-            document.getElementById('m_date').value = todayStr;
-
-            if (typeof flatpickr !== 'undefined') {
-                const ruLoc = (flatpickr.l10ns && flatpickr.l10ns.ru) ? flatpickr.l10ns.ru : 'ru';
-                datePickerInstance = flatpickr("#m_date", {
-                    locale: ruLoc,
-                    dateFormat: "Y-m-d",
-                    altInput: true,
-                    altFormat: "j F Y",
-                    defaultDate: todayStr,
-                    disableMobile: true
-                });
-            }
-
-            loadData();
+            flatpickr("#m_date", { locale: "ru", dateFormat: "Y-m-d", minDate: "today" });
+            
+            initDashboard();
+            checkWhatsAppStatus();
+            setInterval(checkWhatsAppStatus, 10000);
         });
 
-        async function loadData() {
-            try {
-                const [resB, resC] = await Promise.all([
-                    fetch('/api/bookings'),
-                    fetch('/api/clients')
-                ]);
-
-                allBookings = await resB.json();
-                allClients = await resC.json();
-
-                updateStats();
-                renderView();
-            } catch (err) {
-                console.error("Ошибка при загрузке данных:", err);
+        async function initDashboard() {
+            await fetchBookings();
+            await fetchReactivationStats();
+            await fetchReactivationClients();
+            await fetchFullClients();
+            // Start default reactivator auto-polling if reactivator is active
+            if (document.getElementById('nav-reactivator')?.classList.contains('active')) {
+                startReactivatorTabPolling();
             }
         }
 
-        function updateStats() {
+        function startReactivatorTabPolling() {
+            if (reactivatorTabPollIntervalId) clearInterval(reactivatorTabPollIntervalId);
+            reactivatorTabPollIntervalId = setInterval(() => {
+                const navElem = document.getElementById('nav-reactivator');
+                if (navElem && navElem.classList.contains('active')) {
+                    fetchReactivationStats();
+                    fetchReactivationClients();
+                }
+            }, 5000);
+        }
+
+        // --- Main Navigation Tabs ---
+        function switchMainTab(tabName) {
+            document.querySelectorAll('.main-nav-tab').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
+
+            document.getElementById(`nav-${tabName}`).classList.add('active');
+            document.getElementById(`section-${tabName}`).classList.add('active');
+
+            if (reactivatorTabPollIntervalId) {
+                clearInterval(reactivatorTabPollIntervalId);
+                reactivatorTabPollIntervalId = null;
+            }
+
+            if (tabName === 'bookings') fetchBookings();
+            if (tabName === 'reactivator') {
+                fetchReactivationStats();
+                fetchReactivationClients();
+                startReactivatorTabPolling();
+            }
+            if (tabName === 'clients') fetchFullClients();
+        }
+
+        // ====================================================================
+        // BOOKINGS LOGIC
+        // ====================================================================
+        async function fetchBookings() {
+            try {
+                const res = await fetch('/api/bookings');
+                if (!res.ok) throw new Error('Ошибка сети');
+                allBookings = await res.json();
+                updateBookingsStats();
+                filterBookings();
+            } catch (err) {
+                console.error(err);
+                document.getElementById('bookingsGrid').innerHTML = '<div class="empty-state">Ошибка загрузки записей</div>';
+            }
+        }
+
+        function updateBookingsStats() {
             const todayStr = new Date().toISOString().split('T')[0];
-            
-            const todayCount = allBookings.filter(b => b.booking_date === todayStr).length;
+            const todayCount = allBookings.filter(b => b.booking_date === todayStr && b.status !== 'cancelled').length;
             const pendingCount = allBookings.filter(b => b.status === 'new').length;
 
-            document.getElementById('stat-today').innerText = todayCount;
-            document.getElementById('stat-pending').innerText = pendingCount;
-            document.getElementById('stat-total-bookings').innerText = allBookings.length;
-            document.getElementById('stat-clients').innerText = allClients.length;
+            document.getElementById('stat-today').textContent = todayCount;
+            document.getElementById('stat-pending').textContent = pendingCount;
+            document.getElementById('stat-total-bookings').textContent = allBookings.length;
+            if (allFullClients && Array.isArray(allFullClients) && document.getElementById('stat-clients')) {
+                document.getElementById('stat-clients').textContent = allFullClients.length;
+            }
         }
 
-        function switchTab(tab) {
-            currentTab = tab;
-            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        function switchBookingSubTab(status) {
+            activeBookingTab = status;
+            document.querySelectorAll('#section-bookings .sub-tab').forEach(t => t.classList.remove('active'));
             event.target.classList.add('active');
+            filterBookings();
+        }
 
-            if (tab === 'clients') {
-                document.getElementById('bookingsGrid').style.display = 'none';
-                document.getElementById('clientsTable').style.display = 'block';
-            } else {
-                document.getElementById('bookingsGrid').style.display = 'grid';
-                document.getElementById('clientsTable').style.display = 'none';
+        function filterBookings() {
+            const query = document.getElementById('bookingSearchInput').value.toLowerCase().trim();
+            let filtered = allBookings;
+
+            if (activeBookingTab !== 'all') {
+                filtered = filtered.filter(b => b.status === activeBookingTab);
             }
-            renderView();
-        }
 
-        function filterData() {
-            renderView();
-        }
-
-        function renderView() {
-            const query = document.getElementById('searchInput').value.toLowerCase();
-
-            if (currentTab === 'clients') {
-                renderClientsTable(query);
-            } else {
-                renderBookingsGrid(query);
+            if (query) {
+                filtered = filtered.filter(b =>
+                    (b.client_name && b.client_name.toLowerCase().includes(query)) ||
+                    (b.client_phone && b.client_phone.includes(query)) ||
+                    (b.service_name && b.service_name.toLowerCase().includes(query))
+                );
             }
+
+            renderBookingsGrid(filtered);
         }
 
-        function renderBookingsGrid(query) {
+        function renderBookingsGrid(list) {
             const grid = document.getElementById('bookingsGrid');
-            
-            let filtered = allBookings.filter(b => {
-                const matchesSearch = (b.client_name || '').toLowerCase().includes(query) || (b.client_phone || '').includes(query);
-                if (currentTab === 'new') return matchesSearch && b.status === 'new';
-                if (currentTab === 'confirmed') return matchesSearch && b.status === 'confirmed';
-                return matchesSearch;
-            });
+            grid.innerHTML = '';
 
-            if (filtered.length === 0) {
-                grid.innerHTML = `<div class="empty-state">Записей не найдено. Нажмите "+ Новая запись", чтобы добавить первую!</div>`;
+            if (list.length === 0) {
+                grid.innerHTML = '<div class="empty-state">Записи не найдены</div>';
                 return;
             }
 
-            grid.innerHTML = filtered.map(b => {
-                const statusClass = b.status === 'confirmed' ? 'status-confirmed' : (b.status === 'cancelled' ? 'status-cancelled' : 'status-new');
-                const statusText = b.status === 'confirmed' ? 'Подтверждена' : (b.status === 'cancelled' ? 'Отменена' : 'Новая / Ожидает');
+            list.forEach(b => {
+                const card = document.createElement('div');
+                card.className = 'booking-card';
 
-                return `
-                    <div class="booking-card">
-                        <div class="card-header">
-                            <div>
-                                <div class="client-name">${escapeHtml(b.client_name)}</div>
-                                <a href="${(b.client_phone && !b.client_phone.startsWith('75179') && b.client_phone.length <= 12) ? 'tel:' + b.client_phone : '#'}" class="client-phone">📞 ${escapeHtml(formatDisplayPhone(b.client_phone))}</a>
-                            </div>
-                            <span class="status-badge ${statusClass}">${statusText}</span>
+                let statusBadge = '';
+                if (b.status === 'new') statusBadge = '<span class="status-badge status-new">Ожидает</span>';
+                else if (b.status === 'confirmed') statusBadge = '<span class="status-badge status-confirmed">Подтверждена</span>';
+                else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
+                else statusBadge = '<span class="status-badge status-cancelled">Отменена</span>';
+
+                let dateFormatted = b.booking_date;
+                if (b.booking_date) {
+                    const parts = b.booking_date.split('-');
+                    if (parts.length === 3) dateFormatted = `${parseInt(parts[2])} ${RU_MONTHS[parseInt(parts[1])-1]}`;
+                }
+
+                card.innerHTML = `
+                    <div class="card-header">
+                        <div>
+                            <div class="client-name">${escapeHtml(b.client_name)}</div>
+                            <a href="tel:${b.client_phone}" class="client-phone"><i class="fas fa-phone"></i> ${escapeHtml(b.client_phone)}</a>
                         </div>
-                        <div class="card-body">
-                            <div class="detail-item">
-                                <span class="detail-label">Услуга:</span>
-                                <span class="detail-value">${escapeHtml(b.service_name)}</span>
-                            </div>
-                            <div class="detail-item">
-                                <span class="detail-label">Дата и Время:</span>
-                                <span class="detail-value">🗓️ ${formatRussianDate(b.booking_date)} в ${b.booking_time}</span>
-                            </div>
-                            ${b.notes ? `
-                            <div class="detail-item">
-                                <span class="detail-label">Заметка:</span>
-                                <span class="detail-value" style="font-size: 0.85rem; color: #cbd5e1;">${escapeHtml(b.notes)}</span>
-                            </div>` : ''}
+                        ${statusBadge}
+                    </div>
+                    <div class="card-body">
+                        <div class="detail-item">
+                            <span class="detail-label">Услуга:</span>
+                            <span class="detail-value">${escapeHtml(b.service_name)}</span>
                         </div>
-                        <div class="card-actions">
-                            ${b.status !== 'confirmed' ? `<button class="btn-action confirm" onclick="changeStatus(${b.id}, 'confirmed')">✓ Подтвердить</button>` : ''}
-                            ${b.status !== 'cancelled' ? `<button class="btn-action cancel" onclick="promptCancelBooking(${b.id})">✕ Отменить</button>` : ''}
-                            ${(b.client_phone && !b.client_phone.startsWith('75179') && b.client_phone.length <= 12) ? `<a class="btn-action" href="https://wa.me/${b.client_phone.replace('+', '')}" target="_blank">WhatsApp</a>` : ''}
+                        <div class="detail-item">
+                            <span class="detail-label">Дата и время:</span>
+                            <span class="detail-value">${dateFormatted} в ${escapeHtml(b.booking_time)}</span>
                         </div>
+                        ${b.notes ? `<div class="detail-item"><span class="detail-label">Заметка:</span><span class="detail-value">${escapeHtml(b.notes)}</span></div>` : ''}
+                    </div>
+                    <div class="card-actions">
+                        ${b.status !== 'confirmed' && b.status !== 'completed' ? `<button class="btn-action confirm" onclick="updateBookingStatus(${b.id}, 'confirmed')">Подтвердить</button>` : ''}
+                        ${b.status !== 'completed' ? `<button class="btn-action complete" onclick="updateBookingStatus(${b.id}, 'completed')">Проведено</button>` : ''}
+                        <button class="btn-action cancel" onclick="openConfirmModal(${b.id})">Отменить</button>
                     </div>
                 `;
-            }).join('');
+                grid.appendChild(card);
+            });
         }
 
-        function renderClientsTable(query) {
-            const tbody = document.getElementById('clientsTbody');
-            let filtered = allClients.filter(c => 
-                (c.name || '').toLowerCase().includes(query) || (c.phone || '').includes(query)
-            );
-
-            if (filtered.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Клиентов не найдено</td></tr>`;
-                return;
-            }
-
-            tbody.innerHTML = filtered.map(c => `
-                <tr>
-                    <td>${c.id}</td>
-                    <td style="font-weight: 600;">${escapeHtml(c.name)}</td>
-                    <td><a href="tel:${c.phone}" style="color: var(--accent-pink); text-decoration: none;">${escapeHtml(c.phone)}</a></td>
-                    <td>
-                        <div style="display: flex; gap: 0.5rem; align-items: center;">
-                            <button class="btn-action" onclick="quickBook('${escapeHtml(c.name)}', '${escapeHtml(c.phone)}')">+ Записать</button>
-                            <button class="btn-action" onclick="openEditClientModal(${c.id})" title="Редактировать контакт" style="padding: 0.4rem 0.65rem; display: inline-flex; align-items: center; justify-content: center; font-size: 0.95rem; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--border-color); color: var(--text-main);">✏️</button>
-                            <button class="btn-action cancel" onclick="promptDeleteClient(${c.id})" title="Удалить клиента" style="padding: 0.4rem 0.65rem; display: inline-flex; align-items: center; justify-content: center; font-size: 0.95rem;">🗑️</button>
-                        </div>
-                    </td>
-                </tr>
-            `).join('');
-        }
-
-        async function changeStatus(bookingId, newStatus) {
+        async function updateBookingStatus(id, newStatus) {
             try {
-                const res = await fetch(`/api/bookings/${bookingId}/status`, {
+                const res = await fetch(`/api/bookings/${id}/status`, {
                     method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: newStatus })
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({status: newStatus})
                 });
+                if (res.ok) fetchBookings();
+            } catch (e) { console.error(e); }
+        }
 
-                if (res.ok) {
-                    loadData();
-                }
-            } catch (err) {
-                console.error("Ошибка при обновлении статуса:", err);
-            }
+        function openBookingModal(prefilled = {}) {
+            document.getElementById('m_name').value = prefilled.name || '';
+            document.getElementById('m_phone').value = prefilled.phone || '';
+            document.getElementById('m_service').value = prefilled.service || '';
+            document.getElementById('m_notes').value = '';
+            document.getElementById('bookingModal').classList.add('active');
+        }
+
+        function closeBookingModal() {
+            document.getElementById('bookingModal').classList.remove('active');
         }
 
         async function saveBooking(e) {
             e.preventDefault();
             const data = {
-                client_name: document.getElementById('m_name').value.strip ? document.getElementById('m_name').value.strip() : document.getElementById('m_name').value,
+                client_name: document.getElementById('m_name').value,
                 client_phone: document.getElementById('m_phone').value,
                 service_name: document.getElementById('m_service').value,
                 booking_date: document.getElementById('m_date').value,
                 booking_time: document.getElementById('m_time').value,
                 notes: document.getElementById('m_notes').value,
-                status: 'confirmed'
+                status: 'new'
             };
 
             try {
                 const res = await fetch('/api/bookings', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(data)
                 });
-
                 if (res.ok) {
-                    closeModal();
-                    loadData();
+                    closeBookingModal();
+                    fetchBookings();
+                    fetchFullClients();
                 }
-            } catch (err) {
-                console.error("Ошибка при сохранении записи:", err);
+            } catch (err) { console.error(err); }
+        }
+
+        function openConfirmModal(id) {
+            bookingToDeleteId = id;
+            document.getElementById('confirmModal').classList.add('active');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirmModal').classList.remove('active');
+        }
+
+        async function confirmDeleteBooking() {
+            if (!bookingToDeleteId) return;
+            try {
+                const res = await fetch(`/api/bookings/${bookingToDeleteId}`, {method: 'DELETE'});
+                if (res.ok) {
+                    closeConfirmModal();
+                    fetchBookings();
+                }
+            } catch (e) { console.error(e); }
+        }
+
+        // ====================================================================
+        // REACTIVATOR & CAMPAIGN LOGIC
+        // ====================================================================
+        async function fetchReactivationStats() {
+            try {
+                const res = await fetch('/api/reactivation/stats');
+                if (!res.ok) return;
+                const stats = await res.json();
+
+                document.getElementById('react-stat-sleeping').textContent = stats.sleeping;
+                document.getElementById('react-stat-active').textContent = stats.active;
+                document.getElementById('react-stat-paused').textContent = stats.paused;
+                document.getElementById('react-stat-reactivated').textContent = stats.reactivated;
+                document.getElementById('react-stat-roi').textContent = `${stats.roi ? stats.roi.toLocaleString() : 0} ₽`;
+
+                const banner = document.getElementById('paused-alert-banner');
+                const bannerText = document.getElementById('paused-alert-text');
+                if (stats.paused > 0) {
+                    banner.style.display = 'flex';
+                    bannerText.textContent = `⚠️ Внимание: ${stats.paused} клиент(ов) на паузе ожидают ответа человека! Нажмите для фильтрации.`;
+                } else {
+                    banner.style.display = 'none';
+                }
+            } catch (e) { console.error(e); }
+        }
+
+        async function fetchReactivationClients() {
+            try {
+                const res = await fetch('/api/reactivation/clients');
+                if (!res.ok) return;
+                allReactivationClients = await res.json();
+                applyReactivationFilters();
+            } catch (e) { console.error(e); }
+        }
+
+        function filterReactivationByStatus(status) {
+            activeReactivationFilter = status;
+            document.querySelectorAll('#section-reactivator .sub-tab').forEach(c => c.classList.remove('active'));
+            const map = {'all':'chip-all','sleeping':'chip-sleeping','active':'chip-active','paused':'chip-paused','reactivated':'chip-reactivated'};
+            if (map[status] && document.getElementById(map[status])) {
+                document.getElementById(map[status]).classList.add('active');
+            }
+            applyReactivationFilters();
+        }
+
+        function applyReactivationFilters() {
+            const query = document.getElementById('reactSearchInput').value.toLowerCase().trim();
+            filteredReactivationClients = allReactivationClients;
+
+            if (activeReactivationFilter !== 'all') {
+                filteredReactivationClients = filteredReactivationClients.filter(c => c.status === activeReactivationFilter);
+            }
+
+            if (query) {
+                filteredReactivationClients = filteredReactivationClients.filter(c =>
+                    c.name.toLowerCase().includes(query) || c.phone.includes(query)
+                );
+            }
+
+            renderReactivationClientsTable(filteredReactivationClients);
+        }
+
+        function renderReactivationClientsTable(list) {
+            const tbody = document.getElementById('reactClientsTbody');
+            tbody.innerHTML = '';
+
+            if (list.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">Клиенты не найдены</td></tr>';
+                return;
+            }
+
+            list.forEach(c => {
+                const tr = document.createElement('tr');
+                if (selectedClientPhone === c.phone) tr.className = 'selected';
+                tr.onclick = () => selectReactivationClient(c.phone, c.name);
+
+                let badge = '';
+                if (c.status === 'reactivated') badge = '<span class="badge-chip badge-reactivated">Записан</span>';
+                else if (c.status === 'active') badge = '<span class="badge-chip badge-active">ИИ Активен</span>';
+                else if (c.status === 'paused') badge = '<span class="badge-chip badge-paused">Пауза ИИ</span>';
+                else badge = '<span class="badge-chip badge-sleeping">Спит</span>';
+
+                tr.innerHTML = `
+                    <td><strong>${escapeHtml(c.name)}</strong></td>
+                    <td><code>${escapeHtml(c.phone)}</code></td>
+                    <td>${escapeHtml(c.balance || '0 ₽')}</td>
+                    <td>${badge}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        async function selectReactivationClient(phone, name) {
+            selectedClientPhone = phone;
+            selectedClientName = name;
+
+            applyReactivationFilters();
+
+            document.getElementById('chat-placeholder').style.display = 'none';
+            const activeCont = document.getElementById('chat-active-container');
+            activeCont.style.display = 'flex';
+
+            document.getElementById('chat-client-name').textContent = name;
+            document.getElementById('chat-client-phone').textContent = `+${phone}`;
+            document.getElementById('manual-message-input').value = '';
+
+            await loadChat(phone);
+
+            if (chatPollIntervalId) clearInterval(chatPollIntervalId);
+            chatPollIntervalId = setInterval(() => {
+                if (selectedClientPhone === phone) loadChat(phone, true);
+            }, 3000);
+        }
+
+        async function loadChat(phone, silent = false) {
+            try {
+                const res = await fetch(`/api/reactivation/chat/${phone}`);
+                if (!res.ok) return;
+                const data = await res.json();
+
+                isAiPaused = data.ai_paused;
+                selectedClientDraft = data.reactivation_message || '';
+
+                const targetClient = allReactivationClients.find(c => c.phone === phone);
+                if (targetClient && targetClient.status !== data.status) {
+                    targetClient.status = data.status;
+                    applyReactivationFilters();
+                    fetchReactivationStats();
+                }
+
+                const badge = document.getElementById('chat-ai-status-badge');
+                const btn = document.getElementById('btn-toggle-ai');
+
+                if (data.is_sleeping || data.status === 'sleeping') {
+                    badge.textContent = 'Спящий';
+                    badge.className = 'ai-status-indicator ai-status-sleeping';
+                    btn.style.display = 'none';
+                } else if (isAiPaused) {
+                    badge.textContent = 'Пауза ИИ (Ручной)';
+                    badge.className = 'ai-status-indicator ai-status-off';
+                    btn.style.display = 'inline-flex';
+                    btn.innerHTML = '<i class="fas fa-play"></i> Включить ИИ';
+                } else {
+                    badge.textContent = 'ИИ Активен';
+                    badge.className = 'ai-status-indicator ai-status-on';
+                    btn.style.display = 'inline-flex';
+                    btn.innerHTML = '<i class="fas fa-pause"></i> Пауза ИИ';
+                }
+
+                document.getElementById('draft-tip').style.display = selectedClientDraft ? 'flex' : 'none';
+
+                const container = document.getElementById('chat-history');
+                const isAtBottom = container.scrollHeight - container.clientHeight <= container.scrollTop + 50;
+
+                container.innerHTML = '';
+                if (!data.messages || data.messages.length === 0) {
+                    container.innerHTML = '<div style="text-align: center; color: var(--text-muted); padding: 2rem;">Переписка отсутствует</div>';
+                    return;
+                }
+
+                data.messages.forEach(m => {
+                    const bubble = document.createElement('div');
+                    const role = m.role === 'user' ? 'client' : 'assistant';
+                    bubble.className = `chat-bubble ${role}`;
+                    bubble.innerHTML = `
+                        <span class="chat-bubble-sender">${m.role === 'user' ? 'Клиент' : 'Ассистент'}</span>
+                        ${escapeHtml(m.text)}
+                    `;
+                    container.appendChild(bubble);
+                });
+
+                if (!silent || isAtBottom) container.scrollTop = container.scrollHeight;
+            } catch (e) { console.error(e); }
+        }
+
+        async function toggleAI() {
+            if (!selectedClientPhone) return;
+            const newState = !isAiPaused;
+            try {
+                const res = await fetch(`/api/reactivation/chat/${selectedClientPhone}/toggle_ai?ai_paused=${newState}`, {method: 'POST'});
+                if (res.ok) {
+                    fetchReactivationStats();
+                    fetchReactivationClients();
+                    loadChat(selectedClientPhone);
+                }
+            } catch (e) { console.error(e); }
+        }
+
+        function useDraftMessage() {
+            if (selectedClientDraft) {
+                document.getElementById('manual-message-input').value = selectedClientDraft;
+                document.getElementById('draft-tip').style.display = 'none';
             }
         }
 
-        function quickBook(name, phone) {
-            document.getElementById('m_name').value = name;
-            document.getElementById('m_phone').value = phone;
-            openModal();
+        async function sendManualMessage() {
+            if (!selectedClientPhone) return;
+            const input = document.getElementById('manual-message-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            try {
+                const res = await fetch(`/api/reactivation/chat/${selectedClientPhone}/send`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({text: text})
+                });
+                if (res.ok) {
+                    input.value = '';
+                    fetchReactivationStats();
+                    fetchReactivationClients();
+                    loadChat(selectedClientPhone);
+                }
+            } catch (e) { console.error(e); }
         }
 
-        function openModal() {
-            document.getElementById('bookingModal').classList.add('active');
+        function recordClientBooking() {
+            if (!selectedClientPhone) return;
+            switchMainTab('bookings');
+            openBookingModal({
+                name: selectedClientName,
+                phone: selectedClientPhone
+            });
         }
 
-        function closeModal() {
-            document.getElementById('bookingModal').classList.remove('active');
-            document.getElementById('bookingForm').reset();
-            const todayStr = new Date().toISOString().split('T')[0];
-            if (datePickerInstance) {
-                datePickerInstance.setDate(todayStr);
-            } else {
-                document.getElementById('m_date').value = todayStr;
+        async function resetClientStatus() {
+            if (!selectedClientPhone || !confirm(`Сбросить статус и переписку для ${selectedClientName}?`)) return;
+            try {
+                const res = await fetch(`/api/reactivation/chat/${encodeURIComponent(selectedClientPhone)}/reset`, {method: 'POST'});
+                if (res.ok) {
+                    fetchReactivationStats();
+                    fetchReactivationClients();
+                    loadChat(selectedClientPhone);
+                }
+            } catch (e) { console.error(e); }
+        }
+
+        function setQuickPrompt(type) {
+            const prompts = {
+                'promo': 'Специальное предложение от ИП Гладкая: скидка 15% на комплексный уход за кожей лица при записи в этом месяце.',
+                'cream': 'Напомнить о креме: проверить, каким кремом клиент пользовался в последний раз, спросить, не закончился ли он, и предложить другой крем.',
+                'procedure': 'Напомнить о процедуре: посмотреть, какой последней процедурой пользовался человек, и напомнить ему сделать еще раз эту процедуру.',
+                'july': 'Специальное предложение от ИП Гладкая: скидка 15% на комплексный уход за кожей лица при записи в этом месяце.',
+                'deposit': 'Напомнить о креме: проверить, каким кремом клиент пользовался в последний раз, спросить, не закончился ли он, и предложить другой крем.',
+                'discount': 'Напомнить о процедуре: посмотреть, какой последней процедурой пользовался человек, и напомнить ему сделать еще раз эту процедуру.'
+            };
+            document.getElementById('campaign-prompt').value = prompts[type] || '';
+        }
+
+        async function launchCampaign() {
+            if (!confirm('Запустить автоматическую рассылку в WhatsApp?')) return;
+            const prompt = document.getElementById('campaign-prompt').value;
+            const delay = parseFloat(document.getElementById('campaign-delay').value) || 6.0;
+            const limit = parseInt(document.getElementById('campaign-limit').value) || 15;
+
+            document.getElementById('terminal-section').style.display = 'block';
+            addLog(`Инициализация рассылки (пауза ${delay}с, лимит ${limit})...`, 'system');
+
+            try {
+                const res = await fetch('/api/reactivation/launch', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({prompt, delay_sec: delay, limit})
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    addLog(data.message, 'success');
+                    if (campaignPollIntervalId) clearInterval(campaignPollIntervalId);
+                    campaignPollIntervalId = setInterval(pollCampaignStatus, 1500);
+                }
+            } catch (e) { addLog(`Ошибка: ${e.message}`, 'error'); }
+        }
+
+        let lastLogCount = 0;
+        async function pollCampaignStatus() {
+            try {
+                const res = await fetch('/api/reactivation/campaign_status');
+                if (!res.ok) return;
+                const data = await res.json();
+
+                if (data.logs && data.logs.length > lastLogCount) {
+                    for (let i = lastLogCount; i < data.logs.length; i++) {
+                        addLog(data.logs[i], 'system');
+                    }
+                    lastLogCount = data.logs.length;
+                }
+
+                if (!data.is_running && campaignPollIntervalId) {
+                    clearInterval(campaignPollIntervalId);
+                    addLog('Рассылка завершена!', 'success');
+                    fetchReactivationStats();
+                    fetchReactivationClients();
+                }
+            } catch (e) { console.error(e); }
+        }
+
+        async function startCampaign() {
+            const prompt = document.getElementById('campaign-prompt').value;
+            document.getElementById('terminal-section').style.display = 'block';
+            addLog('Генерация черновиков сообщений...', 'system');
+
+            try {
+                const res = await fetch('/api/reactivation/start', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({business_type: 'salon', segment: 'all', prompt})
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    addLog(`Сгенерированы черновики для ${data.clients_processed} клиентов!`, 'success');
+                    fetchReactivationStats();
+                    fetchReactivationClients();
+                }
+            } catch (e) { addLog(`Ошибка: ${e.message}`, 'error'); }
+        }
+
+        async function exportMessages() {
+            try {
+                const res = await fetch('/api/reactivation/export', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({format: 'whatsapp'})
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    const blob = new Blob([JSON.stringify(data.messages, null, 2)], {type: 'application/json'});
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `reactivation_export_${new Date().toISOString().slice(0,10)}.json`;
+                    a.click();
+                }
+            } catch (e) { console.error(e); }
+        }
+
+        function addLog(text, type = 'system') {
+            const body = document.getElementById('terminal-body');
+            const row = document.createElement('div');
+            row.className = `terminal-row ${type}`;
+            row.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+            body.appendChild(row);
+            body.scrollTop = body.scrollHeight;
+        }
+
+        // ====================================================================
+        // WHATSAPP WEB CONNECTION STATUS
+        // ====================================================================
+        async function checkWhatsAppStatus() {
+            try {
+                const res = await fetch('/api/whatsapp/status');
+                if (!res.ok) return;
+                const data = await res.json();
+
+                const pill = document.getElementById('wa-status-pill');
+                const text = document.getElementById('wa-status-text');
+
+                if (data.authenticated || data.status === 'READY') {
+                    pill.className = 'wa-status-pill wa-status-ready';
+                    text.textContent = 'WA: Подключен';
+                    closeQrModal();
+                } else if (data.status === 'QR_READY' && data.qr) {
+                    pill.className = 'wa-status-pill wa-status-qr';
+                    text.textContent = 'WA: Сканируйте QR';
+                    document.getElementById('qr-container').innerHTML = `<img src="${data.qr}" alt="QR Code" style="width: 240px; height: 240px; border-radius: 12px; border: 3px solid white;" />`;
+                } else {
+                    pill.className = 'wa-status-pill wa-status-disconnected';
+                    text.textContent = 'WA: Отключен';
+                    document.getElementById('qr-container').innerHTML = `<p style="color: var(--accent-red);">${data.message || 'Мост WhatsApp не активен'}</p>`;
+                }
+            } catch (e) { console.error(e); }
+        }
+
+        function showQrModal() {
+            document.getElementById('qrModal').classList.add('active');
+            checkWhatsAppStatus();
+        }
+
+        function closeQrModal() {
+            document.getElementById('qrModal').classList.remove('active');
+        }
+
+        // ====================================================================
+        // CLIENTS DATABASE LOGIC
+        // ====================================================================
+        async function fetchFullClients() {
+            try {
+                const res = await fetch('/api/clients');
+                if (!res.ok) return;
+                allFullClients = await res.json();
+                const statElem = document.getElementById('stat-clients');
+                if (statElem && Array.isArray(allFullClients)) {
+                    statElem.textContent = allFullClients.length;
+                }
+                filterFullClientsTable();
+            } catch (e) { console.error(e); }
+        }
+
+        function filterFullClientsTable() {
+            const query = document.getElementById('fullClientsSearchInput').value.toLowerCase().trim();
+            let filtered = allFullClients;
+            if (query) {
+                filtered = filtered.filter(c => c.name.toLowerCase().includes(query) || c.phone.includes(query));
             }
+            renderFullClientsTable(filtered);
         }
 
-        function openEditClientModal(id) {
-            const client = allClients.find(c => c.id === id);
-            if (!client) return;
-            document.getElementById('ec_id').value = client.id;
-            document.getElementById('ec_name').value = client.name || '';
-            document.getElementById('ec_phone').value = client.phone || '';
+        function renderFullClientsTable(list) {
+            const tbody = document.getElementById('fullClientsTbody');
+            tbody.innerHTML = '';
+
+            if (list.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">База клиентов пуста</td></tr>';
+                return;
+            }
+
+            list.forEach(c => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>#${c.id}</td>
+                    <td><strong>${escapeHtml(c.name)}</strong></td>
+                    <td><code>${escapeHtml(c.phone)}</code></td>
+                    <td>${escapeHtml(c.balance || '0.00')} ₽</td>
+                    <td>
+                        <button class="btn-action" style="padding: 0.35rem 0.65rem;" onclick="openEditClientModal(${c.id}, '${escapeHtml(c.name)}', '${escapeHtml(c.phone)}', '${escapeHtml(c.balance || '0.00')}')">
+                            <i class="fas fa-edit"></i> Изменить
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function openEditClientModal(id, name, phone, balance) {
+            document.getElementById('ec_id').value = id;
+            document.getElementById('ec_name').value = name;
+            document.getElementById('ec_phone').value = phone;
+            document.getElementById('ec_balance').value = balance;
             document.getElementById('editClientModal').classList.add('active');
         }
 
         function closeEditClientModal() {
             document.getElementById('editClientModal').classList.remove('active');
-            document.getElementById('editClientForm').reset();
         }
 
         async function saveClientEdit(e) {
             e.preventDefault();
             const id = document.getElementById('ec_id').value;
             const data = {
-                name: document.getElementById('ec_name').value.trim(),
-                phone: document.getElementById('ec_phone').value.trim()
+                name: document.getElementById('ec_name').value,
+                phone: document.getElementById('ec_phone').value,
+                balance: document.getElementById('ec_balance').value
             };
 
             try {
                 const res = await fetch(`/api/clients/${id}`, {
                     method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(data)
                 });
-
                 if (res.ok) {
                     closeEditClientModal();
-                    loadData();
-                } else {
-                    const errData = await res.json();
-                    alert(errData.detail || "Ошибка при сохранении изменений");
+                    fetchFullClients();
                 }
-            } catch (err) {
-                console.error("Ошибка при редактировании клиента:", err);
-            }
+            } catch (err) { console.error(err); }
         }
 
-        let deleteTarget = null; // { type: 'booking' | 'client', id: number }
-
-        function promptCancelBooking(bookingId) {
-            deleteTarget = { type: 'booking', id: bookingId };
-            const txt = document.getElementById('confirmModalText');
-            if (txt) txt.innerText = 'Вы уверены, что хотите отменить запись?';
-            document.getElementById('confirmModal').classList.add('active');
-        }
-
-        function promptDeleteClient(clientId) {
-            deleteTarget = { type: 'client', id: clientId };
-            const txt = document.getElementById('confirmModalText');
-            if (txt) txt.innerText = 'Вы уверены, что хотите удалить клиента из базы?';
-            document.getElementById('confirmModal').classList.add('active');
-        }
-
-        function closeConfirmModal() {
-            deleteTarget = null;
-            document.getElementById('confirmModal').classList.remove('active');
-        }
-
-        async function confirmDeleteBooking() {
-            if (!deleteTarget) return;
-            try {
-                let url = '';
-                if (deleteTarget.type === 'booking') {
-                    url = `/api/bookings/${deleteTarget.id}`;
-                } else if (deleteTarget.type === 'client') {
-                    url = `/api/clients/${deleteTarget.id}`;
-                }
-
-                const res = await fetch(url, {
-                    method: 'DELETE'
-                });
-
-                if (res.ok) {
-                    closeConfirmModal();
-                    loadData();
-                } else {
-                    console.error("Ошибка при удалении");
-                }
-            } catch (err) {
-                console.error("Ошибка при удалении:", err);
-            }
-        }
-
-        function formatDisplayPhone(phone) {
-            if (!phone) return 'Не указан';
-            const str = String(phone).trim();
-            if (str.startsWith('75179') || str.length > 12 || str.includes('@lid')) {
-                return 'Номер не указан';
-            }
-            const digits = str.replace(/\D/g, '');
-            if (digits.length === 11 && digits.startsWith('7')) {
-                return `+7 (${digits.slice(1,4)}) ${digits.slice(4,7)}-${digits.slice(7,9)}-${digits.slice(9,11)}`;
-            }
-            if (digits.length === 11 && digits.startsWith('8')) {
-                return `+7 (${digits.slice(1,4)}) ${digits.slice(4,7)}-${digits.slice(7,9)}-${digits.slice(9,11)}`;
-            }
-            if (digits.length === 10) {
-                return `+7 (${digits.slice(0,3)}) ${digits.slice(3,6)}-${digits.slice(6,8)}-${digits.slice(8,10)}`;
-            }
-            return str.startsWith('+') ? str : `+${str}`;
-        }
-
+        // Helper
         function escapeHtml(str) {
             if (!str) return '';
-            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
         }
     </script>
 </body>

@@ -19,8 +19,17 @@ def get_telegram_token(business_type: str) -> str:
     """Возвращает токен бота для конкретного типа бизнеса.
     Если специфичный токен (напр. TELEGRAM_BOT_TOKEN_SALON) не задан, возвращает дефолтный TELEGRAM_BOT_TOKEN.
     """
-    env_key = f"TELEGRAM_BOT_TOKEN_{business_type.upper()}"
-    return os.getenv(env_key, TELEGRAM_BOT_TOKEN)
+    if not business_type:
+        business_type = TELEGRAM_BOT_BUSINESS_TYPE
+    
+    b_upper = business_type.upper()
+    env_key = f"TELEGRAM_BOT_TOKEN_{b_upper}"
+    token = os.getenv(env_key)
+    
+    if not token and b_upper in ("SALON", "GLADKAYA", "FORMA"):
+        token = os.getenv("TELEGRAM_BOT_TOKEN_SALON") or os.getenv("TELEGRAM_BOT_TOKEN_GLADKAYA") or os.getenv("TELEGRAM_BOT_TOKEN_FORMA")
+        
+    return token or TELEGRAM_BOT_TOKEN
 
 # Настройки MaxBot
 MAXBOT_TOKEN = os.getenv("MAXBOT_TOKEN", "")

@@ -14,6 +14,8 @@ let clientStatus = 'INITIALIZING'; // INITIALIZING, QR_READY, AUTHENTICATED, REA
 let currentQrDataUrl = null;
 let currentQrRaw = null;
 
+const lidToPhoneMap = new Map(); // cleanLid -> cleanPhone
+
 const client = new Client({
     authStrategy: new LocalAuth({ dataPath: './.wwebjs_auth' }),
     authTimeoutMs: 600000, // 10 минут на авторизацию
@@ -31,7 +33,8 @@ const client = new Client({
             '--disable-dev-shm-usage',
             '--disable-accelerated-2d-canvas',
             '--no-first-run',
-            '--disable-gpu'
+            '--disable-gpu',
+            '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
         ]
     }
 });
@@ -85,6 +88,13 @@ client.on('message_create', async (msg) => {
         const typeWebhook = isOutgoing ? 'outgoingMessageReceived' : 'incomingMessageReceived';
         let targetChatId = isOutgoing ? (msg.to || msg.from) : (msg.from || msg.to);
 
+        const cleanTarget = targetChatId ? targetChatId.split('@')[0] : '';
+        if (cleanTarget && lidToPhoneMap.has(cleanTarget)) {
+            const mappedPhone = lidToPhoneMap.get(cleanTarget);
+            console.log(`[WhatsApp Bridge] Mapped targetChatId using memory map: ${targetChatId} -> ${mappedPhone}@c.us`);
+            targetChatId = `${mappedPhone}@c.us`;
+        }
+
         // 1. Мгновенная проверка прямых атрибутов сообщения (msg.id.remote, msg.author, msg._data)
         const servicePhone = client.info && client.info.wid ? client.info.wid.user : null;
         const candidates = [
@@ -109,6 +119,10 @@ client.on('message_create', async (msg) => {
 
         if (extractedPhone) {
             targetChatId = extractedPhone;
+            const cleanPhone = extractedPhone.split('@')[0];
+            if (cleanTarget && cleanTarget.startsWith('75179')) {
+                lidToPhoneMap.set(cleanTarget, cleanPhone);
+            }
             console.log(`[WhatsApp Bridge] Extracted phone number: ${targetChatId}`);
         } else if (targetChatId && (targetChatId.endsWith('@lid') || targetChatId.includes('75179') || targetChatId.length > 15)) {
             let resolvedPhone = null;
@@ -116,23 +130,30 @@ client.on('message_create', async (msg) => {
                 resolvedPhone = await client.pupPage.evaluate(async (lid) => {
                     try {
                         const cleanLid = lid.replace('@c.us', '').replace('@lid', '').split('@')[0];
-                        if (window.Store && window.Store.Chat && window.Store.Chat.models) {
-                            for (const c of window.Store.Chat.models) {
-                                const cId = c.id ? (c.id._serialized || (c.id.user ? c.id.user + '@c.us' : '')) : '';
-                                const cLidUser = c.lid ? (c.lid.user || (c.lid._serialized ? c.lid._serialized.split('@')[0] : '')) : '';
-                                const cContactLidUser = (c.contact && c.contact.id) ? (c.contact.id.user || '') : '';
-                                
-                                if ((cLidUser === cleanLid || cContactLidUser === cleanLid) && cId.endsWith('@c.us')) {
-                                    return cId;
+                        if (window.Store) {
+                            if (window.Store.Chat && window.Store.Chat.models) {
+                                for (const c of window.Store.Chat.models) {
+                                    const cId = c.id ? (c.id._serialized || (c.id.user ? c.id.user + '@c.us' : '')) : '';
+                                    const cLidUser = c.lid ? (c.lid.user || (c.lid._serialized ? c.lid._serialized.split('@')[0] : '')) : '';
+                                    const cContactLidUser = (c.contact && c.contact.id) ? (c.contact.id.user || '') : '';
+                                    const phoneUser = (c.contact && c.contact.phoneNumber) ? (c.contact.phoneNumber.user || '') : '';
+                                    
+                                    if ((cLidUser === cleanLid || cContactLidUser === cleanLid) && cId.endsWith('@c.us') && !cId.includes('75179')) {
+                                        return cId;
+                                    }
+                                    if ((cLidUser === cleanLid || cContactLidUser === cleanLid) && phoneUser && !phoneUser.startsWith('75179')) {
+                                        return phoneUser.endsWith('@c.us') ? phoneUser : `${phoneUser}@c.us`;
+                                    }
                                 }
                             }
-                        }
-                        if (window.Store && window.Store.Contact && window.Store.Contact.models) {
-                            for (const cnt of window.Store.Contact.models) {
-                                const cntIdUser = cnt.id ? cnt.id.user : '';
-                                const phoneUser = cnt.phoneNumber ? cnt.phoneNumber.user : (cnt.number || '');
-                                if (cntIdUser === cleanLid && phoneUser) {
-                                    return phoneUser.endsWith('@c.us') ? phoneUser : `${phoneUser}@c.us`;
+                            if (window.Store.Contact && window.Store.Contact.models) {
+                                for (const cnt of window.Store.Contact.models) {
+                                    const cntIdUser = cnt.id ? cnt.id.user : '';
+                                    const cntLidUser = cnt.lid ? cnt.lid.user : '';
+                                    const phoneUser = cnt.phoneNumber ? cnt.phoneNumber.user : (cnt.number || '');
+                                    if ((cntIdUser === cleanLid || cntLidUser === cleanLid) && phoneUser && !phoneUser.startsWith('75179')) {
+                                        return phoneUser.endsWith('@c.us') ? phoneUser : `${phoneUser}@c.us`;
+                                    }
                                 }
                             }
                         }
@@ -145,10 +166,46 @@ client.on('message_create', async (msg) => {
 
             if (resolvedPhone && resolvedPhone.endsWith('@c.us')) {
                 console.log(`[WhatsApp Bridge] Successfully mapped LID ${targetChatId} -> ${resolvedPhone}`);
+                const cleanPhone = resolvedPhone.split('@')[0];
+                if (cleanTarget && cleanTarget.startsWith('75179')) {
+                    lidToPhoneMap.set(cleanTarget, cleanPhone);
+                }
                 targetChatId = resolvedPhone;
             } else {
                 console.warn(`[WhatsApp Bridge] Could not resolve LID ${targetChatId} from store models.`);
             }
+        }
+
+        // 2. Дополнительное получение объекта контакта через wwebjs API
+        let senderPhoneNumber = null;
+        let contactPushName = null;
+        try {
+            const targetContactId = isOutgoing ? targetChatId : (msg.from || targetChatId);
+            let contact = null;
+            if (client.getContactById) {
+                try {
+                    contact = await client.getContactById(targetContactId);
+                } catch (c1) {}
+            }
+            if (!contact && msg.getContact) {
+                try {
+                    contact = await msg.getContact();
+                } catch (c2) {}
+            }
+
+            if (contact) {
+                contactPushName = contact.name || contact.pushname || contact.shortName || null;
+                const cNum = contact.number || (contact.id ? contact.id.user : '');
+                if (cNum && !cNum.startsWith('75179') && cNum.length >= 10 && cNum.length <= 12) {
+                    senderPhoneNumber = cNum;
+                    if (cleanTarget && cleanTarget.startsWith('75179')) {
+                        lidToPhoneMap.set(cleanTarget, cNum);
+                    }
+                    console.log(`[WhatsApp Bridge] Real phone from contact: ${senderPhoneNumber}`);
+                }
+            }
+        } catch (cErr) {
+            console.error('[WhatsApp Bridge] Error getting contact:', cErr.message);
         }
 
         console.log(`[WhatsApp Bridge] ${isOutgoing ? 'Outgoing' : 'Incoming'} message for ${targetChatId}: ${msg.body}`);
@@ -165,8 +222,9 @@ client.on('message_create', async (msg) => {
             senderData: {
                 chatId: targetChatId,
                 sender: msg.from,
-                senderName: isOutgoing ? 'Оператор' : (msg._data && msg._data.notifyName ? msg._data.notifyName : 'Клиент'),
-                senderContactName: isOutgoing ? 'Оператор' : (msg._data && msg._data.notifyName ? msg._data.notifyName : 'Клиент')
+                senderPhoneNumber: senderPhoneNumber || '',
+                senderName: isOutgoing ? 'Оператор' : (contactPushName || (msg._data && msg._data.notifyName ? msg._data.notifyName : 'Клиент')),
+                senderContactName: isOutgoing ? 'Оператор' : (contactPushName || (msg._data && msg._data.notifyName ? msg._data.notifyName : 'Клиент'))
             },
             messageData: {
                 typeMessage: 'textMessage',
@@ -334,10 +392,15 @@ removeLockFiles('./.wwebjs_auth');
 async function startClient() {
     console.log('[WhatsApp Bridge] Starting WhatsApp Client initialization...');
     try {
+        removeLockFiles('./.wwebjs_auth');
         await client.initialize();
     } catch (err) {
         console.error('[WhatsApp Bridge] Failed to initialize WhatsApp client:', err.message);
         clientStatus = 'DISCONNECTED';
+        try {
+            await client.destroy();
+        } catch (e) {}
+        removeLockFiles('./.wwebjs_auth');
         console.log('[WhatsApp Bridge] Retrying initialization in 5 seconds...');
         setTimeout(startClient, 5000);
     }

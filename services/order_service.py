@@ -55,6 +55,22 @@ def is_valid_phone(phone: str) -> bool:
     return True
 
 
+def lat_to_cyr_name(name: str) -> str:
+    """Транслитерация латиницы в кириллицу для сопоставления имен (например Vladimir -> владимир)."""
+    if not name:
+        return ""
+    trans_map = {
+        "shch": "щ", "sh": "ш", "ch": "ч", "zh": "ж", "kh": "х", "ts": "ц", "ya": "я", "yu": "ю", "yo": "ё", "ye": "е",
+        "a": "а", "b": "б", "v": "в", "g": "г", "d": "д", "e": "е", "z": "з", "i": "и", "j": "й", "k": "к", "l": "л",
+        "m": "м", "n": "н", "o": "о", "p": "п", "r": "р", "s": "с", "t": "т", "u": "у", "f": "ф", "h": "х", "c": "ц",
+        "y": "ы", "'": "", "w": "в", "x": "кс", "q": "к"
+    }
+    res = str(name).lower()
+    for lat, cyr in trans_map.items():
+        res = res.replace(lat, cyr)
+    return res
+
+
 def resolve_real_phone(
     order_phone: str = None,
     sender_phone: str = None,
@@ -65,26 +81,96 @@ def resolve_real_phone(
     """
     Определяет настоящий номер телефона клиента из доступных источников:
     1. Номер, собранный ИИ в order_phone
-    2. senderPhoneNumber из метаданных WhatsApp (Green API)
-    3. Поиск по имени в базе клиентов (если известно Имя)
-    4. chat_id (если chat_id является обычным номером 10-11 цифр, а не LID)
+    2. sender_phone из метаданных WhatsApp (Green API / Bridge)
+    3. Номер из session_state в базе данных (проверка по всем полям сессии)
+    4. Поиск по LID / сессиям / имени в базе клиентов
+    5. chat_id (если chat_id является обычным номером 10-11 цифр, а не LID)
     """
     if order_phone and is_valid_phone(order_phone):
         return normalize_phone(order_phone)
         
     if sender_phone and is_valid_phone(sender_phone):
         return normalize_phone(sender_phone)
-        
+
+    if store and chat_id:
+        try:
+            clean_chat = chat_id.split("@")[0] if "@" in str(chat_id) else str(chat_id)
+            candidate_sids = [
+                f"whatsapp_{clean_chat}@c.us",
+                f"whatsapp_{clean_chat}@lid",
+                f"whatsapp_{clean_chat}"
+            ]
+            for sid in candidate_sids:
+                state = store.get_session_state(sid)
+                if state:
+                    p = (
+                        state.get("phone") or 
+                        state.get("real_phone") or 
+                        state.get("sender_phone") or 
+                        state.get("sender_phone_number") or 
+                        state.get("client_phone") or 
+                        state.get("order_phone")
+                    )
+                    if p and is_valid_phone(p):
+                        return normalize_phone(p)
+
+            # Поиск во всех сессиях совпадения по lid или chat_id
+            all_sessions = store.get_all_sessions()
+            for sid in all_sessions.keys():
+                if sid.startswith("whatsapp_"):
+                    st = store.get_session_state(sid)
+                    if st:
+                        st_lid = st.get("lid") or st.get("lid_id")
+                        st_chat = st.get("chat_id", "").split("@")[0] if st.get("chat_id") else ""
+                        if clean_chat and (st_lid == clean_chat or st_chat == clean_chat):
+                            p = (
+                                st.get("phone") or 
+                                st.get("real_phone") or 
+                                st.get("sender_phone") or 
+                                st.get("client_phone") or 
+                                st.get("order_phone")
+                            )
+                            if p and is_valid_phone(p):
+                                return normalize_phone(p)
+        except Exception as e:
+            logger.error(f"Ошибка проверки session_state в resolve_real_phone: {e}")
+
     if store and client_name:
         try:
-            clients = store.get_all_clients()
             clean_name = client_name.strip().lower()
-            for c in clients:
-                c_name = c.get("name", "").strip().lower()
-                if c_name and (clean_name in c_name or c_name in clean_name):
-                    c_phone = c.get("phone", "")
-                    if is_valid_phone(c_phone):
-                        return normalize_phone(c_phone)
+            if clean_name not in ["клиент", "оператор", "администратор", "пользователь"]:
+                cyr_var = lat_to_cyr_name(clean_name)
+                name_vars = [clean_name]
+                if cyr_var and cyr_var != clean_name:
+                    name_vars.append(cyr_var)
+                
+                clients = store.get_all_clients()
+                for c in clients:
+                    c_name = c.get("name", "").strip().lower()
+                    if c_name:
+                        for n_var in name_vars:
+                            if len(n_var) >= 3 and (n_var in c_name or c_name in n_var):
+                                c_phone = c.get("phone", "")
+                                if is_valid_phone(c_phone):
+                                    return normalize_phone(c_phone)
+
+                # Поиск имени в сохраненных сессиях
+                all_sessions = store.get_all_sessions()
+                for sid in all_sessions.keys():
+                    st = store.get_session_state(sid)
+                    if st:
+                        st_name = (st.get("client_name") or st.get("name") or "").strip().lower()
+                        if st_name and st_name not in ["клиент", "оператор", "администратор"]:
+                            for n_var in name_vars:
+                                if len(n_var) >= 3 and (n_var in st_name or st_name in n_var):
+                                    st_p = (
+                                        st.get("phone") or 
+                                        st.get("real_phone") or 
+                                        st.get("sender_phone") or 
+                                        st.get("client_phone")
+                                    )
+                                    if st_p and is_valid_phone(st_p):
+                                        return normalize_phone(st_p)
         except Exception as e:
             logger.error(f"Ошибка сопоставления телефона по имени клиента '{client_name}': {e}")
             
@@ -92,6 +178,25 @@ def resolve_real_phone(
         return normalize_phone(chat_id)
         
     return ""
+
+
+def format_display_phone(real_phone: str = "", raw_chat_id: str = "") -> str:
+    """
+    Форматирует телефон для отображения в Telegram / UI.
+    Если есть валидный номер, возвращает '+79001312982'.
+    Если номер не валидный и chat_id — LID, возвращает 'LID: 75179241779207'.
+    """
+    if real_phone and is_valid_phone(real_phone):
+        return f"+{normalize_phone(real_phone)}"
+        
+    clean_raw = str(raw_chat_id).split("@")[0] if "@" in str(raw_chat_id) else str(raw_chat_id)
+    if is_valid_phone(clean_raw):
+        return f"+{normalize_phone(clean_raw)}"
+        
+    if clean_raw:
+        return f"LID: {clean_raw}"
+        
+    return "Не определен"
 
 
 

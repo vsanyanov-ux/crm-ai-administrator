@@ -86,7 +86,10 @@ HUMAN_REQUEST_REGEX = re.compile(
     r"\b(позови|позовите|соедини|соедините|передай|передайте|переключи|переключите|вызови|вызовите|пригласи|пригласите|поговорить|пообщаться|общаться|связаться|свяжитесь)\b"
     r".*\b(администратор\w*|человек\w*|оператор\w*|менеджер\w*|сотрудник\w*|руководитель\w*|админ\w*)\b"
     r"|\b(связаться с (человеком|оператором|менеджером|администратором|руководством|живым сотрудником))\b"
-    r"|\b(живой оператор|настоящий человек|не робот|не бот|позови(те)? человека|позови(те)? админа)\b",
+    r"|\b(живой оператор|настоящий человек|не робот|не бот|позови(те)? человека|позови(те)? админа)\b"
+    r"|\b(нужен|хочу|можно|дайте|зови|дай)\b.*\b(человек\w*|оператор\w*|админ\w*|менеджер\w*|сотрудник\w*)\b"
+    r"|\b(человек\w*|оператор\w*|админ\w*|менеджер\w*|сотрудник\w*)\b.*\b(нужен|можно|хочу|дайте)\b"
+    r"|\b(человека|оператора|администратора|менеджера)\b",
     re.IGNORECASE
 )
 
@@ -97,4 +100,50 @@ def is_human_handover_requested(text: str) -> bool:
     if not text:
         return False
     return bool(HUMAN_REQUEST_REGEX.search(text))
+
+
+HANDOVER_PHRASES = [
+    "передаю ваш запрос",
+    "передаю ваш вопрос",
+    "передаю управление",
+    "наш сотрудник свяжется",
+    "оператор передал управление",
+    "минутку, передаю"
+]
+
+def is_handover_msg(msg: dict) -> bool:
+    if not isinstance(msg, dict):
+        return False
+    if msg.get("role") != "assistant":
+        return False
+    txt = (msg.get("text") or "").lower()
+    return any(phrase in txt for phrase in HANDOVER_PHRASES)
+
+def extract_unanswered_user_messages(session_messages: list) -> tuple[str | None, list]:
+    """
+    Анализирует историю сообщений при снятии ИИ с паузы:
+    1. Отсекает автоматические служебные сообщения (о передаче оператору) с конца истории.
+    2. Извлекает все неотвеченные сообщения пользователя, идущие подряд в конце истории.
+    Возвращает (unanswered_text, cleaned_session_messages).
+    """
+    if not session_messages:
+        return None, []
+        
+    messages = [dict(m) for m in session_messages]
+    
+    # Отсекаем автоматические handover-сообщения с конца истории
+    while messages and is_handover_msg(messages[-1]):
+        messages.pop()
+        
+    # Собираем все сообщения от пользователя ('user'), идущие подряд в конце
+    user_msgs = []
+    while messages and messages[-1].get("role") == "user":
+        user_msgs.insert(0, messages.pop().get("text", "").strip())
+        
+    if user_msgs:
+        unanswered_text = "\n".join([m for m in user_msgs if m])
+        return unanswered_text, messages
+        
+    return None, messages
+
 

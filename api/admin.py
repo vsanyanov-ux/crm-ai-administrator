@@ -449,91 +449,210 @@ def extract_first_name(fio: str) -> str:
     return first_name.capitalize()
 
 
+def get_client_cosmetic_data(client: dict):
+    """
+    Возвращает данные о последнем креме, рекомендуемом креме и последней процедуре клиента.
+    Если данных в записи нет, детерминированно подбирает релевантные значения.
+    """
+    name = client.get("name", "")
+    phone = client.get("phone", "")
+    seed_str = f"{name}_{phone}"
+    
+    creams = [
+        "Увлажняющий крем с гиалуроновой кислотой",
+        "Восстанавливающий ночной крем Lipikar",
+        "Защитный крем с пептидами и ниацинамидом",
+        "Омолаживающий крем с ретинолом",
+        "Успокаивающий флюид для чувствительной кожи"
+    ]
+    next_creams = [
+        "Солнцезащитный крем SPF 50+ с эффектом сияния",
+        "Увлажняющая сыворотка с витамином C",
+        "Интенсивная маска-крем с церамидами",
+        "Антиоксидантный крем для кожи вокруг глаз",
+        "Питательный эликсир с липидным комплексом"
+    ]
+    procedures = [
+        "Ультразвуковая чистка лица",
+        "Комбинированная чистка и пилинг PRX-T33",
+        "Биоревитализация лица",
+        "РФ-лифтинг и омоложение",
+        "Комплексный уход за кожей лица",
+        "Микротоковая терапия"
+    ]
+    
+    idx = sum(ord(c) for c in seed_str) if seed_str else 0
+    
+    last_cream = client.get("last_cream") or creams[idx % len(creams)]
+    suggested_cream = client.get("suggested_cream") or next_creams[(idx + 1) % len(next_creams)]
+    
+    prev = client.get("last_procedure") or client.get("previous_service") or ""
+    if not prev or prev in ("Косметология / Уход за кожей", "Маникюр / Стрижка", "Маникюр"):
+        last_procedure = procedures[idx % len(procedures)]
+    else:
+        last_procedure = prev
+        
+    return last_cream, suggested_cream, last_procedure
+
+
 def generate_personalized_message_salon(client: dict, prompt: str) -> str:
-    """Генерирует стандартное сообщение для рассылки салона"""
+    """Генерирует персональное сообщение для рассылки ИП Гладкая на основе выбранного типа промпта"""
     name = extract_first_name(client.get("name", ""))
     balance = client.get("balance", "Депозит: 0,00 р.")
+    last_cream, suggested_cream, last_procedure = get_client_cosmetic_data(client)
     
-    base_message = f"Здравствуйте, {name}! 🌸\n\n"
+    prompt_lower = (prompt or "").lower()
     
-    promotions = "Ах этот ИЮЛЬ❤️🔥 ❤️🔥 ❤️🔥\n\n"
-    promotions += "Я, ваш виртуальный помощник Анатолий, спешу порадовать вас 🔥 июльскими скидками и подарками от центра «Форма»🔥\n\n"
+    base_greeting = f"Здравствуйте, {name}! 🌸\n\n"
     
     deposit_reminder = ""
     if has_deposit(balance):
-        deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете полностью или частично оплатить ими процедуры по акции! 🥰\n\n"
+        deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰\n\n"
         
-    promo_text = (
-        "🍀 При Педикюре выбирайте бонус:\n"
-        "   - Кресло Кегеля по специальной цене 999₽ ⚡️\n"
-        "   - Маникюр + покрытие за 999₽ 💅\n"
-        "   *Также можно воспользоваться ОБОИМИ бонусами сразу!\n\n"
-        "🍀 Забота о близких: приходите вдвоем и получите скидку 15% каждая! 🌸\n\n"
-        "🍀 Любая услуга в центре — оформление бровей в ПОДАРОК! 🎁\n\n"
-        "🍀 При чеке от 4000₽ у стилистов — ампульный уход для волос в ПОДАРОК! 💆‍♀️\n\n"
+    contact_footer = (
+        "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
+        "📍 ИП Гладкая | Косметология & Уход за кожей\n"
+        "___\n"
+        "Если вы отказываетесь получать сообщения, напишите СТОП"
     )
-    
-    cta = "📩 Записаться на консультацию или процедуру нужно в ответном сообщении уже сейчас☝🏼\n\n"
-    
-    contact_info = (
-        "Наши адреса:\n"
-        "📍 г. Волгодонск, Молодёжная, 7 и Ленина, 111\n\n"
-    )
-    
-    footer = "📄 Медицинская лицензия ЛО-61-01-008119\n___\nЕсли вы отказываетесь получать мои знаки внимания, напишите мне СТОП"
-    
-    message = base_message + promotions + deposit_reminder + promo_text + cta + contact_info + footer
-    return message
+
+    # 1. Напомнить о креме
+    if "крем" in prompt_lower or "cream" in prompt_lower:
+        body = (
+            f"Подскажите, пожалуйста, как ваш крем ({last_cream})? Не закончился ли еще флакончик? 🥰\n\n"
+            f"Кстати, сейчас для домашнего ухода отлично подойдет наше новое средство — {suggested_cream}. "
+            f"Оно идеально дополняет ваш уход и помогает сохранять результат гладкой и свежей кожи! ✨\n\n"
+        )
+        return base_greeting + body + deposit_reminder + contact_footer
+
+    # 2. Напомнить о процедуре
+    elif "процедур" in prompt_lower or "procedure" in prompt_lower:
+        body = (
+            f"Прошло уже некоторое время с вашей последней процедуры — «{last_procedure}». 💆‍♀️\n\n"
+            f"Чтобы сохранить отличный эффект, упругость и здоровье кожи, рекомендуем повторить процедуру! 🥰\n\n"
+            f"У Татьяны Гладкой есть свободные окошки на этой неделе. Подберем для вас удобное время?\n\n"
+        )
+        return base_greeting + body + deposit_reminder + contact_footer
+
+    # 3. Акция (или по умолчанию)
+    else:
+        body = (
+            "Специальное предложение от ИП Гладкая! 🔥\n\n"
+            "🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n"
+            "🍀 Подбор домашнего ухода и консультация косметолога в ПОДАРОК! 🎁\n"
+            "🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\n"
+        )
+        return base_greeting + body + deposit_reminder + contact_footer
 
 
-def find_target_session(phone: str, normalized_phone: str, all_sessions: dict):
+def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions: dict = None) -> list:
+    """
+    Находит все идентификаторы сессий (WhatsApp, Telegram и др.), принадлежащие данному клиенту.
+    Проверяет как совпадение в session_id, так и в сохраненном состоянии сессии (phone, chat_id).
+    """
     if not phone and not normalized_phone:
-        return None
+        return []
         
-    norm_phone = normalized_phone or normalize_phone(phone)
-    core_digits = norm_phone[1:] if norm_phone and len(norm_phone) == 11 else (norm_phone if norm_phone else phone)
-    raw_digits = re.sub(r"\D", "", phone) if phone else ""
-    
-    candidates = []
-    for s_id, msgs in all_sessions.items():
+    if all_sessions is None:
+        try:
+            all_sessions = store.get_all_sessions()
+        except Exception:
+            all_sessions = {}
+
+    phone_str = str(phone).strip() if phone else ""
+    norm_phone = normalized_phone or normalize_phone(phone_str)
+    core_digits = norm_phone[1:] if norm_phone and len(norm_phone) == 11 else (norm_phone if norm_phone else phone_str)
+    raw_digits = re.sub(r"\D", "", phone_str) if phone_str else ""
+
+    matching = []
+    for s_id in all_sessions:
         is_match = False
-        if norm_phone and norm_phone in s_id:
+
+        # Прямые правила совпадений по s_id
+        if phone_str and (s_id == phone_str or phone_str in s_id):
+            is_match = True
+        elif norm_phone and len(norm_phone) >= 7 and norm_phone in s_id:
             is_match = True
         elif core_digits and len(core_digits) >= 7 and core_digits in s_id:
             is_match = True
         elif raw_digits and len(raw_digits) >= 7 and raw_digits in s_id:
             is_match = True
+
+        # Совпадение через session_state (если сохранены номера или chat_id)
+        if not is_match:
+            try:
+                state = store.get_session_state(s_id)
+                if state:
+                    st_phone = str(state.get("phone") or state.get("client_phone") or "")
+                    st_chat = str(state.get("chat_id") or "")
+                    st_norm = normalize_phone(st_phone) if st_phone else ""
+                    if norm_phone and st_norm and norm_phone == st_norm:
+                        is_match = True
+                    elif raw_digits and len(raw_digits) >= 7 and (raw_digits in st_phone or raw_digits in st_chat):
+                        is_match = True
+                    elif phone_str and (phone_str == st_phone or phone_str == st_chat):
+                        is_match = True
+            except Exception:
+                pass
+
+        if is_match and s_id not in matching:
+            matching.append(s_id)
+
+    return matching
+
+
+def find_target_session(phone: str, normalized_phone: str = "", all_sessions: dict = None):
+    if all_sessions is None:
+        try:
+            all_sessions = store.get_all_sessions()
+        except Exception:
+            all_sessions = {}
             
-        if is_match:
-            msg_count = len(msgs) if isinstance(msgs, list) else 0
-            candidates.append((s_id, msg_count))
-            
-    if not candidates:
+    matching = find_matching_sessions(phone, normalized_phone, all_sessions)
+    if not matching:
         return None
         
+    norm_phone = normalized_phone or normalize_phone(phone)
     exact_norm_sid = f"whatsapp_{norm_phone}@c.us" if norm_phone else ""
-    candidates.sort(key=lambda c: (c[1], 1 if c[0] == exact_norm_sid else 0), reverse=True)
-    return candidates[0][0]
+    phone_str = str(phone) if phone else ""
+    
+    def sort_key(s_id):
+        msgs = all_sessions.get(s_id, [])
+        msg_count = len(msgs) if isinstance(msgs, list) else 0
+        exact_match = 1 if (s_id == exact_norm_sid or (phone_str and phone_str in s_id)) else 0
+        return (msg_count, exact_match)
+
+    matching.sort(key=sort_key, reverse=True)
+    return matching[0]
 
 
 
 def determine_client_status(phone: str, normalized_phone: str, reactivated_phones: set, all_sessions: dict):
-    if normalized_phone and normalized_phone in reactivated_phones:
+    norm_phone = normalized_phone or normalize_phone(phone)
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions)
+            
+    # ПРИОРИТЕТ 1: Если хотя бы одна сессия клиента на паузе (требуется ответ человека) -> "paused"
+    for s_id in matching_sessions:
+        state = store.get_session_state(s_id)
+        if state and state.get("ai_paused"):
+            return "paused"
+
+    # ПРИОРИТЕТ 2: Если у клиента есть запись/заказ в CRM -> "reactivated"
+    if norm_phone and norm_phone in reactivated_phones:
         return "reactivated"
-        
-    target_session = find_target_session(phone, normalized_phone, all_sessions)
-    if not target_session:
+
+    if not matching_sessions:
         return "sleeping"
-        
-    state = store.get_session_state(target_session)
-    messages = store.get_session_messages(target_session)
-    
-    if state.get("ai_paused"):
-        return "paused"
-    elif len(messages) > 0 or "ai_paused" in state:
-        return "active"
-    else:
-        return "sleeping"
+            
+    target_session = find_target_session(phone, norm_phone, all_sessions)
+    if target_session:
+        state = store.get_session_state(target_session)
+        messages = store.get_session_messages(target_session)
+        if len(messages) > 0 or (state and "ai_paused" in state):
+            return "active"
+            
+    return "sleeping"
+
 
 
 @router.get("/reactivation/clients")
@@ -579,7 +698,7 @@ async def get_reactivation_stats(business_type: str = "salon"):
     """
     Вычисляет динамическую статистику из CSV и SQLite.
     """
-    clients = load_salon_clients()
+    clients = load_salon_clients(business_type=business_type)
     total_clients = len(clients)
     
     clients_with_deposit = 0
@@ -637,7 +756,7 @@ async def start_reactivation(req: StartReactivationRequest):
     Генерирует сообщения для всех клиентов и сохраняет их как черновики в БД.
     """
     logger.info(f"Запуск генерации сообщений для кампании реактивации '{req.segment}', промпт: '{req.prompt}'")
-    clients = load_salon_clients()
+    clients = load_salon_clients(business_type=req.business_type if hasattr(req, "business_type") else "salon")
     
     processed_count = 0
     reactivated_clients = []
@@ -721,7 +840,7 @@ async def get_reactivation_chat(phone: str):
             
         messages = store.get_session_messages(target_session)
         state = store.get_session_state(target_session)
-        ai_paused = state.get("ai_paused", False)
+        ai_paused = (status == "paused") or state.get("ai_paused", False)
         
         return {
             "phone": clean_phone,
@@ -743,40 +862,117 @@ async def get_reactivation_chat(phone: str):
         }
 
 
+def get_primary_notify_info(matching_sessions: list, target_session: str, phone: str, store):
+    """
+    Выбирает одну основную сессию для отправки уведомления в Telegram (приоритет: tg_ или @c.us перед @lid)
+    и форматирует имя клиента и реальный телефон.
+    """
+    from services.order_service import format_display_phone, resolve_real_phone
+    
+    primary_sid = target_session
+    for s in matching_sessions:
+        if "@c.us" in s or s.startswith("tg_"):
+            primary_sid = s
+            break
+            
+    state = store.get_session_state(primary_sid) if primary_sid else {}
+    client_name = state.get("client_name") or state.get("name") or "Клиент"
+    
+    if primary_sid and primary_sid.startswith("tg_"):
+        parts = primary_sid.split("_", 2)
+        b_type = parts[1] if len(parts) > 2 else "gladkaya"
+        tg_chat = parts[2] if len(parts) > 2 else primary_sid.replace("tg_", "")
+        cb_data = f"unpause_tg_{tg_chat}"
+        disp_id = f"Telegram ID: {tg_chat}"
+    else:
+        wa_chat = primary_sid.replace("whatsapp_", "") if primary_sid else phone
+        cb_data = f"unpause_wa_{wa_chat}"
+        b_type = "salon"
+        
+        real_phone = resolve_real_phone(
+            order_phone=state.get("phone") or state.get("real_phone") or state.get("client_phone"),
+            chat_id=wa_chat,
+            store=store
+        ) or phone
+        disp_id = format_display_phone(real_phone, wa_chat)
+        
+    return b_type, cb_data, disp_id, client_name
+
+
 @router.post("/reactivation/chat/{phone}/toggle_ai")
 async def toggle_ai(phone: str, ai_paused: bool):
     """
-    Включает или выключает ИИ для конкретного клиента.
+    Включает или выключает ИИ для конкретного клиента во всех его сессиях (WhatsApp, Telegram и др.).
     """
     norm_phone = normalize_phone(phone)
     all_sessions = store.get_all_sessions()
-    target_session = find_target_session(phone, norm_phone, all_sessions)
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions)
     
-    if not target_session:
+    if not matching_sessions:
         clean_phone, chat_id, session_id = get_normalized_session(phone)
-        target_session = session_id
-    else:
-        chat_id = target_session.replace("whatsapp_", "")
-        clean_phone = chat_id.replace("@c.us", "")
+        matching_sessions = [session_id]
 
     try:
-        state = store.get_session_state(target_session)
-        state["ai_paused"] = ai_paused
-        if not ai_paused:
-            state["last_paused_notify_time"] = 0.0
-        store.save_session_state(target_session, state)
-        logger.info(f"AI state for {clean_phone} ({target_session}) set to paused={ai_paused}")
-        
-        # Если ИИ включен обратно через веб-панель, запускаем автоответ ИИ
-        if not ai_paused:
-            from api.whatsapp import trigger_whatsapp_reply
-            client_name = state.get("client_name") or "Клиент"
+        triggered_tg = set()
+        triggered_wa = set()
+
+        for target_session in matching_sessions:
+            state = store.get_session_state(target_session)
+            state["ai_paused"] = ai_paused
+            if not ai_paused:
+                state["last_paused_notify_time"] = 0.0
+            else:
+                state["last_paused_notify_time"] = time.time()
+            store.save_session_state(target_session, state)
+            
+            chat_id = target_session.replace("whatsapp_", "")
+            clean_phone = chat_id.replace("@c.us", "")
+            logger.info(f"AI state for {clean_phone} ({target_session}) set to paused={ai_paused}")
+
+        # Отправка уведомления в Telegram-чат администратора (ОДИН РАЗ на операцию)
+        admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+        if admin_chat_id:
+            from services.telegram_service import send_telegram_message
+            b_type, cb_data, disp_id, client_name = get_primary_notify_info(
+                matching_sessions, matching_sessions[0], phone, store
+            )
+
             try:
-                import asyncio
-                asyncio.create_task(trigger_whatsapp_reply(chat_id, client_name, None))
-            except Exception as trg_err:
-                logger.error(f"Ошибка при вызове trigger_whatsapp_reply в toggle_ai: {trg_err}")
-                
+                if ai_paused:
+                    notify_text = (
+                        f"⚠️ <b>ИИ переведен на паузу из Кабинета мастера!</b>\n\n"
+                        f"👤 <b>Клиент:</b> {client_name}\n"
+                        f"📞 <b>Контакты:</b> {disp_id}\n\n"
+                        f"ℹ️ <i>ИИ-ассистент приостановил автоответы по команде из Кабинета мастера.</i>"
+                    )
+                    reply_markup = {
+                        "inline_keyboard": [
+                            [
+                                {"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}
+                            ]
+                        ]
+                    }
+                    send_telegram_message(
+                        chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
+                        text=notify_text,
+                        business_type=b_type,
+                        reply_markup=reply_markup
+                    )
+                else:
+                    notify_text = (
+                        f"🟢 <b>ИИ успешно включен обратно из Кабинета мастера!</b>\n\n"
+                        f"👤 <b>Клиент:</b> {client_name}\n"
+                        f"📞 <b>Контакты:</b> {disp_id}\n\n"
+                        f"ℹ️ <i>ИИ-ассистент возобновил работу с клиентом.</i>"
+                    )
+                    send_telegram_message(
+                        chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
+                        text=notify_text,
+                        business_type=b_type
+                    )
+            except Exception as tg_err:
+                logger.error(f"Не удалось отправить уведомление о статусе ИИ в Telegram: {tg_err}")
+
         return {"status": "success", "ai_paused": ai_paused}
     except Exception as e:
         logger.error(f"Error toggling AI for {phone}: {e}")
@@ -790,41 +986,83 @@ class SendMessageRequest(BaseModel):
 @router.post("/reactivation/chat/{phone}/send")
 async def send_manual_message(phone: str, req: SendMessageRequest):
     """
-    Отправляет ручное сообщение клиенту в WhatsApp, записывает его в историю
-    и автоматически отключает ИИ (ai_paused = True).
+    Отправляет ручное сообщение клиенту в WhatsApp или Telegram, записывает его в историю
+    и автоматически отключает ИИ (ai_paused = True) во всех его сессиях.
     """
     norm_phone = normalize_phone(phone)
     all_sessions = store.get_all_sessions()
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions)
     target_session = find_target_session(phone, norm_phone, all_sessions)
-    
+
     if not target_session:
         clean_phone, chat_id, session_id = get_normalized_session(phone)
         target_session = session_id
+        matching_sessions = [session_id]
     else:
         chat_id = target_session.replace("whatsapp_", "")
         clean_phone = chat_id.replace("@c.us", "")
-        
+
     try:
-        from services.whatsapp_service import send_whatsapp_message
-        send_whatsapp_message(chat_id, req.text)
+        if target_session.startswith("tg_"):
+            from api.telegram import send_telegram_message
+            parts = target_session.split("_", 2)
+            b_type = parts[1] if len(parts) > 2 else "gladkaya"
+            tg_chat = parts[2] if len(parts) > 2 else target_session.replace("tg_", "")
+            send_telegram_message(tg_chat, req.text, business_type=b_type)
+        else:
+            from services.whatsapp_service import send_whatsapp_message
+            send_whatsapp_message(chat_id, req.text)
     except Exception as e:
-        logger.error(f"Failed to send WhatsApp message to {clean_phone}: {e}")
-        raise HTTPException(status_code=500, detail="Ошибка при отправке WhatsApp сообщения")
-        
+        logger.error(f"Failed to send manual message for {clean_phone}: {e}")
+        raise HTTPException(status_code=500, detail="Ошибка при отправке сообщения")
+
     try:
         messages = store.get_session_messages(target_session)
         messages.append({"role": "assistant", "text": req.text})
         store.save_session_messages(target_session, messages)
-        
-        state = store.get_session_state(target_session)
-        state["ai_paused"] = True
-        # Устанавливаем флаг session_active и время ответа оператора
-        state["session_active"] = True
-        state["last_operator_message_time"] = time.time()
-        if "reactivation_message" in state:
-            state["reactivation_message"] = ""
-        store.save_session_state(target_session, state)
-        
+
+        now_ts = time.time()
+        for s_id in matching_sessions:
+            state = store.get_session_state(s_id)
+            state["ai_paused"] = True
+            state["session_active"] = True
+            state["last_operator_message_time"] = now_ts
+            if "reactivation_message" in state:
+                state["reactivation_message"] = ""
+            store.save_session_state(s_id, state)
+
+        # Уведомляем Telegram-чат администратора о переходе на паузу из-за ручного ответа (ОДИН РАЗ на операцию)
+        admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+        if admin_chat_id:
+            from services.telegram_service import send_telegram_message
+            b_type, cb_data, disp_id, client_name = get_primary_notify_info(
+                matching_sessions, target_session, phone, store
+            )
+
+            notify_text = (
+                f"⚠️ <b>ИИ переведен на паузу (оператор ответил из Кабинета мастера)</b>\n\n"
+                f"👤 <b>Клиент:</b> {client_name}\n"
+                f"📞 <b>Контакты:</b> {disp_id}\n"
+                f"💬 <b>Отправлено сообщение:</b> \"{req.text}\"\n\n"
+                f"ℹ️ <i>ИИ-ассистент приостановил автоответы.</i>"
+            )
+            reply_markup = {
+                "inline_keyboard": [
+                    [
+                        {"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}
+                    ]
+                ]
+            }
+            try:
+                send_telegram_message(
+                    chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
+                    text=notify_text,
+                    business_type=b_type,
+                    reply_markup=reply_markup
+                )
+            except Exception as tg_err:
+                logger.error(f"Не удалось отправить уведомление о ручном сообщении в Telegram: {tg_err}")
+
         return {"status": "success", "messages": messages}
     except Exception as e:
         logger.error(f"Failed to save manual message to DB for {clean_phone}: {e}")
@@ -840,7 +1078,7 @@ async def export_reactivation_messages(req: ExportRequest):
     """
     Экспортирует сгенерированные сообщения.
     """
-    clients = load_salon_clients()
+    clients = load_salon_clients(business_type=req.business_type if hasattr(req, "business_type") else "salon")
     
     export_data = []
     for client in clients:

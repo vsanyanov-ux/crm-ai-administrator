@@ -861,14 +861,14 @@
                 <!-- Controls -->
                 <div class="controls-section">
                     <div class="quick-actions">
-                        <button class="quick-action-btn" onclick="setQuickPrompt('july')">
-                            <i class="fas fa-calendar-alt"></i> Июльские акции
+                        <button class="quick-action-btn" onclick="setQuickPrompt('promo')">
+                            <i class="fas fa-tags"></i> Акция
                         </button>
-                        <button class="quick-action-btn" onclick="setQuickPrompt('deposit')">
-                            <i class="fas fa-piggy-bank"></i> Напомнить о депозите
+                        <button class="quick-action-btn" onclick="setQuickPrompt('cream')">
+                            <i class="fas fa-pump-soap"></i> Напомнить о креме
                         </button>
-                        <button class="quick-action-btn" onclick="setQuickPrompt('discount')">
-                            <i class="fas fa-percentage"></i> Скидки для пар
+                        <button class="quick-action-btn" onclick="setQuickPrompt('procedure')">
+                            <i class="fas fa-calendar-check"></i> Напомнить о процедуре
                         </button>
                     </div>
 
@@ -1408,11 +1408,14 @@
         // Templates configuration
         function setQuickPrompt(type) {
             const prompts = {
-                'july': 'Активировать спящих клиентов к июльским акциям салона «Форма». Напомнить про неиспользованный депозит, предложить скидку 15% при посещении вдвоем, оформление бровей в подарок при любой услуге или маникюр за 999р при педикюре.',
-                'deposit': 'Напомнить клиентам про неиспользованные депозиты и предложить их использовать на июльские акции. Предложить бонусы за использование депозита.',
-                'discount': 'Предложить специальные скидки для клиентов, которые приходят парами или группами. Акцент на семейные и парные посещения.'
+                'promo': 'Специальное предложение от ИП Гладкая: скидка 15% на комплексный уход за кожей лица при записи в этом месяце.',
+                'cream': 'Напомнить о креме: проверить, каким кремом клиент пользовался в последний раз, спросить, не закончился ли он, и предложить другой крем.',
+                'procedure': 'Напомнить о процедуре: посмотреть, какой последней процедурой пользовался человек, и напомнить ему сделать еще раз эту процедуру.',
+                'july': 'Специальное предложение от ИП Гладкая: скидка 15% на комплексный уход за кожей лица при записи в этом месяце.',
+                'deposit': 'Напомнить о креме: проверить, каким кремом клиент пользовался в последний раз, спросить, не закончился ли он, и предложить другой крем.',
+                'discount': 'Напомнить о процедуре: посмотреть, какой последней процедурой пользовался человек, и напомнить ему сделать еще раз эту процедуру.'
             };
-            document.getElementById('campaign-prompt').value = prompts[type];
+            document.getElementById('campaign-prompt').value = prompts[type] || '';
         }
 
         // Start Campaign Generation (Draft messages creation)
