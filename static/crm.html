@@ -1065,7 +1065,7 @@
             </div>
             <form id="loginForm" onsubmit="handleLoginSubmit(event)">
                 <div class="login-input-group" style="margin-bottom: 12px;">
-                    <input type="text" id="crmUsernameInput" placeholder="Логин мастера (admin)..." required autofocus style="width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;" />
+                    <input type="text" id="crmUsernameInput" placeholder="Логин мастера (gladkaya)..." required autofocus style="width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;" />
                 </div>
                 <div class="login-input-group">
                     <input type="password" id="crmPasswordInput" placeholder="Введите пароль..." required style="width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;" />
@@ -1590,9 +1590,17 @@
         let chatPollIntervalId = null;
         let campaignPollIntervalId = null;
         let reactivatorTabPollIntervalId = null;
+        let whatsAppStatusIntervalId = null;
         let isAiPaused = false;
 
         const RU_MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+
+        function stopAllPolling() {
+            if (chatPollIntervalId) { clearInterval(chatPollIntervalId); chatPollIntervalId = null; }
+            if (campaignPollIntervalId) { clearInterval(campaignPollIntervalId); campaignPollIntervalId = null; }
+            if (reactivatorTabPollIntervalId) { clearInterval(reactivatorTabPollIntervalId); reactivatorTabPollIntervalId = null; }
+            if (whatsAppStatusIntervalId) { clearInterval(whatsAppStatusIntervalId); whatsAppStatusIntervalId = null; }
+        }
 
         // Global Fetch Interceptor for Auth 401
         const originalFetch = window.fetch;
@@ -1623,7 +1631,8 @@
                     hideLoginModal();
                     initDashboard();
                     checkWhatsAppStatus();
-                    setInterval(checkWhatsAppStatus, 10000);
+                    if (whatsAppStatusIntervalId) clearInterval(whatsAppStatusIntervalId);
+                    whatsAppStatusIntervalId = setInterval(checkWhatsAppStatus, 10000);
                 } else {
                     showLoginModal();
                 }
@@ -1634,10 +1643,14 @@
         }
 
         function showLoginModal() {
+            stopAllPolling();
             const modal = document.getElementById('loginModal');
             if (modal) {
+                const wasActive = modal.classList.contains('active');
                 modal.classList.add('active');
-                setTimeout(() => document.getElementById('crmUsernameInput')?.focus(), 100);
+                if (!wasActive) {
+                    setTimeout(() => document.getElementById('crmUsernameInput')?.focus(), 100);
+                }
             }
         }
 
@@ -1653,7 +1666,7 @@
             const errorMsg = document.getElementById('loginErrorMsg');
             const submitBtn = document.getElementById('loginSubmitBtn');
 
-            const username = (userInput ? userInput.value.trim() : '') || 'admin';
+            const username = (userInput ? userInput.value.trim() : '') || 'gladkaya';
             const password = passInput.value.trim();
 
             if (!password) return;
@@ -1675,7 +1688,8 @@
                     hideLoginModal();
                     initDashboard();
                     checkWhatsAppStatus();
-                    setInterval(checkWhatsAppStatus, 10000);
+                    if (whatsAppStatusIntervalId) clearInterval(whatsAppStatusIntervalId);
+                    whatsAppStatusIntervalId = setInterval(checkWhatsAppStatus, 10000);
                 } else {
                     errorMsg.textContent = data.detail || 'Неверный логин или пароль';
                     errorMsg.style.display = 'block';

@@ -110,7 +110,7 @@ class SQLiteStore:
                 default_hash = hash_password(CRM_PASSWORD or "gladkaya2026")
                 conn.execute(
                     "INSERT INTO users (username, password_hash, full_name, role) VALUES (?, ?, ?, ?)",
-                    ("admin", default_hash, "Главный косметолог", "admin")
+                    ("gladkaya", default_hash, "Татьяна Гладкая", "admin")
                 )
 
             conn.commit()

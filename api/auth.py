@@ -16,7 +16,7 @@ logger = logging.getLogger("ai_admin")
 router = APIRouter()
 
 class LoginRequest(BaseModel):
-    username: str = "admin"
+    username: str = "gladkaya"
     password: str
 
 class RegisterRequest(BaseModel):
@@ -46,7 +46,7 @@ async def login(req: LoginRequest, request: Request, response: Response):
 
     # Успешный вход — генерируем токен сессии с привязкой к ID мастера
     user_id = user.get("id", 1)
-    username = user.get("username", "admin")
+    username = user.get("username", "gladkaya")
     role = user.get("role", "master")
     full_name = user.get("full_name") or username
 

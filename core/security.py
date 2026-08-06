@@ -125,7 +125,7 @@ def verify_crm_auth(
     Возвращает dict с данными пользователя (user_id, username, role).
     """
     if ADMIN_API_KEY and x_admin_api_key == ADMIN_API_KEY:
-        return {"user_id": 1, "username": "admin", "role": "admin"}
+        return {"user_id": 1, "username": "gladkaya", "role": "admin"}
 
     token = None
     if crm_session:
