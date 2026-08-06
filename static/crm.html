@@ -823,6 +823,7 @@
         .chat-input-row {
             display: flex;
             gap: 0.5rem;
+            align-items: flex-end;
         }
 
         .chat-input-row textarea {
@@ -830,16 +831,23 @@
             background: rgba(0, 0, 0, 0.3);
             border: 1px solid var(--border-color);
             border-radius: 10px;
-            padding: 0.65rem 0.85rem;
+            padding: 0.75rem 0.85rem;
             color: white;
-            font-size: 0.88rem;
-            resize: none;
-            height: 48px;
+            font-size: 0.9rem;
+            line-height: 1.45;
+            resize: vertical;
+            min-height: 130px;
+            height: 130px;
+            max-height: 400px;
             outline: none;
+            font-family: inherit;
+            box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.2);
+            transition: border-color 0.2s, box-shadow 0.2s;
         }
 
         .chat-input-row textarea:focus {
             border-color: var(--accent-purple);
+            box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.2);
         }
 
         .chat-actions-row {
@@ -934,21 +942,159 @@
             border-radius: 16px;
             border: 1px dashed var(--border-color);
         }
+        /* Login Modal & Auth Styles */
+        .login-modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(12px);
+            z-index: 10000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+        .login-modal-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .login-card {
+            background: #ffffff;
+            width: 100%;
+            max-width: 400px;
+            border-radius: 24px;
+            padding: 36px 32px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            text-align: center;
+            transform: translateY(20px);
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .login-modal-overlay.active .login-card {
+            transform: translateY(0);
+        }
+        .login-icon {
+            font-size: 44px;
+            margin-bottom: 12px;
+        }
+        .login-header h2 {
+            font-size: 22px;
+            font-weight: 700;
+            color: #0f172a;
+            margin: 0 0 6px 0;
+        }
+        .login-header p {
+            font-size: 14px;
+            color: #64748b;
+            margin: 0 0 24px 0;
+        }
+        .login-input-group {
+            margin-bottom: 16px;
+        }
+        .login-input-group input {
+            width: 100%;
+            padding: 14px 18px;
+            font-size: 16px;
+            border: 2px solid #e2e8f0;
+            border-radius: 14px;
+            outline: none;
+            transition: all 0.2s ease;
+            box-sizing: border-box;
+        }
+        .login-input-group input:focus {
+            border-color: #6366f1;
+            box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
+        }
+        .login-error-msg {
+            color: #ef4444;
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-size: 13px;
+            margin-bottom: 16px;
+        }
+        .btn-login {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+            color: white;
+            font-size: 16px;
+            font-weight: 600;
+            border: none;
+            border-radius: 14px;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+            transition: all 0.2s ease;
+        }
+        .btn-login:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(79, 70, 229, 0.4);
+        }
+        .btn-logout {
+            background: #ffffff;
+            color: #64748b;
+            border: 1px solid #e2e8f0;
+            padding: 8px 14px;
+            border-radius: 12px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+        .btn-logout:hover {
+            background: #fef2f2;
+            color: #ef4444;
+            border-color: #fca5a5;
+        }
     </style>
 </head>
 <body>
+    <!-- Login Modal Overlay -->
+    <div id="loginModal" class="login-modal-overlay">
+        <div class="login-card">
+            <div class="login-header">
+                <div class="login-icon">👤</div>
+                <h2>Вход в Личный Кабинет</h2>
+                <p>Введите логин и пароль мастера для доступа</p>
+            </div>
+            <form id="loginForm" onsubmit="handleLoginSubmit(event)">
+                <div class="login-input-group" style="margin-bottom: 12px;">
+                    <input type="text" id="crmUsernameInput" placeholder="Логин мастера (admin)..." required autofocus style="width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;" />
+                </div>
+                <div class="login-input-group">
+                    <input type="password" id="crmPasswordInput" placeholder="Введите пароль..." required style="width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;" />
+                </div>
+                <div id="loginErrorMsg" class="login-error-msg" style="display: none;"></div>
+                <button type="submit" class="btn-login" id="loginSubmitBtn" style="margin-top: 16px;">
+                    <span>Войти в систему</span>
+                </button>
+            </form>
+        </div>
+    </div>
     <div class="container">
         <!-- Header -->
         <header>
             <div class="logo-area">
                 <div class="logo-icon">✨</div>
                 <div class="logo-text">
-                    <h1>Кабинет Мастера</h1>
+                    <h1>Кабинет Соло-Мастера</h1>
                     <p>AI-Реактиватор & Управление записями</p>
                 </div>
             </div>
             
             <div class="header-actions">
+                <!-- Master Profile Badge -->
+                <div id="master-profile-pill" style="display: flex; align-items: center; gap: 6px; padding: 6px 14px; background: rgba(241, 245, 249, 0.9); border: 1px solid #cbd5e1; border-radius: 20px; font-size: 13px; font-weight: 600; color: #1e293b;">
+                    <span style="font-size: 14px;">👤</span>
+                    <span id="master-name-text">Мастер</span>
+                </div>
+
                 <!-- WhatsApp Web Status Indicator -->
                 <div id="wa-status-pill" class="wa-status-pill wa-status-disconnected" onclick="showQrModal()">
                     <i class="fab fa-whatsapp"></i>
@@ -957,6 +1103,10 @@
 
                 <button class="btn-primary" onclick="openBookingModal()">
                     <span>+</span> Новая запись
+                </button>
+
+                <button class="btn-logout" onclick="handleLogout()" title="Выйти из панели CRM">
+                    <i class="fas fa-sign-out-alt"></i> Выйти
                 </button>
             </div>
         </header>
@@ -1211,8 +1361,8 @@
                         <!-- Chat Footer -->
                         <div class="chat-footer">
                             <div class="chat-input-row">
-                                <textarea id="manual-message-input" placeholder="Напишите сообщение в WhatsApp..."></textarea>
-                                <button class="btn-primary" style="padding: 0.65rem 1rem;" onclick="sendManualMessage()">
+                                <textarea id="manual-message-input" placeholder="Напишите сообщение в WhatsApp..." oninput="autoResizeTextarea(this)"></textarea>
+                                <button class="btn-primary" style="padding: 0.65rem 1rem; height: 48px; min-width: 48px;" onclick="sendManualMessage()">
                                     <i class="fas fa-paper-plane"></i>
                                 </button>
                             </div>
@@ -1328,9 +1478,14 @@
                     <label>Баланс / Депозит (руб)</label>
                     <input type="text" id="ec_balance" placeholder="0.00">
                 </div>
-                <button type="submit" class="btn-primary" style="width: 100%; justify-content: center; margin-top: 0.5rem;">
-                    Сохранить изменения
-                </button>
+                <div style="display: flex; gap: 0.75rem; margin-top: 0.75rem;">
+                    <button type="submit" class="btn-primary" style="flex: 2; justify-content: center;">
+                        Сохранить изменения
+                    </button>
+                    <button type="button" class="btn-action cancel" style="flex: 1; justify-content: center; padding: 0.75rem;" onclick="deleteClientFromEditModal()">
+                        <i class="fas fa-trash-alt"></i> Удалить
+                    </button>
+                </div>
             </form>
         </div>
     </div>
@@ -1375,6 +1530,48 @@
         </div>
     </div>
 
+    <!-- Confirm Delete Client Modal -->
+    <div class="modal-overlay" id="confirmDeleteClientModal">
+        <div class="modal" style="max-width: 400px; text-align: center;">
+            <div class="modal-header">
+                <h2>Удаление клиента</h2>
+                <button class="btn-close" onclick="closeConfirmDeleteClientModal()">✕</button>
+            </div>
+            <p id="confirmDeleteClientText" style="color: var(--text-muted); margin: 1rem 0 1.5rem 0; font-size: 1rem;">
+                Вы уверены, что хотите удалить клиента?
+            </p>
+            <div style="display: flex; gap: 0.75rem; justify-content: center;">
+                <button class="btn-primary" onclick="confirmDeleteClient()" style="background: var(--accent-red); box-shadow: 0 4px 15px rgba(239, 68, 68, 0.3); flex: 1; justify-content: center;">
+                    Удалить
+                </button>
+                <button class="btn-action" onclick="closeConfirmDeleteClientModal()" style="flex: 1; justify-content: center; background: rgba(255, 255, 255, 0.05); color: var(--text-main); border: 1px solid var(--border-color);">
+                    Отмена
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirm Launch Campaign Modal -->
+    <div class="modal-overlay" id="launchCampaignModal">
+        <div class="modal" style="max-width: 400px; text-align: center;">
+            <div class="modal-header">
+                <h2>Подтверждение рассылки</h2>
+                <button class="btn-close" onclick="closeLaunchCampaignModal()">✕</button>
+            </div>
+            <p style="color: var(--text-muted); margin: 1rem 0 1.5rem 0; font-size: 1rem;">
+                Вы уверены, что хотите запустить рассылку?
+            </p>
+            <div style="display: flex; gap: 0.75rem; justify-content: center;">
+                <button class="btn-primary" onclick="confirmLaunchCampaign()" style="flex: 1; justify-content: center;">
+                    Да
+                </button>
+                <button class="btn-action" onclick="closeLaunchCampaignModal()" style="flex: 1; justify-content: center; background: rgba(255, 255, 255, 0.05); color: var(--text-main); border: 1px solid var(--border-color);">
+                    Отмена
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- ==================================================================== -->
     <!-- JAVASCRIPT LOGIC                                                     -->
     <!-- ==================================================================== -->
@@ -1397,12 +1594,115 @@
 
         const RU_MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 
+        // Global Fetch Interceptor for Auth 401
+        const originalFetch = window.fetch;
+        window.fetch = async function(...args) {
+            const response = await originalFetch.apply(this, args);
+            if (response.status === 401) {
+                const url = args[0] ? args[0].toString() : '';
+                if (!url.includes('/api/auth/check') && !url.includes('/api/auth/login')) {
+                    showLoginModal();
+                }
+            }
+            return response;
+        };
+
+        function updateMasterHeaderProfile(user) {
+            const masterNameEl = document.getElementById('master-name-text');
+            if (masterNameEl && user) {
+                masterNameEl.textContent = user.full_name || user.username || 'Мастер';
+            }
+        }
+
+        async function checkAuthAndInit() {
+            try {
+                const res = await originalFetch('/api/auth/check');
+                const data = await res.json();
+                if (data.authenticated) {
+                    updateMasterHeaderProfile(data.user);
+                    hideLoginModal();
+                    initDashboard();
+                    checkWhatsAppStatus();
+                    setInterval(checkWhatsAppStatus, 10000);
+                } else {
+                    showLoginModal();
+                }
+            } catch (e) {
+                console.error("Auth check failed", e);
+                showLoginModal();
+            }
+        }
+
+        function showLoginModal() {
+            const modal = document.getElementById('loginModal');
+            if (modal) {
+                modal.classList.add('active');
+                setTimeout(() => document.getElementById('crmUsernameInput')?.focus(), 100);
+            }
+        }
+
+        function hideLoginModal() {
+            const modal = document.getElementById('loginModal');
+            if (modal) modal.classList.remove('active');
+        }
+
+        async function handleLoginSubmit(event) {
+            event.preventDefault();
+            const userInput = document.getElementById('crmUsernameInput');
+            const passInput = document.getElementById('crmPasswordInput');
+            const errorMsg = document.getElementById('loginErrorMsg');
+            const submitBtn = document.getElementById('loginSubmitBtn');
+
+            const username = (userInput ? userInput.value.trim() : '') || 'admin';
+            const password = passInput.value.trim();
+
+            if (!password) return;
+
+            errorMsg.style.display = 'none';
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span>Проверка...</span>';
+
+            try {
+                const res = await originalFetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: username, password: password })
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'success') {
+                    passInput.value = '';
+                    updateMasterHeaderProfile(data.user);
+                    hideLoginModal();
+                    initDashboard();
+                    checkWhatsAppStatus();
+                    setInterval(checkWhatsAppStatus, 10000);
+                } else {
+                    errorMsg.textContent = data.detail || 'Неверный логин или пароль';
+                    errorMsg.style.display = 'block';
+                }
+            } catch (e) {
+                errorMsg.textContent = 'Ошибка соединения с сервером';
+                errorMsg.style.display = 'block';
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<span>Войти в систему</span>';
+            }
+        }
+
+
+        async function handleLogout() {
+            if (confirm("Вы действительно хотите выйти из панели CRM?")) {
+                try {
+                    await originalFetch('/api/auth/logout', { method: 'POST' });
+                } catch (e) {}
+                showLoginModal();
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', () => {
             flatpickr("#m_date", { locale: "ru", dateFormat: "Y-m-d", minDate: "today" });
             
-            initDashboard();
-            checkWhatsAppStatus();
-            setInterval(checkWhatsAppStatus, 10000);
+            checkAuthAndInit();
         });
 
         async function initDashboard() {
@@ -1815,10 +2115,19 @@
             } catch (e) { console.error(e); }
         }
 
+        function autoResizeTextarea(el) {
+            if (!el) return;
+            el.style.height = 'auto';
+            const newHeight = Math.min(Math.max(el.scrollHeight, 130), 400);
+            el.style.height = newHeight + 'px';
+        }
+
         function useDraftMessage() {
             if (selectedClientDraft) {
-                document.getElementById('manual-message-input').value = selectedClientDraft;
+                const input = document.getElementById('manual-message-input');
+                input.value = selectedClientDraft;
                 document.getElementById('draft-tip').style.display = 'none';
+                autoResizeTextarea(input);
             }
         }
 
@@ -1836,6 +2145,7 @@
                 });
                 if (res.ok) {
                     input.value = '';
+                    autoResizeTextarea(input);
                     fetchReactivationStats();
                     fetchReactivationClients();
                     loadChat(selectedClientPhone);
@@ -1876,8 +2186,16 @@
             document.getElementById('campaign-prompt').value = prompts[type] || '';
         }
 
-        async function launchCampaign() {
-            if (!confirm('Запустить автоматическую рассылку в WhatsApp?')) return;
+        function launchCampaign() {
+            document.getElementById('launchCampaignModal').classList.add('active');
+        }
+
+        function closeLaunchCampaignModal() {
+            document.getElementById('launchCampaignModal').classList.remove('active');
+        }
+
+        async function confirmLaunchCampaign() {
+            closeLaunchCampaignModal();
             const prompt = document.getElementById('campaign-prompt').value;
             const delay = parseFloat(document.getElementById('campaign-delay').value) || 6.0;
             const limit = parseInt(document.getElementById('campaign-limit').value) || 15;
@@ -2053,10 +2371,52 @@
                         <button class="btn-action" style="padding: 0.35rem 0.65rem;" onclick="openEditClientModal(${c.id}, '${escapeHtml(c.name)}', '${escapeHtml(c.phone)}', '${escapeHtml(c.balance || '0.00')}')">
                             <i class="fas fa-edit"></i> Изменить
                         </button>
+                        <button class="btn-action cancel" style="padding: 0.35rem 0.65rem; margin-left: 0.35rem;" onclick="openDeleteClientModal(${c.id}, '${escapeHtml(c.name)}')">
+                            <i class="fas fa-trash-alt"></i> Удалить
+                        </button>
                     </td>
                 `;
                 tbody.appendChild(tr);
             });
+        }
+
+        let clientToDeleteId = null;
+
+        function openDeleteClientModal(id, name) {
+            clientToDeleteId = id;
+            const nameStr = name ? ` «${escapeHtml(name)}»` : '';
+            document.getElementById('confirmDeleteClientText').textContent = `Вы уверены, что хотите удалить клиента${nameStr}? Это действие нельзя отменить.`;
+            document.getElementById('confirmDeleteClientModal').classList.add('active');
+        }
+
+        function closeConfirmDeleteClientModal() {
+            clientToDeleteId = null;
+            document.getElementById('confirmDeleteClientModal').classList.remove('active');
+        }
+
+        function deleteClientFromEditModal() {
+            const id = document.getElementById('ec_id').value;
+            const name = document.getElementById('ec_name').value;
+            if (id) {
+                openDeleteClientModal(id, name);
+            }
+        }
+
+        async function confirmDeleteClient() {
+            if (!clientToDeleteId) return;
+            try {
+                const res = await fetch(`/api/clients/${clientToDeleteId}`, { method: 'DELETE' });
+                if (res.ok) {
+                    closeConfirmDeleteClientModal();
+                    closeEditClientModal();
+                    fetchFullClients();
+                } else {
+                    alert('Ошибка при удалении клиента');
+                }
+            } catch (err) {
+                console.error(err);
+                alert('Сетевая ошибка при удалении клиента');
+            }
         }
 
         function openEditClientModal(id, name, phone, balance) {

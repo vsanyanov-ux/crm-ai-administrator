@@ -8,7 +8,7 @@ import logging
 import time
 import re
 from database import store
-from core.security import verify_admin_key
+from core.security import verify_admin_key, verify_crm_auth
 from llm import clear_prompt_cache
 from rag_search import KB_DIR, load_and_index_kb, search_kb
 from services.order_service import normalize_phone
@@ -272,7 +272,7 @@ async def system_health(
 # ЭНДПОИНТЫ РАБОТЫ С БАЗОЙ ЗНАНИЙ (KNOWLEDGE BASE)
 # --------------------------------------------------------------------------
 
-@router.get("/kb/files")
+@router.get("/kb/files", dependencies=[Depends(verify_crm_auth)])
 async def get_kb_files(business_type: str = "cyberschool"):
     """
     Возвращает список файлов базы знаний для данного бизнеса + системный промпт.
@@ -314,7 +314,7 @@ async def get_kb_files(business_type: str = "cyberschool"):
     return files_list
 
 
-@router.get("/kb/file")
+@router.get("/kb/file", dependencies=[Depends(verify_crm_auth)])
 async def get_kb_file(filename: str, is_prompt: bool = False):
     """
     Возвращает содержимое текстового файла базы знаний или промпта.
@@ -335,7 +335,7 @@ async def get_kb_file(filename: str, is_prompt: bool = False):
         raise HTTPException(status_code=500, detail=f"Ошибка чтения файла: {str(e)}")
 
 
-@router.post("/kb/file")
+@router.post("/kb/file", dependencies=[Depends(verify_crm_auth)])
 async def save_kb_file(req: SaveFileRequest):
     """
     Сохраняет (создает или обновляет) файл базы знаний или промпта.
@@ -372,7 +372,7 @@ async def save_kb_file(req: SaveFileRequest):
         raise HTTPException(status_code=500, detail=f"Ошибка записи файла: {str(e)}")
 
 
-@router.delete("/kb/file")
+@router.delete("/kb/file", dependencies=[Depends(verify_crm_auth)])
 async def delete_kb_file(filename: str, is_prompt: bool = False):
     """
     Удаляет файл базы знаний или промпта.
@@ -394,7 +394,7 @@ async def delete_kb_file(filename: str, is_prompt: bool = False):
         raise HTTPException(status_code=500, detail=f"Ошибка удаления: {str(e)}")
 
 
-@router.get("/kb/search")
+@router.get("/kb/search", dependencies=[Depends(verify_crm_auth)])
 async def test_kb_search(query: str, business_type: str = "cyberschool"):
     """
     Возвращает сырые результаты поиска в RAG (BM25) со скорами релевантности.
@@ -431,22 +431,114 @@ def has_deposit(balance_str: str) -> bool:
         return False
 
 
+# Расширенный набор распространенных имен (женских и мужских, полных и сокращенных)
+COMMON_FIRST_NAMES = {
+    # Женские имена
+    'наташа', 'наталья', 'наталия', 'елена', 'лена', 'ольга', 'оля', 'анна', 'аня',
+    'мария', 'маша', 'екатерина', 'катя', 'светлана', 'света', 'ирина', 'ира',
+    'татьяна', 'таня', 'юлия', 'юля', 'оксана', 'ксения', 'ксюша', 'алена', 'алёна',
+    'виктория', 'вика', 'анастасия', 'настя', 'дарья', 'даша', 'полина', 'поля',
+    'алиса', 'маргарита', 'рита', 'вероника', 'ника', 'марина', 'евгения', 'женя',
+    'яна', 'софия', 'софья', 'соня', 'елизавета', 'лиза', 'кристина', 'диана',
+    'кира', 'алина', 'галина', 'галя', 'людмила', 'люда', 'люба', 'любовь',
+    'надежда', 'надя', 'вера', 'валентина', 'валя', 'нина', 'лариса', 'лора',
+    'инна', 'алла', 'жанна', 'антонина', 'тоня', 'тамара', 'тома', 'раиса', 'рая',
+    'роза', 'зимна', 'зиновья', 'элеонора', 'эля', 'эвелина', 'ангелина', 'анжела',
+    'валерия', 'лера', 'владлена', 'влада', 'карина', 'арина', 'милана', 'милена',
+    'ульяна', 'уля', 'ярослава', 'яра', 'зоя', 'инесса', 'снежана', 'стефания',
+    'стефа', 'аделина', 'аделя', 'элина', 'майя', 'мира', 'алеся', 'олеся', 'аида',
+    'альбина', 'амина', 'гульнара', 'гузель', 'лейла', 'дина', 'зарема', 'замира',
+    'зульфия', 'эльвира', 'виолетта', 'виола', 'белла', 'стелла', 'пелагея',
+    'катерина', 'оленька', 'танечка', 'лечка', 'настенька', 'аннушка', 'машенька',
+    'ирочка', 'надюша', 'валюша', 'людочка', 'светочка', 'ксенья',
+    'евдокия', 'дуня', 'дуся', 'клавдия', 'клава', 'прасковья', 'паша',
+    'ася', 'василиса', 'вася', 'зита', 'гита', 'ида', 'ия', 'лидия',
+    'лида', 'лилия', 'лиля', 'лиана', 'лолита', 'луиза', 'нона', 'нонна',
+    'римма', 'селима', 'серафима', 'сима', 'сусанна', 'таисия', 'таисья',
+    'тася', 'фаина', 'фая', 'элла', 'эльза', 'эмма', 'юлиана', 'юстина',
+    'ядвига', 'янина', 'верочка', 'женечка', 'миля',
+
+    # Мужские имена
+    'александр', 'саша', 'шура', 'алексей', 'леша', 'лёша', 'анатолий', 'толя',
+    'андрей', 'антон', 'аркадий', 'арсений', 'артем', 'артём', 'артур', 'борис',
+    'вадим', 'валерий', 'валера', 'василий', 'вася', 'виктор', 'витя', 'виталий',
+    'виталя', 'владимир', 'володя', 'вова', 'владислав', 'влад', 'вячеслав',
+    'слава', 'георгий', 'жора', 'герман', 'глеб', 'григорий', 'гриша', 'даниил',
+    'данил', 'данила', 'денис', 'дмитрий', 'дима', 'евгений', 'женя', 'егор',
+    'ефим', 'захар', 'иван', 'ваня', 'игорь', 'илья', 'кирилл', 'константин',
+    'костя', 'леонид', 'лёня', 'леня', 'максим', 'макс', 'марат', 'марк',
+    'матвей', 'михаил', 'миша', 'никита', 'николай', 'коля', 'олег', 'павел',
+    'паша', 'петр', 'пётр', 'петя', 'роман', 'рома', 'руслан', 'рустам', 'савелий',
+    'семен', 'сёмен', 'сёма', 'сема', 'сергей', 'серёжа', 'сережа', 'станислав',
+    'стас', 'степан', 'стёпа', 'степа', 'тимофей', 'тима', 'тимур', 'федор',
+    'фёдор', 'федя', 'филипп', 'эдуард', 'эдик', 'юрий', 'юра', 'яков', 'яша',
+    'ярослав', 'ярик', 'магомед', 'тохиржон', 'сейарат', 'вилен', 'богдан',
+    'всеволод', 'сева', 'демид', 'демьян', 'елизар', 'климент', 'клим', 'лаврентий',
+    'мирон', 'мирослав', 'назар', 'остап', 'платон', 'родион', 'ростислав',
+    'святослав', 'савва', 'святозар', 'тарас', 'трофим', 'харитон', 'ян'
+}
+
+STOP_NAME_WORDS = {
+    'нет', 'рассылке', 'рассылки', 'акция', 'вк', 'новая', 'серебро', 'уч',
+    'клиент', 'муж', 'сын', 'дочь', 'мама', 'папа', 'тел', 'г.', 'г', 'ул',
+    'улица', 'дом', 'д', 'кв', 'квартира', 'номер', 'запись', 'скидка'
+}
+
+PATRONYMIC_ENDINGS = ('вна', 'вич', 'ович', 'евич', 'ична', 'инична', 'оглы', 'кызы')
+
+SURNAME_ENDINGS = (
+    'ова', 'ева', 'ёва', 'ина', 'ына', 'ская', 'цкая',
+    'ов', 'ев', 'ёв', 'ин', 'ын', 'ский', 'цкий',
+    'енко', 'чук', 'ук', 'як', 'ак', 'их', 'ых', 'ой'
+)
+
+def _is_patronymic(word: str) -> bool:
+    return word.lower().endswith(PATRONYMIC_ENDINGS)
+
+def _is_surname(word: str) -> bool:
+    w = word.lower()
+    if w in COMMON_FIRST_NAMES:
+        return False
+    if _is_patronymic(w):
+        return False
+    return w.endswith(SURNAME_ENDINGS) and len(w) > 4
+
+def _format_name(name_str: str) -> str:
+    if '-' in name_str:
+        return '-'.join(w.capitalize() for w in name_str.split('-'))
+    return name_str.capitalize()
+
 def extract_first_name(fio: str) -> str:
     if not fio:
         return "Клиент"
-    parts = [p.strip() for p in re.split(r'[\s,()]+', fio) if p.strip()]
-    clean_parts = [p for p in parts if p.lower() not in {'нет', 'рассылке', 'рассылки', 'акция', 'вк', 'новая', 'серебро', 'уч'}]
+    
+    # Очищаем от содержимого в скобках, например "(клиент)", "(новая)"
+    fio_clean = re.sub(r'\(.*?\)', ' ', fio)
+    
+    parts = [p.strip() for p in re.split(r'[\s,()]+', fio_clean) if p.strip()]
+    clean_parts = [p for p in parts if p.lower() not in STOP_NAME_WORDS]
+    
     if not clean_parts:
         return "Клиент"
-    if len(clean_parts) >= 2:
-        candidate = clean_parts[1]
-        if candidate.lower().endswith(('вна', 'вич', 'ович', 'евич', 'ична')):
-            first_name = clean_parts[0]
-        else:
-            first_name = candidate
-    else:
-        first_name = clean_parts[0]
-    return first_name.capitalize()
+    
+    # 1. Если среди слов есть известное имя — берем первое такое имя!
+    for p in clean_parts:
+        if p.lower() in COMMON_FIRST_NAMES:
+            return _format_name(p)
+            
+    # 2. Если известного имени из словаря нет, ищем слово, которое не является отчеством и не выглядит как фамилия
+    non_surname_candidates = [p for p in clean_parts if not _is_patronymic(p) and not _is_surname(p)]
+    if non_surname_candidates:
+        return _format_name(non_surname_candidates[0])
+        
+    # 3. Если все слова выглядят как фамилии/отчества, берем первое не-отчество
+    non_patronymics = [p for p in clean_parts if not _is_patronymic(p)]
+    if non_patronymics:
+        return _format_name(non_patronymics[0])
+        
+    # 4. Фолбэк — берем первое очищенное слово
+    return _format_name(clean_parts[0])
+
 
 
 def get_client_cosmetic_data(client: dict):
@@ -655,7 +747,7 @@ def determine_client_status(phone: str, normalized_phone: str, reactivated_phone
 
 
 
-@router.get("/reactivation/clients")
+@router.get("/reactivation/clients", dependencies=[Depends(verify_crm_auth)])
 async def get_reactivation_clients(business_type: str = "salon"):
     """
     Возвращает реальный список клиентов из CSV с наложением статусов из БД crm.db.
@@ -693,7 +785,7 @@ async def get_reactivation_clients(business_type: str = "salon"):
     return clients
 
 
-@router.get("/reactivation/stats")
+@router.get("/reactivation/stats", dependencies=[Depends(verify_crm_auth)])
 async def get_reactivation_stats(business_type: str = "salon"):
     """
     Вычисляет динамическую статистику из CSV и SQLite.
@@ -750,7 +842,7 @@ async def get_reactivation_stats(business_type: str = "salon"):
     }
 
 
-@router.post("/reactivation/start")
+@router.post("/reactivation/start", dependencies=[Depends(verify_crm_auth)])
 async def start_reactivation(req: StartReactivationRequest):
     """
     Генерирует сообщения для всех клиентов и сохраняет их как черновики в БД.
@@ -803,7 +895,7 @@ def get_normalized_session(phone_str: str):
     return clean, chat_id, session_id
 
 
-@router.get("/reactivation/chat/{phone}")
+@router.get("/reactivation/chat/{phone}", dependencies=[Depends(verify_crm_auth)])
 async def get_reactivation_chat(phone: str):
     """
     Возвращает историю переписки и состояние ИИ для конкретного клиента.
@@ -899,7 +991,7 @@ def get_primary_notify_info(matching_sessions: list, target_session: str, phone:
     return b_type, cb_data, disp_id, client_name
 
 
-@router.post("/reactivation/chat/{phone}/toggle_ai")
+@router.post("/reactivation/chat/{phone}/toggle_ai", dependencies=[Depends(verify_crm_auth)])
 async def toggle_ai(phone: str, ai_paused: bool):
     """
     Включает или выключает ИИ для конкретного клиента во всех его сессиях (WhatsApp, Telegram и др.).
@@ -983,7 +1075,7 @@ class SendMessageRequest(BaseModel):
     text: str
 
 
-@router.post("/reactivation/chat/{phone}/send")
+@router.post("/reactivation/chat/{phone}/send", dependencies=[Depends(verify_crm_auth)])
 async def send_manual_message(phone: str, req: SendMessageRequest):
     """
     Отправляет ручное сообщение клиенту в WhatsApp или Telegram, записывает его в историю
@@ -1073,7 +1165,7 @@ class ExportRequest(BaseModel):
     format: str = "whatsapp"
 
 
-@router.post("/reactivation/export")
+@router.post("/reactivation/export", dependencies=[Depends(verify_crm_auth)])
 async def export_reactivation_messages(req: ExportRequest):
     """
     Экспортирует сгенерированные сообщения.
@@ -1117,7 +1209,7 @@ class RecordReactivationOrderRequest(BaseModel):
     products: list
 
 
-@router.post("/reactivation/record_order")
+@router.post("/reactivation/record_order", dependencies=[Depends(verify_crm_auth)])
 async def record_reactivation_order(req: RecordReactivationOrderRequest):
     """
     Регистрирует успешный заказ/запись в CRM.
@@ -1137,7 +1229,7 @@ async def record_reactivation_order(req: RecordReactivationOrderRequest):
     return {"status": "success", "order_id": order_id}
 
 
-@router.post("/reactivation/chat/{phone}/reset")
+@router.post("/reactivation/chat/{phone}/reset", dependencies=[Depends(verify_crm_auth)])
 async def reset_client_status_and_chat(phone: str):
     """
     Сбрасывает статус "записан" и историю переписки клиента для отладки.
@@ -1184,7 +1276,7 @@ class LaunchCampaignRequest(BaseModel):
     target_phones: list = None
 
 
-@router.get("/whatsapp/status")
+@router.get("/whatsapp/status", dependencies=[Depends(verify_crm_auth)])
 async def get_whatsapp_status_endpoint():
     """
     Возвращает статус подключения WhatsApp Web Моста и QR код для автосканирования.
@@ -1193,7 +1285,7 @@ async def get_whatsapp_status_endpoint():
     return get_whatsapp_bridge_status()
 
 
-@router.post("/reactivation/launch")
+@router.post("/reactivation/launch", dependencies=[Depends(verify_crm_auth)])
 async def launch_reactivation_campaign_endpoint(req: LaunchCampaignRequest):
     """
     Запускает автоматическую рассылку персональных сообщений клиентам в WhatsApp.
@@ -1207,7 +1299,7 @@ async def launch_reactivation_campaign_endpoint(req: LaunchCampaignRequest):
     )
 
 
-@router.get("/reactivation/campaign_status")
+@router.get("/reactivation/campaign_status", dependencies=[Depends(verify_crm_auth)])
 async def get_campaign_status_endpoint():
     """
     Возвращает прогресс выполнения активной рассылки и последние логи.
@@ -1245,28 +1337,32 @@ class ClientUpdateRequest(BaseModel):
     source: str = None
 
 @router.get("/clients")
-async def get_clients_endpoint():
-    return store.get_all_clients()
+async def get_clients_endpoint(current_user: dict = Depends(verify_crm_auth)):
+    tenant_id = current_user.get("user_id") if current_user.get("role") != "admin" else None
+    return store.get_all_clients(tenant_id=tenant_id)
 
 @router.post("/clients")
-async def create_client_endpoint(req: ClientCreateRequest):
-    client_id = store.add_client(name=req.name, phone=req.phone, balance=req.balance, source=req.source)
+async def create_client_endpoint(req: ClientCreateRequest, current_user: dict = Depends(verify_crm_auth)):
+    tenant_id = current_user.get("user_id", 1)
+    client_id = store.add_client(name=req.name, phone=req.phone, balance=req.balance, source=req.source, tenant_id=tenant_id)
     return {"status": "success", "client_id": client_id}
 
 @router.put("/clients/{client_id}")
 @router.patch("/clients/{client_id}")
-async def update_client_endpoint(client_id: int, req: ClientUpdateRequest):
+async def update_client_endpoint(client_id: int, req: ClientUpdateRequest, current_user: dict = Depends(verify_crm_auth)):
     res = store.update_client(client_id, name=req.name, phone=req.phone, balance=req.balance, source=req.source)
     if res:
         return {"status": "success", "message": "Данные клиента обновлены"}
     raise HTTPException(status_code=400, detail="Ошибка при обновлении данных клиента")
 
 @router.get("/bookings")
-async def get_bookings_endpoint():
-    return store.get_all_bookings()
+async def get_bookings_endpoint(current_user: dict = Depends(verify_crm_auth)):
+    tenant_id = current_user.get("user_id") if current_user.get("role") != "admin" else None
+    return store.get_all_bookings(tenant_id=tenant_id)
 
 @router.post("/bookings")
-async def create_booking_endpoint(req: BookingCreateRequest):
+async def create_booking_endpoint(req: BookingCreateRequest, current_user: dict = Depends(verify_crm_auth)):
+    tenant_id = current_user.get("user_id", 1)
     booking_id = store.add_booking(
         client_name=req.client_name,
         client_phone=req.client_phone,
@@ -1274,29 +1370,31 @@ async def create_booking_endpoint(req: BookingCreateRequest):
         booking_date=req.booking_date,
         booking_time=req.booking_time,
         notes=req.notes,
-        status=req.status
+        status=req.status,
+        tenant_id=tenant_id
     )
     return {"status": "success", "booking_id": booking_id}
 
 @router.patch("/bookings/{booking_id}/status")
-async def update_booking_status_endpoint(booking_id: int, req: BookingStatusRequest):
+async def update_booking_status_endpoint(booking_id: int, req: BookingStatusRequest, current_user: dict = Depends(verify_crm_auth)):
     res = store.update_booking_status(booking_id, req.status)
     if res:
         return {"status": "success", "message": "Статус записи обновлен"}
     raise HTTPException(status_code=400, detail="Ошибка при обновлении статуса")
 
 @router.delete("/bookings/{booking_id}")
-async def delete_booking_endpoint(booking_id: int):
+async def delete_booking_endpoint(booking_id: int, current_user: dict = Depends(verify_crm_auth)):
     res = store.delete_booking(booking_id)
     if res:
         return {"status": "success", "message": "Запись удалена"}
     raise HTTPException(status_code=400, detail="Ошибка при удалении записи")
 
 @router.delete("/clients/{client_id}")
-async def delete_client_endpoint(client_id: int):
+async def delete_client_endpoint(client_id: int, current_user: dict = Depends(verify_crm_auth)):
     res = store.delete_client(client_id)
     if res:
         return {"status": "success", "message": "Клиент удален"}
     raise HTTPException(status_code=400, detail="Ошибка при удалении клиента")
+
 
 

@@ -28,19 +28,38 @@ class SQLiteStore:
     def _init_db(self):
         with self._get_conn() as conn:
             conn.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    full_name TEXT,
+                    phone TEXT,
+                    salon_address TEXT,
+                    role TEXT DEFAULT 'master',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            conn.execute("""
                 CREATE TABLE IF NOT EXISTS sessions (
                     session_id TEXT PRIMARY KEY,
                     messages_json TEXT,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
-            # Схема миграции для добавления session_state_json
+            
+            # Схема миграций для добавления колонок
             try:
                 conn.execute("ALTER TABLE sessions ADD COLUMN session_state_json TEXT")
             except sqlite3.OperationalError:
-                # Колонка уже существует
                 pass
-                
+
+            for table in ("sessions", "orders", "clients", "bookings"):
+                try:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN tenant_id INTEGER DEFAULT 1")
+                except sqlite3.OperationalError:
+                    pass
+
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS orders (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -50,10 +69,10 @@ class SQLiteStore:
                     address TEXT,
                     products_json TEXT,
                     descr TEXT,
-                    status TEXT
+                    status TEXT,
+                    tenant_id INTEGER DEFAULT 1
                 )
             """)
-            # Задаем начальное значение автоинкремента для заказов (1001)
             conn.execute("INSERT OR IGNORE INTO sqlite_sequence (name, seq) VALUES ('orders', 1000)")
 
             conn.execute("""
@@ -63,6 +82,7 @@ class SQLiteStore:
                     phone TEXT UNIQUE,
                     balance TEXT,
                     source TEXT DEFAULT 'direct',
+                    tenant_id INTEGER DEFAULT 1,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
@@ -78,9 +98,21 @@ class SQLiteStore:
                     booking_time TEXT,
                     status TEXT DEFAULT 'new',
                     notes TEXT,
+                    tenant_id INTEGER DEFAULT 1,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+
+            # Создаем системного администратора по умолчанию при первом запуске
+            user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            if user_count == 0:
+                from core.security import hash_password, CRM_PASSWORD
+                default_hash = hash_password(CRM_PASSWORD or "gladkaya2026")
+                conn.execute(
+                    "INSERT INTO users (username, password_hash, full_name, role) VALUES (?, ?, ?, ?)",
+                    ("admin", default_hash, "Главный косметолог", "admin")
+                )
+
             conn.commit()
 
     def get_session_messages(self, session_id: str) -> list:
@@ -158,22 +190,65 @@ class SQLiteStore:
                 conn.execute("DELETE FROM sessions WHERE session_id = ?", (sid,))
             conn.commit()
 
-    def get_all_sessions(self) -> dict:
+    def create_user(self, username: str, password_hash: str, full_name: str = "", phone: str = "", salon_address: str = "", role: str = "master") -> int:
+        with self._get_conn() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO users (username, password_hash, full_name, phone, salon_address, role)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (username.strip(), password_hash, full_name.strip(), phone.strip(), salon_address.strip(), role)
+            )
+            conn.commit()
+            return cursor.lastrowid
+
+    def get_user_by_username(self, username: str) -> dict:
         try:
             with self._get_conn() as conn:
-                rows = conn.execute("SELECT session_id, messages_json FROM sessions").fetchall()
+                row = conn.execute("SELECT * FROM users WHERE username = ?", (username.strip(),)).fetchone()
+                return dict(row) if row else None
+        except Exception:
+            return None
+
+    def get_user_by_id(self, user_id: int) -> dict:
+        try:
+            with self._get_conn() as conn:
+                row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+                return dict(row) if row else None
+        except Exception:
+            return None
+
+    def get_all_users(self) -> list:
+        try:
+            with self._get_conn() as conn:
+                rows = conn.execute("SELECT id, username, full_name, phone, salon_address, role, created_at FROM users ORDER BY id ASC").fetchall()
+                return [dict(r) for r in rows]
+        except Exception:
+            return []
+
+    def get_all_sessions(self, tenant_id: int = None) -> dict:
+        try:
+            with self._get_conn() as conn:
+                if tenant_id is not None:
+                    rows = conn.execute("SELECT session_id, messages_json FROM sessions WHERE tenant_id = ?", (tenant_id,)).fetchall()
+                else:
+                    rows = conn.execute("SELECT session_id, messages_json FROM sessions").fetchall()
                 return {row["session_id"]: json.loads(row["messages_json"]) for row in rows}
         except Exception:
             return {}
 
-    def get_all_orders(self) -> list:
+    def get_all_orders(self, tenant_id: int = None) -> list:
         try:
             with self._get_conn() as conn:
-                rows = conn.execute("SELECT * FROM orders ORDER BY id DESC").fetchall()
+                if tenant_id is not None:
+                    rows = conn.execute("SELECT * FROM orders WHERE tenant_id = ? ORDER BY id DESC", (tenant_id,)).fetchall()
+                else:
+                    rows = conn.execute("SELECT * FROM orders ORDER BY id DESC").fetchall()
                 orders = []
                 for row in rows:
                     orders.append({
                         "id": row["id"],
+                        "tenant_id": row["tenant_id"] if "tenant_id" in row.keys() else 1,
                         "business_type": row["business_type"],
                         "name": row["name"],
                         "phone": row["phone"],
@@ -186,11 +261,9 @@ class SQLiteStore:
         except Exception:
             return []
 
-    def _sync_order_to_booking(self, order: dict):
+    def _sync_order_to_booking(self, order: dict, tenant_id: int = 1):
         try:
             business_type = order.get("business_type", "direct")
-            # Панель /dashboard предназначена для косметолога Татьяны (gladkaya).
-            # Не синхронизируем заказы от IT школы (cyberschool) и бьюти-салона (salon/forma/myata_salon).
             if business_type in ("cyberschool", "salon", "forma", "myata_salon"):
                 return
 
@@ -199,7 +272,7 @@ class SQLiteStore:
             if not phone:
                 return
 
-            client_id = self.add_client(name=name, phone=phone, source=f"bot_{business_type}")
+            client_id = self.add_client(name=name, phone=phone, source=f"bot_{business_type}", tenant_id=tenant_id)
 
             address = order.get("address", "")
             descr = order.get("descr", "")
@@ -245,17 +318,18 @@ class SQLiteStore:
                 booking_time=booking_time,
                 client_id=client_id,
                 status=status,
-                notes=notes
+                notes=notes,
+                tenant_id=tenant_id
             )
         except Exception as e:
             logger.error(f"Error syncing order to booking: {e}")
 
-    def add_order(self, order: dict) -> int:
+    def add_order(self, order: dict, tenant_id: int = 1) -> int:
         with self._get_conn() as conn:
             cursor = conn.execute(
                 """
-                INSERT INTO orders (business_type, name, phone, address, products_json, descr, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO orders (business_type, name, phone, address, products_json, descr, status, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     order.get("business_type", ""),
@@ -264,61 +338,76 @@ class SQLiteStore:
                     order.get("address", ""),
                     json.dumps(order.get("products", []), ensure_ascii=False),
                     order.get("descr", ""),
-                    order.get("status", "")
+                    order.get("status", ""),
+                    tenant_id
                 )
             )
             conn.commit()
             last_id = cursor.lastrowid
 
-        self._sync_order_to_booking(order)
+        self._sync_order_to_booking(order, tenant_id=tenant_id)
         return last_id
 
-    def add_client(self, name: str, phone: str, balance: str = "0.00", source: str = "direct") -> int:
+    def add_client(self, name: str, phone: str, balance: str = "0.00", source: str = "direct", tenant_id: int = 1) -> int:
         with self._get_conn() as conn:
             cursor = conn.execute(
                 """
-                INSERT OR REPLACE INTO clients (name, phone, balance, source)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO clients (name, phone, balance, source, tenant_id)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(phone) DO UPDATE SET
+                    name=excluded.name,
+                    balance=excluded.balance,
+                    source=excluded.source,
+                    tenant_id=excluded.tenant_id
                 """,
-                (name, phone, balance, source)
+                (name, phone, balance, source, tenant_id)
             )
             conn.commit()
             return cursor.lastrowid
 
-    def get_client_by_phone(self, phone: str) -> dict:
+    def get_client_by_phone(self, phone: str, tenant_id: int = None) -> dict:
         try:
             with self._get_conn() as conn:
-                row = conn.execute("SELECT * FROM clients WHERE phone = ?", (phone,)).fetchone()
+                if tenant_id is not None:
+                    row = conn.execute("SELECT * FROM clients WHERE phone = ? AND tenant_id = ?", (phone, tenant_id)).fetchone()
+                else:
+                    row = conn.execute("SELECT * FROM clients WHERE phone = ?", (phone,)).fetchone()
                 if row:
                     return dict(row)
                 return None
         except Exception:
             return None
 
-    def get_all_clients(self) -> list:
+    def get_all_clients(self, tenant_id: int = None) -> list:
         try:
             with self._get_conn() as conn:
-                rows = conn.execute("SELECT * FROM clients ORDER BY id ASC").fetchall()
+                if tenant_id is not None:
+                    rows = conn.execute("SELECT * FROM clients WHERE tenant_id = ? ORDER BY id ASC", (tenant_id,)).fetchall()
+                else:
+                    rows = conn.execute("SELECT * FROM clients ORDER BY id ASC").fetchall()
                 return [dict(r) for r in rows]
         except Exception:
             return []
 
-    def add_booking(self, client_name: str, client_phone: str, service_name: str, booking_date: str, booking_time: str, client_id: int = None, status: str = "new", notes: str = "") -> int:
+    def add_booking(self, client_name: str, client_phone: str, service_name: str, booking_date: str, booking_time: str, client_id: int = None, status: str = "new", notes: str = "", tenant_id: int = 1) -> int:
         with self._get_conn() as conn:
             cursor = conn.execute(
                 """
-                INSERT INTO bookings (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO bookings (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes)
+                (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes, tenant_id)
             )
             conn.commit()
             return cursor.lastrowid
 
-    def get_all_bookings(self) -> list:
+    def get_all_bookings(self, tenant_id: int = None) -> list:
         try:
             with self._get_conn() as conn:
-                rows = conn.execute("SELECT * FROM bookings ORDER BY booking_date DESC, booking_time ASC, id DESC").fetchall()
+                if tenant_id is not None:
+                    rows = conn.execute("SELECT * FROM bookings WHERE tenant_id = ? ORDER BY booking_date DESC, booking_time ASC, id DESC", (tenant_id,)).fetchall()
+                else:
+                    rows = conn.execute("SELECT * FROM bookings ORDER BY booking_date DESC, booking_time ASC, id DESC").fetchall()
                 return [dict(r) for r in rows]
         except Exception:
             return []

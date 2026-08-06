@@ -1,0 +1,130 @@
+from fastapi import APIRouter, Response, Request, HTTPException, Cookie
+from pydantic import BaseModel
+import logging
+
+from core.security import (
+    verify_hashed_password,
+    hash_password,
+    create_session_token,
+    verify_session_token,
+    is_rate_limited,
+    record_failed_attempt
+)
+from database import store
+
+logger = logging.getLogger("ai_admin")
+router = APIRouter()
+
+class LoginRequest(BaseModel):
+    username: str = "admin"
+    password: str
+
+class RegisterRequest(BaseModel):
+    username: str
+    password: str
+    full_name: str = ""
+    phone: str = ""
+    salon_address: str = ""
+
+@router.post("/auth/login")
+async def login(req: LoginRequest, request: Request, response: Response):
+    client_ip = request.client.host if request.client else "unknown"
+
+    if is_rate_limited(client_ip):
+        logger.warning(f"Превышен лимит попыток входа с IP: {client_ip}")
+        raise HTTPException(
+            status_code=429,
+            detail="Слишком много неверных попыток входа. Попробуйте повторить через 1 минуту."
+        )
+
+    # Поиск пользователя в БД
+    user = store.get_user_by_username(req.username)
+    if not user or not verify_hashed_password(req.password, user.get("password_hash", "")):
+        record_failed_attempt(client_ip)
+        logger.warning(f"Неверный логин или пароль для пользователя {req.username} с IP: {client_ip}")
+        raise HTTPException(status_code=401, detail="Неверное имя пользователя или пароль.")
+
+    # Успешный вход — генерируем токен сессии с привязкой к ID мастера
+    user_id = user.get("id", 1)
+    username = user.get("username", "admin")
+    role = user.get("role", "master")
+    full_name = user.get("full_name") or username
+
+    token = create_session_token(user_id=user_id, username=username, role=role, ttl_seconds=86400)
+    
+    # Устанавливаем HttpOnly cookie
+    response.set_cookie(
+        key="crm_session",
+        value=token,
+        max_age=86400,
+        httponly=True,
+        samesite="lax",
+        path="/"
+    )
+    logger.info(f"Успешный вход в CRM мастера '{username}' (ID: {user_id}) с IP: {client_ip}")
+    return {
+        "status": "success",
+        "token": token,
+        "user": {
+            "id": user_id,
+            "username": username,
+            "full_name": full_name,
+            "role": role
+        },
+        "message": "Авторизация прошла успешно."
+    }
+
+@router.post("/auth/register")
+async def register(req: RegisterRequest):
+    if not req.username or not req.password:
+        raise HTTPException(status_code=400, detail="Логин и пароль обязательны.")
+    
+    existing = store.get_user_by_username(req.username)
+    if existing:
+        raise HTTPException(status_code=400, detail="Пользователь с таким логином уже существует.")
+    
+    pwd_hash = hash_password(req.password)
+    user_id = store.create_user(
+        username=req.username,
+        password_hash=pwd_hash,
+        full_name=req.full_name,
+        phone=req.phone,
+        salon_address=req.salon_address,
+        role="master"
+    )
+    logger.info(f"Зарегистрирован новый соло-мастер '{req.username}' (ID: {user_id})")
+    return {
+        "status": "success",
+        "user_id": user_id,
+        "message": f"Соло-мастер '{req.full_name or req.username}' успешно зарегистрирован!"
+    }
+
+@router.post("/auth/logout")
+async def logout(response: Response):
+    response.delete_cookie(key="crm_session", path="/")
+    return {"status": "success", "message": "Вы вышли из системы."}
+
+@router.get("/auth/check")
+async def check_auth(request: Request, crm_session: str | None = Cookie(None)):
+    user_payload = None
+    token = None
+    if crm_session:
+        token = crm_session
+    else:
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.split(" ", 1)[1]
+
+    if token:
+        user_payload = verify_session_token(token)
+
+    if user_payload:
+        full_name = user_payload.get("username")
+        db_user = store.get_user_by_id(user_payload.get("user_id", 1))
+        if db_user:
+            full_name = db_user.get("full_name") or db_user.get("username")
+            user_payload["full_name"] = full_name
+        return {"authenticated": True, "user": user_payload}
+
+    return {"authenticated": False}
+

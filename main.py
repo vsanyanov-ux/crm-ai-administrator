@@ -23,8 +23,9 @@ logger.info("Arize Phoenix трейсер инициализирован при 
 
 app = FastAPI(title="Reactivator")
 
-from api import admin, orders, chat, telegram, maxbot, whatsapp
+from api import admin, orders, chat, telegram, maxbot, whatsapp, auth
 
+app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
