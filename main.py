@@ -21,7 +21,15 @@ logger.info(f"LLM MODULE IMPORTED FROM: {llm.__file__}")
 metrics.get_tracer()
 logger.info("Arize Phoenix трейсер инициализирован при запуске.")
 
+import asyncio
+from services.reminder_service import reminder_loop
+
 app = FastAPI(title="Reactivator")
+
+@app.on_event("startup")
+async def start_reminder_service():
+    asyncio.create_task(reminder_loop(interval_seconds=900))
+    logger.info("Фоновый сервис автоматических напоминаний за 24 часа запущен.")
 
 from api import admin, orders, chat, telegram, maxbot, whatsapp, auth
 

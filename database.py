@@ -54,6 +54,11 @@ class SQLiteStore:
             except sqlite3.OperationalError:
                 pass
 
+            try:
+                conn.execute("ALTER TABLE bookings ADD COLUMN reminder_sent_24h INTEGER DEFAULT 0")
+            except sqlite3.OperationalError:
+                pass
+
             for table in ("sessions", "orders", "clients", "bookings"):
                 try:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN tenant_id INTEGER DEFAULT 1")
@@ -98,6 +103,7 @@ class SQLiteStore:
                     booking_time TEXT,
                     status TEXT DEFAULT 'new',
                     notes TEXT,
+                    reminder_sent_24h INTEGER DEFAULT 0,
                     tenant_id INTEGER DEFAULT 1,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
@@ -434,6 +440,17 @@ class SQLiteStore:
                 conn.commit()
                 return True
         except Exception:
+            return False
+
+    def mark_booking_reminder_sent(self, booking_id: int, reminder_type: str = "24h") -> bool:
+        try:
+            with self._get_conn() as conn:
+                col = "reminder_sent_24h"
+                conn.execute(f"UPDATE bookings SET {col} = 1 WHERE id = ?", (booking_id,))
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error marking booking reminder sent: {e}")
             return False
 
     def delete_booking(self, booking_id: int) -> bool:

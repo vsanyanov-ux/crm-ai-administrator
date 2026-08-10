@@ -1,4 +1,4 @@
-# История изменений (Changelog)
+﻿# История изменений (Changelog)
 
 
 ## [3.6.0] — 2026-08-10
@@ -412,6 +412,7 @@
   - Реализована функция `markdown_to_html` в [telegram_service.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/services/telegram_service.py) для автоматического преобразования Markdown-разметки (жирный, курсив, код, ссылки) в HTML перед отправкой, что предотвращает падения Telegram API при неверном синтаксисе разметки.
 * **Интерфейс консоли**:
  
+
 
 
 
