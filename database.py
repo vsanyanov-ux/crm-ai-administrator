@@ -297,14 +297,12 @@ class SQLiteStore:
                 service_name = descr.split(".")[0].strip()
 
             today_str = datetime.now().strftime("%Y-%m-%d")
-            booking_date = today_str
+            from core.utils import resolve_date_from_trial_time
+            parsed_date = resolve_date_from_trial_time(address) or resolve_date_from_trial_time(descr)
+            booking_date = parsed_date or today_str
+
             booking_time = "12:00"
-
-            date_match = re.search(r"(\d{4}-\d{2}-\d{2})", address)
-            if date_match:
-                booking_date = date_match.group(1)
-
-            time_match = re.search(r"(\d{1,2}:\d{2})", address)
+            time_match = re.search(r"(\d{1,2}:\d{2})", address) or re.search(r"(\d{1,2}:\d{2})", descr)
             if time_match:
                 booking_time = time_match.group(1)
 

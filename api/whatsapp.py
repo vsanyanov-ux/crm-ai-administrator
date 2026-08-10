@@ -470,12 +470,10 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                         f"📞 <b>Телефон:</b> {order_data.get('phone', '')}\n"
                         f"💅 <b>Услуга:</b> {order_data.get('service', 'Не указана')}\n"
                         f"⏰ <b>Время:</b> {order_data.get('booking_time', 'Не указано')}\n"
-                        f"👩\u200d🎨 <b>Мастер:</b> {order_data.get('master', 'Не выбран')}\n"
-                        f"📝 <b>Описание:</b> {fp_descr}\n\n"
+                        f"📝 <b>Описание:</b> {fp_descr}"
                     )
                     if not is_valid:
-                        lead_card += f"⚠️ <b>Внимание:</b> Валидация не пройдена - {err_msg}\n\n"
-                    lead_card += f"📱 <i>Перешли этот лид администратору салона.</i>"
+                        lead_card += f"\n\n⚠️ <b>Внимание:</b> Валидация не пройдена - {err_msg}"
                     try:
                         send_telegram_message(
                             chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,

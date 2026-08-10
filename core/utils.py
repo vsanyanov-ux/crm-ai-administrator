@@ -15,10 +15,56 @@ def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> s
     import re
     from datetime import datetime, timedelta
     
-    m = re.search(r"(\d{4}-\d{2}-\d{2})", trial_time)
-    if m:
-        return m.group(1)
+    if not trial_time:
+        return checked_date
+
+    trial_lower = str(trial_time).lower().strip()
     
+    # 1. YYYY-MM-DD
+    m_iso = re.search(r"(\d{4}-\d{2}-\d{2})", trial_lower)
+    if m_iso:
+        return m_iso.group(1)
+
+    # 2. DD.MM.YYYY or DD.MM / DD/MM
+    m_dot = re.search(r"(\d{1,2})[\.\/](\d{1,2})(?:[\.\/](\d{4}))?", trial_lower)
+    if m_dot:
+        day = int(m_dot.group(1))
+        month = int(m_dot.group(2))
+        year = int(m_dot.group(3)) if m_dot.group(3) else datetime.now().year
+        try:
+            return datetime(year, month, day).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+
+    now = datetime.now()
+
+    # 3. Относительные даты ("сегодня", "завтра", "послезавтра")
+    if "завтра" in trial_lower:
+        return (now + timedelta(days=1)).strftime("%Y-%m-%d")
+    elif "послезавтра" in trial_lower:
+        return (now + timedelta(days=2)).strftime("%Y-%m-%d")
+    elif "сегодня" in trial_lower:
+        return now.strftime("%Y-%m-%d")
+
+    # 4. Названия месяцев на русском ("11 августа", "11 авг", "11августа")
+    months_map = {
+        "янв": 1, "фев": 2, "мар": 3, "апр": 4, "май": 5, "мая": 5,
+        "июн": 6, "июл": 7, "авг": 8, "сен": 9, "окт": 10, "ноя": 11, "дек": 12
+    }
+    m_month = re.search(r"(\d{1,2})\s*([а-яяА-Я]+)", trial_lower)
+    if m_month:
+        day = int(m_month.group(1))
+        month_raw = m_month.group(2)
+        month_prefix = month_raw[:3]
+        if month_prefix in months_map:
+            month = months_map[month_prefix]
+            year = now.year
+            try:
+                return datetime(year, month, day).strftime("%Y-%m-%d")
+            except ValueError:
+                pass
+
+    # 5. Дни недели ("понедельник", "вторник" и т.д.)
     weekday_map = {
         "понедельник": 0, "вторник": 1, "среда": 2, "среды": 2,
         "четверг": 3, "четверга": 3, "пятница": 4, "пятницу": 4,
@@ -26,7 +72,6 @@ def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> s
         "воскресенье": 6, "воскресенья": 6,
     }
     
-    trial_lower = trial_time.lower()
     target_weekday = None
     for word, wd in weekday_map.items():
         if word in trial_lower:
@@ -52,7 +97,6 @@ def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> s
         except Exception:
             pass
     
-    now = datetime.now()
     days_ahead = (target_weekday - now.weekday()) % 7
     if days_ahead == 0:
         days_ahead = 7

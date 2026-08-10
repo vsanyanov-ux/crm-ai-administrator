@@ -236,10 +236,77 @@ def validate_order_data(order_data: dict, business_type: str) -> tuple[bool, str
     return True, "OK"
 
 
+MONTHS_RU_GENITIVE = {
+    1: "января",
+    2: "февраля",
+    3: "марта",
+    4: "апреля",
+    5: "мая",
+    6: "июня",
+    7: "июля",
+    8: "августа",
+    9: "сентября",
+    10: "октября",
+    11: "ноября",
+    12: "декабря",
+}
+
+
+def normalize_booking_time(time_str: str) -> str:
+    """
+    Преобразует относительные словосочетания ('Завтра, 13:20', 'сегодня в 15:00', ISO/цифровые даты) 
+    в точный и понятный формат с числом и месяцем (напр. '11 августа, 13:20').
+    """
+    if not time_str or not isinstance(time_str, str):
+        return time_str
+        
+    res = time_str.strip()
+    from datetime import datetime, timedelta
+    now = datetime.now()
+
+    def get_date_str(days_offset: int) -> str:
+        target = now + timedelta(days=days_offset)
+        return f"{target.day} {MONTHS_RU_GENITIVE[target.month]}"
+
+    # 1. Относительные даты (завтра, сегодня, послезавтра, вчера)
+    rel_map = [
+        (r'\bзавтра\b', 1),
+        (r'\bсегодня\b', 0),
+        (r'\bпослезавтра\b', 2),
+        (r'\bвчера\b', -1),
+    ]
+
+    for pattern, offset in rel_map:
+        if re.search(pattern, res, flags=re.IGNORECASE):
+            date_str = get_date_str(offset)
+            res = re.sub(pattern, date_str, res, flags=re.IGNORECASE)
+
+    # 2. ISO даты ГГГГ-ММ-ДД (напр. 2026-08-11 -> 11 августа)
+    def iso_replacer(match):
+        month, day = int(match.group(1)), int(match.group(2))
+        if 1 <= month <= 12 and 1 <= day <= 31:
+            return f"{day} {MONTHS_RU_GENITIVE[month]}"
+        return match.group(0)
+
+    res = re.sub(r'\b\d{4}-(\d{2})-(\d{2})\b', iso_replacer, res)
+
+    # 3. Цифровые даты ДД.ММ.ГГГГ или ДД.ММ (напр. 11.08.2026 или 11.08 -> 11 августа)
+    def dot_date_replacer(match):
+        day, month = int(match.group(1)), int(match.group(2))
+        if 1 <= month <= 12 and 1 <= day <= 31:
+            return f"{day} {MONTHS_RU_GENITIVE[month]}"
+        return match.group(0)
+
+    res = re.sub(r'\b(\d{1,2})\.(\d{2})(?:\.\d{2,4})?\b', dot_date_replacer, res)
+
+    return res
+
+
 def normalize_order_keys(order_data: dict, business_type: str) -> dict:
     """
     Автоматически переводит старые/альтернативные ключи JSON в новые семантические
-    для обеспечения отказоустойчивости в случае неточностей модели ИИ.
+    для обеспечения отказоустойчивости в случае неточностей модели ИИ,
+    а также нормализует телефон и дату/время записи.
     """
     if not order_data:
         return order_data
@@ -266,4 +333,10 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
         if "home" in order_data and "service" not in order_data:
             order_data["service"] = order_data["home"]
             
+    # НОРМАЛИЗУЕМ ДАТУ И ВРЕМЯ ЗАПИСИ
+    if "booking_time" in order_data and isinstance(order_data["booking_time"], str):
+        order_data["booking_time"] = normalize_booking_time(order_data["booking_time"])
+    if "trial_time" in order_data and isinstance(order_data["trial_time"], str):
+        order_data["trial_time"] = normalize_booking_time(order_data["trial_time"])
+
     return order_data
