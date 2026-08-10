@@ -1843,6 +1843,20 @@
                     if (parts.length === 3) dateFormatted = `${parseInt(parts[2])} ${RU_MONTHS[parseInt(parts[1])-1]}`;
                 }
 
+                const showConfirm = b.status !== 'confirmed' && b.status !== 'completed' && b.status !== 'cancelled';
+                const showComplete = b.status !== 'completed' && b.status !== 'cancelled';
+                const showCancel = b.status !== 'completed' && b.status !== 'cancelled';
+
+                let actionsHtml = '';
+                if (showConfirm || showComplete || showCancel) {
+                    actionsHtml = `
+                    <div class="card-actions">
+                        ${showConfirm ? `<button class="btn-action confirm" onclick="updateBookingStatus(${b.id}, 'confirmed')">Подтвердить</button>` : ''}
+                        ${showComplete ? `<button class="btn-action complete" onclick="updateBookingStatus(${b.id}, 'completed')">Проведено</button>` : ''}
+                        ${showCancel ? `<button class="btn-action cancel" onclick="openConfirmModal(${b.id})">Отменить</button>` : ''}
+                    </div>`;
+                }
+
                 card.innerHTML = `
                     <div class="card-header">
                         <div>
@@ -1862,11 +1876,7 @@
                         </div>
                         ${b.notes ? `<div class="detail-item"><span class="detail-label">Заметка:</span><span class="detail-value">${escapeHtml(b.notes)}</span></div>` : ''}
                     </div>
-                    <div class="card-actions">
-                        ${b.status !== 'confirmed' && b.status !== 'completed' ? `<button class="btn-action confirm" onclick="updateBookingStatus(${b.id}, 'confirmed')">Подтвердить</button>` : ''}
-                        ${b.status !== 'completed' ? `<button class="btn-action complete" onclick="updateBookingStatus(${b.id}, 'completed')">Проведено</button>` : ''}
-                        <button class="btn-action cancel" onclick="openConfirmModal(${b.id})">Отменить</button>
-                    </div>
+                    ${actionsHtml}
                 `;
                 grid.appendChild(card);
             });

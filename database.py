@@ -349,6 +349,11 @@ class SQLiteStore:
         return last_id
 
     def add_client(self, name: str, phone: str, balance: str = "0.00", source: str = "direct", tenant_id: int = 1) -> int:
+        if phone:
+            clean = "".join(c for c in str(phone) if c.isdigit())
+            if len(clean) == 11 and clean.startswith("8"):
+                clean = "7" + clean[1:]
+            phone = clean if clean else phone.lstrip("+")
         with self._get_conn() as conn:
             cursor = conn.execute(
                 """
@@ -365,18 +370,28 @@ class SQLiteStore:
             conn.commit()
             return cursor.lastrowid
 
+
     def get_client_by_phone(self, phone: str, tenant_id: int = None) -> dict:
         try:
             with self._get_conn() as conn:
+                clean = "".join(c for c in str(phone) if c.isdigit())
+                phone_variants = (phone, clean, f"+{clean}" if clean else phone)
                 if tenant_id is not None:
-                    row = conn.execute("SELECT * FROM clients WHERE phone = ? AND tenant_id = ?", (phone, tenant_id)).fetchone()
+                    row = conn.execute(
+                        "SELECT * FROM clients WHERE (phone = ? OR phone = ? OR phone = ?) AND tenant_id = ?",
+                        (*phone_variants, tenant_id)
+                    ).fetchone()
                 else:
-                    row = conn.execute("SELECT * FROM clients WHERE phone = ?", (phone,)).fetchone()
+                    row = conn.execute(
+                        "SELECT * FROM clients WHERE phone = ? OR phone = ? OR phone = ?",
+                        phone_variants
+                    ).fetchone()
                 if row:
                     return dict(row)
                 return None
         except Exception:
             return None
+
 
     def get_all_clients(self, tenant_id: int = None) -> list:
         try:

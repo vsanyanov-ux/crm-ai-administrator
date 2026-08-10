@@ -738,6 +738,9 @@ def extract_order_json(text: str) -> dict:
         # Очищаем от ```json и ```
         json_str = re.sub(r"^```[a-zA-Z]*", "", json_str).strip()
         json_str = re.sub(r"```$", "", json_str).strip()
+        # Очищаем от выходящей за пределы скобок markdown-разметки (например **[ORDER_JSON]** или **[/ORDER_JSON]**)
+        json_str = re.sub(r"^[*_]+", "", json_str).strip()
+        json_str = re.sub(r"[*_]+$", "", json_str).strip()
         # Очищаем от экранирующих бэкслешей в JSON-структуре (кроме валидных escape-последовательностей)
         json_str = re.sub(r'\\(?!["\\/bfnrtu])', '', json_str)
         try:

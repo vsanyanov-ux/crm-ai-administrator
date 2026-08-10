@@ -41,7 +41,7 @@
 
 В процессе беседы были созданы фундаменты системы для `gladkaya`:
 
-1. 📄 **Создан файл базы знаний:** [`knowledge_base/gladkaya/myata_salon_kb.txt`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/knowledge_base/gladkaya/myata_salon_kb.txt)
+1. 📄 **Создан файл базы знаний:** [`knowledge_base/gladkaya/gladkaya_kb.txt`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/knowledge_base/gladkaya/gladkaya_kb.txt)
    * Структурирована информация о специалисте и УТП.
    * Каталогизированы используемые бренды домашнего ухода.
    * Оцифрована тестовая карта клиента (Разоренова Юлия) со сценарием реактивации в WhatsApp.
@@ -59,6 +59,6 @@
 
 - [x] Изучить протокол встречи с Татьяной.
 - [x] Разработать структуру базы знаний MVP для косметологического кабинета.
-- [x] Создать файл базы знаний `myata_salon_kb.txt`.
+- [x] Создать файл базы знаний `gladkaya_kb.txt`.
 - [x] Написать системный промпт для ИИ-ассистента кабинета «Мята».
 - [x] Связать базу знаний с RAG-поиском на бэкенде.

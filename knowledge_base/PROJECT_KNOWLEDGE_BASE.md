@@ -37,7 +37,7 @@ knowledge_base/
 ├── conversations/              # Оцифрованные архивы бесед по развитию проекта
 │   └── 086821bb-c370-4a80-ba9a-5e41f3de5417_tatyana_kb_digitization.md # Беседа о разработке БЗ для «Мята»
 ├── gladkaya/                   # [Флагман] Кабинет косметологии и ухода «Мята» (ИП Гладкая)
-│   └── myata_salon_kb.txt      # Каталог брендов (AIVA, Sesderma, Celimax), карты клиентов, скрипты
+│   └── gladkaya_kb.txt         # Каталог брендов (AIVA, Sesderma, Celimax), карты клиентов, скрипты
 ├── forma/                      # Салон красоты и здоровья «Форма»
 │   └── salon_kb.txt            # Бьюти-услуги, прайс, регламенты мастеров
 └── new_generation/             # IT-Школа «Новое Поколение»
@@ -67,10 +67,10 @@ knowledge_base/
 
 | Дата / ID беседы | Тема | Ключевые решения и результаты |
 | :--- | :--- | :--- |
-| **2026-07-29**<br>[`086821bb-c370-4a80-ba9a-5e41f3de5417`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/knowledge_base/conversations/086821bb-c370-4a80-ba9a-5e41f3de5417_tatyana_kb_digitization.md) | **Разработка Базы Знаний Проекта: Оцифровка Кабинета «Мята» (Татьяна)** | • Анализ протокола встречи `Protocol_Enterprise_20260728_224456.docx`.<br>• Обоснована критическая необходимость MVP базы знаний перед стартом бота.<br>• Создан первичный справочник [`knowledge_base/gladkaya/myata_salon_kb.txt`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/knowledge_base/gladkaya/myata_salon_kb.txt).<br>• Написан системный промпт [`prompts/myata_salon.md`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/prompts/myata_salon.md). |
+| **2026-07-29**<br>[`086821bb-c370-4a80-ba9a-5e41f3de5417`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/knowledge_base/conversations/086821bb-c370-4a80-ba9a-5e41f3de5417_tatyana_kb_digitization.md) | **Разработка Базы Знаний Проекта: Оцифровка Кабинета «Мята» (Татьяна)** | • Анализ протокола встречи `Protocol_Enterprise_20260728_224456.docx`.<br>• Обоснована критическая необходимость MVP базы знаний перед стартом бота.<br>• Создан первичный справочник [`knowledge_base/gladkaya/gladkaya_kb.txt`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/knowledge_base/gladkaya/gladkaya_kb.txt).<br>• Написан системный промпт [`prompts/myata_salon.md`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/prompts/myata_salon.md). |
 | **2026-07-29**<br>`8fa8e508-1c33-4ad3-a030-cf1e8f0daca5` | **Анализ Целевой Аудитории ИИ-Администратора** | • Выявлен фундаментальный отторжитель у сетевых салонов («Форма») и кибершкол (страх замены админов, доп. расходы).<br>• Подтвержден идеальный Product-Market Fit для соло-мастеров («Гладкая»).<br>• Принято решение сделать ИП Гладкая флагманским кейсом. |
 | **2026-07-29**<br>`8441c3f9-7b9c-433e-906f-dd14cc276b15` | **Систематизация и Интеграция Бесед в Проект** | • Добавление беседы `086821bb-c370-4a80-ba9a-5e41f3de5417` в архив [`knowledge_base/conversations/`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/knowledge_base/conversations).<br>• Обновление реестра [`PROJECT_KNOWLEDGE_BASE.md`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/knowledge_base/PROJECT_KNOWLEDGE_BASE.md). |
-| **2026-08-03** | **Оцифровка «Примеры переписок 2» в БЗ «Мята»** | • Анализ и структурирование реальных переписок Татьяны по демакияжу, снятию аллергических реакций и летним пилингам.<br>• Добавление правил демакияжу (гидрофилка vs SPF), препаратов Ф99 / Atopalm, протоколов летних пилингов и их сочетанию с инъекциями в [`myata_salon_kb.txt`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/knowledge_base/gladkaya/myata_salon_kb.txt).<br>• Пополнение раздела FAQ новыми ответами и тестирование RAG-поиска. |
+| **2026-08-03** | **Оцифровка «Примеры переписок 2» в БЗ «Мята»** | • Анализ и структурирование реальных переписок Татьяны по демакияжу, снятию аллергических реакций и летним пилингам.<br>• Добавление правил демакияжу (гидрофилка vs SPF), препаратов Ф99 / Atopalm, протоколов летних пилингов и их сочетанию с инъекциями в [`gladkaya_kb.txt`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/knowledge_base/gladkaya/gladkaya_kb.txt).<br>• Пополнение раздела FAQ новыми ответами и тестирование RAG-поиска. |
 
 ---
 

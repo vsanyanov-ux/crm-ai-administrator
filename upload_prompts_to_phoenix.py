@@ -51,9 +51,9 @@ client = Client(
 
 # -- Map filename -> human-readable description --------------------------------
 DESCRIPTIONS = {
-    "assistant":   "Lichnyi biznes-assistent rukovoditelya - analiz golosovykh soobshcheniy",
-    "cyberschool": "IT-shkola Novoe Pokolenie - konsultatsii, zapis na probnyy urok",
-    "salon":       "ИИ-administrator Tsentra podologii i estetiki Forma - zapis klientov",
+    "gladkaya":       "ИИ-консультант косметолога ИП Гладкая — уход за кожей, подбор косметики, запись и реактивация",
+    "forma":          "ИИ-администратор Центра подологии и эстетики Forma — запись клиентов",
+    "new_generation": "IT-школа Новое Поколение — консультации, запись на пробный урок",
 }
 
 # -- Upload each prompt -------------------------------------------------------
