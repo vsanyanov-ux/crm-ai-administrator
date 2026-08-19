@@ -44,6 +44,17 @@ class LaunchCampaignRequest(BaseModel):
     target_phones: list = None
 
 
+class AddCosmeticPurchaseRequest(BaseModel):
+    client_name: str
+    client_phone: str
+    product_name: str
+    product_type: str = "cream"
+    purchase_date: str = None
+    lifecycle_days: int = 45
+    notes: str = ""
+    tenant_id: int = 1
+
+
 # --------------------------------------------------------------------------
 # ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ БИЗНЕС-ЛОГИКИ РЕАКТИВАЦИИ
 # --------------------------------------------------------------------------
@@ -778,3 +789,60 @@ async def get_campaign_status_endpoint():
     """Возвращает прогресс выполнения активной рассылки и последние логи."""
     from services.campaign_manager import get_campaign_status
     return get_campaign_status()
+
+
+@router.get("/cosmetics/purchases", dependencies=[Depends(verify_crm_auth)])
+async def get_cosmetic_purchases_endpoint(phone: str = None, tenant_id: int = None):
+    """Возвращает список покупок косметических средств и статусы напоминаний."""
+    try:
+        purchases = store.get_all_cosmetic_purchases(client_phone=phone, tenant_id=tenant_id)
+        return {"status": "success", "purchases": purchases, "total": len(purchases)}
+    except Exception as e:
+        logger.error(f"Ошибка при получении покупок косметики: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/cosmetics/purchases", dependencies=[Depends(verify_crm_auth)])
+async def add_cosmetic_purchase_endpoint(req: AddCosmeticPurchaseRequest):
+    """Добавляет запись о покупке косметики клиентом с расчетом даты напоминания."""
+    try:
+        purchase_id = store.add_cosmetic_purchase(
+            client_name=req.client_name,
+            client_phone=req.client_phone,
+            product_name=req.product_name,
+            product_type=req.product_type,
+            purchase_date=req.purchase_date,
+            lifecycle_days=req.lifecycle_days,
+            notes=req.notes,
+            tenant_id=req.tenant_id
+        )
+        return {"status": "success", "purchase_id": purchase_id, "message": "Покупка успешно зарегистрирована"}
+    except Exception as e:
+        logger.error(f"Ошибка при добавлении покупки косметики: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/cosmetics/check-reminders", dependencies=[Depends(verify_crm_auth)])
+async def check_cosmetic_reminders_endpoint(target_date: str = None):
+    """Принудительно запускает проверку и отправку напоминаний о косметике."""
+    from services.cosmetic_reminder_service import check_and_send_cosmetic_reminders
+    try:
+        sent_count = check_and_send_cosmetic_reminders(target_date=target_date)
+        return {"status": "success", "sent_count": sent_count, "message": f"Отправлено напоминаний: {sent_count}"}
+    except Exception as e:
+        logger.error(f"Ошибка при проверке напоминаний о косметике: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/cosmetics/purchases/{purchase_id}", dependencies=[Depends(verify_crm_auth)])
+async def delete_cosmetic_purchase_endpoint(purchase_id: int):
+    """Удаляет запись о покупке косметики."""
+    try:
+        success = store.delete_cosmetic_purchase(purchase_id)
+        if success:
+            return {"status": "success", "message": f"Покупка ID {purchase_id} успешно удалена"}
+        else:
+            raise HTTPException(status_code=404, detail="Покупка не найдена")
+    except Exception as e:
+        logger.error(f"Ошибка при удалении покупки ID {purchase_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))

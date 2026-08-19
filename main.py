@@ -23,6 +23,7 @@ logger.info("Arize Phoenix трейсер инициализирован при 
 
 import asyncio
 from services.reminder_service import reminder_loop
+from services.cosmetic_reminder_service import cosmetic_reminder_loop
 
 app = FastAPI(title="Reactivator")
 
@@ -30,6 +31,8 @@ app = FastAPI(title="Reactivator")
 async def start_reminder_service():
     asyncio.create_task(reminder_loop(interval_seconds=900))
     logger.info("Фоновый сервис автоматических напоминаний за 24 часа запущен.")
+    asyncio.create_task(cosmetic_reminder_loop(interval_seconds=3600))
+    logger.info("Фоновый сервис автоматических напоминаний о пополнении косметики запущен.")
 
 from api import admin, orders, chat, telegram, maxbot, whatsapp, auth
 

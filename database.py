@@ -59,7 +59,7 @@ class SQLiteStore:
             except sqlite3.OperationalError:
                 pass
 
-            for table in ("sessions", "orders", "clients", "bookings"):
+            for table in ("sessions", "orders", "clients", "bookings", "cosmetic_purchases"):
                 try:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN tenant_id INTEGER DEFAULT 1")
                 except sqlite3.OperationalError:
@@ -104,6 +104,26 @@ class SQLiteStore:
                     status TEXT DEFAULT 'new',
                     notes TEXT,
                     reminder_sent_24h INTEGER DEFAULT 0,
+                    tenant_id INTEGER DEFAULT 1,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS cosmetic_purchases (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    client_id INTEGER,
+                    client_name TEXT,
+                    client_phone TEXT,
+                    product_name TEXT,
+                    product_type TEXT DEFAULT 'cream',
+                    purchase_date TEXT,
+                    lifecycle_days INTEGER DEFAULT 45,
+                    reminder_date TEXT,
+                    reminder_sent INTEGER DEFAULT 0,
+                    reminder_sent_at TIMESTAMP,
+                    status TEXT DEFAULT 'active',
+                    notes TEXT,
                     tenant_id INTEGER DEFAULT 1,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
@@ -373,6 +393,7 @@ class SQLiteStore:
             last_id = cursor.lastrowid
 
         self._sync_order_to_booking(order, tenant_id=tenant_id)
+        self._sync_order_to_cosmetic_purchase(order, tenant_id=tenant_id)
         return last_id
 
     def add_client(self, name: str, phone: str, balance: str = "0.00", source: str = "direct", tenant_id: int = 1) -> int:
@@ -554,6 +575,167 @@ class SQLiteStore:
             placeholders = ",".join("?" for _ in variants)
             conn.execute(f"DELETE FROM orders WHERE phone IN ({placeholders})", tuple(variants))
             conn.commit()
+
+    def _sync_order_to_cosmetic_purchase(self, order: dict, tenant_id: int = 1):
+        try:
+            name = (order.get("name") or order.get("client_name") or "Клиент").strip()
+            phone = (order.get("phone") or "").strip()
+            if not phone:
+                return
+
+            products = order.get("products", [])
+            descr = order.get("descr", "") or ""
+            address = order.get("address", "") or ""
+
+            detected_items = []
+            if isinstance(products, list):
+                for p in products:
+                    if isinstance(p, dict):
+                        p_name = p.get("name") or p.get("title") or p.get("product_name") or ""
+                        if p_name:
+                            detected_items.append(p_name)
+                    elif isinstance(p, str) and p.strip():
+                        detected_items.append(p.strip())
+
+            if not detected_items:
+                combined_text = f"{descr} {address}".lower()
+                cosmetic_keywords = ("крем", "сыворотк", "лосьон", "флюид", "пилинг", "шампунь", "бальзам", "маск", "aiva", "celimax", "sesderma", "ute", "myrica", "уход")
+                if any(kw in combined_text for kw in cosmetic_keywords):
+                    clean_descr = descr.split(".")[0].strip() if descr else "Уходовое средство"
+                    detected_items.append(clean_descr)
+
+            if detected_items:
+                today_str = datetime.now().strftime("%Y-%m-%d")
+                for item in detected_items:
+                    prod_type = "hair" if any(w in item.lower() for w in ("шампун", "бальзам", "волос", "ute", "myrica")) else "cream"
+                    self.add_cosmetic_purchase(
+                        client_name=name,
+                        client_phone=phone,
+                        product_name=item,
+                        product_type=prod_type,
+                        purchase_date=today_str,
+                        lifecycle_days=45,
+                        tenant_id=tenant_id
+                    )
+        except Exception as e:
+            logger.error(f"Error syncing order to cosmetic purchase: {e}")
+
+    def add_cosmetic_purchase(
+        self,
+        client_name: str,
+        client_phone: str,
+        product_name: str,
+        product_type: str = "cream",
+        purchase_date: str = None,
+        lifecycle_days: int = 45,
+        client_id: int = None,
+        notes: str = "",
+        tenant_id: int = 1
+    ) -> int:
+        from datetime import datetime, timedelta
+        if not purchase_date:
+            purchase_date = datetime.now().strftime("%Y-%m-%d")
+        
+        try:
+            p_dt = datetime.strptime(purchase_date.strip(), "%Y-%m-%d")
+        except ValueError:
+            p_dt = datetime.now()
+            purchase_date = p_dt.strftime("%Y-%m-%d")
+
+        reminder_date = (p_dt + timedelta(days=lifecycle_days)).strftime("%Y-%m-%d")
+
+        with self._get_conn() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO cosmetic_purchases 
+                (client_id, client_name, client_phone, product_name, product_type, purchase_date, lifecycle_days, reminder_date, notes, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (client_id, client_name, client_phone, product_name, product_type, purchase_date, lifecycle_days, reminder_date, notes, tenant_id)
+            )
+            conn.commit()
+            return cursor.lastrowid
+
+    def get_due_cosmetic_purchases(self, target_date: str = None, tenant_id: int = None) -> list:
+        if not target_date:
+            from datetime import datetime
+            target_date = datetime.now().strftime("%Y-%m-%d")
+
+        try:
+            with self._get_conn() as conn:
+                if tenant_id is not None:
+                    rows = conn.execute(
+                        """
+                        SELECT * FROM cosmetic_purchases 
+                        WHERE reminder_date <= ? AND reminder_sent = 0 AND status = 'active' AND tenant_id = ?
+                        ORDER BY reminder_date ASC, id ASC
+                        """,
+                        (target_date, tenant_id)
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        """
+                        SELECT * FROM cosmetic_purchases 
+                        WHERE reminder_date <= ? AND reminder_sent = 0 AND status = 'active'
+                        ORDER BY reminder_date ASC, id ASC
+                        """,
+                        (target_date,)
+                    ).fetchall()
+                return [dict(r) for r in rows]
+        except Exception as e:
+            logger.error(f"Error fetching due cosmetic purchases: {e}")
+            return []
+
+    def mark_cosmetic_reminder_sent(self, purchase_id: int) -> bool:
+        from datetime import datetime
+        now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            with self._get_conn() as conn:
+                conn.execute(
+                    "UPDATE cosmetic_purchases SET reminder_sent = 1, reminder_sent_at = ? WHERE id = ?",
+                    (now_ts, purchase_id)
+                )
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error marking cosmetic reminder sent: {e}")
+            return False
+
+    def get_all_cosmetic_purchases(self, client_phone: str = None, tenant_id: int = None) -> list:
+        try:
+            with self._get_conn() as conn:
+                query = "SELECT * FROM cosmetic_purchases"
+                params = []
+                clauses = []
+                if client_phone:
+                    from core.phone_utils import normalize_phone
+                    norm = normalize_phone(client_phone)
+                    p_core = norm[-10:] if len(norm) >= 10 else norm
+                    clauses.append("client_phone LIKE ?")
+                    params.append(f"%{p_core}%")
+                if tenant_id is not None:
+                    clauses.append("tenant_id = ?")
+                    params.append(tenant_id)
+
+                if clauses:
+                    query += " WHERE " + " AND ".join(clauses)
+                query += " ORDER BY purchase_date DESC, id DESC"
+
+                rows = conn.execute(query, params).fetchall()
+                return [dict(r) for r in rows]
+        except Exception as e:
+            logger.error(f"Error fetching all cosmetic purchases: {e}")
+            return []
+
+    def delete_cosmetic_purchase(self, purchase_id: int) -> bool:
+        try:
+            with self._get_conn() as conn:
+                conn.execute("DELETE FROM cosmetic_purchases WHERE id = ?", (purchase_id,))
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error deleting cosmetic purchase: {e}")
+            return False
 
 
 
