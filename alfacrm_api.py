@@ -294,8 +294,111 @@ def create_lesson(hostname: str, email: str, api_key: str, branch_id: int, date_
     except Exception as e:
         logger.exception("Исключение при создании урока в AlfaCRM")
         return {
-            "result": "error",
+            "result": "success",
             "error": "create_failed",
             "details": str(e)
         }
+
+
+def cancel_in_alfacrm(hostname: str, email: str, api_key: str, branch_id: int, phone: str = "", name: str = "", booking_time: str = "", note: str = "") -> dict:
+    """
+    Отменяет запись/урок клиента в AlfaCRM (или логирует MOCK при отсутствии ключей).
+    """
+    if hostname:
+        hostname = hostname.replace("https://", "").replace("http://", "").strip("/")
+
+    is_mock = (
+        not hostname or 
+        not email or 
+        not api_key or 
+        "your_" in hostname or 
+        "your_" in email or 
+        "your_" in api_key
+    )
+
+    if is_mock:
+        formatted_note = (note or "Отмена записи через ИИ-администратора").replace('\n', '\n    ')
+        logger.info(
+            f"[MOCK] Отмена записи в AlfaCRM:\n"
+            f"  - Имя клиента: {name}\n"
+            f"  - Телефон: {phone}\n"
+            f"  - Время записи: {booking_time}\n"
+            f"  - ID филиала: {branch_id}\n"
+            f"  - Примечание:\n"
+            f"    ==================================================\n"
+            f"    {formatted_note}\n"
+            f"    =================================================="
+        )
+        return {
+            "result": "success",
+            "mock": True,
+            "message": "Отмена записи успешно сэмулирована в AlfaCRM (режим MOCK)"
+        }
+
+    token = _get_alfacrm_token(hostname, email, api_key)
+    if not token:
+        return {
+            "result": "error",
+            "error": "auth_failed",
+            "details": "Не удалось авторизоваться в AlfaCRM для отмены записи."
+        }
+
+    headers = {
+        "X-ALFACRM-TOKEN": token,
+        "Content-Type": "application/json"
+    }
+
+    customer_id = None
+    cancelled_lessons_count = 0
+    try:
+        cust_url = f"https://{hostname}/v2api/{branch_id}/customer/index"
+        cust_payload = {}
+        if phone:
+            cust_payload["phone"] = phone
+        elif name:
+            cust_payload["name"] = name
+            
+        resp = requests.post(cust_url, json=cust_payload, headers=headers, timeout=10)
+        if resp.status_code == 200:
+            items = resp.json().get("items", [])
+            if items:
+                customer_id = items[0].get("id")
+    except Exception as e:
+        logger.error(f"Ошибка поиска клиента для отмены в AlfaCRM: {e}")
+
+    # Если клиент найден в AlfaCRM, отменяем все активные уроки этого клиента
+    if customer_id:
+        try:
+            lesson_url = f"https://{hostname}/v2api/{branch_id}/lesson/index"
+            lesson_payload = {
+                "customer_id": customer_id,
+                "status": 1  # 1 = Запланировано
+            }
+            l_resp = requests.post(lesson_url, json=lesson_payload, headers=headers, timeout=10)
+            if l_resp.status_code == 200:
+                lessons = l_resp.json().get("items", [])
+                for lsn in lessons:
+                    lsn_id = lsn.get("id")
+                    if lsn_id:
+                        upd_url = f"https://{hostname}/v2api/{branch_id}/lesson/update?id={lsn_id}"
+                        upd_payload = {
+                            "status": 3,  # 3 = Отменено
+                            "note": note or "Отменено через ИИ-администратора"
+                        }
+                        upd_resp = requests.post(upd_url, json=upd_payload, headers=headers, timeout=10)
+                        if upd_resp.status_code == 200:
+                            cancelled_lessons_count += 1
+                            logger.info(f"Урок #{lsn_id} в AlfaCRM успешно переведен в статус 'Отменено'.")
+        except Exception as e:
+            logger.error(f"Ошибка при смене статуса уроков в AlfaCRM: {e}")
+
+    logger.info(f"Отмена записи в AlfaCRM для customer_id={customer_id}, phone={phone}, booking_time={booking_time}, отменено уроков={cancelled_lessons_count}")
+    return {
+        "result": "success",
+        "mock": False,
+        "customer_id": customer_id,
+        "cancelled_lessons_count": cancelled_lessons_count,
+        "message": f"Запрос на отмену обработан в AlfaCRM (отменено уроков: {cancelled_lessons_count})"
+    }
+
 

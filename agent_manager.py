@@ -44,12 +44,15 @@ class AgentManager:
     def get_agent(self, business_type: str) -> AgentConfig:
         if business_type in self.agents:
             return self.agents[business_type]
-        if business_type == "salon" and "forma" in self.agents:
-            return self.agents["forma"]
+        if business_type in ("salon", "cosmetology"):
+            if "gladkaya" in self.agents:
+                return self.agents["gladkaya"]
+            if "forma" in self.agents:
+                return self.agents["forma"]
+        if "gladkaya" in self.agents:
+            return self.agents["gladkaya"]
         if "forma" in self.agents:
             return self.agents["forma"]
-        if "salon" in self.agents:
-            return self.agents["salon"]
         if self.agents:
             return next(iter(self.agents.values()))
         return AgentConfig({})

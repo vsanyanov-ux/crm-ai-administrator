@@ -31,7 +31,8 @@ def _init_phoenix() -> None:
     try:
         from phoenix.otel import register
 
-        otlp_endpoint = f"{PHOENIX_BASE_URL.rstrip('/')}/v1/traces"
+        base_endpoint = PHOENIX_BASE_URL.split("/s/")[0] if "/s/" in PHOENIX_BASE_URL else PHOENIX_BASE_URL
+        otlp_endpoint = f"{base_endpoint.rstrip('/')}/v1/traces"
 
         register(
             project_name=PHOENIX_PROJECT_NAME,

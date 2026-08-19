@@ -4,8 +4,11 @@ import subprocess
 import urllib.request
 import json
 import time
-
+from pathlib import Path
 from dotenv import load_dotenv
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
 
 # Загрузка переменных окружения из .env
 load_dotenv()
@@ -14,12 +17,14 @@ businesses = ["new_generation", "forma", "gladkaya", "cyberschool", "salon"]
 tokens = {}
 maxbot_tokens = {}
 
+from core.config import get_telegram_token, get_maxbot_token
+
 for b in businesses:
-    t = os.getenv(f"TELEGRAM_BOT_TOKEN_{b.upper()}")
+    t = get_telegram_token(b)
     if t and "your_telegram" not in t:
         tokens[b] = t
         
-    mt = os.getenv(f"MAXBOT_TOKEN_{b.upper()}")
+    mt = get_maxbot_token(b)
     if mt and "your_maxbot" not in mt:
         maxbot_tokens[b] = mt
 
@@ -84,8 +89,20 @@ def run_tunnel():
         
     print(f"Found ngrok URL: {tunnel_url}")
     
+    tg_primary = os.getenv("TELEGRAM_BOT_BUSINESS_TYPE", "gladkaya")
+    max_primary = os.getenv("MAXBOT_BUSINESS_TYPE", "gladkaya")
+    
     # Register the webhook with Telegram Bot API for each configured bot
-    for b_type, t_token in tokens.items():
+    seen_tg_tokens = set()
+    ordered_tg_businesses = [tg_primary] + [b for b in businesses if b != tg_primary]
+    for b_type in ordered_tg_businesses:
+        t_token = tokens.get(b_type)
+        if not t_token:
+            continue
+        if t_token in seen_tg_tokens:
+            print(f"Telegram ({b_type}): Skipped duplicate token.")
+            continue
+        seen_tg_tokens.add(t_token)
         webhook_url = f"{tunnel_url}/api/telegram/{b_type}/webhook"
         api_url = f"https://api.telegram.org/bot{t_token}/setWebhook?url={webhook_url}"
         print(f"Calling Telegram API for {b_type}: {api_url}")
@@ -98,7 +115,16 @@ def run_tunnel():
             print(f"Error setting webhook for {b_type}:", e)
             
     # Register the webhook with MaxBot API for each configured bot
-    for b_type, m_token in maxbot_tokens.items():
+    seen_max_tokens = set()
+    ordered_max_businesses = [max_primary] + [b for b in businesses if b != max_primary]
+    for b_type in ordered_max_businesses:
+        m_token = maxbot_tokens.get(b_type)
+        if not m_token:
+            continue
+        if m_token in seen_max_tokens:
+            print(f"MaxBot ({b_type}): Skipped duplicate token under {max_primary}.")
+            continue
+        seen_max_tokens.add(m_token)
         webhook_url = f"{tunnel_url}/api/maxbot/{b_type}/webhook"
         api_url = "https://platform-api.max.ru/subscriptions"
         print(f"Calling MaxBot API for {b_type}: {api_url}")

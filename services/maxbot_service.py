@@ -7,9 +7,9 @@ from core.config import get_maxbot_token
 
 logger = logging.getLogger("ai_admin")
 
-def send_maxbot_message(chat_id: str, text: str, max_retries: int = 3, business_type: str = "cyberschool"):
+def send_maxbot_message(chat_id: str, text: str, max_retries: int = 3, business_type: str = "gladkaya"):
     """
-    Отправляет текстовое сообщение в Yandex Messenger (MAX) через Bot API с повторными попытками.
+    Отправляет текстовое сообщение в MAX (Messenger / Bot API) с повторными попытками.
     """
     token = get_maxbot_token(business_type)
     if not token or "your_maxbot" in token:

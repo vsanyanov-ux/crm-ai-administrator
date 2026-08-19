@@ -8,51 +8,10 @@ import time
 import random
 import threading
 
-from services.order_service import normalize_phone
+from core.phone_utils import normalize_phone, clean_phones_from_text as clean_phone
+from core.fio_utils import is_male, MALE_NAMES, MALE_KEYWORDS
 
 logger = logging.getLogger("ai_admin")
-
-# Список распространенных мужских имен в России для эвристического анализа
-MALE_NAMES = {
-    'александр', 'алексей', 'анатолий', 'андрей', 'антон', 'аркадий', 'арсений', 'артем', 'артур',
-    'борис', 'вадим', 'валерий', 'василий', 'вениамин', 'виктор', 'виталий', 'владимир', 'владислав',
-    'всеволод', 'вячеслав', 'георгий', 'герман', 'глеб', 'григорий', 'даниил', 'данила', 'денис',
-    'дмитрий', 'евгений', 'егор', 'елисей', 'ефим', 'захар', 'иван', 'игорь', 'илья', 'кирилл',
-    'климент', 'константин', 'леонид', 'макар', 'максим', 'марат', 'марк', 'матвей', 'михаил',
-    'никита', 'николай', 'олег', 'павел', 'петр', 'роман', 'ростислав', 'руслан', 'рустам',
-    'савелий', 'святослав', 'семен', 'сергей', 'станислав', 'степан', 'тарас', 'тимофей', 'тимур',
-    'федор', 'феликс', 'филипп', 'харитон', 'эдуард', 'юрий', 'яков', 'ярослав',
-    'магомед', 'тохиржон', 'сейарат', 'вилен', 'василий', 'николай', 'руслан', 'алексей'
-}
-
-MALE_KEYWORDS = {'муж', 'сын', 'папа', 'отец', 'дедушка'}
-
-AUGUST_TEMPLATE = """Августовский БУМ СКИДОК И ПОДАРКОВ в «Форма»! ❤️🔥
-⠀
-Я, ваш виртуальный помощник Анатолий, спешу порадовать вас 🔥 АВГУСТОВСКИМИ скидками и спецпредложениями от центра «Форма»🔥 
-⠀
-{balance_info}
-🍀 Холодное восстановление волос (1 норма) — 3400₽ + в ПОДАРОК ровный срез и кондиционер для волос 250 мл! 💇‍♀️🎁
-
-🍀 10 посещений трона Кегеля — 13 000₽! 🪑⚡️
-
-🍀 Татуировка по себестоимости — от 3000₽! 🎨
-
-🍀 Маникюр «все включено» + брови «все включено» — 1999₽ (Молодёжная, 7)! 💅👁️
-⠀
-☝🏻 Количество мест по акции ограничено.
-⠀
-📩 Записаться на консультацию или процедуру нужно в ответном сообщении уже сейчас! ☝🏼
-⠀
-Наши адреса:
-📍 г. Волгодонск, Молодёжная, 7 и Ленина, 111
-⠀
-📄 Медицинская лицензия ЛО-61-01-008119
-___
-Если вы отказываетесь получать мои знаки внимания, напишите мне СТОП"""
-
-JULY_TEMPLATE = AUGUST_TEMPLATE
-
 
 # Состояние активной кампании в памяти
 _campaign_state = {
@@ -69,38 +28,6 @@ _campaign_lock = threading.Lock()
 def get_campaign_status() -> dict:
     with _campaign_lock:
         return dict(_campaign_state)
-
-def clean_phone(phone_str: str) -> list:
-    if not phone_str:
-        return []
-    found = re.findall(r'\b\d{10,11}\b', str(phone_str))
-    cleaned_list = []
-    for rp in found:
-        cleaned = rp
-        if len(cleaned) == 11 and cleaned.startswith('8'):
-            cleaned = '7' + cleaned[1:]
-        elif len(cleaned) == 10:
-            cleaned = '7' + cleaned
-        cleaned_list.append(cleaned)
-    return cleaned_list
-
-def is_male(fio: str) -> tuple:
-    if not fio:
-        return False, "Empty FIO"
-    fio_lower = fio.lower()
-    words = re.findall(r'\b[а-яё\-]+\b', fio_lower)
-    for word in words:
-        if (word.endswith('ович') or word.endswith('евич') or (word.endswith('ич') and not word.endswith('ична') and not word.endswith('инична'))):
-            return True, f"Отчество '{word}'"
-    for word in words:
-        if word in MALE_NAMES:
-            return True, f"Имя '{word}'"
-    for word in words:
-        if word in MALE_KEYWORDS:
-            return True, f"Ключевое слово '{word}'"
-    if " муж " in f" {fio_lower} " or " сын " in f" {fio_lower} ":
-        return True, "Приписка о родстве (муж/сын)"
-    return False, ""
 
 def is_out_of_town(row_text: str) -> bool:
     if not row_text:

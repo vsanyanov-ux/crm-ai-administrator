@@ -12,14 +12,16 @@ from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
 from core.utils import sanitize_user_input, is_human_handover_requested, extract_unanswered_user_messages
 from database import store
 from agent_manager import agent_manager
-from llm import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
+from llm import call_yandex_gpt, extract_order_json, extract_cancel_json, clean_response_text, trim_history_by_tokens
 from rag_search import get_kb_context
 
 from services.whatsapp_service import send_whatsapp_message, is_recent_bot_message
 from services.telegram_service import send_telegram_message
+from services.dialog_engine import process_dialog_turn
 from services.crm_service import get_crm_connector
-from services.order_service import validate_order_data, normalize_order_keys, is_valid_phone, resolve_real_phone, normalize_phone, format_display_phone
+from services.order_service import validate_order_data, normalize_order_keys, is_valid_phone, resolve_real_phone, normalize_phone, format_display_phone, cancel_booking_by_ai
 from services.chat_service import update_session_state
+
 from services.campaign_manager import is_client_in_database
 
 logger = logging.getLogger("ai_admin")
@@ -42,6 +44,34 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
         
     sender_data = update.get("senderData", {})
     chat_id = sender_data.get("chatId") or update.get("chatId")
+    sender_id = str(sender_data.get("sender") or "")
+    message_data = update.get("messageData", {}) or {}
+    type_message = message_data.get("typeMessage") or ""
+    
+    # ── БЛОКИРОВКА СТОРИСОВ / СТАТУСОВ WHATSAPP ────────────────────────────
+    raw_chat_str = str(chat_id or "")
+    is_status_event = (
+        "status@broadcast" in raw_chat_str or
+        "status@broadcast" in sender_id or
+        raw_chat_str.endswith("@broadcast") or
+        type_message in ("statusMessage", "status_v3") or
+        update.get("isStatus") is True or
+        message_data.get("isStatus") is True or
+        message_data.get("isStatusV3") is True
+    )
+    
+    quoted_msg = message_data.get("quotedMessage") or {}
+    is_quoted_status = (
+        quoted_msg.get("isStatus") is True or
+        quoted_msg.get("isStatusV3") is True or
+        "status@broadcast" in str(quoted_msg.get("chatId", "")) or
+        "status@broadcast" in str(quoted_msg.get("sender", ""))
+    )
+    
+    if is_status_event or is_quoted_status:
+        logger.info(f"WhatsApp webhook: Игнорируем сторис/статус WhatsApp (chatId={raw_chat_str}, type={type_message}).")
+        return {"status": "ignored", "reason": "status_or_story_ignored"}
+
     sender_phone_number = sender_data.get("senderPhoneNumber", "")
     if chat_id:
         chat_id_str = str(chat_id).strip()
@@ -106,409 +136,34 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
 
             is_unpause_trigger = update.get("is_unpause_trigger", False)
 
-            if session_state.get("ai_paused") and not is_unpause_trigger:
-                logger.info(f"Сессия WhatsApp {session_id} на паузе (ИИ отключен). Записываем входящее сообщение в историю и проверяем необходимость уведомления.")
-                session_messages = store.get_session_messages(session_id)
-                sanitized_text = sanitize_user_input(text)
-                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
-                if not (user_msgs and user_msgs[-1] == sanitized_text):
-                    session_messages.append({"role": "user", "text": sanitized_text})
-                    store.save_session_messages(session_id, session_messages)
-                
-                # УМНОЕ УВЕДОМЛЕНИЕ В TELEGRAM: Отправляем пуш, если оператор не ответил в течение 3 минут
-                last_op_time = session_state.get("last_operator_message_time", 0.0)
-                last_notify_time = session_state.get("last_paused_notify_time", 0.0)
-                now_ts = time.time()
-                
-                # Уведомляем, если оператор отложил телефон (> 3 мин) и мы не спамили в последние 3 мин
-                if (now_ts - last_op_time > 180.0 or last_op_time == 0.0) and (now_ts - last_notify_time > 180.0):
-                    admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-                    if admin_chat_id:
-                        client_name = sender_name or session_state.get("client_name") or "Клиент"
-                        real_phone = resolve_real_phone(
-                            order_phone=session_state.get("phone") or session_state.get("client_phone"),
-                            sender_phone=sender_phone_number,
-                            chat_id=chat_id,
-                            client_name=client_name,
-                            store=store
-                        )
-                        display_phone = format_display_phone(real_phone, chat_id)
-                        notify_text = (
-                            f"⚠️ <b>Клиент ждёт ответа человека!</b>\n\n"
-                            f"👤 <b>Клиент:</b> {client_name}\n"
-                            f"📞 <b>Телефон:</b> {display_phone}\n"
-                            f"💬 <b>Сообщение:</b> \"{sanitize_user_input(text)}\"\n\n"
-                            f"ℹ️ <i>ИИ на паузе. Ответьте вручную из WhatsApp или передайте диалог ИИ.</i>"
-                        )
-                        reply_markup = {
-                            "inline_keyboard": [
-                                [
-                                    {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
-                                ]
-                            ]
-                        }
-                        try:
-                            send_telegram_message(
-                                chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
-                                text=notify_text,
-                                business_type="salon",
-                                reply_markup=reply_markup
-                            )
-                            session_state["last_paused_notify_time"] = now_ts
-                            store.save_session_state(session_id, session_state)
-                            logger.info(f"Сессия {session_id}. Отправлено Telegram-уведомление о сообщении клиента на паузе.")
-                        except Exception as tg_err:
-                            logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
-                            
+            dialog_res = await process_dialog_turn(
+                session_id=session_id,
+                user_message=text,
+                business_type=business_type,
+                channel="whatsapp",
+                chat_id=str(chat_id),
+                sender_phone=sender_phone_number,
+                client_name=sender_name,
+                is_unpause_trigger=is_unpause_trigger,
+                trace_id=trace_id
+            )
+
+            # Проверяем состояние паузы перед финальной отправкой
+            latest_state = store.get_session_state(session_id)
+            if latest_state.get("ai_paused") and not is_unpause_trigger and not dialog_res.is_handover:
+                logger.info(f"Сессия WhatsApp {session_id} на паузе. Отмена отправки автоответа.")
                 return {"status": "ignored", "reason": "ai_paused"}
 
-            # Пре-интерцепция запроса человека (если клиент просит позвать администратора, КОГДА ИИ НЕ НА ПАУЗЕ)
-            if not is_unpause_trigger and not text.startswith("<system_feedback>") and is_human_handover_requested(text):
-                logger.info(f"Сессия WhatsApp {session_id}. Обнаружен запрос человека/администратора в тексте: '{text}'. Переводим на паузу.")
-                
-                # Сохраняем сообщение в историю
-                session_messages = store.get_session_messages(session_id)
-                sanitized_text = sanitize_user_input(text)
-                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
-                if not (user_msgs and user_msgs[-1] == sanitized_text):
-                    session_messages.append({"role": "user", "text": sanitized_text})
-                    store.save_session_messages(session_id, session_messages)
-                
-                # Ставим сессию на паузу
-                session_state = store.get_session_state(session_id)
-                session_state["ai_paused"] = True
-                session_state["session_active"] = True
-                session_state["last_paused_notify_time"] = time.time()
-                store.save_session_state(session_id, session_state)
-                
-                # Отправляем вежливый автоответ клиенту в WhatsApp
-                handover_reply = "Минутку, передаю ваш запрос администратору. Пожалуйста, подождите, наш сотрудник свяжется с вами в ближайшее время! 🌸"
-                session_messages.append({"role": "assistant", "text": handover_reply})
-                store.save_session_messages(session_id, session_messages)
-                send_whatsapp_message(chat_id, handover_reply)
-                
-                # Отправляем уведомление администратору в Telegram
-                admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-                if admin_chat_id:
-                    client_name = sender_name or session_state.get("client_name") or "Клиент"
-                    real_phone = resolve_real_phone(
-                        order_phone=session_state.get("phone") or session_state.get("client_phone"),
-                        sender_phone=sender_phone_number,
-                        chat_id=chat_id,
-                        client_name=client_name,
-                        store=store
-                    )
-                    display_phone = format_display_phone(real_phone, chat_id)
-                    notify_text = (
-                        f"⚠️ <b>Клиент попросил позвать администратора!</b>\n\n"
-                        f"👤 <b>Клиент:</b> {client_name}\n"
-                        f"📞 <b>Телефон:</b> {display_phone}\n"
-                        f"💬 <b>Сообщение:</b> \"{sanitized_text}\"\n\n"
-                        f"ℹ️ <i>ИИ автоматически переведен на паузу. Ответьте вручную или верните управление боту.</i>"
-                    )
-                    reply_markup = {
-                        "inline_keyboard": [
-                            [
-                                {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
-                            ]
-                        ]
-                    }
-                    try:
-                        send_telegram_message(
-                            chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
-                            text=notify_text,
-                            business_type=business_type,
-                            reply_markup=reply_markup
-                        )
-                    except Exception as tg_err:
-                        logger.error(f"Не удалось отправить уведомление о переходе в паузу в Telegram: {tg_err}")
-                
-                return {"status": "ok"}
-                
-            agent = agent_manager.get_agent(business_type)
-            
-            # 1. Поиск по базе знаний
-            kb_context = None
-            try:
-                kb_context = get_kb_context(text, business_type)
-                logger.info(f"Сессия WhatsApp {session_id}. Добавлен контекст базы знаний.")
-            except Exception as kb_err:
-                logger.error(f"Ошибка при поиске в базе знаний: {kb_err}")
-                
-            # 2. Получение и обновление истории
-            session_messages = store.get_session_messages(session_id)
-            
-            sanitized_text = sanitize_user_input(text)
-            if text.startswith("<system_feedback>"):
-                kb_context = f"{kb_context}\n\n{text}" if kb_context else text
-            else:
-                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
-                if user_msgs and user_msgs[-1] == sanitized_text:
-                    logger.warning(f"Сессия WhatsApp {session_id}. Запрос '{sanitized_text}' уже был обработан в истории. Пропускаем повторный вебхук.")
-                    return {"status": "ok", "reason": "duplicate_user_message"}
-                    
-                session_messages.append({"role": "user", "text": sanitized_text})
-                store.save_session_messages(session_id, session_messages)
-            
-            # 3. Вызов модели
-            history = trim_history_by_tokens(session_messages)
-            logger.info(f"Сессия WhatsApp {session_id}. Запрос к ИИ: {text}")
-            ai_raw_reply = call_yandex_gpt(
-                YANDEX_API_KEY, 
-                YANDEX_FOLDER_ID, 
-                history, 
-                business_type, 
-                session_id=session_id, 
-                trace_id=trace_id, 
-                additional_context=kb_context
-            )
-            logger.info(f"Сессия WhatsApp {session_id}. Ответ ИИ: {ai_raw_reply}")
-            
-            if "Ошибка" in ai_raw_reply or not ai_raw_reply.strip():
-                if session_messages:
-                    session_messages.pop()
-                    store.save_session_messages(session_id, session_messages)
-                send_whatsapp_message(chat_id, "Извините, сервис ассистента временно недоступен. Пожалуйста, попробуйте написать позже.")
-                return {"status": "error"}
-
-            # Проверка, запросил ли ИИ передачу человеку
-            is_llm_transfer = "[TRANSFER_TO_HUMAN]" in ai_raw_reply
-            if is_llm_transfer and not is_unpause_trigger:
-                ai_raw_reply = ai_raw_reply.replace("[TRANSFER_TO_HUMAN]", "").strip()
-                cleaned_reply = clean_response_text(ai_raw_reply)
-                if not cleaned_reply:
-                    cleaned_reply = "Передаю ваш запрос администратору. Пожалуйста, подождите немного! 🌸"
-
-                # Сохраняем ответ ассистента в историю
-                session_messages = store.get_session_messages(session_id)
-                session_messages.append({"role": "assistant", "text": cleaned_reply})
-                store.save_session_messages(session_id, session_messages)
-                
-                # Переводим сессию в паузу
-                latest_state = store.get_session_state(session_id)
-                latest_state["ai_paused"] = True
-                latest_state["session_active"] = True
-                latest_state["last_paused_notify_time"] = time.time()
-                latest_state["last_ai_response_time"] = time.time()
-                store.save_session_state(session_id, latest_state)
-                
-                # Отправляем сообщение клиенту в WhatsApp
-                send_whatsapp_message(chat_id, cleaned_reply)
-                
-                # Отправляем уведомление администратору в Telegram
-                admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-                if admin_chat_id:
-                    client_name = sender_name or latest_state.get("client_name") or "Клиент"
-                    real_phone = resolve_real_phone(
-                        order_phone=latest_state.get("phone") or latest_state.get("client_phone"),
-                        sender_phone=sender_phone_number,
-                        chat_id=chat_id,
-                        client_name=client_name,
-                        store=store
-                    )
-                    display_phone = format_display_phone(real_phone, chat_id)
-                    notify_text = (
-                        f"⚠️ <b>ИИ передал диалог человеку!</b>\n\n"
-                        f"👤 <b>Клиент:</b> {client_name}\n"
-                        f"📞 <b>Телефон:</b> {display_phone}\n"
-                        f"💬 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
-                        f"ℹ️ <i>ИИ автоматически отключен. Пожалуйста, продолжите диалог вручную.</i>"
-                    )
-                    reply_markup = {
-                        "inline_keyboard": [
-                            [
-                                {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
-                            ]
-                        ]
-                    }
-                    try:
-                        send_telegram_message(
-                            chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
-                            text=notify_text,
-                            business_type=business_type,
-                            reply_markup=reply_markup
-                        )
-                    except Exception as tg_err:
-                        logger.error(f"Не удалось отправить уведомление о передаче в Telegram: {tg_err}")
-                
-                return {"status": "ok"}
-                
-            # Сохраняем первый ответ ассистента
-            session_messages = store.get_session_messages(session_id)
-            session_messages.append({"role": "assistant", "text": ai_raw_reply})
-            store.save_session_messages(session_id, session_messages)
-            
-            # 4. Проверка на лид
-            order_data = extract_order_json(ai_raw_reply)
-            order_data = normalize_order_keys(order_data, business_type)
-            
-            if order_data:
-                # Определяем реальный телефон из источников (senderPhoneNumber, база, chat_id если не LID)
-                real_phone_candidate = resolve_real_phone(
-                    order_phone=order_data.get("phone"),
-                    sender_phone=sender_phone_number,
-                    chat_id=chat_id,
-                    client_name=order_data.get("client_name", sender_name),
-                    store=store
-                )
-                if real_phone_candidate:
-                    order_data["phone"] = real_phone_candidate
-                elif order_data.get("phone") and not is_valid_phone(order_data.get("phone")):
-                    order_data["phone"] = ""
-                    
-                update_session_state(session_id, order_data)
-                is_valid, err_msg = validate_order_data(order_data, business_type)
-                
-                # Если данные не валидны, запрашиваем уточнение у ИИ
-                if not is_valid:
-                    logger.warning(f"Сессия WhatsApp {session_id}. Валидация провалена: {err_msg}")
-                    session_messages = store.get_session_messages(session_id)
-                    # Зачищаем последний невалидный ответ (или оставляем, но корректируем)
-                    cleaned_reply_err = clean_response_text(ai_raw_reply)
-                    if session_messages:
-                        session_messages[-1]["text"] = cleaned_reply_err if cleaned_reply_err.strip() else "..."
-                    
-                    session_messages.append({
-                        "role": "user", 
-                        "text": f"<system_feedback>Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON]! Пожалуйста, вежливо переспросите у клиента недостающие данные.</system_feedback>"
-                    })
-                    
-                    history = trim_history_by_tokens(session_messages)
-                    ai_raw_reply = call_yandex_gpt(
-                        YANDEX_API_KEY, 
-                        YANDEX_FOLDER_ID, 
-                        history, 
-                        business_type, 
-                        session_id=session_id, 
-                        trace_id=trace_id, 
-                        additional_context=kb_context
-                    )
-                    logger.info(f"Сессия WhatsApp {session_id}. Повторный ответ ИИ после ошибки валидации: {ai_raw_reply}")
-                    
-                    session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                    store.save_session_messages(session_id, session_messages)
-                    
-                    order_data = extract_order_json(ai_raw_reply)
-                    order_data = normalize_order_keys(order_data, business_type)
-                    if order_data:
-                        real_phone_candidate = resolve_real_phone(
-                            order_phone=order_data.get("phone"),
-                            sender_phone=sender_phone_number,
-                            chat_id=chat_id,
-                            client_name=order_data.get("client_name", sender_name),
-                            store=store
-                        )
-                        if real_phone_candidate:
-                            order_data["phone"] = real_phone_candidate
-                        elif order_data.get("phone") and not is_valid_phone(order_data.get("phone")):
-                            order_data["phone"] = ""
-                        update_session_state(session_id, order_data)
-                        is_valid, err_msg = validate_order_data(order_data, business_type)
-                        
-            cleaned_reply = clean_response_text(ai_raw_reply)
-            
-            # 5. Обработка успешного лида (только если ИИ вернул структуру данных)
-            if order_data:
-                is_valid, err_msg = validate_order_data(order_data, business_type)
-                if is_valid:
-                    # 5.1 Отправка в CRM
-                    connector = get_crm_connector(business_type)
-                    crm_result = connector.send_lead(
-                        order_data,
-                        business_type,
-                        session_id,
-                        extra_info={"whatsapp": True, "first_name": sender_name}
-                    )
-                    status_text = "Новая запись (салон WhatsApp)"
-                    if crm_result.get("result") == "success":
-                        status_text += " (Отправлено в CRM)"
-                else:
-                    status_text = f"Новая запись (салон WhatsApp) - ОШИБКА ВАЛИДАЦИИ: {err_msg}"
-                    logger.warning(f"Сессия WhatsApp {session_id}. Валидация не пройдена, но сохраняем данные: {err_msg}")
-                
-                # 5.2 Сохранение локально (всегда, даже если валидация не пройдена)
-                formatted_address_parts = []
-                key_map = {
-                    "booking_time": "Время записи",
-                    "service": "Услуга",
-                    "master": "Мастер",
-                }
-                for k, v in order_data.items():
-                    if k not in ("phone", "products", "descr", "master", "name", "client_name", "parent_name"):
-                        display_key = key_map.get(k, k)
-                        formatted_address_parts.append(f"{display_key}: {v}")
-                formatted_address = " | ".join(formatted_address_parts)
-                
-                fp_descr = order_data.get("descr", "")
-                if "master" in order_data:
-                    fp_descr = f"Мастер: {order_data.get('master', '')}. {fp_descr}".strip()
-                
-                real_phone = resolve_real_phone(
-                    order_phone=order_data.get("phone"),
-                    sender_phone=sender_phone_number,
-                    chat_id=chat_id,
-                    client_name=order_data.get("client_name", sender_name),
-                    store=store
-                )
-                mock_order = {
-                    "business_type": business_type,
-                    "name": order_data.get("client_name", sender_name),
-                    "phone": real_phone,
-                    "address": formatted_address,
-                    "products": [],
-                    "descr": fp_descr,
-                    "status": status_text
-                }
-                store.add_order(mock_order)
-                
-                # 5.3 Отправка в Telegram (всегда, даже если валидация не пройдена)
-                admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-                if admin_chat_id:
-                    lead_card = (
-                        f"🚨 <b>Новый лид из WhatsApp!</b>\n\n"
-                        f"👤 <b>Имя клиента:</b> {order_data.get('client_name', sender_name)}\n"
-                        f"📞 <b>Телефон:</b> {order_data.get('phone', '')}\n"
-                        f"💅 <b>Услуга:</b> {order_data.get('service', 'Не указана')}\n"
-                        f"⏰ <b>Время:</b> {order_data.get('booking_time', 'Не указано')}\n"
-                        f"📝 <b>Описание:</b> {fp_descr}"
-                    )
-                    if not is_valid:
-                        lead_card += f"\n\n⚠️ <b>Внимание:</b> Валидация не пройдена - {err_msg}"
-                    try:
-                        send_telegram_message(
-                            chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
-                            text=lead_card,
-                            business_type="salon"
-                        )
-                    except Exception as tg_err:
-                        logger.error(f"Не удалось отправить уведомление в Telegram: {tg_err}")
-                        
-            # 6. Установка input/output на root span для Phoenix Sessions
-            try:
-                from openinference.semconv.trace import SpanAttributes, OpenInferenceMimeTypeValues
-                root_span = otel_trace.get_current_span()
-                if root_span and root_span.is_recording():
-                    root_span.set_attribute(SpanAttributes.INPUT_VALUE, text)
-                    root_span.set_attribute(SpanAttributes.INPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value)
-                    root_span.set_attribute(SpanAttributes.OUTPUT_VALUE, cleaned_reply or "")
-                    root_span.set_attribute(SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value)
-            except Exception as _span_err:
-                logger.debug(f"Не удалось установить input/output на root span (WA): {_span_err}")
-
-            # 7. Отправка ответа пользователю в WhatsApp (с финальной проверкой на паузу)
-            latest_state = store.get_session_state(session_id)
-            if latest_state.get("ai_paused"):
-                logger.info(f"Сессия WhatsApp {session_id} переведена на паузу во время генерации. Отмена отправки ответа ИИ.")
-                return {"status": "ignored", "reason": "ai_paused_during_generation"}
-
-            # Записываем время последнего ответа ИИ для автоматического определения ручного ответа оператора
             latest_state["last_ai_response_time"] = time.time()
             store.save_session_state(session_id, latest_state)
-            
-            send_whatsapp_message(chat_id, cleaned_reply)
+
+            if dialog_res.reply_text and not dialog_res.is_handover and dialog_res.status not in ("ignored", "paused"):
+                send_whatsapp_message(chat_id, dialog_res.reply_text)
+
             return {"status": "ok"}
-    finally:
-        pass  # Phoenix OTEL flushes automatically
+    except Exception as e:
+        logger.error(f"[WhatsApp] Error processing webhook for {chat_id}: {e}")
+        return {"status": "error", "error": str(e)}
 
 
 async def trigger_whatsapp_reply(chat_id: str, sender_name: str = None, background_tasks: BackgroundTasks = None):
@@ -924,7 +579,6 @@ def unpause_ai_for_client(phone: str):
 
 
 @router.post("/whatsapp/webhook")
-@observe(name="whatsapp-webhook")
 async def whatsapp_webhook(update: dict, request: Request):
     """
     Основной вебхук для WhatsApp Web Bridge с мгновенным ответом и фоновой обработкой.
@@ -934,6 +588,35 @@ async def whatsapp_webhook(update: dict, request: Request):
     
     type_webhook = update.get("typeWebhook")
     id_message = update.get("idMessage")
+    
+    # ── БЛОКИРОВКА СТОРИСОВ / СТАТУСОВ WHATSAPP ────────────────────────────
+    sender_data = update.get("senderData", {}) or {}
+    raw_chat_id = str(sender_data.get("chatId") or update.get("chatId") or "")
+    sender_id = str(sender_data.get("sender") or "")
+    message_data = update.get("messageData", {}) or {}
+    type_message = message_data.get("typeMessage") or ""
+    
+    is_status_event = (
+        "status@broadcast" in raw_chat_id or
+        "status@broadcast" in sender_id or
+        raw_chat_id.endswith("@broadcast") or
+        type_message in ("statusMessage", "status_v3") or
+        update.get("isStatus") is True or
+        message_data.get("isStatus") is True or
+        message_data.get("isStatusV3") is True
+    )
+    
+    quoted_msg = message_data.get("quotedMessage") or {}
+    is_quoted_status = (
+        quoted_msg.get("isStatus") is True or
+        quoted_msg.get("isStatusV3") is True or
+        "status@broadcast" in str(quoted_msg.get("chatId", "")) or
+        "status@broadcast" in str(quoted_msg.get("sender", ""))
+    )
+    
+    if is_status_event or is_quoted_status:
+        logger.info(f"Внешний вебхук WhatsApp: Игнорируем сторис/статус (chatId={raw_chat_id}, type={type_message}).")
+        return {"status": "ignored", "reason": "status_or_story_ignored"}
     
     # Обработка ручного ответа оператора (телефон, CRM, веб-интерфейс или статус со свойствами sendByApi=False)
     is_outgoing_type = type_webhook in ("outgoingMessageReceived", "outgoingAPIMessageReceived")

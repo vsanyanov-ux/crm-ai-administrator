@@ -26,7 +26,7 @@ except ImportError:
 
 PHOENIX_API_KEY  = os.getenv("PHOENIX_API_KEY", "")
 PHOENIX_BASE_URL = os.getenv("PHOENIX_BASE_URL", "https://app.phoenix.arize.com")
-PROMPTS_DIR      = Path(__file__).parent / "prompts"
+PROMPTS_DIR      = Path(__file__).resolve().parent.parent / "prompts"
 
 # -- Validate -----------------------------------------------------------------
 if not PHOENIX_API_KEY:

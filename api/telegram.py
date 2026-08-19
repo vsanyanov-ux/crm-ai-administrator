@@ -16,13 +16,13 @@ from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_hum
 from database import store
 from agent_manager import agent_manager
 import llm
-from llm import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
+from llm import call_yandex_gpt, extract_order_json, extract_cancel_json, clean_response_text, trim_history_by_tokens
 from rag_search import get_kb_context
 from services.slots_service import get_multiple_free_slots, get_upcoming_saturday_str
 from services.chat_service import check_and_process_slot_request, check_booking_slot_availability, update_session_state
-from services.order_service import validate_order_data, normalize_order_keys, resolve_real_phone, is_valid_phone
-from services.crm_service import get_crm_connector
+from services.order_service import validate_order_data, normalize_order_keys, resolve_real_phone, is_valid_phone, cancel_booking_by_ai
 from services.telegram_service import send_telegram_message
+from services.dialog_engine import process_dialog_turn
 
 logger = logging.getLogger("ai_admin")
 router = APIRouter()
@@ -79,380 +79,24 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
 
             is_unpause_trigger = update.get("is_unpause_trigger", False)
 
-            session_state = store.get_session_state(session_id)
-            if session_state.get("ai_paused") and not is_unpause_trigger:
-                logger.info(f"Сессия Telegram {session_id} на паузе (ИИ отключен). Записываем входящее сообщение в историю и игнорируем автоответ ИИ.")
-                session_messages = store.get_session_messages(session_id)
-                sanitized_text = sanitize_user_input(text)
-                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
-                if not (user_msgs and user_msgs[-1] == sanitized_text):
-                    session_messages.append({"role": "user", "text": sanitized_text})
-                    store.save_session_messages(session_id, session_messages)
-                return {"status": "ignored", "reason": "ai_paused"}
+            dialog_res = await process_dialog_turn(
+                session_id=session_id,
+                user_message=text,
+                business_type=business_type,
+                channel="telegram",
+                chat_id=str(chat_id),
+                client_name=first_name,
+                is_unpause_trigger=is_unpause_trigger,
+                trace_id=trace_id
+            )
 
-            # Пре-интерцепция запроса человека (если клиент просит позвать администратора)
-            if not is_unpause_trigger and not text.startswith("<system_feedback>") and is_human_handover_requested(text):
-                logger.info(f"Сессия Telegram {session_id}. Обнаружен запрос человека/администратора в тексте: '{text}'. Переводим на паузу.")
-                
-                # Сохраняем сообщение в историю
-                session_messages = store.get_session_messages(session_id)
-                sanitized_text = sanitize_user_input(text)
-                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
-                if not (user_msgs and user_msgs[-1] == sanitized_text):
-                    session_messages.append({"role": "user", "text": sanitized_text})
-                    store.save_session_messages(session_id, session_messages)
-                
-                # Ставим сессию на паузу
-                session_state = store.get_session_state(session_id)
-                session_state["ai_paused"] = True
-                session_state["session_active"] = True
-                session_state["last_paused_notify_time"] = time.time()
-                store.save_session_state(session_id, session_state)
-                
-                # Отправляем вежливый автоответ клиенту в Telegram
-                handover_reply = "Минутку, передаю ваш запрос администратору. Пожалуйста, подождите, наш сотрудник свяжется с вами в ближайшее время! 🌸"
-                session_messages.append({"role": "assistant", "text": handover_reply})
-                store.save_session_messages(session_id, session_messages)
-                send_telegram_message(chat_id, handover_reply, business_type=business_type)
-                
-                # Отправляем уведомление администратору в Telegram (если это не сам админский чат)
-                admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-                if admin_chat_id and str(chat_id) != admin_chat_id:
-                    client_name = first_name or session_state.get("client_name") or "Клиент"
-                    notify_text = (
-                        f"⚠️ <b>Клиент попросил позвать администратора в Telegram!</b>\n\n"
-                        f"👤 <b>Клиент:</b> {client_name} (ID: {chat_id})\n"
-                        f"💬 <b>Сообщение:</b> \"{sanitized_text}\"\n\n"
-                        f"ℹ️ <i>ИИ автоматически переведен на паузу. Ответьте вручную или верните управление боту.</i>"
-                    )
-                    reply_markup = {
-                        "inline_keyboard": [
-                            [
-                                {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_tg_{chat_id}"}
-                            ]
-                        ]
-                    }
-                    try:
-                        send_telegram_message(
-                            chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
-                            text=notify_text,
-                            business_type=business_type,
-                            reply_markup=reply_markup
-                        )
-                    except Exception as tg_err:
-                        logger.error(f"Не удалось отправить уведомление о переходе в паузу в Telegram: {tg_err}")
-                
-                return {"status": "ok"}
+            if dialog_res.reply_text and not dialog_res.is_handover and dialog_res.status not in ("ignored", "paused"):
+                send_telegram_message(chat_id, dialog_res.reply_text, business_type=business_type)
 
-
-            additional_context = None
-            if "check_slot" in agent.features:
-                try:
-                    today_dt = datetime.now()
-                    today_str = today_dt.strftime("%Y-%m-%d")
-                    tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
-
-                    dates_to_fetch = [today_str, tomorrow_str]
-                    has_saturday = today_dt.weekday() not in (4, 5)
-                    sat_str = None
-                    if has_saturday:
-                        sat_str = get_upcoming_saturday_str(today_dt)
-                        dates_to_fetch.append(sat_str)
-
-                    slots_map = get_multiple_free_slots(dates_to_fetch)
-
-                    slots_today = slots_map.get(today_str, [])
-                    slots_tomorrow = slots_map.get(tomorrow_str, [])
-
-                    lines = [
-                        f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
-                        f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
-                    ]
-
-                    if has_saturday and sat_str:
-                        slots_sat = slots_map.get(sat_str, [])
-                        lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
-
-                    additional_context = (
-                        "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
-                        + "\n".join(lines) +
-                        "\n(Если клиент спрашивает о свободных часах/слотах, обязательно предлагай ему время из этого списка!)"
-                    )
-                except Exception as e:
-                    logger.error(f"Ошибка при вычислении проактивного расписания Telegram: {e}")
-
-            if "kb" in agent.features and text:
-                try:
-                    kb_context = get_kb_context(text, business_type)
-                    if kb_context:
-                        if additional_context:
-                            additional_context += "\n\n" + kb_context
-                        else:
-                            additional_context = kb_context
-                        logger.info(f"Сессия Telegram {session_id}. Добавлен контекст базы знаний.")
-                except Exception as kb_err:
-                    logger.error(f"Ошибка при поиске в базе знаний Telegram: {kb_err}")
-
-            session_messages = store.get_session_messages(session_id)
-
-            if "check_slot" in agent.features:
-                try:
-                    WAITING_PHRASES = ["проверяю", "проверим", "сейчас проверю", "подождите", "скоро сообщу", "завершаю проверку"]
-                    assistant_msgs = [m for m in session_messages if m.get("role") == "assistant"]
-                    if len(assistant_msgs) >= 3:
-                        last_3 = assistant_msgs[-3:]
-                        all_waiting = all(
-                            any(p in m.get("text", "").lower() for p in WAITING_PHRASES)
-                            for m in last_3
-                        )
-                        if all_waiting:
-                            stuck_state = store.get_session_state(session_id)
-                            stuck_date = stuck_state.get("checked_date")
-                            stuck_time = stuck_state.get("checked_time")
-                            if stuck_time:
-                                stuck_date = resolve_date_from_trial_time(
-                                    stuck_state.get("trial_time", ""), stuck_date
-                                )
-                            if stuck_date and stuck_time:
-                                logger.warning(
-                                    f"Сессия Telegram {session_id}. Обнаружен зависший цикл CHECK_SLOT. "
-                                    f"Инжектируем результат проверки: {stuck_date} {stuck_time}"
-                                )
-                                inject_feedback = (
-                                    f"<system_feedback>Результат проверки расписания: выбранное время {stuck_time} "
-                                    f"на дату {stuck_date} свободно. Пожалуйста, сообщи об этом клиенту и "
-                                    f"предложи продолжить запись.</system_feedback>"
-                                )
-                                session_messages.append({"role": "user", "text": inject_feedback})
-                                store.save_session_messages(session_id, session_messages)
-                                logger.info(f"Сессия Telegram {session_id}. Инжектирован system_feedback для разблокировки цикла.")
-                except Exception as loop_err:
-                    logger.error(f"Ошибка в детекторе зависшего цикла: {loop_err}")
-
-            if text.startswith("<system_feedback>"):
-                if additional_context:
-                    additional_context += "\n\n" + text
-                else:
-                    additional_context = text
-            else:
-                sanitized_text = sanitize_user_input(text)
-                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
-                if user_msgs and user_msgs[-1] == sanitized_text:
-                    logger.warning(f"Сессия Telegram {session_id}. Запрос '{sanitized_text}' уже был обработан в истории. Пропускаем повторный вебхук.")
-                    return {"status": "ok"}
-                    
-                session_messages.append({"role": "user", "text": sanitized_text})
-                store.save_session_messages(session_id, session_messages)
-            history = trim_history_by_tokens(session_messages)
-
-            logger.info(f"Сессия Telegram {session_id}. Запрос к ИИ: {text}")
-            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
-            logger.info(f"Сессия Telegram {session_id}. Ответ ИИ: {ai_raw_reply}")
-
-            if "Ошибка" in ai_raw_reply or not ai_raw_reply.strip():
-                if session_messages:
-                    session_messages.pop()
-                    store.save_session_messages(session_id, session_messages)
-                send_telegram_message(chat_id, "Извините, сервис ассистента временно недоступен. Пожалуйста, попробуйте написать позже.", business_type=business_type)
-                return {"status": "ok"}
-
-            # Проверка, запросил ли ИИ передачу человеку
-            is_llm_transfer = "[TRANSFER_TO_HUMAN]" in ai_raw_reply
-            if is_llm_transfer and not is_unpause_trigger:
-                ai_raw_reply = ai_raw_reply.replace("[TRANSFER_TO_HUMAN]", "").strip()
-                cleaned_reply = clean_response_text(ai_raw_reply)
-                if not cleaned_reply:
-                    cleaned_reply = "Передаю ваш запрос администратору. Пожалуйста, подождите немного! 🌸"
-
-                # Сохраняем ответ ассистента в историю
-                session_messages = store.get_session_messages(session_id)
-                session_messages.append({"role": "assistant", "text": cleaned_reply})
-                store.save_session_messages(session_id, session_messages)
-                
-                # Переводим сессию в паузу
-                latest_state = store.get_session_state(session_id)
-                latest_state["ai_paused"] = True
-                latest_state["session_active"] = True
-                latest_state["last_paused_notify_time"] = time.time()
-                store.save_session_state(session_id, latest_state)
-                
-                # Отправляем сообщение клиенту в Telegram
-                send_telegram_message(chat_id, cleaned_reply, business_type=business_type)
-                
-                # Отправляем уведомление администратору в Telegram (если это не сам админский чат)
-                admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-                if admin_chat_id and str(chat_id) != admin_chat_id:
-                    client_name = first_name or latest_state.get("client_name") or "Клиент"
-                    notify_text = (
-                        f"⚠️ <b>ИИ передал диалог человеку в Telegram!</b>\n\n"
-                        f"👤 <b>Клиент:</b> {client_name} (ID: {chat_id})\n"
-                        f"💬 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
-                        f"ℹ️ <i>ИИ автоматически отключен. Пожалуйста, продолжите диалог вручную.</i>"
-                    )
-                    reply_markup = {
-                        "inline_keyboard": [
-                            [
-                                {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_tg_{chat_id}"}
-                            ]
-                        ]
-                    }
-                    try:
-                        send_telegram_message(
-                            chat_id=int(admin_chat_id) if admin_chat_id.isdigit() or admin_chat_id.startswith("-") else admin_chat_id,
-                            text=notify_text,
-                            business_type=business_type,
-                            reply_markup=reply_markup
-                        )
-                    except Exception as tg_err:
-                        logger.error(f"Не удалось отправить уведомление о передаче в Telegram: {tg_err}")
-                
-                return {"status": "ok"}
-
-
-            ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type, trace_id=trace_id, additional_context=additional_context)
-
-            session_messages = store.get_session_messages(session_id)
-
-            order_data = extract_order_json(ai_raw_reply)
-            order_data = normalize_order_keys(order_data, business_type)
-            if order_data:
-                update_session_state(session_id, order_data)
-
-            if order_data and "check_slot" in agent.features:
-                import re
-                is_free, system_feedback = check_booking_slot_availability(session_id, order_data, business_type)
-                if not is_free:
-                    logger.warning(f"Сессия Telegram {session_id}. Попытка записаться на занятое время. Блокируем.")
-                    cleaned_raw = re.sub(r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]", "", ai_raw_reply, flags=re.DOTALL | re.IGNORECASE).strip()
-                    if not cleaned_raw:
-                        cleaned_raw = "Минутку, сейчас проверю расписание..."
-
-                    if session_messages:
-                        session_messages[-1] = {"role": "assistant", "text": cleaned_raw}
-                    else:
-                        session_messages.append({"role": "assistant", "text": cleaned_raw})
-                    session_messages.append({"role": "user", "text": system_feedback})
-
-                    history = trim_history_by_tokens(session_messages)
-                    ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
-                    logger.info(f"Сессия Telegram {session_id}. Повторный ответ ИИ после блокировки занятого слота: {ai_raw_reply}")
-
-                    session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                    store.save_session_messages(session_id, session_messages)
-                    order_data = extract_order_json(ai_raw_reply)
-                    order_data = normalize_order_keys(order_data, business_type)
-                    if order_data:
-                        update_session_state(session_id, order_data)
-                    cleaned_reply = clean_response_text(ai_raw_reply)
-                else:
-                    cleaned_reply = clean_response_text(ai_raw_reply)
-            else:
-                cleaned_reply = clean_response_text(ai_raw_reply)
-
-            if order_data:
-                is_valid, err_msg = validate_order_data(order_data, business_type)
-                if not is_valid:
-                    logger.warning(f"Сессия Telegram {session_id}. Валидация провалена: {err_msg}")
-                    if session_messages:
-                        session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
-                    session_messages.append({
-                        "role": "user", 
-                        "text": f"<system_feedback>Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON]! Пожалуйста, вежливо переспросите у клиента недостающие данные.</system_feedback>"
-                    })
-
-                    logger.info(f"Сессия Telegram {session_id}. Повторный запрос к ИИ для уточнения.")
-                    history = trim_history_by_tokens(session_messages)
-                    ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
-                    logger.info(f"Сессия Telegram {session_id}. Повторный ответ ИИ: {ai_raw_reply}")
-
-                    session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                    store.save_session_messages(session_id, session_messages)
-                    order_data = extract_order_json(ai_raw_reply)
-                    order_data = normalize_order_keys(order_data, business_type)
-                    if order_data:
-                        update_session_state(session_id, order_data)
-                    cleaned_reply = clean_response_text(ai_raw_reply)
-
-            if order_data:
-                is_valid, err_msg = validate_order_data(order_data, business_type)
-                if is_valid:
-                    connector = get_crm_connector(business_type)
-                    crm_result = connector.send_lead(
-                        order_data, 
-                        business_type, 
-                        session_id, 
-                        extra_info={"telegram": True, "first_name": first_name}
-                    )
-
-                    fp_descr = order_data.get("descr", "")
-
-                    formatted_address_parts = []
-                    key_map = {
-                        "child_name": "Имя ребенка",
-                        "child_age": "Возраст ребенка",
-                        "trial_time": "Время пробного",
-                        "booking_time": "Время звонка/встречи",
-                        "property_type": "Объект/Услуга",
-                        "budget": "Бюджет",
-                        "purchase_purpose": "Цель покупки",
-                        "mortgage_needed": "Ипотека",
-                        "needs_mortgage": "Ипотека",
-                        "service": "Услуга",
-                        "street": "Улица",
-                        "home": "Дом",
-                        "apart": "Кв.",
-                    }
-                    for k, v in order_data.items():
-                        if k not in ("phone", "products", "descr", "master", "name", "client_name", "parent_name"):
-                            display_key = key_map.get(k, k)
-                            formatted_address_parts.append(f"{display_key}: {v}")
-                    formatted_address = " | ".join(formatted_address_parts)
-
-
-                    status_text = agent.status_text_new
-                    customer_name = order_data.get(agent.field_mapping.get("name", "name"), first_name)
-
-                    if "master" in order_data:
-                        fp_descr = f"Мастер: {order_data.get('master', '')}. {fp_descr}".strip()
-
-                    if crm_result.get("result") == "success":
-                        status_text += " (Отправлено в CRM)"
-                        status_suffix = agent.status_suffix_success
-                        if "check_slot" in agent.features:
-                            if crm_result.get("lesson_created"):
-                                status_suffix += "\n📅 <i>Запись добавлена в календарь.</i>"
-                            else:
-                                status_suffix += "\n⚠️ <i>Не удалось создать запись в календаре (создан только лид).</i>"
-                    else:
-                        status_text += " (Ошибка отправки / Ожидает)"
-                        status_suffix = agent.status_suffix_error
-
-                    real_phone = resolve_real_phone(
-                        order_phone=order_data.get("phone"),
-                        chat_id=str(chat_id),
-                        client_name=customer_name,
-                        store=store
-                    )
-                    mock_order = {
-                        "business_type": business_type,
-                        "name": customer_name,
-                        "phone": real_phone,
-                        "address": formatted_address,
-                        "products": order_data.get("products", []),
-                        "descr": fp_descr,
-                        "status": status_text
-                    }
-                    order_id = store.add_order(mock_order)
-                    logger.info(f"Сессия Telegram {session_id}. Запись сохранена локально под ID {order_id}.")
-
-
-                    send_telegram_message(chat_id, cleaned_reply + status_suffix, business_type=business_type)
-                    return {"status": "ok"}
-
-            send_telegram_message(chat_id, cleaned_reply, business_type=business_type)
             return {"status": "ok"}
-    finally:
-        pass  # Phoenix OTEL flushes automatically
+    except Exception as e:
+        logger.error(f"[Telegram] Error processing message for {chat_id}: {e}")
+        return {"status": "error", "error": str(e)}
 
 
 async def trigger_telegram_reply(chat_id: str | int, business_type: str = "gladkaya", background_tasks: BackgroundTasks = None):
@@ -633,6 +277,64 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
                 loop.close()
         except Exception as e:
             logger.error(f"Ошибка при запуске фонового автоответа Telegram: {e}")
+
+    elif data.startswith("unpause_max_"):
+        max_chat_id = data.replace("unpause_max_", "")
+        session_id = f"maxbot_{max_chat_id}"
+        
+        try:
+            from api.admin import find_matching_sessions
+            matching = find_matching_sessions(max_chat_id)
+            if session_id not in matching:
+                matching.append(session_id)
+            for sid in matching:
+                s_state = store.get_session_state(sid)
+                s_state["ai_paused"] = False
+                s_state["last_paused_notify_time"] = 0.0
+                store.save_session_state(sid, s_state)
+            session_state = store.get_session_state(session_id)
+            logger.info(f"Сессия {session_id}. ИИ-ассистент успешно разблокирован для MAX Bot кнопкой.")
+        except Exception as e:
+            logger.error(f"Ошибка при unpause MAX Bot в фоновом callback: {e}")
+            session_state = {}
+            
+        # Отвечаем на callback_query, чтобы убрать часики на кнопке в Telegram
+        ans_url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
+        try:
+            requests.post(ans_url, json={"callback_query_id": query_id, "text": "🤖 ИИ-ассистент снова включен для MAX Bot!"}, timeout=5)
+        except Exception as e:
+            logger.error(f"Ошибка ответа на callback_query MAX Bot: {e}")
+            
+        # Обновляем сообщение в Telegram, убирая кнопку и добавляя статус
+        orig_text = message.get("text", "")
+        new_text = orig_text
+        if "🟢 ИИ-ассистент успешно включен обратно" not in new_text:
+            new_text += "\n\n🟢 <b>ИИ-ассистент успешно включен обратно.</b>"
+            
+        edit_url = f"https://api.telegram.org/bot{token}/editMessageText"
+        try:
+            requests.post(edit_url, json={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": new_text,
+                "parse_mode": "HTML",
+                "reply_markup": {"inline_keyboard": []}
+            }, timeout=5)
+        except Exception as e:
+            logger.error(f"Ошибка редактирования сообщения в Telegram для MAX Bot: {e}")
+
+        # Запускаем фоновую задачу для автоответа на последнее сообщение клиента в MAX Bot
+        from api.maxbot import trigger_maxbot_reply
+        try:
+            import asyncio
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(trigger_maxbot_reply(max_chat_id, business_type))
+            finally:
+                loop.close()
+        except Exception as e:
+            logger.error(f"Ошибка при запуске фонового автоответа MAX Bot: {e}")
 
 
 

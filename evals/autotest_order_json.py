@@ -36,7 +36,8 @@ if sys.platform == "win32":
         pass
 
 # Подключаем модули проекта
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 try:
     from dotenv import load_dotenv

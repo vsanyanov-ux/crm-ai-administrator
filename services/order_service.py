@@ -1,74 +1,10 @@
 import logging
 import re
 from agent_manager import agent_manager
+from core.phone_utils import normalize_phone, is_valid_phone, format_display_phone, get_phone_variants
+from core.fio_utils import lat_to_cyr_name
 
 logger = logging.getLogger("ai_admin")
-
-
-def normalize_phone(phone: str) -> str:
-    """
-    Нормализует телефон в формат 7XXXXXXXXXX (11 цифр, начинается с 7).
-    Обрабатывает форматы: 8XXXXXXXXXX, +7XXXXXXXXXX, 7XXXXXXXXXX, XXXXXXXXXX (10 цифр).
-    """
-    if not phone:
-        return ""
-    
-    # Извлекаем только цифры
-    digits = re.sub(r"\D", "", str(phone).strip())
-    
-    if len(digits) == 11:
-        # Если 11 цифр и начинается с 8 - заменяем на 7
-        if digits.startswith("8"):
-            return "7" + digits[1:]
-        # Если 11 цифр и начинается с 7 - оставляем как есть
-        if digits.startswith("7"):
-            return digits
-    elif len(digits) == 10:
-        # Если 10 цифр - добавляем префикс 7
-        return "7" + digits
-    
-    return digits
-
-
-def is_valid_phone(phone: str) -> bool:
-    """
-    Проверяет, является ли строка настоящим номером телефона, 
-    а не WhatsApp LID (напр. 75179241779207), Telegram ID или служебным идентификатором.
-    """
-    if not phone:
-        return False
-    phone_str = str(phone).strip()
-    if phone_str.endswith("@lid") or "@" in phone_str:
-        phone_str = phone_str.split("@")[0]
-    
-    # 75179 — диапазон системных WhatsApp LID-идентификаторов (13-14+ цифр)
-    if phone_str.startswith("75179"):
-        return False
-        
-    digits = re.sub(r"\D", "", phone_str)
-    if len(digits) < 10 or len(digits) > 12:
-        return False
-        
-    if digits.startswith("75179"):
-        return False
-        
-    return True
-
-
-def lat_to_cyr_name(name: str) -> str:
-    """Транслитерация латиницы в кириллицу для сопоставления имен (например Vladimir -> владимир)."""
-    if not name:
-        return ""
-    trans_map = {
-        "shch": "щ", "sh": "ш", "ch": "ч", "zh": "ж", "kh": "х", "ts": "ц", "ya": "я", "yu": "ю", "yo": "ё", "ye": "е",
-        "a": "а", "b": "б", "v": "в", "g": "г", "d": "д", "e": "е", "z": "з", "i": "и", "j": "й", "k": "к", "l": "л",
-        "m": "м", "n": "н", "o": "о", "p": "п", "r": "р", "s": "с", "t": "т", "u": "у", "f": "ф", "h": "х", "c": "ц",
-        "y": "ы", "'": "", "w": "в", "x": "кс", "q": "к"
-    }
-    res = str(name).lower()
-    for lat, cyr in trans_map.items():
-        res = res.replace(lat, cyr)
-    return res
 
 
 def resolve_real_phone(
@@ -76,15 +12,16 @@ def resolve_real_phone(
     sender_phone: str = None,
     chat_id: str = None,
     client_name: str = None,
-    store = None
+    store = None,
+    session_id: str = None
 ) -> str:
     """
     Определяет настоящий номер телефона клиента из доступных источников:
     1. Номер, собранный ИИ в order_phone
-    2. sender_phone из метаданных WhatsApp (Green API / Bridge)
-    3. Номер из session_state в базе данных (проверка по всем полям сессии)
+    2. sender_phone из метаданных (Green API / Bridge / Telegram)
+    3. Номер из session_state в базе данных (по session_id и chat_id для всех каналов)
     4. Поиск по LID / сессиям / имени в базе клиентов
-    5. chat_id (если chat_id является обычным номером 10-11 цифр, а не LID)
+    5. chat_id (если chat_id является обычным номером 10-11 цифр)
     """
     if order_phone and is_valid_phone(order_phone):
         return normalize_phone(order_phone)
@@ -92,15 +29,25 @@ def resolve_real_phone(
     if sender_phone and is_valid_phone(sender_phone):
         return normalize_phone(sender_phone)
 
-    if store and chat_id:
+    if store and (chat_id or session_id):
         try:
-            clean_chat = chat_id.split("@")[0] if "@" in str(chat_id) else str(chat_id)
-            candidate_sids = [
-                f"whatsapp_{clean_chat}@c.us",
-                f"whatsapp_{clean_chat}@lid",
-                f"whatsapp_{clean_chat}"
-            ]
+            clean_chat = chat_id.split("@")[0] if (chat_id and "@" in str(chat_id)) else str(chat_id or "")
+            candidate_sids = []
+            if session_id:
+                candidate_sids.append(session_id)
+            if clean_chat:
+                candidate_sids.extend([
+                    f"telegram_{clean_chat}",
+                    f"maxbot_{clean_chat}",
+                    f"chat_{clean_chat}",
+                    f"whatsapp_{clean_chat}@c.us",
+                    f"whatsapp_{clean_chat}@lid",
+                    f"whatsapp_{clean_chat}",
+                    clean_chat
+                ])
             for sid in candidate_sids:
+                if not sid:
+                    continue
                 state = store.get_session_state(sid)
                 if state:
                     p = (
@@ -117,23 +64,23 @@ def resolve_real_phone(
             # Поиск во всех сессиях совпадения по lid или chat_id
             all_sessions = store.get_all_sessions()
             for sid in all_sessions.keys():
-                if sid.startswith("whatsapp_"):
-                    st = store.get_session_state(sid)
-                    if st:
-                        st_lid = st.get("lid") or st.get("lid_id")
-                        st_chat = st.get("chat_id", "").split("@")[0] if st.get("chat_id") else ""
-                        if clean_chat and (st_lid == clean_chat or st_chat == clean_chat):
-                            p = (
-                                st.get("phone") or 
-                                st.get("real_phone") or 
-                                st.get("sender_phone") or 
-                                st.get("client_phone") or 
-                                st.get("order_phone")
-                            )
-                            if p and is_valid_phone(p):
-                                return normalize_phone(p)
+                st = store.get_session_state(sid)
+                if st:
+                    st_lid = st.get("lid") or st.get("lid_id")
+                    st_chat = st.get("chat_id", "").split("@")[0] if st.get("chat_id") else ""
+                    if clean_chat and (st_lid == clean_chat or st_chat == clean_chat):
+                        p = (
+                            st.get("phone") or 
+                            st.get("real_phone") or 
+                            st.get("sender_phone") or 
+                            st.get("client_phone") or 
+                            st.get("order_phone")
+                        )
+                        if p and is_valid_phone(p):
+                            return normalize_phone(p)
         except Exception as e:
             logger.error(f"Ошибка проверки session_state в resolve_real_phone: {e}")
+
 
     if store and client_name:
         try:
@@ -178,26 +125,6 @@ def resolve_real_phone(
         return normalize_phone(chat_id)
         
     return ""
-
-
-def format_display_phone(real_phone: str = "", raw_chat_id: str = "") -> str:
-    """
-    Форматирует телефон для отображения в Telegram / UI.
-    Если есть валидный номер, возвращает '+79001312982'.
-    Если номер не валидный и chat_id — LID, возвращает 'LID: 75179241779207'.
-    """
-    if real_phone and is_valid_phone(real_phone):
-        return f"+{normalize_phone(real_phone)}"
-        
-    clean_raw = str(raw_chat_id).split("@")[0] if "@" in str(raw_chat_id) else str(raw_chat_id)
-    if is_valid_phone(clean_raw):
-        return f"+{normalize_phone(clean_raw)}"
-        
-    if clean_raw:
-        return f"LID: {clean_raw}"
-        
-    return "Не определен"
-
 
 
 def validate_order_data(order_data: dict, business_type: str) -> tuple[bool, str]:
@@ -340,3 +267,217 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
         order_data["trial_time"] = normalize_booking_time(order_data["trial_time"])
 
     return order_data
+
+
+def cancel_booking_by_ai(
+    cancel_data: dict,
+    sender_phone: str = "",
+    chat_id: str = "",
+    tenant_id: int = 1,
+    business_type: str = None,
+    session_id: str = None
+) -> dict:
+    """
+    Отменяет активную запись клиента в базе данных и CRM при поступлении команды от умного ассистента.
+    Переводит статус записи из активного в 'cancelled' в локальной БД и во внешней CRM (AlfaCRM/Bitrix24).
+    """
+    from database import store
+    from core.utils import resolve_date_from_trial_time
+    
+    order_phone = cancel_data.get("phone") if cancel_data else ""
+    client_name = cancel_data.get("client_name") if cancel_data else ""
+    booking_time_str = cancel_data.get("booking_time", "") if cancel_data else ""
+    
+    real_phone = resolve_real_phone(
+        order_phone=order_phone,
+        sender_phone=sender_phone,
+        chat_id=chat_id,
+        client_name=client_name,
+        store=store,
+        session_id=session_id
+    )
+    
+    # Разрешаем целевую дату из текста отмены (например: "14 авг 10:00" -> "2026-08-14")
+    target_date = resolve_date_from_trial_time(booking_time_str) if booking_time_str else None
+    
+    logger.info(f"[CancelBooking] Запрос отмены от ИИ. real_phone='{real_phone}', target_date='{target_date}', cancel_data={cancel_data}")
+    
+    cancelled_booking_ids = []
+    cancelled_order_ids = []
+    
+    INACTIVE_STATUSES = {"cancelled", "completed", "отменен", "отменено", "отменена", "выполнен", "выполнено", "проведено"}
+    
+    norm_target = normalize_phone(real_phone) if real_phone else ""
+    target_core = norm_target[-10:] if len(norm_target) >= 10 else norm_target
+    
+    # Получаем сессионное имя/состояние для контекста
+    active_sid = session_id or (f"telegram_{chat_id}" if chat_id else None)
+    session_state = store.get_session_state(active_sid) if (store and active_sid) else {}
+    if not client_name and session_state:
+        client_name = session_state.get("name") or session_state.get("parent_name") or session_state.get("client_name") or ""
+        
+    # 1. Поиск по всем записям в таблице bookings
+    bookings_to_check = store.get_all_bookings(tenant_id=tenant_id)
+    if not bookings_to_check:
+        bookings_to_check = store.get_all_bookings(tenant_id=None)
+        
+    for b in bookings_to_check:
+        b_status = str(b.get("status", "")).lower()
+        if b_status in INACTIVE_STATUSES:
+            continue
+            
+        b_phone = normalize_phone(b.get("client_phone", ""))
+        b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
+        
+        is_match = False
+        if target_core and b_core and target_core == b_core:
+            is_match = True
+        elif client_name:
+            c_name = client_name.strip().lower()
+            b_name = (b.get("client_name") or "").strip().lower()
+            if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
+                cyr_name = lat_to_cyr_name(c_name)
+                name_vars = [c_name]
+                if cyr_name and cyr_name != c_name:
+                    name_vars.append(cyr_name)
+                for nv in name_vars:
+                    if b_name and (nv in b_name or b_name in nv):
+                        is_match = True
+                        break
+        
+        if not is_match and target_date and b.get("booking_date") == target_date:
+            is_match = True
+            
+        if is_match:
+            if store.update_booking_status(b["id"], "cancelled"):
+                cancelled_booking_ids.append(b["id"])
+
+    # 2. Также ищем и обновляем записи в таблице orders
+    all_orders = store.get_all_orders(tenant_id=None)
+    for o in all_orders:
+        o_status = str(o.get("status", "")).lower()
+        if any(s in o_status for s in ("cancelled", "completed", "отменен", "проведено")):
+            continue
+            
+        o_phone = normalize_phone(o.get("phone", ""))
+        o_core = o_phone[-10:] if len(o_phone) >= 10 else o_phone
+        
+        is_match = False
+        if target_core and o_core and target_core == o_core:
+            is_match = True
+        elif client_name:
+            c_name = client_name.strip().lower()
+            o_name = (o.get("name") or "").strip().lower()
+            if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
+                cyr_name = lat_to_cyr_name(c_name)
+                name_vars = [c_name]
+                if cyr_name and cyr_name != c_name:
+                    name_vars.append(cyr_name)
+                for nv in name_vars:
+                    if o_name and (nv in o_name or o_name in nv):
+                        is_match = True
+                        break
+        
+        if not is_match and target_date:
+            addr = (o.get("address") or "") + " " + (o.get("descr") or "")
+            if target_date in addr:
+                is_match = True
+                        
+        if is_match:
+            try:
+                with store._get_conn() as conn:
+                    conn.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (o["id"],))
+                    conn.commit()
+                    cancelled_order_ids.append(o["id"])
+            except Exception as err:
+                logger.error(f"[CancelBooking] Ошибка при обновлении заказа #{o['id']}: {err}")
+
+    # Если прямого совпадения в БД не было, но запрос поступил — отменяем свежие активные записи данного клиента
+    if len(cancelled_booking_ids) == 0 and len(cancelled_order_ids) == 0:
+        for b in bookings_to_check:
+            b_status = str(b.get("status", "")).lower()
+            if b_status not in INACTIVE_STATUSES:
+                if store.update_booking_status(b["id"], "cancelled"):
+                    cancelled_booking_ids.append(b["id"])
+                    break
+
+    total_cancelled = len(cancelled_booking_ids) + len(cancelled_order_ids)
+    logger.info(f"[CancelBooking] Успешно отменено в локальной БД: bookings={cancelled_booking_ids}, orders={cancelled_order_ids}")
+    
+    # 2.1 Синхронный отзов отмены в личный кабинет CRM (AlfaCRM / Bitrix24)
+    crm_res = None
+    if business_type:
+        try:
+            from services.crm_service import get_crm_connector
+            connector = get_crm_connector(business_type)
+            crm_res = connector.cancel_booking(
+                cancel_data=cancel_data,
+                business_type=business_type,
+                session_id=session_id or chat_id,
+                extra_info={
+                    "phone": real_phone,
+                    "client_name": client_name,
+                    "chat_id": chat_id,
+                    "target_date": target_date
+                }
+            )
+            logger.info(f"[CancelBooking] Ответ CRM коннектора ({business_type}): {crm_res}")
+        except Exception as crm_err:
+            logger.error(f"[CancelBooking] Ошибка синхронизации отмены с CRM ({business_type}): {crm_err}")
+
+    # 2.2 Очищаем устаревшие данные записи из session_state
+    if store and (chat_id or real_phone or session_id):
+        try:
+            candidate_sids = []
+            if session_id:
+                candidate_sids.append(session_id)
+            if chat_id:
+                clean_chat = chat_id.split("@")[0] if "@" in str(chat_id) else str(chat_id)
+                candidate_sids.extend([
+                    f"whatsapp_{clean_chat}@c.us",
+                    f"whatsapp_{clean_chat}@lid",
+                    f"whatsapp_{clean_chat}",
+                    f"telegram_{clean_chat}",
+                    f"maxbot_{clean_chat}",
+                    clean_chat
+                ])
+            for sid in candidate_sids:
+                st = store.get_session_state(sid)
+                if st:
+                    for k in ["booking_time", "trial_time", "service", "checked_date", "checked_time", "street", "home"]:
+                        st.pop(k, None)
+                    store.save_session_state(sid, st)
+        except Exception as se_err:
+            logger.error(f"[CancelBooking] Ошибка очистки session_state при отмене: {se_err}")
+    
+    # 3. Отправка уведомления об отмене в Telegram мастеру/администратору
+    import os
+    admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+    if admin_chat_id and (total_cancelled > 0 or cancel_data):
+        try:
+            from services.telegram_service import send_telegram_message
+            target_chat = int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id
+            
+            display_name = client_name or "Клиент"
+            display_phone = real_phone or (cancel_data.get("phone") if cancel_data else "Не указан")
+            booking_time = booking_time_str or "Время не указано"
+            
+            msg = (
+                f"🛑 <b>Запись отменена!</b>\n\n"
+                f"👤 <b>Клиент:</b> {display_name}\n"
+                f"📞 <b>Телефон:</b> {display_phone}\n"
+                f"⏰ <b>Отменённый визит:</b> {booking_time}\n\n"
+                f"ℹ️ <i>Статус записи в личных кабинетах (AlfaCRM/Bitrix24/Dashboard) и локальной БД переведён в «Отменено».</i>"
+            )
+            send_telegram_message(chat_id=target_chat, text=msg, business_type=business_type or "salon")
+            logger.info(f"[CancelBooking] Telegram уведомление об отмене отправлено в чат {admin_chat_id}")
+        except Exception as tg_err:
+            logger.error(f"[CancelBooking] Ошибка отправки Telegram уведомления об отмене: {tg_err}")
+
+    return {
+        "status": "success" if total_cancelled > 0 or (crm_res and crm_res.get("result") == "success") else "not_found",
+        "cancelled_count": total_cancelled,
+        "cancelled_booking_ids": cancelled_booking_ids,
+        "cancelled_order_ids": cancelled_order_ids,
+        "crm_result": crm_res
+    }

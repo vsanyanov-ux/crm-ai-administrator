@@ -1,0 +1,357 @@
+import os
+import re
+import uuid
+import time
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from metrics import observe, propagate_attributes
+from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
+from core.utils import (
+    sanitize_user_input,
+    is_human_handover_requested,
+    resolve_date_from_trial_time
+)
+from core.phone_utils import normalize_phone, is_valid_phone, format_display_phone
+from database import store
+from agent_manager import agent_manager
+import llm
+from llm import (
+    call_yandex_gpt,
+    extract_order_json,
+    extract_cancel_json,
+    clean_response_text,
+    trim_history_by_tokens
+)
+from rag_search import get_kb_context, search_kb
+from services.slots_service import get_multiple_free_slots, get_upcoming_saturday_str
+from services.chat_service import (
+    check_and_process_slot_request,
+    check_booking_slot_availability,
+    update_session_state
+)
+from services.order_service import (
+    validate_order_data,
+    normalize_order_keys,
+    resolve_real_phone,
+    cancel_booking_by_ai
+)
+from services.crm_service import get_crm_connector
+from services.telegram_service import send_telegram_message
+
+logger = logging.getLogger("ai_admin")
+
+
+@dataclass
+class DialogResult:
+    reply_text: str = ""
+    order_created: bool = False
+    order_data: dict = field(default_factory=dict)
+    is_paused: bool = False
+    is_handover: bool = False
+    status: str = "ok"  # "ok", "ignored", "handover", "paused", "error"
+
+
+def build_proactive_schedule_context(agent) -> str:
+    """Формирует блок актуального расписания свободных слотов для инжекции в промпт."""
+    if "check_slot" not in agent.features:
+        return ""
+    try:
+        today_dt = datetime.now()
+        today_str = today_dt.strftime("%Y-%m-%d")
+        tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
+        
+        dates_to_fetch = [today_str, tomorrow_str]
+        has_saturday = today_dt.weekday() not in (4, 5)
+        sat_str = None
+        if has_saturday:
+            sat_str = get_upcoming_saturday_str(today_dt)
+            dates_to_fetch.append(sat_str)
+            
+        slots_map = get_multiple_free_slots(dates_to_fetch)
+        slots_today = slots_map.get(today_str, [])
+        slots_tomorrow = slots_map.get(tomorrow_str, [])
+        
+        lines = [
+            f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
+            f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
+        ]
+        if has_saturday and sat_str:
+            slots_sat = slots_map.get(sat_str, [])
+            lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
+            
+        return (
+            "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
+            + "\n".join(lines) +
+            "\n(Если клиент спрашивает о свободных часах/слотах, обязательно предлагай ему время из этого списка!)"
+        )
+    except Exception as e:
+        logger.error(f"[DialogEngine] Ошибка при вычислении проактивного расписания: {e}")
+        return ""
+
+
+def build_kb_context(query: str, business_type: str, agent) -> str:
+    """Выполняет BM25 поиск по базе знаний и формирует контекстный блок."""
+    if "kb" not in agent.features or not query:
+        return ""
+    try:
+        kb_ctx = get_kb_context(query, business_type, top_n=3)
+        return kb_ctx or ""
+    except Exception as kb_err:
+        logger.error(f"[DialogEngine] Ошибка при поиске в базе знаний: {kb_err}")
+        return ""
+
+
+@observe(name="process-dialog-turn")
+async def process_dialog_turn(
+    session_id: str,
+    user_message: str,
+    business_type: str,
+    channel: str = "web",
+    chat_id: str = "",
+    sender_phone: str = "",
+    client_name: str = "",
+    is_unpause_trigger: bool = False,
+    trace_id: str = None
+) -> DialogResult:
+    """
+    Единый диалоговый движок (Unified Dialog Engine).
+    Обрабатывает входящее сообщение от клиента из любого канала (Web, Telegram, WhatsApp, MaxBot),
+    выполняет RAG-поиск, проверку слотов, вызов LLM, валидацию данных заказа, сохранение в CRM
+    и отправку уведомлений администратору.
+    """
+    if not trace_id:
+        trace_id = uuid.uuid4().hex
+
+    with propagate_attributes(session_id=session_id, metadata={"business_type": business_type, "channel": channel}):
+        agent = agent_manager.get_agent(business_type)
+        session_state = store.get_session_state(session_id)
+
+        # 1. Проверка паузы ИИ
+        if session_state.get("ai_paused") and not is_unpause_trigger:
+            logger.info(f"[DialogEngine] Сессия {session_id} на паузе (ИИ отключен). Записываем сообщение в историю.")
+            session_messages = store.get_session_messages(session_id)
+            sanitized_text = sanitize_user_input(user_message)
+            user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+            if not (user_msgs and user_msgs[-1] == sanitized_text):
+                session_messages.append({"role": "user", "text": sanitized_text})
+                store.save_session_messages(session_id, session_messages)
+            return DialogResult(is_paused=True, status="paused")
+
+        # 2. Проверка запроса человека (Human Handover)
+        if not is_unpause_trigger and not user_message.startswith("<system_feedback>") and is_human_handover_requested(user_message):
+            logger.info(f"[DialogEngine] Сессия {session_id}. Запрос человека в тексте: '{user_message}'. Переводим на паузу.")
+            
+            session_messages = store.get_session_messages(session_id)
+            sanitized_text = sanitize_user_input(user_message)
+            user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+            if not (user_msgs and user_msgs[-1] == sanitized_text):
+                session_messages.append({"role": "user", "text": sanitized_text})
+            
+            handover_reply = "Минутку, передаю ваш запрос администратору. Пожалуйста, подождите, наш сотрудник свяжется с вами в ближайшее время! 🌸"
+            session_messages.append({"role": "assistant", "text": handover_reply})
+            store.save_session_messages(session_id, session_messages)
+
+            session_state["ai_paused"] = True
+            session_state["session_active"] = True
+            session_state["last_paused_notify_time"] = time.time()
+            store.save_session_state(session_id, session_state)
+
+            # Уведомление в Telegram админу
+            admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+            if admin_chat_id:
+                disp_phone = format_display_phone(sender_phone, chat_id)
+                disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
+                cb_data = f"unpause_{channel[:2]}_{chat_id}"
+                
+                notify_text = (
+                    f"🔔 <b>ВНИМАНИЕ! Клиент запросил человека ({channel.upper()})!</b>\n\n"
+                    f"👤 <b>Клиент:</b> {disp_name}\n"
+                    f"📞 <b>Контакты:</b> {disp_phone}\n"
+                    f"💬 <b>Сообщение:</b> \"{user_message}\"\n\n"
+                    f"ℹ️ <i>ИИ приостановил автоответы. Ответьте клиенту вручную.</i>"
+                )
+                reply_markup = {
+                    "inline_keyboard": [
+                        [{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]
+                    ]
+                }
+                try:
+                    send_telegram_message(
+                        chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
+                        text=notify_text,
+                        business_type=business_type,
+                        reply_markup=reply_markup
+                    )
+                except Exception as tg_err:
+                    logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
+
+            return DialogResult(
+                reply_text=handover_reply,
+                is_paused=True,
+                is_handover=True,
+                status="handover"
+            )
+
+        # 3. Формирование контекста (Расписание + RAG)
+        context_parts = []
+        schedule_ctx = build_proactive_schedule_context(agent)
+        if schedule_ctx:
+            context_parts.append(schedule_ctx)
+
+        kb_ctx = build_kb_context(user_message, business_type, agent)
+        if kb_ctx:
+            context_parts.append(kb_ctx)
+
+        additional_context = "\n\n".join(context_parts) if context_parts else None
+
+        # 4. Подготовка истории сообщений
+        session_messages = store.get_session_messages(session_id)
+        if user_message:
+            session_messages.append({"role": "user", "text": sanitize_user_input(user_message)})
+            store.save_session_messages(session_id, session_messages)
+
+        history = trim_history_by_tokens(session_messages)
+        logger.info(f"[DialogEngine] ({business_type}/{channel}) Сессия {session_id}. Запрос к LLM: {user_message}")
+
+        # 5. Вызов LLM
+        ai_raw_reply = call_yandex_gpt(
+            YANDEX_API_KEY,
+            YANDEX_FOLDER_ID,
+            history,
+            business_type,
+            session_id=session_id,
+            trace_id=trace_id,
+            additional_context=additional_context
+        )
+        logger.info(f"[DialogEngine] ({business_type}/{channel}) Сессия {session_id}. Ответ LLM: {ai_raw_reply}")
+
+        if "Ошибка" in ai_raw_reply or not ai_raw_reply.strip():
+            if session_messages:
+                session_messages.pop()
+                store.save_session_messages(session_id, session_messages)
+            return DialogResult(
+                reply_text="Извините, сервис ассистента временно недоступен. Пожалуйста, попробуйте написать позже.",
+                status="error"
+            )
+
+        # 6. Обработка запроса слотов
+        ai_raw_reply = check_and_process_slot_request(
+            session_id,
+            ai_raw_reply,
+            business_type,
+            trace_id=trace_id,
+            additional_context=additional_context
+        )
+
+        session_messages = store.get_session_messages(session_id)
+        order_data = extract_order_json(ai_raw_reply)
+        order_data = normalize_order_keys(order_data, business_type)
+        if order_data:
+            update_session_state(session_id, order_data)
+
+        # 7. Проверка доступности слота
+        if order_data and "check_slot" in agent.features:
+            is_free, system_feedback = check_booking_slot_availability(session_id, order_data, business_type)
+            if not is_free:
+                logger.warning(f"[DialogEngine] Сессия {session_id}. Занятый слот. Повторный запрос к LLM.")
+                cleaned_raw = re.sub(
+                    r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]",
+                    "",
+                    ai_raw_reply,
+                    flags=re.DOTALL | re.IGNORECASE
+                ).strip()
+                if not cleaned_raw:
+                    cleaned_raw = "Минутку, сейчас проверю расписание..."
+
+                if session_messages:
+                    session_messages[-1] = {"role": "assistant", "text": cleaned_raw}
+                else:
+                    session_messages.append({"role": "assistant", "text": cleaned_raw})
+                session_messages.append({"role": "user", "text": system_feedback})
+
+                history = trim_history_by_tokens(session_messages)
+                ai_raw_reply = call_yandex_gpt(
+                    YANDEX_API_KEY,
+                    YANDEX_FOLDER_ID,
+                    history,
+                    business_type,
+                    session_id=session_id,
+                    trace_id=trace_id,
+                    additional_context=additional_context
+                )
+                session_messages.append({"role": "assistant", "text": ai_raw_reply})
+                store.save_session_messages(session_id, session_messages)
+                order_data = extract_order_json(ai_raw_reply)
+                order_data = normalize_order_keys(order_data, business_type)
+                if order_data:
+                    update_session_state(session_id, order_data)
+
+        # 8. Валидация данных заказа и рефлексия при ошибках
+        cleaned_reply = clean_response_text(ai_raw_reply)
+        if order_data:
+            is_valid, err_msg = validate_order_data(order_data, business_type)
+            if not is_valid:
+                logger.warning(f"[DialogEngine] Сессия {session_id}. Валидация провалена: {err_msg}. Рефлексия LLM.")
+                if session_messages:
+                    session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
+                session_messages.append({
+                    "role": "user",
+                    "text": f"<system_feedback>Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON]! Пожалуйста, вежливо переспросите у клиента недостающие данные.</system_feedback>"
+                })
+                history = trim_history_by_tokens(session_messages)
+                ai_raw_reply = call_yandex_gpt(
+                    YANDEX_API_KEY,
+                    YANDEX_FOLDER_ID,
+                    history,
+                    business_type,
+                    session_id=session_id,
+                    trace_id=trace_id,
+                    additional_context=additional_context
+                )
+                session_messages.append({"role": "assistant", "text": ai_raw_reply})
+                store.save_session_messages(session_id, session_messages)
+                order_data = extract_order_json(ai_raw_reply)
+                order_data = normalize_order_keys(order_data, business_type)
+                if order_data:
+                    update_session_state(session_id, order_data)
+                cleaned_reply = clean_response_text(ai_raw_reply)
+
+        # 9. Проверка отмены записи
+        cancel_data = extract_cancel_json(ai_raw_reply)
+        if cancel_data:
+            logger.info(f"[DialogEngine] Сессия {session_id}. Отмена записи от ИИ: {cancel_data}")
+            cancel_booking_by_ai(
+                cancel_data=cancel_data,
+                sender_phone=sender_phone,
+                chat_id=chat_id or session_id,
+                tenant_id=1,
+                business_type=business_type,
+                session_id=session_id
+            )
+
+        # 10. Создание лида/записи в CRM и уведомление
+        order_created = False
+        if order_data:
+            is_valid, _ = validate_order_data(order_data, business_type)
+            if is_valid:
+                logger.info(f"[DialogEngine] Сессия {session_id}. Валидный заказ: {order_data}. Отправка в CRM...")
+                connector = get_crm_connector(business_type)
+                crm_result = connector.send_lead(order_data, business_type, session_id)
+                
+                if crm_result.get("result") == "success":
+                    order_created = True
+                    logger.info(f"[DialogEngine] Сессия {session_id}. Запись успешно создана в CRM!")
+
+        # 11. Финальное сохранение истории
+        if not session_messages or session_messages[-1].get("role") != "assistant":
+            session_messages.append({"role": "assistant", "text": cleaned_reply})
+            store.save_session_messages(session_id, session_messages)
+
+        return DialogResult(
+            reply_text=cleaned_reply,
+            order_created=order_created,
+            order_data=order_data or {},
+            status="ok"
+        )

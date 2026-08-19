@@ -1,13 +1,18 @@
 import csv
 import os
 import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
 from database import SQLiteStore
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
-CSV_PATH = os.path.join(os.path.dirname(__file__), "database", "gladkaya", "clients.csv")
-DB_PATH = os.path.join(os.path.dirname(__file__), "crm.db")
+CSV_PATH = str(PROJECT_ROOT / "database" / "gladkaya" / "clients.csv")
+DB_PATH = str(PROJECT_ROOT / "crm.db")
 
 def import_clients():
     if not os.path.exists(CSV_PATH):

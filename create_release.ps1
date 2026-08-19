@@ -1,11 +1,10 @@
 # GitHub Release Automation Script
-# Автоматизация создания релизов на GitHub
-
 param(
     [Parameter(Mandatory=$true)]
     [string]$Version,
     
     [string]$ReleaseTitle = "",
+    [string]$ChangelogContent = "",
     [string]$CommitMessage = ""
 )
 
@@ -21,44 +20,54 @@ if (-not $CommitMessage) {
     $CommitMessage = "release: $Version"
 }
 
-Write-Host "🚀 Создание релиза $Version..." -ForegroundColor Green
+$releaseDate = Get-Date -Format "yyyy-MM-dd"
 
-# 1. Добавляем все изменения
-Write-Host "📦 Добавляем изменения в git..." -ForegroundColor Cyan
-git add -A
+Write-Host "Creating release $Version ($releaseDate)..." -ForegroundColor Green
 
-# 2. Получаем текущие изменения
-$changes = git status --short
-if ($changes) {
-    Write-Host "📝 Создаем коммит..." -ForegroundColor Cyan
-    git commit -m "$CommitMessage"
-} else {
-    Write-Host "⚠️ Нет изменений для коммита" -ForegroundColor Yellow
+# 1. Update README.md version
+$readmePath = "README.md"
+if (Test-Path $readmePath) {
+    $readmeContent = [System.IO.File]::ReadAllText($readmePath, [System.Text.Encoding]::UTF8)
+    if ($readmeContent -match "version-([\d\.]+)-blue") {
+        $oldVersion = $matches[1]
+        $readmeContent = $readmeContent -replace "version-$oldVersion-blue", "version-$($Version.Trim('v'))-blue"
+        [System.IO.File]::WriteAllText($readmePath, $readmeContent, [System.Text.Encoding]::UTF8)
+        Write-Host "Updated version in README.md: $oldVersion -> $($Version.Trim('v'))" -ForegroundColor Cyan
+    }
 }
 
-# 3. Создаем тег
-Write-Host "🏷️ Создаем тег $Version..." -ForegroundColor Cyan
+# 2. Add to git
+Write-Host "Staging files in git..." -ForegroundColor Cyan
+git add -A
+
+# 3. Commit
+$changes = git status --short
+if ($changes) {
+    Write-Host "Creating commit: $CommitMessage" -ForegroundColor Cyan
+    git commit -m "$CommitMessage"
+} else {
+    Write-Host "No changes to commit" -ForegroundColor Yellow
+}
+
+# 4. Tag
+Write-Host "Creating git tag $Version..." -ForegroundColor Cyan
 git tag -a $Version -m "Release $Version"
 
-# 4. Пушим на GitHub
-Write-Host "⬆️ Пушим на GitHub..." -ForegroundColor Cyan
+# 5. Push
+Write-Host "Pushing to GitHub..." -ForegroundColor Cyan
 git push origin main --tags
 
-# 5. Создаем релиз на GitHub
-Write-Host "🎉 Создаем релиз на GitHub..." -ForegroundColor Cyan
-$releaseNotes = @"
-## 🚀 Release $Version (2026-07-29)
+# 6. GitHub Release
+if ($ChangelogContent) {
+    $changesText = $ChangelogContent
+} else {
+    $changesText = "See [CHANGELOG.md](https://github.com/vsanyanov-ux/crm-ai-administrator/blob/main/CHANGELOG.md) for full change log."
+}
 
-### 🌟 Мультиагентная архитектура и поддержка 3 клиентов:
-- 🚀 **IT-школа «Новое Поколение»** (`new_generation`)
-- 🌸 **Салон красоты и здоровья «Форма»** (`forma`)
-- ✨ **Косметология «ИП Гладкая»** (`gladkaya`)
+$releaseNotes = "## Release $Version ($releaseDate)`n`n### Changes:`n`n$changesText`n`n[Release Link](https://github.com/vsanyanov-ux/crm-ai-administrator/releases/tag/$Version)"
 
-См. [CHANGELOG.md](https://github.com/vsanyanov-ux/crm-ai-administrator/blob/main/CHANGELOG.md) для подробного списка изменений.
-"@
-
+Write-Host "Creating GitHub Release via gh CLI..." -ForegroundColor Cyan
 gh release create $Version --title "$ReleaseTitle" --notes "$releaseNotes"
-Write-Host "✅ Релиз $Version успешно создан!" -ForegroundColor Green
-Write-Host "🔗 https://github.com/vsanyanov-ux/crm-ai-administrator/releases/tag/$Version" -ForegroundColor Blue
 
-Write-Host "✨ Готово!" -ForegroundColor Green
+Write-Host "Release $Version created successfully!" -ForegroundColor Green
+Write-Host "https://github.com/vsanyanov-ux/crm-ai-administrator/releases/tag/$Version" -ForegroundColor Blue

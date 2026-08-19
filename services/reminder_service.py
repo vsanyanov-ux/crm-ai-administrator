@@ -4,9 +4,35 @@ from datetime import datetime, timedelta
 from database import store
 from services.whatsapp_service import send_whatsapp_message
 from services.telegram_service import send_telegram_message
-from services.order_service import normalize_phone, is_valid_phone
+from core.phone_utils import normalize_phone, is_valid_phone
 
 logger = logging.getLogger("ai_admin")
+
+
+def get_booking_place_name(booking: dict) -> str:
+    """
+    Определяет динамическое название салона, мастера или направления бизнеса для напоминания
+    на основе tenant_id и профиля пользователя в БД.
+    """
+    tenant_id = booking.get("tenant_id", 1) or 1
+    try:
+        user = store.get_user_by_id(tenant_id)
+        if user:
+            salon_addr = (user.get("salon_address") or "").strip()
+            full_name = (user.get("full_name") or "").strip()
+            
+            if "форма" in salon_addr.lower() or "форма" in full_name.lower():
+                return "в салон «Форма»"
+            if "гладкая" in full_name.lower() or "гладкая" in salon_addr.lower():
+                return "к косметологу Татьяне Гладкой"
+            if salon_addr and not salon_addr.startswith("г.") and not salon_addr.startswith("ул."):
+                return f"в «{salon_addr}»"
+            if full_name:
+                return f"к мастеру {full_name}"
+    except Exception:
+        pass
+        
+    return "на процедуру"
 
 
 def check_and_send_24h_reminders() -> int:
@@ -59,8 +85,8 @@ def check_and_send_24h_reminders() -> int:
 
             time_diff = booking_dt - now
 
-            # Окно отправки: от 23 до 25 часов до приёма
-            if timedelta(hours=23) <= time_diff <= timedelta(hours=25):
+            # Окно отправки: от 2 до 26 часов до приёма (гарантирует отправку накануне, даже если запись создана поздно или сервис проверил позже)
+            if timedelta(hours=2) <= time_diff <= timedelta(hours=26):
                 client_name = booking.get("client_name") or "уважаемый клиент"
                 service_name = booking.get("service_name") or "приём"
                 raw_phone = booking.get("client_phone", "")
@@ -68,9 +94,11 @@ def check_and_send_24h_reminders() -> int:
                 formatted_date = booking_dt.strftime("%d.%m.%Y")
                 formatted_time = booking_dt.strftime("%H:%M")
 
+                place_text = get_booking_place_name(booking)
+
                 message_text = (
                     f"Здравствуйте, {client_name}! 👋\n\n"
-                    f"Напоминаем, что вы записаны в салон «Форма»:\n"
+                    f"Напоминаем, что вы записаны {place_text}:\n"
                     f"🗓 Дата: завтра ({formatted_date})\n"
                     f"⏰ Время: {formatted_time}\n"
                     f"💆‍♀️ Услуга: {service_name}\n\n"

@@ -1804,7 +1804,11 @@
             let filtered = allBookings;
 
             if (activeBookingTab !== 'all') {
-                filtered = filtered.filter(b => b.status === activeBookingTab);
+                if (activeBookingTab === 'completed') {
+                    filtered = filtered.filter(b => b.status === 'completed' || b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено');
+                } else {
+                    filtered = filtered.filter(b => b.status === activeBookingTab);
+                }
             }
 
             if (query) {
@@ -1835,7 +1839,7 @@
                 if (b.status === 'new') statusBadge = '<span class="status-badge status-new">Ожидает</span>';
                 else if (b.status === 'confirmed') statusBadge = '<span class="status-badge status-confirmed">Подтверждена</span>';
                 else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
-                else statusBadge = '<span class="status-badge status-cancelled">Отменена</span>';
+                else statusBadge = '<span class="status-badge status-cancelled">Отменено</span>';
 
                 let dateFormatted = b.booking_date;
                 if (b.booking_date) {
@@ -1843,9 +1847,10 @@
                     if (parts.length === 3) dateFormatted = `${parseInt(parts[2])} ${RU_MONTHS[parseInt(parts[1])-1]}`;
                 }
 
-                const showConfirm = b.status !== 'confirmed' && b.status !== 'completed' && b.status !== 'cancelled';
-                const showComplete = b.status !== 'completed' && b.status !== 'cancelled';
-                const showCancel = b.status !== 'completed' && b.status !== 'cancelled';
+                const isCancelled = b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено';
+                const showConfirm = b.status !== 'confirmed' && b.status !== 'completed' && !isCancelled;
+                const showComplete = b.status !== 'completed' && !isCancelled;
+                const showCancel = b.status !== 'completed' && !isCancelled;
 
                 let actionsHtml = '';
                 if (showConfirm || showComplete || showCancel) {
@@ -1856,6 +1861,7 @@
                         ${showCancel ? `<button class="btn-action cancel" onclick="openConfirmModal(${b.id})">Отменить</button>` : ''}
                     </div>`;
                 }
+
 
                 card.innerHTML = `
                     <div class="card-header">
@@ -1943,13 +1949,11 @@
         async function confirmDeleteBooking() {
             if (!bookingToDeleteId) return;
             try {
-                const res = await fetch(`/api/bookings/${bookingToDeleteId}`, {method: 'DELETE'});
-                if (res.ok) {
-                    closeConfirmModal();
-                    fetchBookings();
-                }
+                await updateBookingStatus(bookingToDeleteId, 'cancelled');
+                closeConfirmModal();
             } catch (e) { console.error(e); }
         }
+
 
         // ====================================================================
         // REACTIVATOR & CAMPAIGN LOGIC

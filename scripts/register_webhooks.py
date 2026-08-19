@@ -4,7 +4,11 @@ import json
 import urllib.request
 import urllib.parse
 import logging
+from pathlib import Path
 from dotenv import load_dotenv
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("register_webhooks")
@@ -26,19 +30,31 @@ def main():
     tokens = {}
     maxbot_tokens = {}
 
+    from core.config import get_telegram_token, get_maxbot_token
+
     for b in businesses:
-        t = os.getenv(f"TELEGRAM_BOT_TOKEN_{b.upper()}")
-        if not t: t = os.getenv("TELEGRAM_BOT_TOKEN")
+        t = get_telegram_token(b)
         if t and "your_telegram" not in t: tokens[b] = t
             
-        mt = os.getenv(f"MAXBOT_TOKEN_{b.upper()}")
-        if not mt: mt = os.getenv("MAXBOT_TOKEN")
+        mt = get_maxbot_token(b)
         if mt and "your_maxbot" not in mt: maxbot_tokens[b] = mt
+
+    tg_primary = os.getenv("TELEGRAM_BOT_BUSINESS_TYPE", "gladkaya")
+    max_primary = os.getenv("MAXBOT_BUSINESS_TYPE", "gladkaya")
 
     print(f"Регистрация вебхуков на базовый URL: {tunnel_url}\n")
 
     # Регистрация в Telegram
-    for b_type, t_token in tokens.items():
+    seen_tg_tokens = set()
+    ordered_tg_businesses = [tg_primary] + [b for b in businesses if b != tg_primary]
+    for b_type in ordered_tg_businesses:
+        t_token = tokens.get(b_type)
+        if not t_token:
+            continue
+        if t_token in seen_tg_tokens:
+            print(f"Telegram ({b_type}): Пропуск (токен уже зарегистрирован).")
+            continue
+        seen_tg_tokens.add(t_token)
         webhook_url = f"{tunnel_url}/api/telegram/{b_type}/webhook"
         api_url = f"https://api.telegram.org/bot{t_token}/setWebhook?url={webhook_url}"
         print(f"Telegram ({b_type}): Регистрация {webhook_url}")
@@ -55,10 +71,37 @@ def main():
 
     print("-" * 30)
 
-    # Регистрация в MaxBot (VK MAX)
-    for b_type, m_token in maxbot_tokens.items():
-        webhook_url = f"{tunnel_url}/api/maxbot/{b_type}/webhook"
-        api_url = "https://platform-api.max.ru/subscriptions"
+    # Регистрация в MaxBot (MAX)
+    seen_max_tokens = set()
+    ordered_max_businesses = [max_primary] + [b for b in businesses if b != max_primary]
+    for b_type in ordered_max_businesses:
+        m_token = maxbot_tokens.get(b_type)
+        if not m_token:
+            continue
+        if m_token in seen_max_tokens:
+            print(f"MAX Bot ({b_type}): Пропуск (токен уже зарегистрирован под {max_primary}).")
+            continue
+        seen_max_tokens.add(m_token)
+        # Сначала очищаем все старые подписки для этого токена
+        try:
+            get_req = urllib.request.Request(api_url, headers={
+                "Authorization": m_token,
+                "Content-Type": "application/json; charset=utf-8"
+            })
+            with urllib.request.urlopen(get_req) as get_resp:
+                curr_subs = json.loads(get_resp.read().decode('utf-8')).get("subscriptions", [])
+                for s in curr_subs:
+                    s_url = s.get("url")
+                    if s_url != webhook_url:
+                        del_url = f"https://platform-api.max.ru/subscriptions?url={urllib.parse.quote(s_url, safe='')}"
+                        del_req = urllib.request.Request(del_url, headers={"Authorization": m_token}, method="DELETE")
+                        try:
+                            urllib.request.urlopen(del_req)
+                        except Exception:
+                            pass
+        except Exception as e_clean:
+            pass
+
         print(f"MAX Bot ({b_type}): Регистрация {webhook_url}")
         try:
             payload = json.dumps({

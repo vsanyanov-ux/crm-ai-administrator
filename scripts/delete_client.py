@@ -2,6 +2,10 @@ import sqlite3
 import json
 import re
 import csv
+import os
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 def normalize_phone(phone: str) -> str:
     """Нормализует телефон в формат 7XXXXXXXXXX (11 цифр, начинается с 7)."""
@@ -28,7 +32,8 @@ print("=" * 50)
 print("Поиск заказов в SQLite базе...")
 print("=" * 50)
 
-conn = sqlite3.connect('crm.db')
+db_path = "/app/crm.db" if os.path.exists("/app/crm.db") else str(PROJECT_ROOT / "crm.db")
+conn = sqlite3.connect(db_path)
 conn.row_factory = sqlite3.Row
 
 variants = {phone, norm, f"+{norm}", f"8{norm[1:]}" if len(norm) > 1 else norm, norm[1:] if len(norm) > 1 else norm}
@@ -75,10 +80,9 @@ print("\n" + "=" * 50)
 print("Поиск в CSV файле клиентов...")
 print("=" * 50)
 
-import os
-csv_path = 'database/forma/cleaned_clients_july.csv'
+csv_path = str(PROJECT_ROOT / 'database' / 'forma' / 'cleaned_clients_july.csv')
 if not os.path.exists(csv_path):
-    csv_path = 'Forma Customers DB/cleaned_clients_july.csv'
+    csv_path = str(PROJECT_ROOT / 'Forma Customers DB' / 'cleaned_clients_july.csv')
 rows_before = []
 rows_after = []
 deleted_count = 0

@@ -19,10 +19,10 @@ PROMPT_CACHE_TTL_SECONDS = 300.0  # 5 minutes TTL
 
 def load_prompt_from_file(business_type: str) -> str:
     """
-    Загружает промпт из локального файла prompts/<business_type>.md с фолбеком на forma.md.
+    Загружает промпт из локального файла prompts/<business_type>.md с фолбеком на gladkaya.md / forma.md.
     """
-    if business_type == "salon":
-        business_type = "forma"
+    if business_type in ("salon", "cosmetology"):
+        business_type = "gladkaya"
     file_path = PROMPTS_DIR / f"{business_type}.md"
     if file_path.exists():
         try:
@@ -30,8 +30,10 @@ def load_prompt_from_file(business_type: str) -> str:
         except Exception as e:
             logger.error(f"Ошибка при чтении файла промпта {file_path}: {e}")
             
-    # Фолбек на дефолтный бизнес (forma)
-    default_path = PROMPTS_DIR / "forma.md"
+    # Фолбек на дефолтный бизнес (gladkaya, затем forma)
+    default_path = PROMPTS_DIR / "gladkaya.md"
+    if not default_path.exists():
+        default_path = PROMPTS_DIR / "forma.md"
     if default_path.exists():
         try:
             return default_path.read_text(encoding="utf-8")
@@ -190,8 +192,11 @@ def generate_mock_response(user_text: str, history: list, business_type: str = "
     if "инициализация чата" in user_text_lower or "системное уведомление" in user_text_lower:
         return f"Здравствуйте! Вас приветствует {agent.name}. Чем я могу вам помочь?"
 
+    all_history_text = " ".join([m.get("text", "") for m in history if isinstance(m, dict)]).lower() if history else user_text_lower
+
     # Если ввели цифры и пытаются отправить заказ
-    if any(char.isdigit() for char in user_text) and ("запис" in user_text_lower or "хочу" in user_text_lower or "урок" in user_text_lower or "номер" in user_text_lower or "тел" in user_text_lower or "+" in user_text):
+    if any(char.isdigit() for char in all_history_text) and ("запис" in all_history_text or "хочу" in all_history_text or "урок" in all_history_text or "номер" in all_history_text or "тел" in all_history_text or "+" in all_history_text or "пилинг" in all_history_text):
+
         # Генерируем универсальный JSON
         mock_data = {}
         for rule in agent.validation:
@@ -592,19 +597,14 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
     }
 
     if DEEPSEEK_USE_MESSAGES:
-        messages = []
+        messages = [{"role": "system", "content": prompt}]
         for msg in history:
             role = msg["role"]
             content = msg.get("text", "").strip() or "..."
-            if messages and messages[-1]["role"] == role:
+            if messages and messages[-1]["role"] == role and role != "system":
                 messages[-1]["content"] += "\n\n" + content
             else:
                 messages.append({"role": role, "content": content})
-
-        if messages and messages[0]["role"] == "user":
-            messages[0]["content"] = prompt + "\n\n" + messages[0]["content"]
-        else:
-            messages.insert(0, {"role": "user", "content": prompt})
         payload = {
             "model": os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
             "messages": messages,
@@ -751,16 +751,91 @@ def extract_order_json(text: str) -> dict:
     return None
 
 
+def extract_cancel_json(text: str) -> dict:
+    """
+    Ищет теги [CANCEL_JSON] или [CANCEL_BOOKING] в тексте и парсит JSON отмены записи.
+    Также проверяет, содержит ли [ORDER_JSON] действие или статус отмены.
+    """
+    cancel_patterns = [
+        (r"\\*\[\\*CANCEL\\*[-_]\\*JSON\\*\]", r"\\*\[\\*\/\\*CANCEL\\*[-_]\\*JSON\\*\]"),
+        (r"\\*\[\\*CANCEL\\*[-_]\\*BOOKING\\*\]", r"\\*\[\\*\/\\*CANCEL\\*[-_]\\*BOOKING\\*\]")
+    ]
+    
+    for start_pattern, end_pattern in cancel_patterns:
+        start_match = re.search(start_pattern, text, re.IGNORECASE)
+        end_match = re.search(end_pattern, text, re.IGNORECASE)
+        
+        if start_match and end_match and start_match.end() < end_match.start():
+            json_str = text[start_match.end():end_match.start()].strip()
+            json_str = re.sub(r"^```[a-zA-Z]*", "", json_str).strip()
+            json_str = re.sub(r"```$", "", json_str).strip()
+            json_str = re.sub(r"^[*_]+", "", json_str).strip()
+            json_str = re.sub(r"[*_]+$", "", json_str).strip()
+            json_str = re.sub(r'\\(?!["\\/bfnrtu])', '', json_str)
+            try:
+                data = json.loads(json_str)
+                if isinstance(data, dict):
+                    data["action"] = "cancel"
+                    return data
+            except json.JSONDecodeError:
+                logger.error(f"Не удалось распарсить JSON отмены: {json_str}")
+
+    # Фолбек 1: проверяем, вывела ли модель [ORDER_JSON] со статусом или действием отмены
+    order_data = extract_order_json(text)
+    if order_data and isinstance(order_data, dict):
+        act = str(order_data.get("action", "")).lower()
+        st = str(order_data.get("status", "")).lower()
+        if act in ("cancel", "cancelled", "отмена", "отменить") or st in ("cancelled", "отменен", "отменено"):
+            order_data["action"] = "cancel"
+            return order_data
+
+    # Фолбек 2: проверяем, пообещала ли модель в тексте отменить запись или передать отмену (например: "Передаю информацию об отмене вашей записи на пятницу в 15:00")
+    text_lower = text.lower()
+    verbal_cancel_patterns = [
+        r"\bотмен\w*\b.*?\b(?:запись|визит|урок|занятие)\b",
+        r"\b(?:запись|визит|урок|занятие)\b.*?\bотмен\w*\b",
+        r"\bоб\s+отмене\b",
+        r"\bотменяю\b",
+        r"\bотменена\b",
+        r"\bотменил[ао]?\b"
+    ]
+    if any(re.search(p, text_lower) for p in verbal_cancel_patterns):
+        logger.info(f"Обнаружено текстовое подтверждение отмены записи в ответе ИИ: '{text}'")
+        extracted_time = ""
+        # 1. Сначала ищем выражения типа "на пятницу в 15:00" или "на 14 августа"
+        t_match = re.search(r"(?i)(?:на|в)\s+((?:понедельник\w*|вторник\w*|сред\w*|четверг\w*|пятниц\w*|суббот\w*|воскресень\w*|\d{1,2}\s+[а-яА-Я]+)(?:\s+(?:в\s+)?\d{1,2}:\d{2})?)", text)
+        if t_match:
+            extracted_time = t_match.group(1).strip()
+        else:
+            # 2. Иначе берем текст после слова "запись"
+            time_match = re.search(r"(?i)запис\w*\s+(?:на\s+)?([^,.!\n]+)", text)
+            if time_match:
+                extracted_time = time_match.group(1).strip()
+                extracted_time = re.sub(r"(?i)\bотменяю\b", "", extracted_time).strip()
+
+        return {
+            "action": "cancel",
+            "booking_time": extracted_time,
+            "text_fallback": True
+        }
+
+    return None
+
+
 def clean_response_text(text: str) -> str:
     """
-    Удаляет JSON-структуру из текста ответа и зачищает галлюцинации диалога (для Lite моделей).
+    Удаляет JSON-структуры [ORDER_JSON] и [CANCEL_JSON] из текста ответа и зачищает галлюцинации диалога.
     Поддерживает теги, содержащие экранирующие бэкслеши (\\).
     """
-    start_pattern = r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\]"
-    end_pattern = r"\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]"
-    pattern = f"{start_pattern}.*?{end_pattern}"
+    patterns = [
+        r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]",
+        r"\\*\[\\*CANCEL\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*CANCEL\\*[-_]\\*JSON\\*\]",
+        r"\\*\[\\*CANCEL\\*[-_]\\*BOOKING\\*\].*?\\*\[\\*\/\\*CANCEL\\*[-_]\\*BOOKING\\*\]"
+    ]
     
-    cleaned = re.sub(pattern, "", text, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = text
+    for p in patterns:
+        cleaned = re.sub(p, "", cleaned, flags=re.DOTALL | re.IGNORECASE)
     
     # 1. Если модель повторила историю диалога и вывела "Ассистент: ...",
     # забираем последнюю реплику ассистента.
@@ -785,3 +860,4 @@ def clean_response_text(text: str) -> str:
             cleaned = parts[0]
             
     return cleaned.strip()
+

@@ -1,19 +1,24 @@
 import logging
 from metrics import get_tracer
 
+import functools
+
 def observe_crm_sync(func):
-    def wrapper(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+    @functools.wraps(func)
+    def wrapper(self, *args, **kwargs):
         tracer = get_tracer()
         if tracer:
             from opentelemetry.trace import SpanKind, StatusCode
             from openinference.semconv.trace import SpanAttributes
             with tracer.start_as_current_span("CRM-Sync", kind=SpanKind.INTERNAL) as span:
                 span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, "CHAIN")
-                span.set_attribute(SpanAttributes.INPUT_VALUE, str(order_data))
+                data_arg = kwargs.get("order_data") or kwargs.get("cancel_data") or (args[0] if args else {})
+                session_id = kwargs.get("session_id") or (args[2] if len(args) > 2 else None)
+                span.set_attribute(SpanAttributes.INPUT_VALUE, str(data_arg))
                 if session_id:
-                    span.set_attribute(SpanAttributes.SESSION_ID, session_id)
+                    span.set_attribute(SpanAttributes.SESSION_ID, str(session_id))
                 try:
-                    res = func(self, order_data, business_type, session_id, extra_info)
+                    res = func(self, *args, **kwargs)
                     span.set_attribute(SpanAttributes.OUTPUT_VALUE, str(res))
                     span.set_status(StatusCode.OK)
                     return res
@@ -21,13 +26,13 @@ def observe_crm_sync(func):
                     span.set_status(StatusCode.ERROR, str(exc))
                     span.record_exception(exc)
                     raise
-        return func(self, order_data, business_type, session_id, extra_info)
+        return func(self, *args, **kwargs)
     return wrapper
 
 import re
 from abc import ABC, abstractmethod
 
-from alfacrm_api import send_to_alfacrm, create_lesson
+from alfacrm_api import send_to_alfacrm, create_lesson, cancel_in_alfacrm
 from agent_manager import agent_manager
 from database import store
 
@@ -45,6 +50,12 @@ class BaseCRMConnector(ABC):
     def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
         """Отправляет лид/заказ в CRM и возвращает результат."""
         pass
+
+    @abstractmethod
+    def cancel_booking(self, cancel_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        """Отменяет запись/урок в CRM."""
+        pass
+
 
 
 
@@ -158,6 +169,31 @@ class AlfaCRMConnector(BaseCRMConnector):
             logger.error(f"Ошибка при вызове AlfaCRM API: {e}")
             return {"result": "error", "message": str(e)}
 
+    @observe_crm_sync
+    def cancel_booking(self, cancel_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        client_name = cancel_data.get("client_name") or (extra_info.get("client_name") if extra_info else "") or "Клиент"
+        phone = cancel_data.get("phone") or (extra_info.get("phone") if extra_info else "")
+        booking_time = cancel_data.get("booking_time", "")
+        note = f"Запрос отмены через ИИ-администратора ({business_type}). Сессия: {session_id}"
+        
+        logger.info(f"Сессия {session_id}. Отправка отмены в AlfaCRM (phone={phone}, booking_time={booking_time})...")
+        try:
+            res = cancel_in_alfacrm(
+                hostname=ALFACRM_HOSTNAME,
+                email=ALFACRM_EMAIL,
+                api_key=ALFACRM_API_KEY,
+                branch_id=ALFACRM_BRANCH_ID,
+                phone=phone,
+                name=client_name,
+                booking_time=booking_time,
+                note=note
+            )
+            return res
+        except Exception as e:
+            logger.error(f"Ошибка при отмене в AlfaCRM: {e}")
+            return {"result": "error", "message": str(e)}
+
+
 class Bitrix24CRMConnector(BaseCRMConnector):
     @observe_crm_sync
     def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
@@ -236,8 +272,60 @@ class Bitrix24CRMConnector(BaseCRMConnector):
             logger.exception("Исключение при отправке лида в Bitrix24")
             return {"result": "error", "message": str(e)}
 
+    @observe_crm_sync
+    def cancel_booking(self, cancel_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        import requests
+        client_name = cancel_data.get("client_name") or (extra_info.get("client_name") if extra_info else "") or "Клиент"
+        phone = cancel_data.get("phone") or (extra_info.get("phone") if extra_info else "")
+        booking_time = cancel_data.get("booking_time", "")
+        
+        logger.info(f"Сессия {session_id}. Обработка отмены в Bitrix24 (client={client_name}, phone={phone}, booking_time={booking_time})...")
+        
+        if not BITRIX24_WEBHOOK_URL or "your_webhook_token_here" in BITRIX24_WEBHOOK_URL or BITRIX24_WEBHOOK_URL.strip() == "":
+            return {
+                "result": "success",
+                "mock": True,
+                "message": "Отмена записи успешно сэмулирована в Bitrix24 (режим MOCK)"
+            }
+
+        url_base = BITRIX24_WEBHOOK_URL.strip().rstrip("/") + "/"
+        updated_leads = 0
+        try:
+            # 1. Поиск лида по телефону
+            if phone:
+                search_url = url_base + "crm.lead.list.json"
+                filter_payload = {"filter": {"PHONE": phone}, "select": ["ID", "TITLE", "STATUS_ID"]}
+                resp = requests.post(search_url, json=filter_payload, timeout=10)
+                if resp.status_code == 200:
+                    leads = resp.json().get("result", [])
+                    for lead in leads:
+                        lead_id = lead.get("ID")
+                        if lead_id and lead.get("STATUS_ID") not in ("JUNK", "CONVERTED"):
+                            upd_url = url_base + "crm.lead.update.json"
+                            upd_payload = {
+                                "id": lead_id,
+                                "fields": {
+                                    "STATUS_ID": "JUNK",
+                                    "STATUS_DESCRIPTION": f"Отменено клиентом через ИИ-администратора. Время: {booking_time}"
+                                }
+                            }
+                            requests.post(upd_url, json=upd_payload, timeout=10)
+                            updated_leads += 1
+                            logger.info(f"Лид Bitrix24 #{lead_id} переведен в статус JUNK (Отменен).")
+        except Exception as e:
+            logger.error(f"Ошибка смены статуса лида в Bitrix24: {e}")
+
+        return {
+            "result": "success",
+            "mock": False,
+            "updated_leads": updated_leads,
+            "message": f"Отмена обработана в Bitrix24 (обновлено лидов: {updated_leads})"
+        }
+
+
 def get_crm_connector(business_type: str) -> BaseCRMConnector:
     agent = agent_manager.get_agent(business_type)
     if agent.crm_connector == "alfacrm":
         return AlfaCRMConnector()
     return Bitrix24CRMConnector()
+

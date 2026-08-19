@@ -84,6 +84,27 @@ client.on('message_create', async (msg) => {
     try {
         if (!msg.body && !msg.type) return;
 
+        // Блокировка публикаций, реакций и ответов на сторисы/статусы WhatsApp
+        const isStatusMsg = msg.isStatus === true ||
+                            msg.type === 'status_v3' ||
+                            (msg.from && msg.from.includes('status@broadcast')) ||
+                            (msg.to && msg.to.includes('status@broadcast')) ||
+                            (msg.id && msg.id.remote === 'status@broadcast') ||
+                            (msg._data && (msg._data.isStatusV3 || (msg._data.id && msg._data.id.remote === 'status@broadcast')));
+
+        let isQuotedStatus = false;
+        if (msg._data && msg._data.quotedMsg) {
+            const q = msg._data.quotedMsg;
+            if (q.isStatusV3 || (q.id && q.id.remote === 'status@broadcast') || (q.from && q.from.includes('status@broadcast'))) {
+                isQuotedStatus = true;
+            }
+        }
+
+        if (isStatusMsg || isQuotedStatus) {
+            console.log('[WhatsApp Bridge] Ignoring status/story message or status reply:', msg.id ? msg.id._serialized : '');
+            return;
+        }
+
         const isOutgoing = msg.fromMe === true;
         const typeWebhook = isOutgoing ? 'outgoingMessageReceived' : 'incomingMessageReceived';
         let targetChatId = isOutgoing ? (msg.to || msg.from) : (msg.from || msg.to);

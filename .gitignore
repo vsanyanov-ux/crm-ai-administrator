@@ -10,6 +10,12 @@ env/
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
+scratch_output.txt
+eval_results*.json
+evals/eval_results*.json
+deploy_temp.zip
+deploy_staging/
 
 # Настройки среды (файлы секретов)
 .env

@@ -9,20 +9,21 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks
 from core.config import (
-    YANDEX_API_KEY, YANDEX_FOLDER_ID
+    YANDEX_API_KEY, YANDEX_FOLDER_ID, get_maxbot_token
 )
-from core.utils import sanitize_user_input, resolve_date_from_trial_time
+from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested, extract_unanswered_user_messages
 from database import store
 from agent_manager import agent_manager
 import llm
-from llm import call_yandex_gpt, extract_order_json, clean_response_text, trim_history_by_tokens
+from llm import call_yandex_gpt, extract_order_json, extract_cancel_json, clean_response_text, trim_history_by_tokens
 from rag_search import get_kb_context
 
 from services.slots_service import get_multiple_free_slots, get_upcoming_saturday_str
 from services.chat_service import check_and_process_slot_request, check_booking_slot_availability, update_session_state
-from services.order_service import validate_order_data, normalize_order_keys
-from services.crm_service import get_crm_connector
+from services.order_service import validate_order_data, normalize_order_keys, cancel_booking_by_ai, resolve_real_phone, is_valid_phone, format_display_phone
+from services.telegram_service import send_telegram_message
 from services.maxbot_service import send_maxbot_message
+from services.dialog_engine import process_dialog_turn
 
 logger = logging.getLogger("ai_admin")
 router = APIRouter()
@@ -32,20 +33,18 @@ _processed_updates = set()
 _updates_lock = threading.Lock()
 
 @observe(name="maxbot-webhook")
-async def maxbot_webhook_inner(business_type: str, update: dict, background_tasks: BackgroundTasks):
+async def maxbot_webhook_inner(business_type: str, update: dict, background_tasks: BackgroundTasks = None):
     """
-    Внутренний обработчик вебхука для MaxBot (Yandex Messenger).
+    Внутренний обработчик вебхука для MaxBot (Messenger MAX).
     """
-    logger.info(f"Получен вебхук от MaxBot (внутренний): {update}")
+    logger.info(f"Получен вебхук от MaxBot (внутренний, {business_type}): {update}")
     
-    # В Yandex Messenger поля chat, from и text лежат прямо в корне update
     chat = update.get("chat")
     if not chat:
         return {"status": "ignored"}
         
-    chat_id = chat.get("id")
+    chat_id = str(chat.get("id") or "").strip()
     from_user = update.get("from", {})
-    # Yandex Messenger предоставляет display_name, name и login
     first_name = from_user.get("display_name") or from_user.get("name") or from_user.get("login", "Клиент")
     text = update.get("text", "")
     if text is None:
@@ -64,225 +63,87 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
             
             if text.lower() == "/start":
                 store.clear_session(session_id)
+                session_state = store.get_session_state(session_id)
+                session_state["ai_paused"] = False
+                session_state["session_active"] = True
+                store.save_session_state(session_id, session_state)
                 welcome_text = agent.welcome_message.format(first_name=first_name)
                 send_maxbot_message(chat_id, welcome_text, business_type=business_type)
                 return {"status": "ok"}
             
-            additional_context = None
-            if "check_slot" in agent.features:
-                try:
-                    today_dt = datetime.now()
-                    today_str = today_dt.strftime("%Y-%m-%d")
-                    tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
-                    
-                    dates_to_fetch = [today_str, tomorrow_str]
-                    has_saturday = today_dt.weekday() not in (4, 5)
-                    sat_str = None
-                    if has_saturday:
-                        sat_str = get_upcoming_saturday_str(today_dt)
-                        dates_to_fetch.append(sat_str)
-                        
-                    slots_map = get_multiple_free_slots(dates_to_fetch)
-                    
-                    slots_today = slots_map.get(today_str, [])
-                    slots_tomorrow = slots_map.get(tomorrow_str, [])
-                    
-                    lines = [
-                        f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
-                        f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
-                    ]
-                    
-                    if has_saturday and sat_str:
-                        slots_sat = slots_map.get(sat_str, [])
-                        lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
-                        
-                    additional_context = (
-                        "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
-                        + "\n".join(lines) +
-                        "\n(Если клиент спрашивает о свободных часах/слотах, обязательно предлагай ему время из этого списка!)"
-                    )
-                except Exception as e:
-                    logger.error(f"Ошибка при вычислении проактивного расписания MaxBot: {e}")
-        
-            if "kb" in agent.features and text:
-                try:
-                    kb_context = get_kb_context(text, business_type)
-                    if kb_context:
-                        if additional_context:
-                            additional_context += "\n\n" + kb_context
-                        else:
-                            additional_context = kb_context
-                        logger.info(f"Сессия MaxBot {session_id}. Добавлен контекст базы знаний.")
-                except Exception as kb_err:
-                    logger.error(f"Ошибка при поиске в базе знаний MaxBot: {kb_err}")
-        
-            session_messages = store.get_session_messages(session_id)
-        
-            if "check_slot" in agent.features:
-                try:
-                    WAITING_PHRASES = ["проверяю", "проверим", "сейчас проверю", "подождите", "скоро сообщу", "завершаю проверку"]
-                    assistant_msgs = [m for m in session_messages if m.get("role") == "assistant"]
-                    if len(assistant_msgs) >= 3:
-                        last_3 = assistant_msgs[-3:]
-                        all_waiting = all(
-                            any(p in m.get("text", "").lower() for p in WAITING_PHRASES)
-                            for m in last_3
-                        )
-                        if all_waiting:
-                            stuck_state = store.get_session_state(session_id)
-                            stuck_date = stuck_state.get("checked_date")
-                            stuck_time = stuck_state.get("checked_time")
-                            if stuck_time:
-                                stuck_date = resolve_date_from_trial_time(
-                                    stuck_state.get("trial_time", ""), stuck_date
-                                )
-                            if stuck_date and stuck_time:
-                                logger.warning(
-                                    f"Сессия MaxBot {session_id}. Обнаружен зависший цикл CHECK_SLOT. "
-                                    f"Инжектируем результат проверки: {stuck_date} {stuck_time}"
-                                )
-                                inject_feedback = (
-                                    f"<system_feedback>Результат проверки расписания: выбранное время {stuck_time} "
-                                    f"на дату {stuck_date} свободно. Пожалуйста, сообщи об этом клиенту и "
-                                    f"предложи продолжить запись.</system_feedback>"
-                                )
-                                session_messages.append({"role": "user", "text": inject_feedback})
-                                store.save_session_messages(session_id, session_messages)
-                                logger.info(f"Сессия MaxBot {session_id}. Инжектирован system_feedback для разблокировки цикла.")
-                except Exception as loop_err:
-                    logger.error(f"Ошибка в детекторе зависшего цикла: {loop_err}")
-                
-            session_messages.append({"role": "user", "text": sanitize_user_input(text)})
-            store.save_session_messages(session_id, session_messages)
-            history = trim_history_by_tokens(session_messages)
-            
-            logger.info(f"Сессия MaxBot {session_id}. Запрос к ИИ: {text}")
-            ai_raw_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
-            logger.info(f"Сессия MaxBot {session_id}. Ответ ИИ: {ai_raw_reply}")
-            
-            if "Ошибка" in ai_raw_reply or not ai_raw_reply.strip():
-                if session_messages:
-                    session_messages.pop()
-                    store.save_session_messages(session_id, session_messages)
-                send_maxbot_message(chat_id, "Извините, сервис ассистента временно недоступен. Пожалуйста, попробуйте написать позже.", business_type=business_type)
-                return {"status": "ok"}
-                
-            ai_raw_reply = check_and_process_slot_request(session_id, ai_raw_reply, business_type, trace_id=trace_id, additional_context=additional_context)
-            
-            session_messages = store.get_session_messages(session_id)
-            
-            order_data = extract_order_json(ai_raw_reply)
-            order_data = normalize_order_keys(order_data, business_type)
-            cleaned_reply = clean_response_text(ai_raw_reply)
-            
-            session_messages.append({"role": "assistant", "text": cleaned_reply})
-            store.save_session_messages(session_id, session_messages)
-        
-            if order_data:
-                logger.info(f"Сессия MaxBot {session_id}. Обнаружен JSON заявки: {order_data}")
-                is_valid, errors = validate_order_data(order_data, business_type)
-                
-                if not is_valid:
-                    logger.info(f"Сессия MaxBot {session_id}. Ошибка валидации: {errors}")
-                    error_msg = f"<system_feedback>В данных заявки есть ошибки или не хватает обязательных полей: {', '.join(errors)}. Извинись и аккуратно уточни у клиента недостающую информацию.</system_feedback>"
-                    session_messages.append({"role": "user", "text": error_msg})
-                    store.save_session_messages(session_id, session_messages)
-                    history = trim_history_by_tokens(session_messages)
-                    correction_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
-                    cleaned_correction = clean_response_text(correction_reply)
-                    session_messages.append({"role": "assistant", "text": cleaned_correction})
-                    store.save_session_messages(session_id, session_messages)
-                    cleaned_reply = cleaned_correction
-                else:
-                    logger.info(f"Сессия MaxBot {session_id}. Данные валидны, отправка в CRM...")
-                    connector = get_crm_connector(business_type)
-                    
-                    is_created = False
-                    status_text = ""
-                    status_suffix = ""
-                    if connector:
-                        crm_result = connector.send_lead(
-                            order_data,
-                            business_type,
-                            session_id,
-                            extra_info={"telegram": False, "first_name": first_name}
-                        )
-                        if crm_result.get("result") == "success":
-                            is_created = True
-                        
-                    if is_created:
-                        logger.info(f"Сессия MaxBot {session_id}. Заявка успешно создана в CRM.")
-                        status_suffix = ""
-                        if crm_result.get("lesson_created"):
-                            status_suffix += "\n📅 Запись добавлена в календарь."
-                        elif "check_slot" in agent.features:
-                            status_suffix += "\n⚠️ Не удалось создать запись в календаре (создан только лид)."
-                    else:
-                        logger.warning(f"Сессия MaxBot {session_id}. Заявка в CRM НЕ создана.")
-                        status_suffix = "\n\n(❗️ Заявка сохранена только локально)"
-        
-                    fp_descr = order_data.get("comments", "")
-                    child_name = order_data.get("child_name")
-                    if child_name:
-                        fp_descr = f"Ребенок: {child_name}. " + fp_descr
-        
-                    formatted_address = order_data.get("address", "")
-                    time_slot = order_data.get("trial_time")
-                    if time_slot:
-                        formatted_address = f"Запись на: {time_slot}"
-                    else:
-                        formatted_address_parts = []
-                        key_map = {
-                            "child_name": "Имя ребенка",
-                            "child_age": "Возраст ребенка",
-                            "trial_time": "Время пробного",
-                            "booking_time": "Время звонка/встречи",
-                            "property_type": "Объект/Услуга",
-                            "budget": "Бюджет",
-                            "purchase_purpose": "Цель покупки",
-                            "mortgage_needed": "Ипотека",
-                            "needs_mortgage": "Ипотека",
-                            "service": "Услуга",
-                            "street": "Улица",
-                            "home": "Дом",
-                            "apart": "Кв.",
-                        }
-                        for k, v in order_data.items():
-                            if k not in ("phone", "products", "descr", "master", "name", "client_name", "parent_name", "comments"):
-                                display_key = key_map.get(k, k)
-                                formatted_address_parts.append(f"{display_key}: {v}")
-                        formatted_address = " | ".join(formatted_address_parts)
-        
-                    
-                    mock_order = {
-                        "id": str(uuid.uuid4())[:8],
-                        "created_at": datetime.now().isoformat(),
-                        "business_type": business_type,
-                        "name": order_data.get("client_name", "Без имени"),
-                        "phone": order_data.get("phone", ""),
-                        "address": formatted_address,
-                        "products": order_data.get("products", []),
-                        "descr": fp_descr,
-                        "status": status_text
-                    }
-                    order_id = store.add_order(mock_order)
-                    logger.info(f"Сессия MaxBot {session_id}. Запись сохранена локально под ID {order_id}.")
-                    
-                    send_maxbot_message(chat_id, cleaned_reply + status_suffix, business_type=business_type)
-                    return {"status": "ok"}
-        
-            send_maxbot_message(chat_id, cleaned_reply, business_type=business_type)
+            is_unpause_trigger = update.get("is_unpause_trigger", False)
+
+            dialog_res = await process_dialog_turn(
+                session_id=session_id,
+                user_message=text,
+                business_type=business_type,
+                channel="maxbot",
+                chat_id=str(chat_id),
+                client_name=first_name,
+                is_unpause_trigger=is_unpause_trigger,
+                trace_id=trace_id
+            )
+
+            # Проверяем состояние паузы перед отправкой
+            latest_state = store.get_session_state(session_id)
+            if latest_state.get("ai_paused") and not is_unpause_trigger and not dialog_res.is_handover:
+                logger.info(f"Сессия MaxBot {session_id} на паузе. Отмена отправки автоответа.")
+                return {"status": "ignored", "reason": "ai_paused"}
+
+            latest_state["last_ai_response_time"] = time.time()
+            store.save_session_state(session_id, latest_state)
+
+            if dialog_res.reply_text and not dialog_res.is_handover and dialog_res.status not in ("ignored", "paused"):
+                send_maxbot_message(chat_id, dialog_res.reply_text, business_type=business_type)
+
             return {"status": "ok"}
-    finally:
-        pass  # Phoenix OTEL flushes automatically
+    except Exception as e:
+        logger.error(f"[MaxBot] Error processing webhook for {chat_id}: {e}")
+        return {"status": "error", "error": str(e)}
+
+
+async def trigger_maxbot_reply(chat_id: str, business_type: str = "gladkaya", background_tasks: BackgroundTasks = None):
+    """
+    Генерирует и отправляет ответ ИИ на последнее сообщение пользователя в MAX Bot после снятия с паузы.
+    """
+    session_id = f"maxbot_{chat_id}"
+    session_messages = store.get_session_messages(session_id)
+    session_state = store.get_session_state(session_id)
+    
+    first_name = session_state.get("client_name") or "Клиент"
+
+    if not session_messages:
+        last_msg_text = f"<system_feedback>Оператор передал управление ИИ-ассистенту в MAX Bot для клиента {first_name}. Пожалуйста, вежливо поприветствуйте клиента по имени и спросите, чем можете помочь.</system_feedback>"
+    else:
+        unanswered_user_text, cleaned_messages = extract_unanswered_user_messages(session_messages)
+        if unanswered_user_text:
+            store.save_session_messages(session_id, cleaned_messages)
+            logger.info(f"Сессия MAX Bot {session_id}. Найдено неотвеченное сообщение клиента при снятии с паузы: '{unanswered_user_text}'. Передаем в ИИ.")
+            if is_human_handover_requested(unanswered_user_text):
+                last_msg_text = f"<system_feedback>Оператор снял паузу и передал управление ИИ-ассистенту для клиента {first_name}. Ранее клиент писал: '{unanswered_user_text}'. Пожалуйста, вежливо ответь клиенту по теме обращения и предложи помощь, НЕ запрашивая администратора снова.</system_feedback>"
+            else:
+                last_msg_text = unanswered_user_text
+        else:
+            last_msg_text = f"<system_feedback>Оператор передал управление ИИ-ассистенту в MAX Bot для клиента {first_name}. Пожалуйста, вежливо продолжите диалог с клиентом и предложите помощь.</system_feedback>"
+            logger.info(f"Сессия MAX Bot {session_id}. Последнее сообщение от оператора/ассистента. Инжектируем системный prompt.")
+
+    mock_update = {
+        "is_unpause_trigger": True,
+        "chat": {"id": chat_id},
+        "from": {"display_name": first_name, "name": first_name},
+        "text": last_msg_text
+    }
+    
+    logger.info(f"Сессия MAX Bot {session_id}. Запуск фонового автоответа ИИ после снятия с паузы.")
+    await maxbot_webhook_inner(business_type, mock_update, background_tasks)
 
 
 @router.post("/maxbot/{business_type}/webhook")
 async def maxbot_webhook(business_type: str, update: dict, background_tasks: BackgroundTasks):
     """
-    Основной вебхук с дедупликацией для MaxBot (Yandex Messenger).
+    Основной вебхук с дедупликацией для MaxBot (Messenger MAX).
     """
-    token = os.getenv(f"MAXBOT_TOKEN_{business_type.upper()}")
+    token = get_maxbot_token(business_type)
     if not token or "your_maxbot" in token:
         logger.info(f"MaxBot webhook: Ignoring request for {business_type} because no valid token is configured.")
         return {"status": "ok"}
@@ -300,12 +161,10 @@ async def maxbot_webhook(business_type: str, update: dict, background_tasks: Bac
     sender = message.get("sender", {})
     
     chat_id = recipient.get("chat_id")
-    # В диалогах иногда нужно отвечать напрямую user_id отправителя
     if not chat_id and message.get("recipient", {}).get("chat_type") == "dialog":
         chat_id = sender.get("user_id")
         
     if not chat_id:
-        # Fallback to sender user_id just in case
         chat_id = sender.get("user_id")
         
     if not chat_id:
@@ -330,7 +189,7 @@ async def maxbot_webhook(business_type: str, update: dict, background_tasks: Bac
             is_processed = session_state.get("last_processed_update_id") == update_id
             
             if is_processed or (is_processing and not is_stale_processing):
-                logger.info(f"MaxBot webhook: update_id {update_id} already processing or processed (YDB). Ignoring.")
+                logger.info(f"MaxBot webhook: update_id {update_id} already processing or processed (YDB/SQLite). Ignoring.")
                 with _updates_lock:
                     if update_id in _processing_updates:
                         _processing_updates.remove(update_id)
@@ -341,10 +200,9 @@ async def maxbot_webhook(business_type: str, update: dict, background_tasks: Bac
             session_state["processing_start_time"] = now_ts
             store.save_session_state(session_id, session_state)
         except Exception as state_err:
-            logger.error(f"Error checking/saving update_id state in YDB: {state_err}")
+            logger.error(f"Error checking/saving update_id state in store: {state_err}")
             
     try:
-        # Пакуем распарсенные данные в удобный формат для inner функции
         internal_update = {
             "chat": {"id": chat_id},
             "from": {
@@ -373,4 +231,4 @@ async def maxbot_webhook(business_type: str, update: dict, background_tasks: Bac
                     state["processing_update_id"] = None
                 store.save_session_state(session_id, state)
             except Exception as e:
-                logger.error(f"Error saving final update state to YDB: {e}")
+                logger.error(f"Error saving final update state: {e}")

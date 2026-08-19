@@ -270,9 +270,6 @@ class SQLiteStore:
     def _sync_order_to_booking(self, order: dict, tenant_id: int = 1):
         try:
             business_type = order.get("business_type", "direct")
-            if business_type in ("cyberschool", "salon", "forma", "myata_salon"):
-                return
-
             name = (order.get("name") or order.get("client_name") or "Клиент").strip()
             phone = (order.get("phone") or "").strip()
             if not phone:
@@ -306,7 +303,13 @@ class SQLiteStore:
             if time_match:
                 booking_time = time_match.group(1)
 
-            status = "confirmed" if ("Отправлено в CRM" in status_raw or "Урок создан" in status_raw or "Подтверждена" in status_raw) else "new"
+            if any(s in status_raw.lower() for s in ("cancelled", "отменен", "отменено", "отменена")):
+                status = "cancelled"
+            elif any(s in status_raw for s in ("Отправлено в CRM", "Урок создан", "Подтверждена")):
+                status = "confirmed"
+            else:
+                status = "new"
+
             notes_parts = []
             if descr:
                 notes_parts.append(descr)
@@ -314,17 +317,37 @@ class SQLiteStore:
                 notes_parts.append(address)
             notes = " | ".join(notes_parts)
 
-            self.add_booking(
-                client_name=name,
-                client_phone=phone,
-                service_name=service_name,
-                booking_date=booking_date,
-                booking_time=booking_time,
-                client_id=client_id,
-                status=status,
-                notes=notes,
-                tenant_id=tenant_id
-            )
+            from services.order_service import normalize_phone
+            norm_p = normalize_phone(phone)
+            p_core = norm_p[-10:] if len(norm_p) >= 10 else norm_p
+
+            with self._get_conn() as conn:
+                existing = conn.execute(
+                    "SELECT id FROM bookings WHERE (client_phone LIKE ? OR client_name LIKE ?) AND booking_date = ? ORDER BY id DESC",
+                    (f"%{p_core}%", name, booking_date)
+                ).fetchone()
+                if existing:
+                    conn.execute(
+                        """
+                        UPDATE bookings 
+                        SET service_name = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?
+                        WHERE id = ?
+                        """,
+                        (service_name, booking_time, status, notes, name, phone, existing["id"])
+                    )
+                    conn.commit()
+                else:
+                    self.add_booking(
+                        client_name=name,
+                        client_phone=phone,
+                        service_name=service_name,
+                        booking_date=booking_date,
+                        booking_time=booking_time,
+                        client_id=client_id,
+                        status=status,
+                        notes=notes,
+                        tenant_id=tenant_id
+                    )
         except Exception as e:
             logger.error(f"Error syncing order to booking: {e}")
 

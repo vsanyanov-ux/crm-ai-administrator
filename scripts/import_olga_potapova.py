@@ -1,13 +1,18 @@
 import os
 import sys
 import csv
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
 from database import store
 from core.security import hash_password
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
-CSV_PATH = os.path.join(os.path.dirname(__file__), "database", "forma", "cleaned_clients_july.csv")
+CSV_PATH = str(PROJECT_ROOT / "database" / "forma" / "cleaned_clients_july.csv")
 
 def setup_olga_potapova():
     print("=== Добавление косметолога Ольги Потаповой и её базы клиентов ===")

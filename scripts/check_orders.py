@@ -1,6 +1,10 @@
 import sqlite3
+from pathlib import Path
 
-conn = sqlite3.connect('crm.db')
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+db_path = PROJECT_ROOT / "crm.db"
+
+conn = sqlite3.connect(str(db_path))
 conn.row_factory = sqlite3.Row
 
 # Check all salon WhatsApp orders
