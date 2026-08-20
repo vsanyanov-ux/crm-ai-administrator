@@ -472,6 +472,133 @@
         }
         .btn-action.cancel:hover { background: var(--accent-red); color: white; }
 
+        /* History List Table Styles */
+        .bookings-list-container {
+            width: 100%;
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+        }
+
+        .history-table-wrapper {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        .history-table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.88rem;
+            min-width: 600px;
+        }
+
+        .history-table th {
+            padding: 0.9rem 1.1rem;
+            color: var(--text-muted);
+            font-weight: 600;
+            background: rgba(0, 0, 0, 0.25);
+            border-bottom: 1px solid var(--border-color);
+            white-space: nowrap;
+        }
+
+        .history-table td {
+            padding: 0.85rem 1.1rem;
+            border-bottom: 1px solid var(--border-color);
+            vertical-align: middle;
+        }
+
+        .history-table tr {
+            transition: background 0.15s ease;
+        }
+
+        .history-table tr:hover td {
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .history-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .history-datetime {
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+            white-space: nowrap;
+        }
+
+        .history-date {
+            font-weight: 600;
+            color: #f1f5f9;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .history-time {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+
+        .history-client {
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+        }
+
+        .history-client-name {
+            font-weight: 600;
+            color: white;
+            font-size: 0.92rem;
+        }
+
+        .history-client-phone {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            transition: color 0.15s;
+        }
+
+        .history-client-phone:hover {
+            color: var(--accent-pink);
+        }
+
+        .history-service-info {
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+            max-width: 320px;
+        }
+
+        .history-service-title {
+            font-weight: 500;
+            color: #f8fafc;
+            font-size: 0.88rem;
+        }
+
+        .history-service-notes {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            line-height: 1.35;
+        }
+
+        .history-actions {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 0.5rem;
+            white-space: nowrap;
+        }
+
         /* Alert Banner */
         .paused-alert-banner {
             background: linear-gradient(135deg, rgba(239, 68, 68, 0.2) 0%, rgba(245, 158, 11, 0.2) 100%);
@@ -1163,10 +1290,10 @@
             <!-- Controls Panel -->
             <div class="controls-panel">
                 <div class="sub-tabs">
-                    <button class="sub-tab active" onclick="switchBookingSubTab('all')">Все записи</button>
-                    <button class="sub-tab" onclick="switchBookingSubTab('new')">Ожидают</button>
-                    <button class="sub-tab" onclick="switchBookingSubTab('confirmed')">Подтвержденные</button>
-                    <button class="sub-tab" onclick="switchBookingSubTab('completed')">История</button>
+                    <button class="sub-tab active" onclick="switchBookingSubTab('all', this)">Все записи</button>
+                    <button class="sub-tab" onclick="switchBookingSubTab('new', this)">Ожидают</button>
+                    <button class="sub-tab" onclick="switchBookingSubTab('confirmed', this)">Подтвержденные</button>
+                    <button class="sub-tab" onclick="switchBookingSubTab('completed', this)">История</button>
                 </div>
 
                 <div class="search-box">
@@ -1792,10 +1919,15 @@
             }
         }
 
-        function switchBookingSubTab(status) {
+        function switchBookingSubTab(status, clickedElement = null) {
             activeBookingTab = status;
             document.querySelectorAll('#section-bookings .sub-tab').forEach(t => t.classList.remove('active'));
-            event.target.classList.add('active');
+            if (clickedElement) {
+                clickedElement.classList.add('active');
+            } else if (window.event && window.event.target) {
+                const btn = window.event.target.closest('.sub-tab');
+                if (btn) btn.classList.add('active');
+            }
             filterBookings();
         }
 
@@ -1803,12 +1935,12 @@
             const query = document.getElementById('bookingSearchInput').value.toLowerCase().trim();
             let filtered = allBookings;
 
-            if (activeBookingTab !== 'all') {
-                if (activeBookingTab === 'completed') {
-                    filtered = filtered.filter(b => b.status === 'completed' || b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено');
-                } else {
-                    filtered = filtered.filter(b => b.status === activeBookingTab);
-                }
+            if (activeBookingTab === 'all') {
+                filtered = filtered.filter(b => b.status === 'new' || b.status === 'confirmed');
+            } else if (activeBookingTab === 'completed') {
+                filtered = filtered.filter(b => b.status === 'completed' || b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено');
+            } else {
+                filtered = filtered.filter(b => b.status === activeBookingTab);
             }
 
             if (query) {
@@ -1827,65 +1959,161 @@
             grid.innerHTML = '';
 
             if (list.length === 0) {
-                grid.innerHTML = '<div class="empty-state">Записи не найдены</div>';
+                grid.className = (activeBookingTab === 'completed') ? 'bookings-list-container' : 'bookings-grid';
+                grid.innerHTML = `<div class="empty-state" style="padding: 2.5rem; text-align: center; color: var(--text-muted); font-size: 0.95rem;">${activeBookingTab === 'completed' ? 'История записей пуста' : 'Записи не найдены'}</div>`;
                 return;
             }
 
-            list.forEach(b => {
-                const card = document.createElement('div');
-                card.className = 'booking-card';
+            if (activeBookingTab === 'completed') {
+                grid.className = 'bookings-list-container';
 
-                let statusBadge = '';
-                if (b.status === 'new') statusBadge = '<span class="status-badge status-new">Ожидает</span>';
-                else if (b.status === 'confirmed') statusBadge = '<span class="status-badge status-confirmed">Подтверждена</span>';
-                else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
-                else statusBadge = '<span class="status-badge status-cancelled">Отменено</span>';
+                const wrapper = document.createElement('div');
+                wrapper.className = 'history-table-wrapper';
 
-                let dateFormatted = b.booking_date;
-                if (b.booking_date) {
-                    const parts = b.booking_date.split('-');
-                    if (parts.length === 3) dateFormatted = `${parseInt(parts[2])} ${RU_MONTHS[parseInt(parts[1])-1]}`;
-                }
-
-                const isCancelled = b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено';
-                const showConfirm = b.status !== 'confirmed' && b.status !== 'completed' && !isCancelled;
-                const showComplete = b.status !== 'completed' && !isCancelled;
-                const showCancel = b.status !== 'completed' && !isCancelled;
-
-                let actionsHtml = '';
-                if (showConfirm || showComplete || showCancel) {
-                    actionsHtml = `
-                    <div class="card-actions">
-                        ${showConfirm ? `<button class="btn-action confirm" onclick="updateBookingStatus(${b.id}, 'confirmed')">Подтвердить</button>` : ''}
-                        ${showComplete ? `<button class="btn-action complete" onclick="updateBookingStatus(${b.id}, 'completed')">Проведено</button>` : ''}
-                        ${showCancel ? `<button class="btn-action cancel" onclick="openConfirmModal(${b.id})">Отменить</button>` : ''}
-                    </div>`;
-                }
-
-
-                card.innerHTML = `
-                    <div class="card-header">
-                        <div>
-                            <div class="client-name">${escapeHtml(b.client_name)}</div>
-                            <a href="tel:${b.client_phone}" class="client-phone"><i class="fas fa-phone"></i> ${escapeHtml(b.client_phone)}</a>
-                        </div>
-                        ${statusBadge}
-                    </div>
-                    <div class="card-body">
-                        <div class="detail-item">
-                            <span class="detail-label">Услуга:</span>
-                            <span class="detail-value">${escapeHtml(b.service_name)}</span>
-                        </div>
-                        <div class="detail-item">
-                            <span class="detail-label">Дата и время:</span>
-                            <span class="detail-value">${dateFormatted} в ${escapeHtml(b.booking_time)}</span>
-                        </div>
-                        ${b.notes ? `<div class="detail-item"><span class="detail-label">Заметка:</span><span class="detail-value">${escapeHtml(b.notes)}</span></div>` : ''}
-                    </div>
-                    ${actionsHtml}
+                const table = document.createElement('table');
+                table.className = 'history-table';
+                table.innerHTML = `
+                    <thead>
+                        <tr>
+                            <th>Дата и время</th>
+                            <th>Клиент</th>
+                            <th>Услуга / Заметка</th>
+                            <th>Статус</th>
+                            <th style="text-align: right;">Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
                 `;
-                grid.appendChild(card);
-            });
+                const tbody = table.querySelector('tbody');
+
+                list.forEach(b => {
+                    let dateFormatted = b.booking_date || '—';
+                    if (b.booking_date) {
+                        const parts = b.booking_date.split('-');
+                        if (parts.length === 3) dateFormatted = `${parseInt(parts[2])} ${RU_MONTHS[parseInt(parts[1])-1]}`;
+                    }
+
+                    const isCancelled = b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено';
+                    let statusBadge = '';
+                    if (b.status === 'completed') {
+                        statusBadge = '<span class="status-badge status-completed"><i class="fas fa-check-circle"></i> Проведено</span>';
+                    } else if (isCancelled) {
+                        statusBadge = '<span class="status-badge status-cancelled"><i class="fas fa-times-circle"></i> Отменено</span>';
+                    } else {
+                        statusBadge = `<span class="status-badge">${escapeHtml(b.status)}</span>`;
+                    }
+
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td>
+                            <div class="history-datetime">
+                                <span class="history-date"><i class="fas fa-calendar-alt" style="color: var(--accent-purple-light);"></i> ${dateFormatted}</span>
+                                <span class="history-time"><i class="fas fa-clock"></i> ${escapeHtml(b.booking_time || '—')}</span>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="history-client">
+                                <span class="history-client-name">${escapeHtml(b.client_name)}</span>
+                                <a href="tel:${b.client_phone}" class="history-client-phone"><i class="fas fa-phone"></i> ${escapeHtml(b.client_phone)}</a>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="history-service-info">
+                                <span class="history-service-title">${escapeHtml(b.service_name)}</span>
+                                ${b.notes ? `<span class="history-service-notes"><i class="fas fa-sticky-note" style="color: var(--accent-yellow); margin-right: 3px;"></i>${escapeHtml(b.notes)}</span>` : ''}
+                            </div>
+                        </td>
+                        <td>
+                            ${statusBadge}
+                        </td>
+                        <td>
+                            <div class="history-actions">
+                                <button class="btn-action confirm" style="padding: 0.4rem 0.8rem; font-size: 0.82rem;" onclick="updateBookingStatus(${b.id}, 'confirmed')" title="Восстановить запись в подтвержденные">
+                                    <i class="fas fa-undo"></i> Восстановить
+                                </button>
+                                <button class="btn-action cancel" style="padding: 0.4rem 0.7rem; font-size: 0.82rem;" onclick="deleteBookingPermanently(${b.id})" title="Удалить запись навсегда">
+                                    <i class="fas fa-trash-alt"></i>
+                                </button>
+                            </div>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+
+                wrapper.appendChild(table);
+                grid.appendChild(wrapper);
+            } else {
+                grid.className = 'bookings-grid';
+
+                list.forEach(b => {
+                    const card = document.createElement('div');
+                    card.className = 'booking-card';
+
+                    let statusBadge = '';
+                    if (b.status === 'new') statusBadge = '<span class="status-badge status-new">Ожидает</span>';
+                    else if (b.status === 'confirmed') statusBadge = '<span class="status-badge status-confirmed">Подтверждена</span>';
+                    else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
+                    else statusBadge = '<span class="status-badge status-cancelled">Отменено</span>';
+
+                    let dateFormatted = b.booking_date;
+                    if (b.booking_date) {
+                        const parts = b.booking_date.split('-');
+                        if (parts.length === 3) dateFormatted = `${parseInt(parts[2])} ${RU_MONTHS[parseInt(parts[1])-1]}`;
+                    }
+
+                    const isCancelled = b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено';
+                    const showConfirm = b.status !== 'confirmed' && b.status !== 'completed' && !isCancelled;
+                    const showComplete = b.status !== 'completed' && !isCancelled;
+                    const showCancel = b.status !== 'completed' && !isCancelled;
+
+                    let actionsHtml = '';
+                    if (showConfirm || showComplete || showCancel) {
+                        actionsHtml = `
+                        <div class="card-actions">
+                            ${showConfirm ? `<button class="btn-action confirm" onclick="updateBookingStatus(${b.id}, 'confirmed')">Подтвердить</button>` : ''}
+                            ${showComplete ? `<button class="btn-action complete" onclick="updateBookingStatus(${b.id}, 'completed')">Проведено</button>` : ''}
+                            ${showCancel ? `<button class="btn-action cancel" onclick="openConfirmModal(${b.id})">Отменить</button>` : ''}
+                        </div>`;
+                    }
+
+                    card.innerHTML = `
+                        <div class="card-header">
+                            <div>
+                                <div class="client-name">${escapeHtml(b.client_name)}</div>
+                                <a href="tel:${b.client_phone}" class="client-phone"><i class="fas fa-phone"></i> ${escapeHtml(b.client_phone)}</a>
+                            </div>
+                            ${statusBadge}
+                        </div>
+                        <div class="card-body">
+                            <div class="detail-item">
+                                <span class="detail-label">Услуга:</span>
+                                <span class="detail-value">${escapeHtml(b.service_name)}</span>
+                            </div>
+                            <div class="detail-item">
+                                <span class="detail-label">Дата и время:</span>
+                                <span class="detail-value">${dateFormatted} в ${escapeHtml(b.booking_time)}</span>
+                            </div>
+                            ${b.notes ? `<div class="detail-item"><span class="detail-label">Заметка:</span><span class="detail-value">${escapeHtml(b.notes)}</span></div>` : ''}
+                        </div>
+                        ${actionsHtml}
+                    `;
+                    grid.appendChild(card);
+                });
+            }
+        }
+
+        async function deleteBookingPermanently(id) {
+            if (!confirm('Вы действительно хотите удалить эту запись из истории?')) return;
+            try {
+                const res = await fetch(`/api/bookings/${id}`, { method: 'DELETE' });
+                if (res.ok) {
+                    fetchBookings();
+                } else {
+                    alert('Ошибка при удалении записи');
+                }
+            } catch (e) {
+                console.error(e);
+            }
         }
 
         async function updateBookingStatus(id, newStatus) {
