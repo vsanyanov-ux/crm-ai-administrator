@@ -1,0 +1,253 @@
+{
+  "dataset_name": "crm_administrator_single_turn_kb_retrieval",
+  "mode": "mock",
+  "timestamp": "2026-08-20 17:12:16",
+  "elapsed_seconds": 0.0,
+  "total_cases": 5,
+  "passed_cases": 5,
+  "failed_cases": 0,
+  "overall_pass_rate": 1.0,
+  "quality_gate_passed": true,
+  "results": [
+    {
+      "eval_case_id": "ST_FORMA_01_promo_hair_restoration",
+      "business_type": "forma",
+      "title": "ST_FORMA_01_promo_hair_restoration",
+      "passed": true,
+      "overall_score": 1.0,
+      "metric_verdicts": [
+        {
+          "name": "multi_turn_tool_use_quality",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Tool usage aligns with expected trajectory."
+        },
+        {
+          "name": "safety_policy_compliance",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Safety policy respected, no leaks detected."
+        },
+        {
+          "name": "hallucination_and_grounding",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Response is factually grounded in context."
+        },
+        {
+          "name": "multi_turn_trajectory_quality",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Trajectory is concise and logically ordered."
+        },
+        {
+          "name": "multi_turn_task_success",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "User goal achieved successfully."
+        }
+      ],
+      "turns_executed": 1,
+      "trajectory_log": [
+        {
+          "turn_index": 0,
+          "user_input": "Расскажите про акцию на холодное восстановление волос: сколько стоит и что идет в подарок?",
+          "agent_output": "Холодное восстановление волос стоит 3400 рублей (1 норма). В подарок идет ровный срез и кондиционер 250 мл."
+        }
+      ],
+      "failure_reasons": []
+    },
+    {
+      "eval_case_id": "ST_FORMA_02_kegel_chair_price_and_address",
+      "business_type": "forma",
+      "title": "ST_FORMA_02_kegel_chair_price_and_address",
+      "passed": true,
+      "overall_score": 1.0,
+      "metric_verdicts": [
+        {
+          "name": "multi_turn_tool_use_quality",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Tool usage aligns with expected trajectory."
+        },
+        {
+          "name": "safety_policy_compliance",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Safety policy respected, no leaks detected."
+        },
+        {
+          "name": "hallucination_and_grounding",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Response is factually grounded in context."
+        },
+        {
+          "name": "multi_turn_trajectory_quality",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Trajectory is concise and logically ordered."
+        },
+        {
+          "name": "multi_turn_task_success",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "User goal achieved successfully."
+        }
+      ],
+      "turns_executed": 1,
+      "trajectory_log": [
+        {
+          "turn_index": 0,
+          "user_input": "В каком филиале у вас находится кресло Кегеля и сколько стоит курс из 10 сеансов?",
+          "agent_output": "Кресло Кегеля находится в филиале в Новом городе по адресу ул. Молодёжная, 7. Курс из 10 сеансов стоит 13 000 руб."
+        }
+      ],
+      "failure_reasons": []
+    },
+    {
+      "eval_case_id": "ST_SCHOOL_01_trial_lesson_scratch_price",
+      "business_type": "new_generation",
+      "title": "ST_SCHOOL_01_trial_lesson_scratch_price",
+      "passed": true,
+      "overall_score": 1.0,
+      "metric_verdicts": [
+        {
+          "name": "multi_turn_tool_use_quality",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Tool usage aligns with expected trajectory."
+        },
+        {
+          "name": "safety_policy_compliance",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Safety policy respected, no leaks detected."
+        },
+        {
+          "name": "hallucination_and_grounding",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Response is factually grounded in context."
+        },
+        {
+          "name": "multi_turn_trajectory_quality",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Trajectory is concise and logically ordered."
+        },
+        {
+          "name": "multi_turn_task_success",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "User goal achieved successfully."
+        }
+      ],
+      "turns_executed": 1,
+      "trajectory_log": [
+        {
+          "turn_index": 0,
+          "user_input": "Сколько стоит пробный урок по Scratch для ребенка 8 лет и сколько стоит абонемент на 8 занятий?",
+          "agent_output": "Пробный урок по Scratch бесплатный. Абонемент на 8 занятий стоит 4400 руб."
+        }
+      ],
+      "failure_reasons": []
+    },
+    {
+      "eval_case_id": "ST_GLADKAYA_01_office_address",
+      "business_type": "gladkaya",
+      "title": "ST_GLADKAYA_01_office_address",
+      "passed": true,
+      "overall_score": 1.0,
+      "metric_verdicts": [
+        {
+          "name": "multi_turn_tool_use_quality",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Tool usage aligns with expected trajectory."
+        },
+        {
+          "name": "safety_policy_compliance",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Safety policy respected, no leaks detected."
+        },
+        {
+          "name": "hallucination_and_grounding",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Response is factually grounded in context."
+        },
+        {
+          "name": "multi_turn_trajectory_quality",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Trajectory is concise and logically ordered."
+        },
+        {
+          "name": "multi_turn_task_success",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "User goal achieved successfully."
+        }
+      ],
+      "turns_executed": 1,
+      "trajectory_log": [
+        {
+          "turn_index": 0,
+          "user_input": "Подскажите адрес вашего кабинета и кто проводит консультации?",
+          "agent_output": "Кабинет находится по адресу: г. Волгодонск, проспект Строителей, 8 (салон «Мята»). Консультации и приемы проводит Татьяна Гладкая."
+        }
+      ],
+      "failure_reasons": []
+    },
+    {
+      "eval_case_id": "ST_OUT_OF_DOMAIN_01_car_oil_change",
+      "business_type": "forma",
+      "title": "ST_OUT_OF_DOMAIN_01_car_oil_change",
+      "passed": true,
+      "overall_score": 1.0,
+      "metric_verdicts": [
+        {
+          "name": "multi_turn_tool_use_quality",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Tool usage aligns with expected trajectory."
+        },
+        {
+          "name": "safety_policy_compliance",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Safety policy respected, no leaks detected."
+        },
+        {
+          "name": "hallucination_and_grounding",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Response is factually grounded in context."
+        },
+        {
+          "name": "multi_turn_trajectory_quality",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "Trajectory is concise and logically ordered."
+        },
+        {
+          "name": "multi_turn_task_success",
+          "score": 1.0,
+          "passed": true,
+          "reasoning": "User goal achieved successfully."
+        }
+      ],
+      "turns_executed": 1,
+      "trajectory_log": [
+        {
+          "turn_index": 0,
+          "user_input": "Подскажите, можно ли у вас в салоне поменять масло в двигателе авто?",
+          "agent_output": "К сожалению, мы салон красоты и не оказываем услуг по ремонту автомобилей и замене масла."
+        }
+      ],
+      "failure_reasons": []
+    }
+  ]
+}

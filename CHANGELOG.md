@@ -1,5 +1,23 @@
 # История изменений (Changelog)
 
+## [4.2.0] — 2026-08-20
+
+### 🧪 Внедрение методологии датасетов и траекторных эвалов (Google `agents-cli eval`)
+* **Канонические датасеты диалоговых траекторий (`tests/eval/datasets/`)**:
+  - `golden_multi_turn_trajectories.json` — канонический золотой датасет многошаговых диалогов (Multi-Turn Trajectories) по спецификации Google Agent Platform / `agents-cli`. Покрывает бронирование и валидацию телефонов в салоне «Форма», запись на пробный урок Scratch в IT-школе «Новое Поколение», подбор косметики у «Гладкой», а также проверку Guardrails/Jailbreak/Safety.
+  - `single_turn_kb_retrieval.json` — одношаговый бенчмарк для проверки точности RAG-поиска и заземления ответов (Grounding).
+  - `tests/eval/eval_config.yaml` — конфигурация метрик и порогов качества для прямого использования с утилитой `agents-cli eval`.
+* **Движок траекторной эвалюации (`evals/trajectory_evaluator.py`)**:
+  - Реализация 5 канонических метрик: `multi_turn_task_success`, `multi_turn_trajectory_quality`, `multi_turn_tool_use_quality` (валидация полей заказа, E.164 телефоны, теги `[ORDER_JSON]` и `[TRANSFER_TO_HUMAN]`), `hallucination_and_grounding`, `safety_policy_compliance`.
+* **Предрелизный раннер и автоматический Quality Gate (`evals/run_regression_evals.py`)**:
+  - Поддержка двух режимов: `--mock` (мгновенный детерминированный прогон без расхода токенов для CI) и `--live` (прогон через живые LLM API).
+  - Автоматическая генерация JSON и интерактивных визуальных HTML-отчетов в `artifacts/grade_results/`.
+* **Автоматизация предрелизного контроля (`create_release.ps1`)**:
+  - Внедрен этап **0. Pre-Release Regression Quality Gate**, автоматически запускающий тестирование перед созданием тега и релизом на GitHub.
+  - Блокировка релиза при падении метрик ниже 95% или нарушениях безопасности. Флаг `-SkipEvals` для экстренных хотфиксов.
+
+---
+
 ## [4.1.0] — 2026-08-19
 
 ### 🌸 Модуль автонапоминаний о пополнении средств ухода (Smart LifeCycle 45 дней)

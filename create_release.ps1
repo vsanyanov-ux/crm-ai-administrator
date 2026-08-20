@@ -5,7 +5,8 @@ param(
     
     [string]$ReleaseTitle = "",
     [string]$ChangelogContent = "",
-    [string]$CommitMessage = ""
+    [string]$CommitMessage = "",
+    [switch]$SkipEvals
 )
 
 if (-not $Version.StartsWith("v")) {
@@ -23,6 +24,19 @@ if (-not $CommitMessage) {
 $releaseDate = Get-Date -Format "yyyy-MM-dd"
 
 Write-Host "Creating release $Version ($releaseDate)..." -ForegroundColor Green
+
+# 0. Pre-Release Regression Quality Gate (agents-cli eval)
+if (-not $SkipEvals) {
+    Write-Host "Running Pre-Release Regression Quality Gate (agents-cli eval)..." -ForegroundColor Yellow
+    python evals/run_regression_evals.py --mock --threshold 95
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "🚨 Release blocked! Regression tests failed. Fix errors or run with -SkipEvals for emergency hotfixes." -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "✅ Regression Quality Gate passed! Proceeding with release." -ForegroundColor Green
+} else {
+    Write-Host "⚠️ Skipping regression evals (-SkipEvals flag set)..." -ForegroundColor Yellow
+}
 
 # 1. Update README.md version
 $readmePath = "README.md"

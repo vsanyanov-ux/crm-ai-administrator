@@ -1,6 +1,6 @@
 ﻿# Умный реактиватор базы клиентов (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.1.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.2.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через собственный мост (`whatsapp_bridge`), выдает автоматические напоминания за 24 часа до приёма и о пополнении косметики через 1.5 месяца, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM) и Telegram-уведомления администратору.
 
@@ -85,10 +85,16 @@
 │   ├── bulk_reactivation.py  # Массовый запуск рассылок
 │   ├── register_webhooks.py  # Регистрация вебхуков мессенджеров
 │   └── ...
-├── evals/                # Наборы тестов и экспериментов
-│   ├── autotest_order_json.py # Автотест парсинга заказов
-│   ├── eval_test_suite.py     # Эвалюационный тест-сьют
-│   └── run_phoenix_evals.py   # Эксперименты Arize Phoenix
+├── tests/                # Golden Datasets & Evals (Google agents-cli)
+│   └── eval/
+│       ├── datasets/     # Золотые датасеты (Golden Multi-Turn Trajectories)
+│       └── eval_config.yaml # Конфигурация метрик agents-cli eval
+├── evals/                # Наборы тестов, эвалюаций и Quality Gate
+│   ├── run_regression_evals.py # Предрелизный Quality Gate раннер
+│   ├── trajectory_evaluator.py # Движок эвалюации траекторий диалогов
+│   ├── autotest_order_json.py  # Автотест парсинга заказов
+│   ├── eval_test_suite.py      # Эвалюационный тест-сьют
+│   └── run_phoenix_evals.py    # Эксперименты Arize Phoenix
 ├── deploy/               # Скрипты и конфигурации деплоя
 │   ├── deploy_vps.ps1    # Скрипт быстрого деплоя на VPS
 │   ├── backup.sh         # Скрипт резервного копирования
@@ -123,3 +129,14 @@ uvicorn main:app --reload
 ```bash
 docker compose up -d --build
 ```
+
+### 3. Предрелизное тестирование и Quality Gate (agents-cli eval)
+
+```bash
+# Быстрый детерминированный прогон золотых траекторий (Quality Gate >= 95%)
+python evals/run_regression_evals.py --mock --threshold 95
+
+# Live-прогон с обращением к рабочей модели
+python evals/run_regression_evals.py --live
+```
+Отчеты сохраняются в `artifacts/grade_results/results_<timestamp>.html`.

@@ -71,8 +71,9 @@ def get_phoenix_client():
         try:
             from phoenix.client import Client
 
+            clean_base_url = PHOENIX_BASE_URL.split("/s/")[0] if "/s/" in PHOENIX_BASE_URL else PHOENIX_BASE_URL
             _phoenix_client = Client(
-                base_url=PHOENIX_BASE_URL,
+                base_url=clean_base_url,
                 api_key=PHOENIX_API_KEY,
             )
             logger.info("Phoenix Client (Prompts) успешно инициализирован.")
