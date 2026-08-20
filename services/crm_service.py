@@ -323,9 +323,87 @@ class Bitrix24CRMConnector(BaseCRMConnector):
         }
 
 
+class LocalCRMConnector(BaseCRMConnector):
+    """
+    Коннектор к собственной локальной мини-CRM Татьяны Гладкой (SQLite / YDB).
+    Сохраняет заказы в таблицу `orders`, клиентов в `clients` и автоматически
+    ставит покупки косметики на 45-дневный контроль в `cosmetic_purchases`.
+    """
+    @observe_crm_sync
+    def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        client_name = order_data.get("client_name") or order_data.get("name") or (extra_info.get("first_name") if extra_info else "Клиент")
+        phone = order_data.get("phone") or order_data.get("client_phone") or ""
+        service = order_data.get("service") or order_data.get("items") or "Консультация"
+        if isinstance(service, list):
+            service = ", ".join(service)
+
+        booking_time = order_data.get("booking_time") or order_data.get("appointment_time") or ""
+        address = order_data.get("address") or order_data.get("delivery_type") or "г. Волгодонск, пр. Строителей, 8"
+        descr = order_data.get("descr") or order_data.get("notes") or ""
+
+        logger.info(f"Сессия {session_id}. Сохранение заявки в локальную мини-CRM Гладкой (client={client_name}, phone={phone})...")
+
+        try:
+            # 1. Добавляем/обновляем клиента в таблице clients
+            if phone:
+                store.add_client(
+                    name=client_name,
+                    phone=phone,
+                    balance="0.00",
+                    source="assistant_gladkaya",
+                    tenant_id=1
+                )
+
+            # 2. Формируем запись для таблицы orders
+            order_dict = {
+                "business_type": business_type or "gladkaya",
+                "name": client_name,
+                "phone": phone,
+                "address": address,
+                "products": [service] if isinstance(service, str) else service,
+                "descr": f"{descr} (Время/Детали: {booking_time})".strip(),
+                "status": "new"
+            }
+
+            order_id = store.add_order(order_dict, tenant_id=1)
+            logger.info(f"Сессия {session_id}. Заказ #{order_id} успешно сохранен в локальной БД.")
+
+            return {
+                "result": "success",
+                "order_id": order_id,
+                "message": f"Заявка #{order_id} успешно сохранена в локальной мини-CRM"
+            }
+        except Exception as e:
+            logger.exception(f"Ошибка при сохранении заявки в локальную CRM: {e}")
+            return {"result": "error", "message": str(e)}
+
+    @observe_crm_sync
+    def cancel_booking(self, cancel_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        phone = cancel_data.get("phone") or (extra_info.get("phone") if extra_info else "")
+        booking_time = cancel_data.get("booking_time", "")
+        client_name = cancel_data.get("client_name") or "Клиент"
+
+        logger.info(f"Сессия {session_id}. Отмена записи в локальной CRM (client={client_name}, phone={phone}, time={booking_time})...")
+        
+        try:
+            with store._get_conn() as conn:
+                conn.execute(
+                    "UPDATE bookings SET status = 'cancelled', notes = notes || ' [Отменено клиентом через ИИ]' WHERE client_phone LIKE ? AND status != 'cancelled'",
+                    (f"%{phone[-10:]}%" if len(phone) >= 10 else f"%{phone}%",)
+                )
+                conn.commit()
+            return {"result": "success", "message": "Запись успешно отменена в локальной мини-CRM"}
+        except Exception as e:
+            logger.error(f"Ошибка отмены в локальной CRM: {e}")
+            return {"result": "error", "message": str(e)}
+
+
 def get_crm_connector(business_type: str) -> BaseCRMConnector:
     agent = agent_manager.get_agent(business_type)
     if agent.crm_connector == "alfacrm":
         return AlfaCRMConnector()
+    if agent.crm_connector == "local":
+        return LocalCRMConnector()
     return Bitrix24CRMConnector()
+
 

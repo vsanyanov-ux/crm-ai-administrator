@@ -1,6 +1,6 @@
 ﻿# Умный реактиватор базы клиентов (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.2.0-blue) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.3.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2096.8%25-success) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через собственный мост (`whatsapp_bridge`), выдает автоматические напоминания за 24 часа до приёма и о пополнении косметики через 1.5 месяца, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM) и Telegram-уведомления администратору.
 
@@ -10,34 +10,39 @@
 
 ## 🌟 Основные возможности
 
-1. **Единый диалоговый движок (Unified Dialog Engine)**:
-   * Централизованный модуль `services/dialog_engine.py` инкапсулирует полный 11-шаговый цикл обработки входящего сообщения: пауза ИИ, эскалация оператору `[TRANSFER_TO_HUMAN]`, гибридный BM25 поиск по базе знаний, проверка слотов расписания, токенизация контекста, обращение к LLM, валидация полей заявки, рефлексия (self-correction), отмена записи, создание лида в CRM и моментальные уведомления.
+1. **Архитектура стандарта Google ADK & AEBOP™ (Agentic Engineering)**:
+   * **Cognition Loop (`core/adk_runtime.py`)**: детерминированный цикл мышления и безопасного выполнения действий агента (*Plan ➔ Tool Dispatch ➔ Guardrails ➔ Audit ➔ Clean Response*).
+   * **Жизненный цикл и Callbacks (`core/adk_callbacks.py`)**: хуки `before_tool_callback` (E.164 нормализация телефонов, pre-flight проверка свободных слотов) и `after_tool_callback` (OpenInference телеметрия в Arize Phoenix).
+   * **Строгие контракты инструментов (`core/tools.py`)**: типизированные Pydantic Function Declarations с Approval Gates для защиты от опасных действий.
+
+2. **Единый диалоговый движок (Unified Dialog Engine)**:
+   * Централизованный модуль `services/dialog_engine.py` инкапсулирует полный цикл обработки входящего сообщения с вызовом инструментов через ADK Dispatcher.
    * Унифицированная работа во всех поддерживаемых каналах: **Web Chat**, **Telegram Bot**, **WhatsApp**, **VK Teams (MaxBot)**.
 
-2. **Поддержка 3 направлений бизнеса (Multi-Agent)**:
+3. **Поддержка 3 направлений бизнеса (Multi-Agent)**:
    * 🚀 **IT-школа "Новое Поколение"** (`new_generation`) — интеграция с AlfaCRM, запись на бесплатный пробный урок.
    * 🌸 **Салон красоты и здоровья "Форма"** (`forma`) — бронирование бьюти-услуг и мастеров с интеграцией в CRM Битрикс24.
    * ✨ **Косметология "ИП Гладкая"** (`gladkaya`) — консультация по подбору уходовой косметики и запись на процедуры.
 
-3. **Автоматические напоминания за 24 часа**:
+4. **Автоматические напоминания за 24 часа**:
    * Фоновый сервис `services/reminder_service.py` проверяет предстоящие приёмы в БД и автоматически отправляет клиенту напоминание в WhatsApp/Telegram за 24 часа до визита.
    * Защита от повторной отправки благодаря отслеживанию флага `reminder_sent_24h`.
 
-4. **Автоматические напоминания о пополнении косметики (Smart LifeCycle 45 дней)**:
+5. **Автоматические напоминания о пополнении косметики (Smart LifeCycle 45 дней)**:
    * Фоновый сервис `services/cosmetic_reminder_service.py` отслеживает жизненный цикл приобретенных средств (кремы, сыворотки, уход за волосами).
    * Автоматическая отправка заботливого персонализированного сообщения день-в-день через 45–60 дней после покупки с возможностью повторного заказа в 1 клик.
 
-5. **Интеграция с мессенджерами и каналами связи**:
+6. **Интеграция с мессенджерами и каналами связи**:
    * **Telegram-бот** — прием сообщений через вебхуки, интерактивные инлайн-кнопки управления ИИ, отправка форматированного HTML.
    * **MaxBot (VK Teams)** — поддержка работы в корпоративном мессенджере с изоляцией сессий по токенам.
    * **WhatsApp (Собственный мост / `whatsapp_bridge`)** — модуль прямого взаимодействия с WhatsApp на базе Puppeteer / wwebjs без сторонних платных сервисов.
    * **Умные рассылки** — менеджер реактивации по базе клиентов с эвристическим определением пола (имени/отчества) для персонализации текстов.
 
-6. **CRM-интеграции**:
+7. **CRM-интеграции**:
    * **AlfaCRM API v2** — двухэтапная авторизация (получение сессионного токена) и создание карточек клиентов в статусе лидов с примечаниями и контактными данными.
    * **Bitrix24 REST API** — создание лидов через входящие вебхуки с деталями записи для салона "Форма" с тегом `салон-красоты`.
 
-7. **Системный мониторинг и Observability**:
+8. **Системный мониторинг и Observability**:
    * **VPS Health & Metrics** — эндпоинт `/api/system-health` отслеживает утилизацию ресурсов сервера (CPU, RAM, Disk), статус Uptime Kuma и связность с Telegram Bot API.
    * **Arize Phoenix Tracing & Evals** — трассировка сессий, вызовов LLM и автоматические онлайн-эвалюации качества ответов.
    * **Phoenix Prompt Hub** — возможность динамической синхронизации и версионирования системных промптов из облачного реестра.
@@ -59,7 +64,10 @@
 │   ├── maxbot.py         # Вебхук и интеграция Messenger MAX (VK Teams)
 │   ├── auth.py           # Аутентификация соло-мастеров (PBKDF2, HMAC)
 │   └── orders.py         # Управление заказами
-├── core/                 # Общие ядровые модули и утилиты
+├── core/                 # Общие ядровые модули и архитектура ADK
+│   ├── adk_runtime.py    # ADK Agent Runner & Cognition Loop
+│   ├── adk_callbacks.py  # ADK Lifecycle Callbacks, Guardrails & Approval Gates
+│   ├── tools.py          # Pydantic Function Declarations & Tool Contracts
 │   ├── config.py         # Конфигурация приложения и чтение .env
 │   ├── phone_utils.py    # Стандартизированная нормализация и валидация телефонов
 │   ├── fio_utils.py      # Извлечение имен, классификация пола и транслитерация

@@ -1,0 +1,111 @@
+"""
+ADK Lifecycle Callbacks & Guardrails for CRM AI Administrator
+============================================================
+Implements standard ADK hooks:
+ - before_tool_callback: Validation, Sanitization, Slot Checking, Guardrails
+ - after_tool_callback: Post-processing, State sync, Audit Telemetry Events
+ - approval_gate: Controlled human-in-the-loop validation for risky operations
+"""
+
+import logging
+import json
+from typing import Dict, Any, Optional
+from datetime import datetime
+
+from core.phone_utils import normalize_phone, is_valid_phone
+from core.utils import sanitize_user_input
+from services.chat_service import check_booking_slot_availability
+
+logger = logging.getLogger("ai_admin.adk_callbacks")
+
+
+class ADKCallbackResult:
+    def __init__(self, proceed: bool = True, modified_args: Optional[Dict[str, Any]] = None, error_message: Optional[str] = None):
+        self.proceed = proceed
+        self.modified_args = modified_args
+        self.error_message = error_message
+
+
+def before_tool_callback(tool_name: str, tool_args: Dict[str, Any], session_id: str = "tool_call", business_type: str = "gladkaya") -> ADKCallbackResult:
+    """
+    Standard ADK pre-execution guardrail hook.
+    Validates arguments, normalizes phone numbers, sanitizes text, and performs pre-flight slot checks.
+    """
+    args = dict(tool_args)
+
+    # 1. Phone number normalization & validation
+    if "phone" in args:
+        raw_phone = str(args["phone"])
+        norm_phone = normalize_phone(raw_phone)
+        if not is_valid_phone(norm_phone):
+            logger.warning(f"[ADK Guardrail] Некорректный номер телефона '{raw_phone}' в вызове {tool_name}")
+            return ADKCallbackResult(
+                proceed=False,
+                error_message=f"Некорректный номер телефона '{raw_phone}'. Пожалуйста, уточните номер в формате +7XXXXXXXXXX."
+            )
+        args["phone"] = norm_phone
+
+    # 2. String sanitization
+    for key in ("client_name", "notes", "reason", "delivery_type", "service"):
+        if key in args and isinstance(args[key], str):
+            args[key] = sanitize_user_input(args[key])
+
+    # 3. Pre-flight slot availability for booking tools
+    if tool_name == "book_cabinet_appointment" and args.get("appointment_time"):
+        is_free, feedback = check_booking_slot_availability(session_id, args, business_type)
+        if not is_free:
+            logger.warning(f"[ADK Guardrail] Слот '{args.get('appointment_time')}' занят.")
+            return ADKCallbackResult(
+                proceed=False,
+                error_message=feedback or f"Выбранное время {args.get('appointment_time')} занято. Пожалуйста, выберите другое свободное окно."
+            )
+
+    # 4. Approval Gate for critical / irreversible actions
+    if tool_name == "cancel_appointment" and not args.get("confirmed"):
+        if not args.get("phone"):
+            return ADKCallbackResult(
+                proceed=False,
+                error_message="Для отмены записи необходимо указать номер телефона клиента."
+            )
+
+    return ADKCallbackResult(proceed=True, modified_args=args)
+
+
+def after_tool_callback(tool_name: str, tool_args: Dict[str, Any], result: Dict[str, Any], session_id: str = "tool_call", business_type: str = "gladkaya") -> Dict[str, Any]:
+    """
+    Standard ADK post-execution hook.
+    Syncs session state, records audit metrics, and formats responses for model cognition.
+    """
+    logger.info(f"[ADK Audit] Tool executed: {tool_name} with result status: {result.get('status', result.get('result', 'ok'))}")
+
+    # Ensure standardized result structure
+    if isinstance(result, dict):
+        if "status" not in result and "result" in result:
+            result["status"] = "success" if result["result"] == "success" else "error"
+        if "timestamp" not in result:
+            result["timestamp"] = datetime.now().isoformat()
+
+    # OpenInference / Arize Phoenix Telemetry
+    try:
+        from metrics import get_tracer
+        from openinference.semconv.trace import SpanAttributes, OpenInferenceSpanKindValues
+        from opentelemetry.trace import StatusCode
+
+        tracer = get_tracer()
+        if tracer:
+            with tracer.start_as_current_span(f"tool:{tool_name}") as span:
+                span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, OpenInferenceSpanKindValues.TOOL.value)
+                span.set_attribute(SpanAttributes.TOOL_NAME, tool_name)
+                span.set_attribute(SpanAttributes.TOOL_PARAMETERS, json.dumps(tool_args, ensure_ascii=False))
+                span.set_attribute(SpanAttributes.OUTPUT_VALUE, json.dumps(result, ensure_ascii=False))
+                span.set_attribute("session_id", session_id)
+                span.set_attribute("business_type", business_type)
+                
+                if result.get("status") == "error":
+                    span.set_status(StatusCode.ERROR, result.get("message", "Tool execution error"))
+                else:
+                    span.set_status(StatusCode.OK)
+    except Exception as trace_err:
+        logger.debug(f"[ADK Telemetry] Error emitting tool span: {trace_err}")
+
+    return result

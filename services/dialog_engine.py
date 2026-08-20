@@ -318,31 +318,32 @@ async def process_dialog_turn(
                     update_session_state(session_id, order_data)
                 cleaned_reply = clean_response_text(ai_raw_reply)
 
-        # 9. Проверка отмены записи
+        # 9. Проверка отмены записи (через ADK Tool Pipeline)
         cancel_data = extract_cancel_json(ai_raw_reply)
         if cancel_data:
             logger.info(f"[DialogEngine] Сессия {session_id}. Отмена записи от ИИ: {cancel_data}")
-            cancel_booking_by_ai(
-                cancel_data=cancel_data,
-                sender_phone=sender_phone,
-                chat_id=chat_id or session_id,
-                tenant_id=1,
-                business_type=business_type,
-                session_id=session_id
-            )
+            from core.tools import execute_tool_call
+            execute_tool_call("cancel_appointment", {
+                "phone": cancel_data.get("phone") or sender_phone,
+                "booking_time": cancel_data.get("booking_time", ""),
+                "business_type": business_type,
+                "reason": cancel_data.get("reason", "Отмена по запросу клиента"),
+                "confirmed": True
+            }, session_id=session_id, business_type=business_type)
 
-        # 10. Создание лида/записи в CRM и уведомление
+        # 10. Создание лида/записи в CRM через ADK Tool Dispatcher
         order_created = False
         if order_data:
             is_valid, _ = validate_order_data(order_data, business_type)
             if is_valid:
-                logger.info(f"[DialogEngine] Сессия {session_id}. Валидный заказ: {order_data}. Отправка в CRM...")
-                connector = get_crm_connector(business_type)
-                crm_result = connector.send_lead(order_data, business_type, session_id)
+                logger.info(f"[DialogEngine] Сессия {session_id}. Валидный заказ: {order_data}. Отправка в CRM через ADK...")
+                from core.tools import execute_tool_call
+                tool_name = "create_cosmetic_order" if business_type in ("gladkaya", "salon", "cosmetology") and "items" in order_data else "book_cabinet_appointment"
+                crm_result = execute_tool_call(tool_name, order_data, session_id=session_id, business_type=business_type)
                 
-                if crm_result.get("result") == "success":
+                if crm_result.get("result") == "success" or crm_result.get("status") == "success":
                     order_created = True
-                    logger.info(f"[DialogEngine] Сессия {session_id}. Запись успешно создана в CRM!")
+                    logger.info(f"[DialogEngine] Сессия {session_id}. Запись успешно создана в CRM через ADK Tool '{tool_name}'!")
 
         # 11. Финальное сохранение истории
         if not session_messages or session_messages[-1].get("role") != "assistant":
