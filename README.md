@@ -1,6 +1,6 @@
 ﻿# Умный реактиватор базы клиентов (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.3.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2096.8%25-success) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.4.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2096.8%25-success) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через собственный мост (`whatsapp_bridge`), выдает автоматические напоминания за 24 часа до приёма и о пополнении косметики через 1.5 месяца, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM) и Telegram-уведомления администратору.
 
@@ -12,6 +12,7 @@
 
 1. **Архитектура стандарта Google ADK & AEBOP™ (Agentic Engineering)**:
    * **Cognition Loop (`core/adk_runtime.py`)**: детерминированный цикл мышления и безопасного выполнения действий агента (*Plan ➔ Tool Dispatch ➔ Guardrails ➔ Audit ➔ Clean Response*).
+   * **Физическая изоляция баз данных (Domain Bounded Context)**: полное физическое разделение на 3 независимых базы SQLite (`gladkaya.db`, `forma.db`, `it_school.db`) с фабрикой маршрутизации `get_store(business_type)`. Исключает любые коллизии и перезаписи клиентов между бизнесами.
    * **Жизненный цикл и Callbacks (`core/adk_callbacks.py`)**: хуки `before_tool_callback` (E.164 нормализация телефонов, pre-flight проверка свободных слотов) и `after_tool_callback` (OpenInference телеметрия в Arize Phoenix).
    * **Строгие контракты инструментов (`core/tools.py`)**: типизированные Pydantic Function Declarations с Approval Gates для защиты от опасных действий.
 
@@ -19,10 +20,11 @@
    * Централизованный модуль `services/dialog_engine.py` инкапсулирует полный цикл обработки входящего сообщения с вызовом инструментов через ADK Dispatcher.
    * Унифицированная работа во всех поддерживаемых каналах: **Web Chat**, **Telegram Bot**, **WhatsApp**, **VK Teams (MaxBot)**.
 
-3. **Поддержка 3 направлений бизнеса (Multi-Agent)**:
-   * 🚀 **IT-школа "Новое Поколение"** (`new_generation`) — интеграция с AlfaCRM, запись на бесплатный пробный урок.
-   * 🌸 **Салон красоты и здоровья "Форма"** (`forma`) — бронирование бьюти-услуг и мастеров с интеграцией в CRM Битрикс24.
-   * ✨ **Косметология "ИП Гладкая"** (`gladkaya`) — консультация по подбору уходовой косметики и запись на процедуры.
+3. **Поддержка 3 направлений бизнеса (Multi-Agent & Multi-Database)**:
+   * 🚀 **IT-школа "Новое Поколение"** (`new_generation` / `it_school.db`) — интеграция с AlfaCRM, запись на бесплатный пробный урок.
+   * 🌸 **Салон красоты и здоровья "Форма"** (`forma` / `forma.db`) — бронирование бьюти-услуг и мастеров с интеграцией в CRM Битрикс24.
+   * ✨ **Косметология "ИП Гладкая"** (`gladkaya` / `gladkaya.db`) — консультация по подбору уходовой косметики, протоколы пилингов и запись на процедуры.
+   * 📄 **Генерация официальных PDF-карточек клиентов**: исполнительские карточки в формате A4 с полной поддержкой кириллицы ReportLab.
 
 4. **Автоматические напоминания за 24 часа**:
    * Фоновый сервис `services/reminder_service.py` проверяет предстоящие приёмы в БД и автоматически отправляет клиенту напоминание в WhatsApp/Telegram за 24 часа до визита.

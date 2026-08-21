@@ -34,7 +34,7 @@ from abc import ABC, abstractmethod
 
 from alfacrm_api import send_to_alfacrm, create_lesson, cancel_in_alfacrm
 from agent_manager import agent_manager
-from database import store
+from database import store, get_store
 
 from core.utils import resolve_date_from_trial_time
 from core.config import (
@@ -341,17 +341,17 @@ class LocalCRMConnector(BaseCRMConnector):
         address = order_data.get("address") or order_data.get("delivery_type") or "г. Волгодонск, пр. Строителей, 8"
         descr = order_data.get("descr") or order_data.get("notes") or ""
 
-        logger.info(f"Сессия {session_id}. Сохранение заявки в локальную мини-CRM Гладкой (client={client_name}, phone={phone})...")
+        target_store = get_store(business_type)
+        logger.info(f"Сессия {session_id}. Сохранение заявки в базу '{business_type}' (client={client_name}, phone={phone})...")
 
         try:
-            # 1. Добавляем/обновляем клиента в таблице clients
+            # 1. Добавляем/обновляем клиента в изолированной базе
             if phone:
-                store.add_client(
+                target_store.add_client(
                     name=client_name,
                     phone=phone,
                     balance="0.00",
-                    source="assistant_gladkaya",
-                    tenant_id=1
+                    source=f"assistant_{business_type or 'local'}"
                 )
 
             # 2. Формируем запись для таблицы orders
@@ -365,13 +365,13 @@ class LocalCRMConnector(BaseCRMConnector):
                 "status": "new"
             }
 
-            order_id = store.add_order(order_dict, tenant_id=1)
-            logger.info(f"Сессия {session_id}. Заказ #{order_id} успешно сохранен в локальной БД.")
+            order_id = target_store.add_order(order_dict)
+            logger.info(f"Сессия {session_id}. Заказ #{order_id} успешно сохранен в базе '{business_type}'.")
 
             return {
                 "result": "success",
                 "order_id": order_id,
-                "message": f"Заявка #{order_id} успешно сохранена в локальной мини-CRM"
+                "message": f"Заявка #{order_id} успешно сохранена в локальной CRM ({business_type})"
             }
         except Exception as e:
             logger.exception(f"Ошибка при сохранении заявки в локальную CRM: {e}")
@@ -383,16 +383,17 @@ class LocalCRMConnector(BaseCRMConnector):
         booking_time = cancel_data.get("booking_time", "")
         client_name = cancel_data.get("client_name") or "Клиент"
 
-        logger.info(f"Сессия {session_id}. Отмена записи в локальной CRM (client={client_name}, phone={phone}, time={booking_time})...")
+        target_store = get_store(business_type)
+        logger.info(f"Сессия {session_id}. Отмена записи в базе '{business_type}' (client={client_name}, phone={phone}, time={booking_time})...")
         
         try:
-            with store._get_conn() as conn:
+            with target_store._get_conn() as conn:
                 conn.execute(
                     "UPDATE bookings SET status = 'cancelled', notes = notes || ' [Отменено клиентом через ИИ]' WHERE client_phone LIKE ? AND status != 'cancelled'",
                     (f"%{phone[-10:]}%" if len(phone) >= 10 else f"%{phone}%",)
                 )
                 conn.commit()
-            return {"result": "success", "message": "Запись успешно отменена в локальной мини-CRM"}
+            return {"result": "success", "message": f"Запись успешно отменена в базе {business_type}"}
         except Exception as e:
             logger.error(f"Ошибка отмены в локальной CRM: {e}")
             return {"result": "error", "message": str(e)}

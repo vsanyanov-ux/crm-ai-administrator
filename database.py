@@ -1239,8 +1239,17 @@ class RedisStore:
             logger.error(f"RedisStore: delete_orders_by_phone failed: {e}")
 
 
-# Фабрика для получения объекта хранилища
-def get_store():
+# Кэш экземпляров хранилищ для 3 изолированных баз данных (ADK Bounded Contexts)
+_STORES_CACHE = {}
+
+def get_store(business_type: str = None):
+    """
+    Фабрика хранилища по стандарту ADK (Domain Bounded Context).
+    Возвращает изолированный экземпляр базы данных для соответствующего бизнеса:
+    - 'gladkaya' / 'cosmetology' -> gladkaya.db
+    - 'forma' / 'salon' / 'potapova' -> forma.db
+    - 'it_school' / 'new_generation' / 'cyberschool' -> it_school.db
+    """
     # Проверяем YDB
     if DATABASE_URL == "ydb":
         ydb_endpoint = os.getenv("YDB_ENDPOINT", "")
@@ -1255,20 +1264,40 @@ def get_store():
 
     if REDIS_URL:
         try:
-            # Проверяем доступность Redis
             client = redis.from_url(REDIS_URL, decode_responses=True)
             client.ping()
             logger.info(f"Database: Using Redis store at {REDIS_URL}")
             return RedisStore(REDIS_URL)
         except Exception as e:
             logger.warning(f"Database: Failed to connect to Redis ({e}). Falling back to SQLite.")
+
+    biz = (business_type or os.getenv("DEFAULT_BUSINESS_TYPE", "gladkaya")).lower().strip()
     
-    # Парсинг пути к SQLite
-    db_path = "./crm.db"
-    if DATABASE_URL.startswith("sqlite:///"):
-        db_path = DATABASE_URL.replace("sqlite:///", "")
-    logger.info(f"Database: Using SQLite store at {db_path}")
-    return SQLiteStore(db_path)
+    if biz in ("forma", "salon", "potapova", "forma_potapova"):
+        target_db = "forma.db"
+    elif biz in ("it_school", "new_generation", "cyberschool", "school"):
+        target_db = "it_school.db"
+    elif biz in ("gladkaya", "cosmetology"):
+        target_db = "gladkaya.db"
+    else:
+        # Если передан явный путь к файлу .db
+        if biz.endswith(".db"):
+            target_db = biz
+        else:
+            target_db = "gladkaya.db"
+
+    if target_db not in _STORES_CACHE:
+        logger.info(f"Database: Initializing isolated SQLite store for '{biz}' at {target_db}")
+        _STORES_CACHE[target_db] = SQLiteStore(target_db)
+
+    return _STORES_CACHE[target_db]
 
 
-store = get_store()
+# Готовые именованные инстансы для прямого импорта
+gladkaya_store = get_store("gladkaya")
+forma_store = get_store("forma")
+it_school_store = get_store("it_school")
+
+# Основной store по умолчанию (обратная совместимость)
+store = gladkaya_store
+
