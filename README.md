@@ -1,4 +1,4 @@
-﻿# Умный реактиватор базы клиентов (FastAPI + LLM + CRM Bridge)
+﻿# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
 
 ![Version](https://img.shields.io/badge/version-4.5.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2096.8%25-success) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
