@@ -16,6 +16,7 @@ from api.crm import (
     router as crm_router,
     BookingCreateRequest,
     BookingStatusRequest,
+    BookingAmountUpdateRequest,
     ClientCreateRequest,
     ClientUpdateRequest
 )

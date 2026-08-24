@@ -1,6 +1,6 @@
 ﻿# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.5.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2096.8%25-success) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.6.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2096.8%25-success) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через собственный мост (`whatsapp_bridge`), выдает автоматические напоминания за 24 часа до приёма и о пополнении косметики через 1.5 месяца, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM) и Telegram-уведомления администратору.
 
@@ -48,6 +48,12 @@
    * **VPS Health & Metrics** — эндпоинт `/api/system-health` отслеживает утилизацию ресурсов сервера (CPU, RAM, Disk), статус Uptime Kuma и связность с Telegram Bot API.
    * **Arize Phoenix Tracing & Evals** — трассировка сессий, вызовов LLM и автоматические онлайн-эвалюации качества ответов.
    * **Phoenix Prompt Hub** — возможность динамической синхронизации и версионирования системных промптов из облачного реестра.
+
+9. **Сквозная финансовая аналитика и расчёт окупаемости («Экономика и ROI»)**:
+   * Сквозная фиксация сумм чеков (`amount`) и источников привлечения (`source = 'ai_assistant'`).
+   * Расчет чистой прибыли ($\text{Net Profit} = \text{Выручка} - \text{Расходы}$), ROI (%), среднего чека (AOV) и сэкономленных часов работы администратора.
+   * Интерактивный калькулятор прямых затрат (токены LLM, VPS, WhatsApp) с живым пересчетом.
+   * Генерация и копирование готовой сводки для собственника бизнеса в 1 клик для отправки в Telegram/WhatsApp.
 
 ---
 

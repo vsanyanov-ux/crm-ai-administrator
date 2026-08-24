@@ -34,11 +34,19 @@ class BookingCreateRequest(BaseModel):
     booking_time: str
     notes: str = ""
     status: str = "new"
+    amount: float = 0.0
+    source: str = "ai_assistant"
     business_type: Optional[str] = None
 
 
 class BookingStatusRequest(BaseModel):
     status: str
+    amount: Optional[float] = None
+    business_type: Optional[str] = None
+
+
+class BookingAmountUpdateRequest(BaseModel):
+    amount: float
     business_type: Optional[str] = None
 
 
@@ -146,7 +154,9 @@ async def create_booking_endpoint(
         booking_date=req.booking_date,
         booking_time=req.booking_time,
         notes=req.notes,
-        status=req.status
+        status=req.status,
+        amount=req.amount,
+        source=req.source
     )
     return {"status": "success", "booking_id": booking_id}
 
@@ -158,12 +168,27 @@ async def update_booking_status_endpoint(
     business_type: Optional[str] = Query(None),
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Обновляет статус записи в изолированной базе данных."""
+    """Обновляет статус и опционально сумму записи в изолированной базе данных."""
     target_store = resolve_target_store(current_user, req.business_type or business_type)
-    res = target_store.update_booking_status(booking_id, req.status)
+    res = target_store.update_booking_status(booking_id, req.status, req.amount)
     if res:
         return {"status": "success", "message": "Статус записи обновлен"}
     raise HTTPException(status_code=400, detail="Ошибка при обновлении статуса")
+
+
+@router.patch("/bookings/{booking_id}/amount")
+async def update_booking_amount_endpoint(
+    booking_id: int,
+    req: BookingAmountUpdateRequest,
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Обновляет сумму чека записи в изолированной базе данных."""
+    target_store = resolve_target_store(current_user, req.business_type or business_type)
+    res = target_store.update_booking_amount(booking_id, req.amount)
+    if res:
+        return {"status": "success", "message": "Сумма записи обновлена", "amount": req.amount}
+    raise HTTPException(status_code=400, detail="Ошибка при обновлении суммы")
 
 
 @router.delete("/bookings/{booking_id}")
@@ -178,3 +203,67 @@ async def delete_booking_endpoint(
     if res:
         return {"status": "success", "message": "Запись удалена"}
     raise HTTPException(status_code=400, detail="Ошибка при удалении записи")
+
+
+# --------------------------------------------------------------------------
+# ЭНДПОИНТЫ СКВОЗНОЙ АНАЛИТИКИ И ЮНИТ-ЭКОНОМИКИ ROI
+# --------------------------------------------------------------------------
+
+@router.get("/analytics/roi")
+async def get_roi_analytics_endpoint(
+    month: Optional[str] = Query(None, description="Месяц в формате YYYY-MM (по умолчанию текущий)"),
+    token_cost: float = Query(500.0, description="Затраты на токены LLM (руб)"),
+    server_cost: float = Query(500.0, description="Затраты на сервер/VPS (руб)"),
+    messenger_cost: float = Query(2500.0, description="Затраты на мессенджеры/WhatsApp (руб)"),
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """
+    Рассчитывает сквозную финансовую аналитику, окупаемость (ROI) и юнит-экономику
+    ИИ-Администратора за указанный месяц.
+    """
+    target_store = resolve_target_store(current_user, business_type)
+    raw_data = target_store.get_roi_analytics(month=month)
+    
+    total_expenses = float(token_cost + server_cost + messenger_cost)
+    gross_revenue = float(raw_data.get("gross_revenue", 0.0))
+    net_profit = gross_revenue - total_expenses
+    
+    roi_percent = round((net_profit / total_expenses * 100.0), 1) if total_expenses > 0 else 0.0
+    
+    completed_count = raw_data.get("completed_bookings_count", 0)
+    cac = round(total_expenses / completed_count, 2) if completed_count > 0 else 0.0
+    
+    total_sessions = raw_data.get("total_sessions", 0)
+    total_bookings = raw_data.get("total_bookings", 0)
+    saved_minutes = (total_sessions * 20) + (total_bookings * 15)
+    saved_hours = round(saved_minutes / 60.0, 1)
+
+    return {
+        "status": "success",
+        "month": raw_data.get("month"),
+        "funnel": {
+            "total_dialogs": total_sessions,
+            "total_new_clients": raw_data.get("total_clients", 0),
+            "total_bookings": total_bookings,
+            "completed_clients": completed_count,
+            "conversion_dialog_to_booking": round((total_bookings / total_sessions * 100.0), 1) if total_sessions > 0 else 0.0,
+            "conversion_booking_to_paid": round((completed_count / total_bookings * 100.0), 1) if total_bookings > 0 else 0.0,
+        },
+        "financials": {
+            "gross_revenue": gross_revenue,
+            "expenses": {
+                "token_cost": token_cost,
+                "server_cost": server_cost,
+                "messenger_cost": messenger_cost,
+                "total_expenses": total_expenses
+            },
+            "net_profit": net_profit,
+            "roi_percent": roi_percent,
+            "average_order_value": raw_data.get("average_order_value", 0.0),
+            "cac": cac,
+            "saved_labor_hours": saved_hours
+        },
+        "attributed_bookings": raw_data.get("bookings", []),
+        "new_clients": raw_data.get("new_clients", [])
+    }

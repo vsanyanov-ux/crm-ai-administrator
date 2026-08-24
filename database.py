@@ -59,6 +59,26 @@ class SQLiteStore:
             except sqlite3.OperationalError:
                 pass
 
+            try:
+                conn.execute("ALTER TABLE bookings ADD COLUMN amount REAL DEFAULT 0.0")
+            except sqlite3.OperationalError:
+                pass
+
+            try:
+                conn.execute("ALTER TABLE bookings ADD COLUMN source TEXT DEFAULT 'ai_assistant'")
+            except sqlite3.OperationalError:
+                pass
+
+            try:
+                conn.execute("ALTER TABLE orders ADD COLUMN amount REAL DEFAULT 0.0")
+            except sqlite3.OperationalError:
+                pass
+
+            try:
+                conn.execute("ALTER TABLE orders ADD COLUMN source TEXT DEFAULT 'ai_assistant'")
+            except sqlite3.OperationalError:
+                pass
+
             for table in ("sessions", "orders", "clients", "bookings", "cosmetic_purchases"):
                 try:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN tenant_id INTEGER DEFAULT 1")
@@ -75,6 +95,8 @@ class SQLiteStore:
                     products_json TEXT,
                     descr TEXT,
                     status TEXT,
+                    amount REAL DEFAULT 0.0,
+                    source TEXT DEFAULT 'ai_assistant',
                     tenant_id INTEGER DEFAULT 1
                 )
             """)
@@ -103,6 +125,8 @@ class SQLiteStore:
                     booking_time TEXT,
                     status TEXT DEFAULT 'new',
                     notes TEXT,
+                    amount REAL DEFAULT 0.0,
+                    source TEXT DEFAULT 'ai_assistant',
                     reminder_sent_24h INTEGER DEFAULT 0,
                     tenant_id INTEGER DEFAULT 1,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -515,14 +539,14 @@ class SQLiteStore:
         except Exception:
             return []
 
-    def add_booking(self, client_name: str, client_phone: str, service_name: str, booking_date: str, booking_time: str, client_id: int = None, status: str = "new", notes: str = "", tenant_id: int = 1) -> int:
+    def add_booking(self, client_name: str, client_phone: str, service_name: str, booking_date: str, booking_time: str, client_id: int = None, status: str = "new", notes: str = "", tenant_id: int = 1, amount: float = 0.0, source: str = "ai_assistant") -> int:
         with self._get_conn() as conn:
             cursor = conn.execute(
                 """
-                INSERT INTO bookings (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes, tenant_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO bookings (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes, tenant_id, amount, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes, tenant_id)
+                (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes, tenant_id, float(amount or 0.0), source or "ai_assistant")
             )
             conn.commit()
             return cursor.lastrowid
@@ -538,14 +562,113 @@ class SQLiteStore:
         except Exception:
             return []
 
-    def update_booking_status(self, booking_id: int, status: str) -> bool:
+    def update_booking_status(self, booking_id: int, status: str, amount: float = None) -> bool:
         try:
             with self._get_conn() as conn:
-                conn.execute("UPDATE bookings SET status = ? WHERE id = ?", (status, booking_id))
+                if amount is not None:
+                    conn.execute("UPDATE bookings SET status = ?, amount = ? WHERE id = ?", (status, float(amount), booking_id))
+                else:
+                    conn.execute("UPDATE bookings SET status = ? WHERE id = ?", (status, booking_id))
                 conn.commit()
                 return True
         except Exception:
             return False
+
+    def update_booking_amount(self, booking_id: int, amount: float) -> bool:
+        try:
+            with self._get_conn() as conn:
+                conn.execute("UPDATE bookings SET amount = ? WHERE id = ?", (float(amount or 0.0), booking_id))
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error updating booking amount: {e}")
+            return False
+
+    def get_roi_analytics(self, month: str = None, tenant_id: int = None) -> dict:
+        """
+        Возвращает детальную аналитику воронки, выручки и атрибуции за указанный месяц (формат 'YYYY-MM').
+        Если месяц не указан, берется текущий месяц.
+        """
+        if not month:
+            month = datetime.now().strftime("%Y-%m")
+
+        try:
+            with self._get_conn() as conn:
+                # 1. Записи за выбранный месяц (по дате записи или дате создания)
+                query_bookings = """
+                    SELECT * FROM bookings 
+                    WHERE (booking_date LIKE ? OR created_at LIKE ?)
+                """
+                params = [f"{month}%", f"{month}%"]
+                if tenant_id is not None:
+                    query_bookings += " AND tenant_id = ?"
+                    params.append(tenant_id)
+                query_bookings += " ORDER BY booking_date DESC, id DESC"
+
+                all_bookings = [dict(r) for r in conn.execute(query_bookings, params).fetchall()]
+
+                # 2. Сессии (диалоги) за месяц
+                query_sessions = "SELECT COUNT(*) as count FROM sessions WHERE updated_at LIKE ?"
+                session_params = [f"{month}%"]
+                if tenant_id is not None:
+                    query_sessions += " AND tenant_id = ?"
+                    session_params.append(tenant_id)
+                session_row = conn.execute(query_sessions, session_params).fetchone()
+                total_sessions = session_row["count"] if session_row else 0
+
+                # 3. Клиенты, созданные в этом месяце
+                query_clients = "SELECT * FROM clients WHERE created_at LIKE ?"
+                client_params = [f"{month}%"]
+                if tenant_id is not None:
+                    query_clients += " AND tenant_id = ?"
+                    client_params.append(tenant_id)
+                month_clients = [dict(r) for r in conn.execute(query_clients, client_params).fetchall()]
+
+                # 4. Заказы (orders) за месяц
+                query_orders = "SELECT * FROM orders WHERE 1=1"
+                order_params = []
+                if tenant_id is not None:
+                    query_orders += " AND tenant_id = ?"
+                    order_params.append(tenant_id)
+                all_orders = [dict(r) for r in conn.execute(query_orders, order_params).fetchall()]
+                
+                # Фильтрация и подсчет конверсий
+                completed_bookings = [b for b in all_bookings if str(b.get("status", "")).lower() in ("completed", "confirmed", "оплачено", "завершен")]
+                gross_revenue = sum(float(b.get("amount") or 0.0) for b in completed_bookings)
+                
+                # Также учитываем завершенные заказы
+                completed_orders = [o for o in all_orders if str(o.get("status", "")).lower() in ("completed", "paid", "готово", "доставлен")]
+                gross_revenue += sum(float(o.get("amount") or 0.0) for o in completed_orders)
+
+                completed_count = len(completed_bookings) + len(completed_orders)
+                total_bookings_count = len(all_bookings) + len(all_orders)
+                
+                aov = round(gross_revenue / completed_count, 2) if completed_count > 0 else 0.0
+
+                return {
+                    "month": month,
+                    "total_sessions": total_sessions,
+                    "total_clients": len(month_clients),
+                    "total_bookings": total_bookings_count,
+                    "completed_bookings_count": completed_count,
+                    "gross_revenue": gross_revenue,
+                    "average_order_value": aov,
+                    "bookings": all_bookings,
+                    "new_clients": month_clients
+                }
+        except Exception as e:
+            logger.error(f"SQLiteStore: get_roi_analytics failed: {e}")
+            return {
+                "month": month,
+                "total_sessions": 0,
+                "total_clients": 0,
+                "total_bookings": 0,
+                "completed_bookings_count": 0,
+                "gross_revenue": 0.0,
+                "average_order_value": 0.0,
+                "bookings": [],
+                "new_clients": []
+            }
 
     def mark_booking_reminder_sent(self, booking_id: int, reminder_type: str = "24h") -> bool:
         try:
