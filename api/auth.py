@@ -10,10 +10,88 @@ from core.security import (
     is_rate_limited,
     record_failed_attempt
 )
-from database import store
+from database import store, gladkaya_store, forma_store, it_school_store, get_store
+import os
 
 logger = logging.getLogger("ai_admin")
 router = APIRouter()
+
+ALIAS_MAP = {
+    "forma": "olga_potapova",
+    "форма": "olga_potapova",
+    "olga": "olga_potapova",
+    "potapova": "olga_potapova",
+    "потапова": "olga_potapova",
+    "school": "elena_cosmetologist",
+    "школа": "elena_cosmetologist",
+    "it_school": "elena_cosmetologist",
+    "elena": "elena_cosmetologist",
+    "gladkaya": "gladkaya",
+    "гладкая": "gladkaya",
+    "татьяна": "gladkaya",
+    "tatiana": "gladkaya",
+}
+
+def find_user_by_username(username: str):
+    """Ищет пользователя во всех изолированных базах данных с поддержкой синонимов и алиасов."""
+    if not username:
+        return None
+    
+    clean_u = username.strip()
+    u_lower = clean_u.lower()
+    
+    candidates = [clean_u]
+    if u_lower in ALIAS_MAP and ALIAS_MAP[u_lower] not in candidates:
+        candidates.append(ALIAS_MAP[u_lower])
+        
+    stores = [gladkaya_store, forma_store, it_school_store]
+    
+    for cand in candidates:
+        for s in stores:
+            try:
+                user = s.get_user_by_username(cand)
+                if user:
+                    return user
+            except Exception:
+                continue
+                
+    # Fallback на crm.db (если существует)
+    if os.path.exists("crm.db"):
+        try:
+            from database import SQLiteStore
+            legacy_store = SQLiteStore("crm.db")
+            for cand in candidates:
+                user = legacy_store.get_user_by_username(cand)
+                if user:
+                    return user
+        except Exception:
+            pass
+            
+    return None
+
+def find_user_by_id(user_id: int, username: str = None):
+    """Ищет пользователя по ID или имени во всех базах данных."""
+    if username:
+        user = find_user_by_username(username)
+        if user:
+            return user
+    stores = [gladkaya_store, forma_store, it_school_store]
+    for s in stores:
+        try:
+            user = s.get_user_by_id(user_id)
+            if user:
+                return user
+        except Exception:
+            continue
+    if os.path.exists("crm.db"):
+        try:
+            from database import SQLiteStore
+            user = SQLiteStore("crm.db").get_user_by_id(user_id)
+            if user:
+                return user
+        except Exception:
+            pass
+    return None
 
 class LoginRequest(BaseModel):
     username: str = "gladkaya"
@@ -37,8 +115,8 @@ async def login(req: LoginRequest, request: Request, response: Response):
             detail="Слишком много неверных попыток входа. Попробуйте повторить через 1 минуту."
         )
 
-    # Поиск пользователя в БД
-    user = store.get_user_by_username(req.username)
+    # Поиск пользователя в БД по всем изолированным тенантам
+    user = find_user_by_username(req.username)
     if not user or not verify_hashed_password(req.password, user.get("password_hash", "")):
         record_failed_attempt(client_ip)
         logger.warning(f"Неверный логин или пароль для пользователя {req.username} с IP: {client_ip}")
@@ -79,7 +157,7 @@ async def register(req: RegisterRequest):
     if not req.username or not req.password:
         raise HTTPException(status_code=400, detail="Логин и пароль обязательны.")
     
-    existing = store.get_user_by_username(req.username)
+    existing = find_user_by_username(req.username)
     if existing:
         raise HTTPException(status_code=400, detail="Пользователь с таким логином уже существует.")
     
@@ -120,7 +198,7 @@ async def check_auth(request: Request, crm_session: str | None = Cookie(None)):
 
     if user_payload:
         full_name = user_payload.get("username")
-        db_user = store.get_user_by_id(user_payload.get("user_id", 1))
+        db_user = find_user_by_id(user_payload.get("user_id", 1), user_payload.get("username"))
         if db_user:
             full_name = db_user.get("full_name") or db_user.get("username")
             user_payload["full_name"] = full_name
