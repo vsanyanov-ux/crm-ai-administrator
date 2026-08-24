@@ -153,6 +153,22 @@ class SQLiteStore:
                 )
             """)
 
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS dialog_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT,
+                    client_phone TEXT,
+                    role TEXT,
+                    text TEXT,
+                    channel TEXT DEFAULT 'unknown',
+                    business_type TEXT DEFAULT 'general',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_dialog_logs_session ON dialog_logs(session_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_dialog_logs_phone ON dialog_logs(client_phone)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_dialog_logs_created_at ON dialog_logs(created_at)")
+
             # Создаем системного администратора по умолчанию при первом запуске
             user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             if user_count == 0:
@@ -208,7 +224,48 @@ class SQLiteStore:
             )
             conn.commit()
 
-    def append_session_message(self, session_id: str, role: str, text: str):
+    def log_dialog_message(self, session_id: str, role: str, text: str, client_phone: str = "", channel: str = "", business_type: str = ""):
+        """Намертво и безопасно сохраняет реплику диалога в несгораемый архив dialog_logs."""
+        if not text or not str(text).strip():
+            return
+        try:
+            with self._get_conn() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO dialog_logs (session_id, client_phone, role, text, channel, business_type, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        session_id,
+                        client_phone or "",
+                        role,
+                        str(text).strip(),
+                        channel or "",
+                        business_type or "",
+                        datetime.now().isoformat()
+                    )
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error(f"[SQLiteStore] Ошибка логирования в dialog_logs: {e}")
+
+    def get_dialog_logs(self, session_id: str = None, client_phone: str = None, limit: int = 100) -> list:
+        """Возвращает историю реплик из несгораемого архива."""
+        try:
+            with self._get_conn() as conn:
+                if session_id:
+                    rows = conn.execute("SELECT * FROM dialog_logs WHERE session_id = ? ORDER BY id ASC LIMIT ?", (session_id, limit)).fetchall()
+                elif client_phone:
+                    rows = conn.execute("SELECT * FROM dialog_logs WHERE client_phone = ? ORDER BY id ASC LIMIT ?", (client_phone, limit)).fetchall()
+                else:
+                    rows = conn.execute("SELECT * FROM dialog_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+                return [dict(r) for r in rows]
+        except Exception as e:
+            logger.error(f"[SQLiteStore] Ошибка чтения dialog_logs: {e}")
+            return []
+
+    def append_session_message(self, session_id: str, role: str, text: str, client_phone: str = "", channel: str = "", business_type: str = ""):
+        self.log_dialog_message(session_id=session_id, role=role, text=text, client_phone=client_phone, channel=channel, business_type=business_type)
         messages = self.get_session_messages(session_id)
         messages.append({"role": role, "text": text})
         # Храним последние 15 сообщений для контекста ИИ (будет оптимизировано через токеновое окно)
@@ -1107,7 +1164,15 @@ class YDBStore:
         except Exception as e:
             logger.error(f"YDBStore: save_session_state failed: {e}")
 
-    def append_session_message(self, session_id: str, role: str, text: str):
+    def log_dialog_message(self, session_id: str, role: str, text: str, client_phone: str = "", channel: str = "", business_type: str = ""):
+        # SQLite или локальный лог-архив fallback
+        pass
+
+    def get_dialog_logs(self, session_id: str = None, client_phone: str = None, limit: int = 100) -> list:
+        return []
+
+    def append_session_message(self, session_id: str, role: str, text: str, client_phone: str = "", channel: str = "", business_type: str = ""):
+        self.log_dialog_message(session_id=session_id, role=role, text=text, client_phone=client_phone, channel=channel, business_type=business_type)
         messages = self.get_session_messages(session_id)
         messages.append({"role": role, "text": text})
         messages = messages[-15:]
@@ -1309,7 +1374,14 @@ class RedisStore:
         except Exception:
             pass
 
-    def append_session_message(self, session_id: str, role: str, text: str):
+    def log_dialog_message(self, session_id: str, role: str, text: str, client_phone: str = "", channel: str = "", business_type: str = ""):
+        pass
+
+    def get_dialog_logs(self, session_id: str = None, client_phone: str = None, limit: int = 100) -> list:
+        return []
+
+    def append_session_message(self, session_id: str, role: str, text: str, client_phone: str = "", channel: str = "", business_type: str = ""):
+        self.log_dialog_message(session_id=session_id, role=role, text=text, client_phone=client_phone, channel=channel, business_type=business_type)
         messages = self.get_session_messages(session_id)
         messages.append({"role": role, "text": text})
         messages = messages[-15:]

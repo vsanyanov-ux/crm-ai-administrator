@@ -14,7 +14,7 @@ from core.utils import (
     resolve_date_from_trial_time
 )
 from core.phone_utils import normalize_phone, is_valid_phone, format_display_phone
-from database import store
+from database import store, get_store
 from agent_manager import agent_manager
 import llm
 from llm import (
@@ -152,24 +152,36 @@ async def process_dialog_turn(
 
     with propagate_attributes(session_id=session_id, metadata={"business_type": business_type, "channel": channel}):
         agent = agent_manager.get_agent(business_type)
-        session_state = store.get_session_state(session_id)
+        active_store = get_store(business_type)
+        session_state = active_store.get_session_state(session_id)
+
+        # Логируем входящее сообщение пользователя в несгораемый архив
+        if user_message and not user_message.startswith("<system_feedback>"):
+            active_store.log_dialog_message(
+                session_id=session_id,
+                role="user",
+                text=user_message,
+                client_phone=sender_phone or "",
+                channel=channel or "unknown",
+                business_type=business_type or "general"
+            )
 
         # 1. Проверка паузы ИИ
         if session_state.get("ai_paused") and not is_unpause_trigger:
             logger.info(f"[DialogEngine] Сессия {session_id} на паузе (ИИ отключен). Записываем сообщение в историю.")
-            session_messages = store.get_session_messages(session_id)
+            session_messages = active_store.get_session_messages(session_id)
             sanitized_text = sanitize_user_input(user_message)
             user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
             if not (user_msgs and user_msgs[-1] == sanitized_text):
                 session_messages.append({"role": "user", "text": sanitized_text})
-                store.save_session_messages(session_id, session_messages)
+                active_store.save_session_messages(session_id, session_messages)
             return DialogResult(is_paused=True, status="paused")
 
         # 2. Проверка запроса человека (Human Handover)
         if not is_unpause_trigger and not user_message.startswith("<system_feedback>") and is_human_handover_requested(user_message):
             logger.info(f"[DialogEngine] Сессия {session_id}. Запрос человека в тексте: '{user_message}'. Переводим на паузу.")
             
-            session_messages = store.get_session_messages(session_id)
+            session_messages = active_store.get_session_messages(session_id)
             sanitized_text = sanitize_user_input(user_message)
             user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
             if not (user_msgs and user_msgs[-1] == sanitized_text):
@@ -177,12 +189,20 @@ async def process_dialog_turn(
             
             handover_reply = "Минутку, передаю ваш запрос администратору. Пожалуйста, подождите, наш сотрудник свяжется с вами в ближайшее время! 🌸"
             session_messages.append({"role": "assistant", "text": handover_reply})
-            store.save_session_messages(session_id, session_messages)
+            active_store.save_session_messages(session_id, session_messages)
+            active_store.log_dialog_message(
+                session_id=session_id,
+                role="assistant",
+                text=handover_reply,
+                client_phone=sender_phone or "",
+                channel=channel or "unknown",
+                business_type=business_type or "general"
+            )
 
             session_state["ai_paused"] = True
             session_state["session_active"] = True
             session_state["last_paused_notify_time"] = time.time()
-            store.save_session_state(session_id, session_state)
+            active_store.save_session_state(session_id, session_state)
 
             # Уведомление в Telegram админу
             admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
@@ -443,7 +463,17 @@ async def process_dialog_turn(
         # 11. Финальное сохранение истории
         if not session_messages or session_messages[-1].get("role") != "assistant":
             session_messages.append({"role": "assistant", "text": cleaned_reply})
-            store.save_session_messages(session_id, session_messages)
+            active_store.save_session_messages(session_id, session_messages)
+
+        if cleaned_reply and cleaned_reply.strip():
+            active_store.log_dialog_message(
+                session_id=session_id,
+                role="assistant",
+                text=cleaned_reply,
+                client_phone=sender_phone or "",
+                channel=channel or "unknown",
+                business_type=business_type or "general"
+            )
 
         return DialogResult(
             reply_text=cleaned_reply,
