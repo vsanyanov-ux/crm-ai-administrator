@@ -297,32 +297,75 @@ class SQLiteStore:
 
             client_id = self.add_client(name=name, phone=phone, source=f"bot_{business_type}", tenant_id=tenant_id)
 
-            address = order.get("address", "")
-            descr = order.get("descr", "")
+            address = (order.get("address") or "").strip()
+            descr = (order.get("descr") or "").strip()
             status_raw = order.get("status", "")
+            raw_products = order.get("products") or []
+            if isinstance(raw_products, str):
+                try:
+                    products = json.loads(raw_products)
+                except Exception:
+                    products = [raw_products]
+            elif isinstance(raw_products, list):
+                products = raw_products
+            else:
+                products = []
 
-            service_name = "Запись / Консультация"
-            if "Услуга:" in address:
-                parts = address.split("Услуга:")
-                if len(parts) > 1:
-                    service_name = parts[1].split("|")[0].strip()
-            elif "Пробный урок" in address or "пробный" in status_raw.lower():
-                service_name = "Пробный урок"
-            elif descr and "Выбранный курс:" in descr:
-                service_name = descr.split("Выбранный курс:")[1].strip()
-            elif descr:
-                service_name = descr.split(".")[0].strip()
+            # 1. Извлечение наименования услуги/товара (service_name)
+            service_name = ""
+            raw_service = str(order.get("service") or "").strip()
+            if raw_service and not raw_service.startswith("(") and not raw_service.startswith("Время/Детали:"):
+                service_name = raw_service
+            elif products:
+                prod_names = []
+                for p in products:
+                    if isinstance(p, dict):
+                        p_name = p.get("name") or p.get("title") or p.get("product_name") or ""
+                        if p_name:
+                            prod_names.append(p_name)
+                    elif isinstance(p, str) and p.strip():
+                        prod_names.append(p.strip())
+                if prod_names:
+                    service_name = ", ".join(prod_names)
 
+            if not service_name or service_name.startswith("(") or service_name.startswith("Время/Детали:"):
+                if "Услуга:" in address:
+                    parts = address.split("Услуга:")
+                    if len(parts) > 1:
+                        service_name = parts[1].split("|")[0].strip()
+                elif "Пробный урок" in address or "пробный" in status_raw.lower():
+                    service_name = "Пробный урок"
+                elif descr and "Выбранный курс:" in descr:
+                    service_name = descr.split("Выбранный курс:")[1].strip()
+                elif descr and "Товар:" in descr:
+                    service_name = descr.split("Товар:")[1].split(".")[0].strip()
+                elif descr and "Косметика:" in descr:
+                    service_name = descr.split("Косметика:")[1].split(".")[0].strip()
+                elif descr and not descr.startswith("(") and not descr.startswith("Время/Детали:") and not descr.startswith("Новая запись"):
+                    service_name = descr.split(".")[0].strip()
+                else:
+                    service_name = "Запись / Консультация"
+
+            # 2. Определение даты и времени
             today_str = datetime.now().strftime("%Y-%m-%d")
             from core.utils import resolve_date_from_trial_time
-            parsed_date = resolve_date_from_trial_time(address) or resolve_date_from_trial_time(descr)
+            parsed_date = (
+                resolve_date_from_trial_time(order.get("booking_time") or "") or
+                resolve_date_from_trial_time(address) or
+                resolve_date_from_trial_time(descr)
+            )
             booking_date = parsed_date or today_str
 
             booking_time = "12:00"
-            time_match = re.search(r"(\d{1,2}:\d{2})", address) or re.search(r"(\d{1,2}:\d{2})", descr)
+            time_match = (
+                re.search(r"(\d{1,2}:\d{2})", order.get("booking_time") or "") or
+                re.search(r"(\d{1,2}:\d{2})", descr) or
+                re.search(r"(\d{1,2}:\d{2})", address)
+            )
             if time_match:
                 booking_time = time_match.group(1)
 
+            # 3. Статус
             if any(s in status_raw.lower() for s in ("cancelled", "отменен", "отменено", "отменена")):
                 status = "cancelled"
             elif any(s in status_raw for s in ("Отправлено в CRM", "Урок создан", "Подтверждена")):
@@ -330,12 +373,32 @@ class SQLiteStore:
             else:
                 status = "new"
 
+            # 4. Формирование читаемых заметок (notes)
             notes_parts = []
-            if descr:
-                notes_parts.append(descr)
-            if address:
-                notes_parts.append(address)
-            notes = " | ".join(notes_parts)
+            clean_descr = re.sub(r"\(Время/Детали:[^)]*\)", "", descr).strip()
+            clean_descr = re.sub(r"Время/Детали:[^|.]*", "", clean_descr).strip()
+            clean_descr = clean_descr.strip(" |.")
+
+            clean_addr = address
+            if "Услуга:" in clean_addr:
+                clean_addr = clean_addr.split("Услуга:")[0].strip()
+            if "Время записи:" in clean_addr:
+                clean_addr = clean_addr.split("Время записи:")[0].strip()
+            clean_addr = clean_addr.strip(" |.")
+
+            if clean_addr:
+                if any(w in clean_addr.lower() for w in ("самовывоз", "в кабинете", "строителей")):
+                    notes_parts.append(f"🏢 {clean_addr}")
+                elif any(w in clean_addr.lower() for w in ("доставк", "ул.", "пр.", "д.", "кв.", "пер.", "бул.")) or re.search(r"\d+[-/]\d+", clean_addr):
+                    addr_prefix = "" if clean_addr.lower().startswith("доставк") else "🚚 Доставка: "
+                    notes_parts.append(f"{addr_prefix}{clean_addr}")
+                else:
+                    notes_parts.append(clean_addr)
+
+            if clean_descr and clean_descr not in notes_parts and not clean_descr.startswith("Товар/Услуга:"):
+                notes_parts.append(clean_descr)
+
+            notes = " | ".join(notes_parts) if notes_parts else (descr or address)
 
             from services.order_service import normalize_phone
             norm_p = normalize_phone(phone)
@@ -597,9 +660,14 @@ class SQLiteStore:
                     elif isinstance(p, str) and p.strip():
                         detected_items.append(p.strip())
 
+            if not detected_items and order.get("service"):
+                serv = str(order.get("service")).strip()
+                if serv and not serv.startswith("(") and not serv.startswith("Время/Детали:"):
+                    detected_items.append(serv)
+
             if not detected_items:
                 combined_text = f"{descr} {address}".lower()
-                cosmetic_keywords = ("крем", "сыворотк", "лосьон", "флюид", "пилинг", "шампунь", "бальзам", "маск", "aiva", "celimax", "sesderma", "ute", "myrica", "уход")
+                cosmetic_keywords = ("крем", "сыворотк", "лосьон", "флюид", "пилинг", "шампунь", "бальзам", "маск", "aiva", "celimax", "sesderma", "ute", "myrica", "virgin", "уход")
                 if any(kw in combined_text for kw in cosmetic_keywords):
                     clean_descr = descr.split(".")[0].strip() if descr else "Уходовое средство"
                     detected_items.append(clean_descr)

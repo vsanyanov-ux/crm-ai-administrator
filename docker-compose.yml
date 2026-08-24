@@ -7,6 +7,9 @@ services:
       - "${PORT:-8003}:8080"
     volumes:
       - ./crm.db:/app/crm.db
+      - ./gladkaya.db:/app/gladkaya.db
+      - ./forma.db:/app/forma.db
+      - ./it_school.db:/app/it_school.db
     env_file:
       - .env
     environment:

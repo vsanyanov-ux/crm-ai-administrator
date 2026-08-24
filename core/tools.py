@@ -30,8 +30,11 @@ logger = logging.getLogger("ai_admin.tools")
 class CosmeticOrderInput(BaseModel):
     client_name: str = Field(..., description="Имя и/или фамилия клиента")
     phone: str = Field(..., description="Контактный номер телефона клиента (в формате +7XXXXXXXXXX или 8XXXXXXXXXX)")
-    items: List[str] = Field(..., description="Список наименований косметических средств (например: ['AIVA Redness Serum', 'UTE Shampoo'])")
+    items: Optional[Union[List[str], str]] = Field(default_factory=list, description="Список наименований косметических средств (например: ['AIVA Redness Serum', 'UTE Shampoo'])")
+    service: Optional[str] = Field(default="", description="Наименование услуги или средств (алиас для items)")
+    address: Optional[str] = Field(default="", description="Адрес доставки или самовывоза")
     delivery_type: str = Field(default="Самовывоз (пр. Строителей, 8)", description="Способ получения: самовывоз из кабинета или адрес доставки")
+    booking_time: Optional[str] = Field(default="", description="Желаемая дата и время самовывоза или доставки")
     notes: Optional[str] = Field(default="", description="Дополнительные пожелания к заказу")
 
 
@@ -39,7 +42,9 @@ class AppointmentBookingInput(BaseModel):
     client_name: str = Field(..., description="Имя клиента (или имя ребенка/родителя)")
     phone: str = Field(..., description="Контактный номер телефона клиента")
     service: str = Field(..., description="Выбранная процедура, услуга или курс (например: 'Пилинг BioRePeel', 'Стрижка', 'Scratch')")
-    appointment_time: str = Field(..., description="Желаемая дата и время записи (например: '2026-08-25 14:00' или 'суббота, 15:00')")
+    appointment_time: Optional[str] = Field(default="", description="Желаемая дата и время записи (например: '2026-08-25 14:00' или 'суббота, 15:00')")
+    booking_time: Optional[str] = Field(default="", description="Желаемая дата и время записи (алиас для appointment_time)")
+    address: Optional[str] = Field(default="", description="Адрес проведения или доставки")
     business_type: str = Field(default="gladkaya", description="Тип бизнеса: gladkaya, forma или new_generation")
     notes: Optional[str] = Field(default="", description="Дополнительные примечания к записи")
 
@@ -80,13 +85,30 @@ def tool_create_cosmetic_order(order: Union[CosmeticOrderInput, Dict[str, Any]],
             "message": f"Некорректный номер телефона: {order.phone}. Требуется валидный номер."
         }
 
+    raw_items = order.items
+    if isinstance(raw_items, str):
+        items_list = [i.strip() for i in raw_items.split(",") if i.strip()]
+    elif isinstance(raw_items, list):
+        items_list = [str(i).strip() for i in raw_items if str(i).strip()]
+    else:
+        items_list = []
+
+    if not items_list and order.service:
+        items_list = [s.strip() for s in order.service.split(",") if s.strip()]
+
+    items_str = ", ".join(items_list) if items_list else "Косметика"
+    booking_time_str = order.booking_time or ""
+    delivery_target = order.address or order.delivery_type or "Самовывоз (пр. Строителей, 8)"
+
     connector = get_crm_connector("gladkaya")
     payload = {
         "client_name": order.client_name,
         "phone": norm_phone,
-        "service": ", ".join(order.items),
-        "delivery_type": order.delivery_type,
-        "descr": f"Косметика: {', '.join(order.items)}. Доставка: {order.delivery_type}. {order.notes}".strip()
+        "service": items_str,
+        "booking_time": booking_time_str,
+        "address": delivery_target,
+        "delivery_type": delivery_target,
+        "descr": f"Товар: {items_str}. Адрес/Способ получения: {delivery_target}. {order.notes}".strip()
     }
     
     result = connector.send_lead(payload, "gladkaya", session_id)
@@ -107,13 +129,16 @@ def tool_book_appointment(booking: Union[AppointmentBookingInput, Dict[str, Any]
             "message": f"Некорректный номер телефона: {booking.phone}. Требуется валидный номер."
         }
 
+    resolved_time = booking.booking_time or booking.appointment_time or ""
+
     connector = get_crm_connector(booking.business_type)
     payload = {
         "client_name": booking.client_name,
         "phone": norm_phone,
         "service": booking.service,
-        "booking_time": booking.appointment_time,
-        "descr": booking.notes
+        "booking_time": resolved_time,
+        "address": booking.address or "",
+        "descr": booking.notes or f"Услуга: {booking.service}"
     }
 
     result = connector.send_lead(payload, booking.business_type, session_id)

@@ -35,7 +35,8 @@ from services.order_service import (
     validate_order_data,
     normalize_order_keys,
     resolve_real_phone,
-    cancel_booking_by_ai
+    cancel_booking_by_ai,
+    extract_delivery_info_from_dialog
 )
 from services.crm_service import get_crm_connector
 from services.telegram_service import send_telegram_message
@@ -51,6 +52,31 @@ class DialogResult:
     is_paused: bool = False
     is_handover: bool = False
     status: str = "ok"  # "ok", "ignored", "handover", "paused", "error"
+
+
+def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
+    """
+    Проверяет, содержит ли ответ модели утверждения об успешной записи/оформлении заказа
+    (например, 'записал вас', 'ждем вас', 'оформил заказ', 'вы записаны'), чтобы предотвратить
+    ложные обещания клиенту без реального создания записи в CRM.
+    """
+    if not reply_text:
+        return False
+    lower = reply_text.lower()
+    patterns = [
+        r"\bзаписал(а)?\s+вас\b",
+        r"\bвы\s+записаны\b",
+        r"\bзапись\s+(оформлена|создана|подтверждена|зафиксирована)\b",
+        r"\b(зафиксировал|зафиксировала|забронировал|забронировала)\s+(вас|запись|время|визит)\b",
+        r"\bоформил(а)?\s+(для\s+вас\s+)?заказ\b",
+        r"\bзаказ\s+(оформлен|принят|сохранен)\b",
+        r"\b(жд[её]м|будем\s+ждать)\s+вас\s+(в\s+кабинете|в\s+салоне|на\s+строителей|на\s+уроке|на\s+занятии)\b",
+        r"\bдо\s+встречи\s+(в\s+кабинете|на\s+строителей|в\s+салоне|на\s+уроке)\b"
+    ]
+    for p in patterns:
+        if re.search(p, lower):
+            return True
+    return False
 
 
 def build_proactive_schedule_context(agent) -> str:
@@ -194,7 +220,7 @@ async def process_dialog_turn(
                 status="handover"
             )
 
-        # 3. Формирование контекста (Расписание + RAG)
+        # 3. Формирование контекста (Расписание + RAG + Метаданные клиента)
         context_parts = []
         schedule_ctx = build_proactive_schedule_context(agent)
         if schedule_ctx:
@@ -203,6 +229,15 @@ async def process_dialog_turn(
         kb_ctx = build_kb_context(user_message, business_type, agent)
         if kb_ctx:
             context_parts.append(kb_ctx)
+
+        client_meta_parts = []
+        if client_name and client_name.strip().lower() not in ("клиент", "оператор", "администратор"):
+            client_meta_parts.append(f"Имя: {client_name}")
+        if sender_phone and is_valid_phone(sender_phone):
+            client_meta_parts.append(f"Телефон: {sender_phone}")
+        if client_meta_parts:
+            meta_str = ", ".join(client_meta_parts)
+            context_parts.append(f"<system_feedback>Данные клиента из канала связи: {meta_str}. Телефон уже подтвержден системой.</system_feedback>")
 
         additional_context = "\n\n".join(context_parts) if context_parts else None
 
@@ -249,6 +284,11 @@ async def process_dialog_turn(
         order_data = extract_order_json(ai_raw_reply)
         order_data = normalize_order_keys(order_data, business_type)
         if order_data:
+            if not order_data.get("address"):
+                found_addr = extract_delivery_info_from_dialog(session_messages)
+                if found_addr:
+                    order_data["address"] = found_addr
+                    order_data["delivery_type"] = found_addr
             update_session_state(session_id, order_data)
 
         # 7. Проверка доступности слота
@@ -288,8 +328,24 @@ async def process_dialog_turn(
                 if order_data:
                     update_session_state(session_id, order_data)
 
-        # 8. Валидация данных заказа и рефлексия при ошибках
+        # 8. Валидация данных заказа и рефлексия при ошибках / ложных подтверждениях
         cleaned_reply = clean_response_text(ai_raw_reply)
+        
+        # 8.0. Попытка восстановить номер телефона из метаданных сессии/канала, если он отсутствует в order_data
+        if order_data and not is_valid_phone(order_data.get("phone", "")):
+            found_phone = resolve_real_phone(
+                order_phone=order_data.get("phone"),
+                sender_phone=sender_phone,
+                chat_id=chat_id,
+                client_name=client_name or order_data.get("client_name"),
+                store=store,
+                session_id=session_id
+            )
+            if found_phone and is_valid_phone(found_phone):
+                order_data["phone"] = found_phone
+                update_session_state(session_id, order_data)
+
+        # 8.1. Если блок [ORDER_JSON] сформирован, проверяем обязательные поля
         if order_data:
             is_valid, err_msg = validate_order_data(order_data, business_type)
             if not is_valid:
@@ -298,7 +354,42 @@ async def process_dialog_turn(
                     session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
                 session_messages.append({
                     "role": "user",
-                    "text": f"<system_feedback>Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON]! Пожалуйста, вежливо переспросите у клиента недостающие данные.</system_feedback>"
+                    "text": f"<system_feedback>Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON] и не пишите 'записал вас'! Пожалуйста, вежливо переспросите у клиента недостающие данные.</system_feedback>"
+                })
+                history = trim_history_by_tokens(session_messages)
+                ai_raw_reply = call_yandex_gpt(
+                    YANDEX_API_KEY,
+                    YANDEX_FOLDER_ID,
+                    history,
+                    business_type,
+                    session_id=session_id,
+                    trace_id=trace_id,
+                    additional_context=additional_context
+                )
+                session_messages.append({"role": "assistant", "text": ai_raw_reply})
+                store.save_session_messages(session_id, session_messages)
+                order_data = extract_order_json(ai_raw_reply)
+                order_data = normalize_order_keys(order_data, business_type)
+                if order_data:
+                    update_session_state(session_id, order_data)
+                cleaned_reply = clean_response_text(ai_raw_reply)
+
+        # 8.2. Guardrail: Если [ORDER_JSON] не выведен, но ассистент выдал ложное подтверждение ("записал вас/ждем вас")
+        elif is_hallucinated_booking_confirmation(cleaned_reply):
+            sess_phone = resolve_real_phone(
+                sender_phone=sender_phone,
+                chat_id=chat_id,
+                client_name=client_name,
+                store=store,
+                session_id=session_id
+            )
+            if not sess_phone or not is_valid_phone(sess_phone):
+                logger.warning(f"[DialogEngine] Сессия {session_id}. Обнаружено преждевременное подтверждение без телефона: '{cleaned_reply[:70]}...'. Запуск рефлексии LLM.")
+                if session_messages:
+                    session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
+                session_messages.append({
+                    "role": "user",
+                    "text": "<system_feedback>Внимание: Вы сообщили клиенту о записи/оформлении заказа ('записал вас'/'ждем вас'), но контактный номер телефона клиента не получен и блок [ORDER_JSON] не сформирован! Запись НЕ создана. Пожалуйста, НЕ подтверждайте запись, а вежливо уточните у клиента его контактный номер телефона для завершения оформления.</system_feedback>"
                 })
                 history = trim_history_by_tokens(session_messages)
                 ai_raw_reply = call_yandex_gpt(
@@ -338,7 +429,11 @@ async def process_dialog_turn(
             if is_valid:
                 logger.info(f"[DialogEngine] Сессия {session_id}. Валидный заказ: {order_data}. Отправка в CRM через ADK...")
                 from core.tools import execute_tool_call
-                tool_name = "create_cosmetic_order" if business_type in ("gladkaya", "salon", "cosmetology") and "items" in order_data else "book_cabinet_appointment"
+                is_cosmetic = business_type in ("gladkaya", "salon", "cosmetology") and (
+                    "items" in order_data or
+                    any(kw in str(order_data.get("service", "")).lower() for kw in ("крем", "сыворотк", "бальзам", "шампунь", "маск", "пилинг", "уход", "ute", "myrica", "virgin", "aiva", "celimax", "sesderma", "доставка", "покупк", "товар"))
+                )
+                tool_name = "create_cosmetic_order" if is_cosmetic else "book_cabinet_appointment"
                 crm_result = execute_tool_call(tool_name, order_data, session_id=session_id, business_type=business_type)
                 
                 if crm_result.get("result") == "success" or crm_result.get("status") == "success":

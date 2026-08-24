@@ -14,6 +14,7 @@ __pycache__/
 scratch_output.txt
 eval_results*.json
 evals/eval_results*.json
+artifacts/
 deploy_temp.zip
 deploy_staging/
 
@@ -37,6 +38,7 @@ step59.txt
 *.db.backup
 *.backup
 *.sqlite
+*.bak*
 
 # Отладочные скрипты
 scratch/

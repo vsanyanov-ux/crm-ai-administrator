@@ -80,6 +80,39 @@ def test_after_tool_callback_formatting():
     assert "timestamp" in res
 
 
+def test_tool_aliases_support():
+    """Verify AppointmentBookingInput and CosmeticOrderInput accept aliases seamlessly."""
+    b_input = AppointmentBookingInput(
+        client_name="Владимир",
+        phone="+7 (999) 111-22-33",
+        service="Atopalm MLE Cream",
+        booking_time="пятница в 15:00"
+    )
+    assert b_input.booking_time == "пятница в 15:00"
+    
+    c_input = CosmeticOrderInput(
+        client_name="Владимир",
+        phone="79991112233",
+        service="Atopalm MLE Cream",
+        booking_time="пятница в 15:00"
+    )
+    assert c_input.service == "Atopalm MLE Cream"
+    assert c_input.booking_time == "пятница в 15:00"
+
+
+def test_is_hallucinated_booking_confirmation():
+    """Verify is_hallucinated_booking_confirmation detects confirmation claims."""
+    from services.dialog_engine import is_hallucinated_booking_confirmation
+    
+    assert is_hallucinated_booking_confirmation("Отлично, записал вас на сегодня (пятница) в 15:00. Ждём вас в кабинете на Строителей, 8! 🌿") is True
+    assert is_hallucinated_booking_confirmation("Отлично, оформила для вас заказ! Ждем вас в кабинете.") is True
+    assert is_hallucinated_booking_confirmation("Вы записаны на процедуру в субботу в 12:00.") is True
+    
+    # Non-confirming responses
+    assert is_hallucinated_booking_confirmation("Для глубокого питания отлично подойдет крем Atopalm MLE Cream. На какое время вам удобно?") is False
+    assert is_hallucinated_booking_confirmation("Отлично, пятница в 15:00 подходит! Подскажите ваш контактный номер телефона?") is False
+
+
 if __name__ == "__main__":
     test_tool_declarations()
     test_before_tool_callback_valid_phone()
@@ -87,4 +120,6 @@ if __name__ == "__main__":
     test_execute_tool_call_handover()
     test_execute_tool_call_invalid_phone_blocked()
     test_after_tool_callback_formatting()
+    test_tool_aliases_support()
+    test_is_hallucinated_booking_confirmation()
     print("ALL ADK Unit Tests Passed Successfully!")

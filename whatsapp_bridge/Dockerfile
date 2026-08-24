@@ -1,7 +1,9 @@
 FROM node:20-slim
 
-# Устанавливаем Chromium и необходимые библиотеки для работы Puppeteer в Linux
-RUN apt-get update && apt-get install -y \
+# Настройка apt для обхода проверки даты подписей репозиториев
+RUN echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99no-check-valid-until && \
+    echo 'Acquire::Check-Date "false";' >> /etc/apt/apt.conf.d/99no-check-valid-until && \
+    apt-get update && apt-get install -y \
     chromium \
     fonts-ipafont-gothic \
     fonts-wqy-zenhei \

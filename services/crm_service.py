@@ -355,13 +355,19 @@ class LocalCRMConnector(BaseCRMConnector):
                 )
 
             # 2. Формируем запись для таблицы orders
+            descr_clean = descr.strip() if descr else ""
+            if not descr_clean and service:
+                descr_clean = f"Товар/Услуга: {service}"
+
             order_dict = {
                 "business_type": business_type or "gladkaya",
                 "name": client_name,
                 "phone": phone,
                 "address": address,
                 "products": [service] if isinstance(service, str) else service,
-                "descr": f"{descr} (Время/Детали: {booking_time})".strip(),
+                "service": service,
+                "booking_time": booking_time,
+                "descr": descr_clean,
                 "status": "new"
             }
 

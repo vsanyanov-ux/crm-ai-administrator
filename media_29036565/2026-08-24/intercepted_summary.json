@@ -1,0 +1,167 @@
+{
+  "unique_count": 16,
+  "urls": [
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotzD3QzOkUddGcQztP7Vc_U2ROu_t5vQaSZC7kjOQhFze-lVzsyQysV3DaVqjHCp2E&expires=1787651605256",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotMzDs1nb_lpyICdleGjnSk81rEZUm72k12hsnjUfVMqC-lVzsyQysV3DaVqjHCp2E&expires=1787646401929",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotdGSsx0XsMU9-7ZVnNeXd2r-IgNiGagZPjlTlvCAJvGi-lVzsyQysV3DaVqjHCp2E&expires=1787663020346",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotMXm14Ja5RpnxqtAzmuGBqdYurI1xqNZCUwGL8TVOTG6-lVzsyQysV3DaVqjHCp2E&expires=1787660392972",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Notwen1uIRNyuYxF9hUmqzxqMfRPhR_l_8QoNhtlgfG-xu-lVzsyQysV3DaVqjHCp2E&expires=1787655435057",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not0OtmiPN-GCieWkoofXHTILVHnlGlrC03_8ZS0wIPlry-lVzsyQysV3DaVqjHCp2E&expires=1787653433294",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotJG04rYNQPSLs6OeEjiMqRS5CMfVMK-kk6z6oqe9RvAC-lVzsyQysV3DaVqjHCp2E&expires=1787645360060",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Notm37GtmFYaKEL-ups4ST0_dY3XFy_53wLUWWbiRwmSue-lVzsyQysV3DaVqjHCp2E&expires=1787651933490",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotUQiDf6YDXtb159qdkvcL551g0CjeW1hkLM5PWKL8Q_--lVzsyQysV3DaVqjHCp2E&expires=1787655415943",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotlNUo5OMpWfizXovu-0ZICroCN1CC23kDj6jMhw4lWR--lVzsyQysV3DaVqjHCp2E&expires=1787653393999",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Notqy3Tna_5TmmETH46gw0aOLNc29Vz8hMzGTHTU5L5N8K-lVzsyQysV3DaVqjHCp2E&expires=1787662163193",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotKEbp2maQLcrO9yAPF2UYQfOl7ZKC5RDsz3KpAK6YIHy-lVzsyQysV3DaVqjHCp2E&expires=1787661979078",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not-8OoJic7YOD4_Zgjt6wuSXuGvy94TD8HssD9jXXw7GC-lVzsyQysV3DaVqjHCp2E&expires=1787643588227",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Notu0sYPzBNJy5fzJN5FHCwAU_JXPUbxskDqlSNY3UMqyG-lVzsyQysV3DaVqjHCp2E&expires=1787660493846",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Notn8As8mvNgQU58Wge0KoZsa9ljS03o24g8mm2v2Bi1hq-lVzsyQysV3DaVqjHCp2E&expires=1787662495609",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotWt7wQXQE9UxmmLVNBbDX2maTld-MiwZiHQIuwANVHx6-lVzsyQysV3DaVqjHCp2E&expires=1787663344875"
+  ],
+  "mapped_cards": [
+    {
+      "w_idx": 16,
+      "t_idx": 0,
+      "text": "06:48 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotMzDs1nb_lpyICdleGjnSk81rEZUm72k12hsnjUfVMqC-lVzsyQysV3DaVqjHCp2E&expires=1787646401929",
+      "matched_size": 289774
+    },
+    {
+      "w_idx": 17,
+      "t_idx": 0,
+      "text": "06:52 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotMXm14Ja5RpnxqtAzmuGBqdYurI1xqNZCUwGL8TVOTG6-lVzsyQysV3DaVqjHCp2E&expires=1787660392972",
+      "matched_size": 198362
+    },
+    {
+      "w_idx": 19,
+      "t_idx": 0,
+      "text": "06:55 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not0OtmiPN-GCieWkoofXHTILVHnlGlrC03_8ZS0wIPlry-lVzsyQysV3DaVqjHCp2E&expires=1787653433294",
+      "matched_size": 192412
+    },
+    {
+      "w_idx": 19,
+      "t_idx": 1,
+      "text": "06:55 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 20,
+      "t_idx": 0,
+      "text": "06:58 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotJG04rYNQPSLs6OeEjiMqRS5CMfVMK-kk6z6oqe9RvAC-lVzsyQysV3DaVqjHCp2E&expires=1787645360060",
+      "matched_size": 191000
+    },
+    {
+      "w_idx": 20,
+      "t_idx": 1,
+      "text": "06:58 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 21,
+      "t_idx": 0,
+      "text": "07:02 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Notm37GtmFYaKEL-ups4ST0_dY3XFy_53wLUWWbiRwmSue-lVzsyQysV3DaVqjHCp2E&expires=1787651933490",
+      "matched_size": 157130
+    },
+    {
+      "w_idx": 22,
+      "t_idx": 0,
+      "text": "Курбатова\n07:03 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotlNUo5OMpWfizXovu-0ZICroCN1CC23kDj6jMhw4lWR--lVzsyQysV3DaVqjHCp2E&expires=1787653393999",
+      "matched_size": 198658
+    },
+    {
+      "w_idx": 23,
+      "t_idx": 0,
+      "text": "07:06 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotKEbp2maQLcrO9yAPF2UYQfOl7ZKC5RDsz3KpAK6YIHy-lVzsyQysV3DaVqjHCp2E&expires=1787661979078",
+      "matched_size": 146942
+    },
+    {
+      "w_idx": 23,
+      "t_idx": 1,
+      "text": "07:06 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 24,
+      "t_idx": 0,
+      "text": "07:09 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not-8OoJic7YOD4_Zgjt6wuSXuGvy94TD8HssD9jXXw7GC-lVzsyQysV3DaVqjHCp2E&expires=1787643588227",
+      "matched_size": 93256
+    },
+    {
+      "w_idx": 24,
+      "t_idx": 1,
+      "text": "07:09 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 25,
+      "t_idx": 0,
+      "text": "Никулина Елена \n8988 5396177\n07:10 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Notn8As8mvNgQU58Wge0KoZsa9ljS03o24g8mm2v2Bi1hq-lVzsyQysV3DaVqjHCp2E&expires=1787662495609",
+      "matched_size": 78478
+    },
+    {
+      "w_idx": 26,
+      "t_idx": 0,
+      "text": "07:16 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotWt7wQXQE9UxmmLVNBbDX2maTld-MiwZiHQIuwANVHx6-lVzsyQysV3DaVqjHCp2E&expires=1787663344875",
+      "matched_size": 219564
+    },
+    {
+      "w_idx": 26,
+      "t_idx": 1,
+      "text": "07:16 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 28,
+      "t_idx": 0,
+      "text": "Ахаха\nНаверное \nА то у меня только один конвейер работает- переработка ягод и фруктов. \nЭто отдельный вайб  \n07:59 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    }
+  ]
+}

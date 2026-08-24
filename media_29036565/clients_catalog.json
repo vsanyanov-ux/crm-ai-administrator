@@ -1031,122 +1031,146 @@
   },
   {
     "index": 104,
-    "filename": "104_media.mp3",
-    "size_kb": 51.1,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://web.max.ru/_app/immutable/assets/call_incoming.Rv_iKZwZ.mp3"
+    "filename": "104_isaeva_mariya_79282708877.webp",
+    "client_name": "Исаева Мария",
+    "phone": "79282708877",
+    "comment": "Д/Р 15.05.1985 | Аллергия на мёд | Джес плюс 5 лет (на 2018) | Токсин сент. 2023 лоб/межбровье",
+    "raw_text": "Д/Р 15.05.1985 | Аллергия на мёд | Джес плюс 5 лет (на 2018) | Токсин сент. 2023 лоб/межбровье",
+    "source_url": ""
   },
   {
     "index": 105,
-    "filename": "105_media.mp3",
-    "size_kb": 59.4,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://web.max.ru/_app/immutable/assets/call_ringing.DOZyYamK.mp3"
+    "filename": "105_kirilikhina_anna_79888946661_anketa.webp",
+    "client_name": "Кирилихина Анна",
+    "phone": "79888946661",
+    "comment": "Д/Р 23.04.1989 | Кожа тонкая, не загорает | Диспорт (март, 2г назад)",
+    "raw_text": "Д/Р 23.04.1989 | Кожа тонкая, не загорает | Диспорт (март, 2г назад)",
+    "source_url": ""
   },
   {
     "index": 106,
-    "filename": "106_media.mp3",
-    "size_kb": 16.6,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://web.max.ru/_app/immutable/assets/call_reconnect.xZOUA7AX.mp3"
+    "filename": "106_kirilikhina_anna_79888946661_pamyatka.webp",
+    "client_name": "Кирилихина Анна (памятка)",
+    "phone": "79888946661",
+    "comment": "Азелаиновые пилинги янв. 2023 | Плазмолифтинг Иалрипаир | РФ-лифтинг май-июль 2026 (кожа плотнее)",
+    "raw_text": "Азелаиновые пилинги янв. 2023 | Плазмолифтинг Иалрипаир | РФ-лифтинг май-июль 2026 (кожа плотнее)",
+    "source_url": ""
   },
   {
     "index": 107,
-    "filename": "107_media.mp3",
-    "size_kb": 8.1,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://web.max.ru/_app/immutable/assets/call_finished.B1fbrXDa.mp3"
+    "filename": "107_kondomasova_yuliya_79508402038_anketa.webp",
+    "client_name": "Кондомасова Юлия",
+    "phone": "79508402038",
+    "comment": "Подготовка к лазерной шлифовке",
+    "raw_text": "Подготовка к лазерной шлифовке",
+    "source_url": ""
   },
   {
     "index": 108,
-    "filename": "108_media.mp3",
-    "size_kb": 17.9,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://web.max.ru/_app/immutable/assets/call_busy.CHKqnoN1.mp3"
+    "filename": "108_kondomasova_yuliya_79508402038_pamyatka.webp",
+    "client_name": "Кондомасова Юлия (памятка)",
+    "phone": "79508402038",
+    "comment": "2 азелаин. пилинга | Hyaluform/Иалрипаер | NCTF 135 HA | Мезо головы Apriline | Уход: C-Vit, Secretions, Hidraven, Retises",
+    "raw_text": "2 азелаин. пилинга | Hyaluform/Иалрипаер | NCTF 135 HA | Мезо головы Apriline | Уход: C-Vit, Secretions, Hidraven, Retises",
+    "source_url": ""
   },
   {
     "index": 109,
-    "filename": "109_media.mp3",
-    "size_kb": 8.8,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://web.max.ru/_app/immutable/assets/call_connected.DOxbxM5c.mp3"
+    "filename": "109_krutova_nadezhda_79185657618_anketa.webp",
+    "client_name": "Крутова Надежда",
+    "phone": "79185657618",
+    "comment": "Д/Р 23.10 (36 лет)",
+    "raw_text": "Д/Р 23.10 (36 лет)",
+    "source_url": ""
   },
   {
     "index": 110,
-    "filename": "110_media.mp3",
-    "size_kb": 125.5,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://web.max.ru/_app/immutable/assets/call_hold.BhQg7Gg0.mp3"
+    "filename": "110_krutova_nadezhda_79185657618_pamyatka.webp",
+    "client_name": "Крутова Надежда (памятка)",
+    "phone": "79185657618",
+    "comment": "Иалрипаер 1.0 (2022) | Гиалуформ 1% (май 2024) | NCTF 135 HA (июнь 2024) | PLINEST 2ml (окт. 2024)",
+    "raw_text": "Иалрипаер 1.0 (2022) | Гиалуформ 1% (май 2024) | NCTF 135 HA (июнь 2024) | PLINEST 2ml (окт. 2024)",
+    "source_url": ""
   },
   {
     "index": 111,
-    "filename": "111_media.mp3",
-    "size_kb": 125.5,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://web.max.ru/_app/immutable/assets/call_hold_en.BMOBabfL.mp3"
+    "filename": "111_kurbatova_tatyana_79897125605_anketa.webp",
+    "client_name": "Курбатова Татьяна",
+    "phone": "79897125605",
+    "comment": "Д/Р 12.09.1990 | Чат: Курбатова",
+    "raw_text": "Д/Р 12.09.1990 | Чат: Курбатова",
+    "source_url": ""
   },
   {
     "index": 112,
-    "filename": "112_media.mp3",
-    "size_kb": 7.6,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://web.max.ru/_app/immutable/assets/msg.yZnnANBY.mp3"
+    "filename": "112_kurbatova_tatyana_79897125605_pamyatka.webp",
+    "client_name": "Курбатова Татьяна (памятка)",
+    "phone": "79897125605",
+    "comment": "Чувствит. кожа, сосудистый рисунок, реакция на La Roche-Posay | Курс Азелак М + оранж | Стойкая краснота ушла, лифтинг | Уход: церамиды, антикупероз",
+    "raw_text": "Чувствит. кожа, сосудистый рисунок, реакция на La Roche-Posay | Курс Азелак М + оранж | Стойкая краснота ушла, лифтинг | Уход: церамиды, антикупероз",
+    "source_url": ""
   },
   {
     "index": 113,
-    "filename": "113_media.webp",
-    "size_kb": 11.5,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotdehGWvSZ8rewa046KEfiiaIv0RWw1FxqfWlLhrK6ene-lVzsyQysV3DaVqjHCp2E&expires=1787351420061"
+    "filename": "113_morozova_irina_79044412173_anketa.webp",
+    "client_name": "Морозова Ирина",
+    "phone": "79044412173",
+    "comment": "Анкета о здоровье",
+    "raw_text": "Анкета о здоровье",
+    "source_url": ""
   },
   {
     "index": 114,
-    "filename": "114_media.webp",
-    "size_kb": 56.3,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://i.oneme.ru/i?r=BTGBPUwtwgYUeoFhO7rESmr8t4v8xahX7SjTUwT3bl4sBtF6TNQJtX6v8IVy8i7sATA"
+    "filename": "114_morozova_irina_79044412173_pamyatka.webp",
+    "client_name": "Морозова Ирина (памятка)",
+    "phone": "79044412173",
+    "comment": "Комбинированная чистка (Липацид, хол. гидрирование, миндал. пилинг, Акнон) | Mandelac M | Азелак М | Уход: Hidraven, Биоматрикс, Розокс, Азелик",
+    "raw_text": "Комбинированная чистка (Липацид, хол. гидрирование, миндал. пилинг, Акнон) | Mandelac M | Азелак М | Уход: Hidraven, Биоматрикс, Розокс, Азелик",
+    "source_url": ""
   },
   {
     "index": 115,
-    "filename": "115_media.jpg",
-    "size_kb": 22.1,
-    "client_name": "Карточка/Медиа",
-    "phone": "",
-    "comment": "",
-    "raw_text": "",
-    "source_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotDhdPwAppU3vfq7Q7o1LBgSLX9-Fuj4DTchxidDKzcm6-lVzsyQysV3DaVqjHCp2E&expires=1787357172039&fn=w_180"
+    "filename": "115_novikova_yuliya_79381686203_anketa.webp",
+    "client_name": "Новикова Юлия",
+    "phone": "79381686203",
+    "comment": "Д/Р 29.06.2007 (16 лет)",
+    "raw_text": "Д/Р 29.06.2007 (16 лет)",
+    "source_url": ""
+  },
+  {
+    "index": 116,
+    "filename": "116_novikova_yuliya_79381686203_pamyatka.webp",
+    "client_name": "Новикова Юлия (памятка)",
+    "phone": "79381686203",
+    "comment": "Салициловый пилинг + Розокс (февр. 2025) | Уход: Bioderma Sensibio, Real Barrier, Bielenda, тоник с сал. к-й Акио, Skinthropy 15% вит C",
+    "raw_text": "Салициловый пилинг + Розокс (февр. 2025) | Уход: Bioderma Sensibio, Real Barrier, Bielenda, тоник с сал. к-й Акио, Skinthropy 15% вит C",
+    "source_url": ""
+  },
+  {
+    "index": 117,
+    "filename": "117_nikiforova_yuliya_79614138662_anketa.webp",
+    "client_name": "Никифорова Юлия",
+    "phone": "79614138662",
+    "comment": "Д/Р 02.10.1980 | Отек на местную анестезию 20 лет назад (цефтриаксон)",
+    "raw_text": "Д/Р 02.10.1980 | Отек на местную анестезию 20 лет назад (цефтриаксон)",
+    "source_url": ""
+  },
+  {
+    "index": 118,
+    "filename": "118_nikiforova_yuliya_79614138662_pamyatka.webp",
+    "client_name": "Никифорова Юлия (памятка)",
+    "phone": "79614138662",
+    "comment": "Биорепарация Hyalrepair 04 | Пилинг C-Peel | Ламеллярный крем | РФ-лифтинг лица и шеи (авг. 2026)",
+    "raw_text": "Биорепарация Hyalrepair 04 | Пилинг C-Peel | Ламеллярный крем | РФ-лифтинг лица и шеи (авг. 2026)",
+    "source_url": ""
+  },
+  {
+    "index": 119,
+    "filename": "119_varenye_yagody.webp",
+    "client_name": "Татьяна (фото конвейера)",
+    "phone": "-",
+    "comment": "Фото переработки ягод и банок с заготовками (07:59 AM)",
+    "raw_text": "Фото переработки ягод и банок с заготовками (07:59 AM)",
+    "source_url": ""
   }
 ]

@@ -21,6 +21,10 @@ $excludePatterns = @(
     "__pycache__",
     "\.vscode",
     "crm\.db",
+    "forma\.db",
+    "gladkaya\.db",
+    "it_school\.db",
+    "\.db$",
     "deploy_temp\.zip",
     "yc-sa-key\.json",
     "node_modules",
@@ -76,7 +80,8 @@ $remoteCommands = @"
 cd $DestDir
 unzip -o deploy_temp.zip
 rm deploy_temp.zip
-docker compose up -d --build
+docker compose build web
+docker compose up -d
 "@
 
 ssh -o StrictHostKeyChecking=no "${SshUser}@${SshHost}" $remoteCommands

@@ -229,11 +229,43 @@ def normalize_booking_time(time_str: str) -> str:
     return res
 
 
+def extract_delivery_info_from_dialog(session_messages: list) -> str:
+    """
+    Извлекает адрес доставки или указание на самовывоз из истории сообщений диалога,
+    если модель опустила адрес в JSON.
+    """
+    if not session_messages:
+        return ""
+
+    user_texts = [m.get("text", "") for m in session_messages if m.get("role") == "user"]
+    all_user_text = " \n ".join(user_texts)
+
+    # 1. Поиск конкретных адресов (улица, проспект, дом-квартира)
+    addr_patterns = [
+        r"(?:ул\.?|улиц\w*|пр\.?|просп\w*|пер\.?|переул\w*|бул\.?|бульвар\w*)\s+[А-Яа-я0-9\s\-]+,?\s*(?:д\.?)?\s*\d+(?:[/-]\d+)?",
+        r"(?i)\b([А-ЯЁ][а-яё]+(?:\s+[А-ЯЁ][а-яё]+)?)\s+(\d{1,4}\s*[-/]\s*\d{1,4})\b",
+        r"(?i)\b([А-ЯЁ][а-яё]+)\s+(\d{1,4})\b(?!\s*:\s*\d{2})"
+    ]
+    for pattern in addr_patterns:
+        match = re.search(pattern, all_user_text)
+        if match:
+            found = match.group(0).strip()
+            # Проверяем, что это не дата/время
+            if not any(w in found.lower() for w in ("август", "сентябр", "октябр", "ноябр", "декабр", "январ", "феврал", "март", "апрел", "май", "июн", "июл", "утра", "дня", "вечера", "суббот", "воскресень", "пятниц", "четверг", "сред", "вторник", "понедельник")):
+                return found
+
+    # 2. Если пользователь указал самовывоз
+    if any(re.search(p, all_user_text, re.IGNORECASE) for p in (r"\bсамовывоз\b", r"\bв кабинете\b", r"\bзаберу сам\b", r"\bзаберу в\b")):
+        return "Самовывоз (пр. Строителей, 8)"
+
+    return ""
+
+
 def normalize_order_keys(order_data: dict, business_type: str) -> dict:
     """
     Автоматически переводит старые/альтернативные ключи JSON в новые семантические
     для обеспечения отказоустойчивости в случае неточностей модели ИИ,
-    а также нормализует телефон и дату/время записи.
+    а также нормализует телефон, дату/время записи, адрес и состав товаров.
     """
     if not order_data:
         return order_data
@@ -259,6 +291,22 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
             order_data["booking_time"] = order_data["street"]
         if "home" in order_data and "service" not in order_data:
             order_data["service"] = order_data["home"]
+
+        # Нормализация товаров / позиций
+        if "items" in order_data and not order_data.get("service"):
+            items = order_data["items"]
+            order_data["service"] = ", ".join(items) if isinstance(items, list) else str(items)
+        elif "service" in order_data and not order_data.get("items"):
+            serv = str(order_data["service"])
+            order_data["items"] = [s.strip() for s in serv.split(",") if s.strip()]
+
+        # Нормализация адреса / доставки
+        if "delivery_address" in order_data and "address" not in order_data:
+            order_data["address"] = order_data["delivery_address"]
+        if "delivery_type" in order_data and "address" not in order_data:
+            order_data["address"] = order_data["delivery_type"]
+        if "address" in order_data and "delivery_type" not in order_data:
+            order_data["delivery_type"] = order_data["address"]
             
     # НОРМАЛИЗУЕМ ДАТУ И ВРЕМЯ ЗАПИСИ
     if "booking_time" in order_data and isinstance(order_data["booking_time"], str):
