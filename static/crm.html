@@ -2691,7 +2691,7 @@
                 const res = await fetch('/api/reactivation/start', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({business_type: 'salon', segment: 'all', prompt})
+                    body: JSON.stringify({segment: 'all', prompt})
                 });
                 if (res.ok) {
                     const data = await res.json();

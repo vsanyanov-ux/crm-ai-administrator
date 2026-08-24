@@ -2,9 +2,10 @@ import os
 import re
 import time
 import logging
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from database import store
+from database import store, get_store
 from core.security import verify_crm_auth
 from core.phone_utils import normalize_phone, is_valid_phone
 from core.fio_utils import extract_first_name
@@ -13,8 +14,38 @@ logger = logging.getLogger("ai_admin")
 router = APIRouter()
 
 
+def resolve_business_type(current_user: dict = None, business_type: Optional[str] = None) -> str:
+    """
+    Определяет изолированный бизнес-контекст:
+    - forma: салон красоты и подологии «Форма» Ольги Потаповой
+    - it_school: IT-школа KIBERone / Новое поколение
+    - gladkaya: косметология ИП Гладкая
+    """
+    if business_type and business_type not in ("salon", "default", ""):
+        b_lower = business_type.lower().strip()
+        if b_lower in ("forma", "potapova", "forma_potapova"):
+            return "forma"
+        elif b_lower in ("it_school", "school", "new_generation", "cyberschool"):
+            return "it_school"
+        elif b_lower in ("gladkaya", "cosmetology"):
+            return "gladkaya"
+        return b_lower
+
+    if current_user:
+        username = (current_user.get("username") or "").lower()
+        user_id = current_user.get("user_id")
+        if "potapova" in username or "forma" in username or user_id == 3:
+            return "forma"
+        elif "school" in username or "generation" in username or user_id == 2:
+            return "it_school"
+        elif "gladkaya" in username or user_id == 1:
+            return "gladkaya"
+
+    return "gladkaya"
+
+
 class StartReactivationRequest(BaseModel):
-    business_type: str = "gladkaya"
+    business_type: Optional[str] = None
     segment: str = "all"
     prompt: str = ""
 
@@ -25,16 +56,16 @@ class SendMessageRequest(BaseModel):
 
 class ExportRequest(BaseModel):
     format: str = "whatsapp"
-    business_type: str = "gladkaya"
+    business_type: Optional[str] = None
 
 
 class RecordReactivationOrderRequest(BaseModel):
-    business_type: str
+    business_type: Optional[str] = None
     name: str
     phone: str
-    address: str
-    descr: str
-    products: list
+    address: str = ""
+    descr: str = ""
+    products: list = []
 
 
 class LaunchCampaignRequest(BaseModel):
@@ -42,6 +73,7 @@ class LaunchCampaignRequest(BaseModel):
     delay_sec: float = 6.0
     limit: int = 0
     target_phones: list = None
+    business_type: Optional[str] = None
 
 
 class AddCosmeticPurchaseRequest(BaseModel):
@@ -60,7 +92,7 @@ class AddCosmeticPurchaseRequest(BaseModel):
 # --------------------------------------------------------------------------
 
 def load_salon_clients(business_type: str = "gladkaya"):
-    """Парсит файлы клиентов из папок 'database/<business_type>/'"""
+    """Парсит файлы клиентов из папок 'database/<business_type>/' или загружает из изолированной БД."""
     from services.campaign_manager import load_salon_clients as _load_clients
     return _load_clients(business_type=business_type)
 
@@ -127,20 +159,91 @@ def get_client_cosmetic_data(client: dict):
     return last_cream, suggested_cream, last_procedure
 
 
-def generate_personalized_message_salon(client: dict, prompt: str) -> str:
-    """Генерирует персональное сообщение для рассылки ИП Гладкая на основе выбранного типа промпта."""
+def generate_personalized_message_salon(client: dict, prompt: str = "", business_type: str = "gladkaya") -> str:
+    """Генерирует персональное сообщение для рассылки на основе тенанта (Гладкая / Форма / IT-школа)."""
+    b_type = (business_type or "gladkaya").lower()
     name = extract_first_name(client.get("name", ""))
     balance = client.get("balance", "Депозит: 0,00 р.")
     last_cream, suggested_cream, last_procedure = get_client_cosmetic_data(client)
     
     prompt_lower = (prompt or "").lower()
-    
     base_greeting = f"Здравствуйте, {name}! 🌸\n\n"
     
     deposit_reminder = ""
     if has_deposit(balance):
         deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰\n\n"
+
+    # 1. Центр подологии и салон красоты «Форма» Ольги Потаповой
+    if b_type in ("forma", "salon", "potapova", "forma_potapova"):
+        contact_footer = (
+            "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
+            "📍 Центр красоты и подологии «Форма» | г. Волгодонск, ул. Молодёжная, 7 и Ленина, 111\n"
+            "___\n"
+            "Если вы отказываетесь получать сообщения, напишите СТОП"
+        )
         
+        # Если промпт пустой и у клиента есть готовое персонализированное сообщение из CSV
+        if not prompt and client.get("message"):
+            return client["message"]
+
+        if "волос" in prompt_lower or "hair" in prompt_lower or "восстановлен" in prompt_lower:
+            body = (
+                "Августовский БУМ СКИДОК в «Форма»! ❤️🔥\n\n"
+                "🍀 Холодное восстановление волос (1 норма) — 3 400 ₽ + в ПОДАРОК ровный срез и кондиционер для волос 250 мл! 💇‍♀️🎁\n\n"
+                "Количество мест по акции ограничено. Подберем для вас удобное время?\n\n"
+            )
+        elif "кегел" in prompt_lower or "трон" in prompt_lower or "кресло" in prompt_lower:
+            body = (
+                "Специальное предложение от Центра «Форма»! 🪑⚡️\n\n"
+                "🍀 10 посещений трона Кегеля (укрепление мышц тазового дна) — всего 13 000 ₽!\n\n"
+                "Процедура комфортна, проводится в обычной одежде в филиале на ул. Молодёжная, 7. Забронировать курс?\n\n"
+            )
+        elif "маникюр" in prompt_lower or "бров" in prompt_lower or "педикюр" in prompt_lower:
+            body = (
+                "Выгодный комплекс от Центра «Форма»! 💅👁️\n\n"
+                "🍀 Маникюр «все включено» + брови «все включено» — всего 1 999 ₽ (ул. Молодёжная, 7)!\n\n"
+                "Записать вас на удобный день и время?\n\n"
+            )
+        elif "крем" in prompt_lower or "cream" in prompt_lower or "косметик" in prompt_lower:
+            body = (
+                f"Подскажите, пожалуйста, как ваш домашний уход ({last_cream})? Не закончился ли еще флакончик? 🥰\n\n"
+                f"Сейчас в центре «Форма» для домашнего ухода отлично подойдет {suggested_cream}. "
+                "Оно идеально дополняет ваш уход и помогает сохранять результат свежей и красивой кожи! ✨\n\n"
+            )
+        elif "процедур" in prompt_lower or "procedure" in prompt_lower:
+            body = (
+                f"Прошло уже некоторое время с вашей последней процедуры — «{last_procedure}». 💆‍♀️\n\n"
+                "Чтобы сохранить отличный эффект и здоровье, рекомендуем повторить процедуру!\n\n"
+                "В центре «Форма» есть свободные окошки на этой неделе. Подберем для вас время?\n\n"
+            )
+        else:
+            body = (
+                "Августовский БУМ СКИДОК И ПОДАРКОВ в «Форма»! ❤️🔥\n\n"
+                "🍀 Холодное восстановление волос (1 норма) — 3 400 ₽ + в ПОДАРОК ровный срез и кондиционер 250 мл! 💇‍♀️🎁\n"
+                "🍀 10 посещений трона Кегеля — 13 000 ₽! 🪑⚡️\n"
+                "🍀 Маникюр «все включено» + брови «все включено» — 1 999 ₽ (ул. Молодёжная, 7)! 💅👁️\n"
+                "🍀 Татуировка по себестоимости — от 3 000 ₽! 🎨\n\n"
+                "☝🏻 Количество мест ограничено!\n\n"
+            )
+        return base_greeting + body + deposit_reminder + contact_footer
+
+    # 2. IT-школа
+    elif b_type in ("it_school", "school", "new_generation", "cyberschool"):
+        contact_footer = (
+            "📩 Записаться на бесплатный пробный урок можно прямо в ответном сообщении! 💻\n\n"
+            "📍 Международная КиберШкола KIBERone\n"
+            "___\n"
+            "Если вы отказываетесь получать сообщения, напишите СТОП"
+        )
+        body = (
+            "Приглашаем вашего ребенка на практический мастер-класс по программированию и цифровому творчеству! 🚀\n\n"
+            "🍀 Создание первой 3D-игры в Roblox / Minecraft 🎮\n"
+            "🍀 Основы искусственного интеллекта и кибербезопасности 🤖\n"
+            "🍀 Бесплатный пробный урок для новых учеников! 🎁\n\n"
+        )
+        return base_greeting + body + deposit_reminder + contact_footer
+
+    # 3. Косметолог Татьяна Гладкая (по умолчанию)
     contact_footer = (
         "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
         "📍 ИП Гладкая | Косметология & Уход за кожей\n"
@@ -148,7 +251,6 @@ def generate_personalized_message_salon(client: dict, prompt: str) -> str:
         "Если вы отказываетесь получать сообщения, напишите СТОП"
     )
 
-    # 1. Напомнить о креме
     if "крем" in prompt_lower or "cream" in prompt_lower:
         body = (
             f"Подскажите, пожалуйста, как ваш крем ({last_cream})? Не закончился ли еще флакончик? 🥰\n\n"
@@ -157,7 +259,6 @@ def generate_personalized_message_salon(client: dict, prompt: str) -> str:
         )
         return base_greeting + body + deposit_reminder + contact_footer
 
-    # 2. Напомнить о процедуре
     elif "процедур" in prompt_lower or "procedure" in prompt_lower:
         body = (
             f"Прошло уже некоторое время с вашей последней процедуры — «{last_procedure}». 💆‍♀️\n\n"
@@ -166,7 +267,6 @@ def generate_personalized_message_salon(client: dict, prompt: str) -> str:
         )
         return base_greeting + body + deposit_reminder + contact_footer
 
-    # 3. Акция (или по умолчанию)
     else:
         body = (
             "Специальное предложение от ИП Гладкая! 🔥\n\n"
@@ -177,16 +277,20 @@ def generate_personalized_message_salon(client: dict, prompt: str) -> str:
         return base_greeting + body + deposit_reminder + contact_footer
 
 
-def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions: dict = None) -> list:
+def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions: dict = None, target_store = None) -> list:
     """
     Находит все идентификаторы сессий (WhatsApp, Telegram и др.), принадлежащие данному клиенту.
     """
     if not phone and not normalized_phone:
         return []
         
+    if target_store is None:
+        from database import store as default_store
+        target_store = default_store
+
     if all_sessions is None:
         try:
-            all_sessions = store.get_all_sessions()
+            all_sessions = target_store.get_all_sessions()
         except Exception:
             all_sessions = {}
 
@@ -210,7 +314,7 @@ def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions:
 
         if not is_match:
             try:
-                state = store.get_session_state(s_id)
+                state = target_store.get_session_state(s_id)
                 if state:
                     st_phone = str(state.get("phone") or state.get("client_phone") or "")
                     st_chat = str(state.get("chat_id") or "")
@@ -230,14 +334,18 @@ def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions:
     return matching
 
 
-def find_target_session(phone: str, normalized_phone: str = "", all_sessions: dict = None):
+def find_target_session(phone: str, normalized_phone: str = "", all_sessions: dict = None, target_store = None):
+    if target_store is None:
+        from database import store as default_store
+        target_store = default_store
+
     if all_sessions is None:
         try:
-            all_sessions = store.get_all_sessions()
+            all_sessions = target_store.get_all_sessions()
         except Exception:
             all_sessions = {}
             
-    matching = find_matching_sessions(phone, normalized_phone, all_sessions)
+    matching = find_matching_sessions(phone, normalized_phone, all_sessions, target_store=target_store)
     if not matching:
         return None
         
@@ -255,12 +363,16 @@ def find_target_session(phone: str, normalized_phone: str = "", all_sessions: di
     return matching[0]
 
 
-def determine_client_status(phone: str, normalized_phone: str, reactivated_phones: set, all_sessions: dict):
+def determine_client_status(phone: str, normalized_phone: str, reactivated_phones: set, all_sessions: dict, target_store = None):
+    if target_store is None:
+        from database import store as default_store
+        target_store = default_store
+
     norm_phone = normalized_phone or normalize_phone(phone)
-    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions)
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
             
     for s_id in matching_sessions:
-        state = store.get_session_state(s_id)
+        state = target_store.get_session_state(s_id)
         if state and state.get("ai_paused"):
             return "paused"
 
@@ -270,10 +382,10 @@ def determine_client_status(phone: str, normalized_phone: str, reactivated_phone
     if not matching_sessions:
         return "sleeping"
             
-    target_session = find_target_session(phone, norm_phone, all_sessions)
+    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store)
     if target_session:
-        state = store.get_session_state(target_session)
-        messages = store.get_session_messages(target_session)
+        state = target_store.get_session_state(target_session)
+        messages = target_store.get_session_messages(target_session)
         if len(messages) > 0 or (state and "ai_paused" in state):
             return "active"
             
@@ -290,8 +402,11 @@ def get_normalized_session(phone_str: str):
     return clean, chat_id, session_id
 
 
-def get_primary_notify_info(matching_sessions: list, target_session: str, phone: str, store):
+def get_primary_notify_info(matching_sessions: list, target_session: str, phone: str, target_store = None):
     from services.order_service import format_display_phone, resolve_real_phone
+    if target_store is None:
+        from database import store as default_store
+        target_store = default_store
     
     primary_sid = target_session
     for s in matching_sessions:
@@ -299,7 +414,7 @@ def get_primary_notify_info(matching_sessions: list, target_session: str, phone:
             primary_sid = s
             break
             
-    state = store.get_session_state(primary_sid) if primary_sid else {}
+    state = target_store.get_session_state(primary_sid) if primary_sid else {}
     client_name = state.get("client_name") or state.get("name") or "Клиент"
     
     if primary_sid and primary_sid.startswith("tg_"):
@@ -322,7 +437,7 @@ def get_primary_notify_info(matching_sessions: list, target_session: str, phone:
         real_phone = resolve_real_phone(
             order_phone=state.get("phone") or state.get("real_phone") or state.get("client_phone"),
             chat_id=wa_chat,
-            store=store
+            store=target_store
         ) or phone
         disp_id = format_display_phone(real_phone, wa_chat)
         
@@ -333,15 +448,20 @@ def get_primary_notify_info(matching_sessions: list, target_session: str, phone:
 # ЭНДПОИНТЫ РЕАКТИВАЦИИ И ЧАТА ОПЕРАТОРА
 # --------------------------------------------------------------------------
 
-@router.get("/reactivation/clients", dependencies=[Depends(verify_crm_auth)])
-async def get_reactivation_clients(business_type: str = "gladkaya"):
-    """Возвращает реальный список клиентов из CSV с наложением статусов из БД crm.db."""
-    clients = load_salon_clients(business_type=business_type)
+@router.get("/reactivation/clients")
+async def get_reactivation_clients(
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Возвращает список клиентов для текущего мастера (тенанта) с наложением статусов из изолированной БД."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
+    clients = load_salon_clients(business_type=b_type)
     
     try:
-        orders = store.get_all_orders()
+        orders = target_store.get_all_orders()
     except Exception as e:
-        logger.error(f"Error fetching orders: {e}")
+        logger.error(f"Error fetching orders for {b_type}: {e}")
         orders = []
         
     reactivated_phones = set()
@@ -351,9 +471,9 @@ async def get_reactivation_clients(business_type: str = "gladkaya"):
             reactivated_phones.add(phone)
             
     try:
-        all_sessions = store.get_all_sessions()
+        all_sessions = target_store.get_all_sessions()
     except Exception as e:
-        logger.error(f"Error fetching sessions: {e}")
+        logger.error(f"Error fetching sessions for {b_type}: {e}")
         all_sessions = {}
         
     for client in clients:
@@ -361,15 +481,20 @@ async def get_reactivation_clients(business_type: str = "gladkaya"):
         if not phone:
             continue
         normalized_phone = normalize_phone(phone)
-        client["status"] = determine_client_status(phone, normalized_phone, reactivated_phones, all_sessions)
+        client["status"] = determine_client_status(phone, normalized_phone, reactivated_phones, all_sessions, target_store=target_store)
             
     return clients
 
 
-@router.get("/reactivation/stats", dependencies=[Depends(verify_crm_auth)])
-async def get_reactivation_stats(business_type: str = "gladkaya"):
-    """Вычисляет динамическую статистику из CSV и SQLite."""
-    clients = load_salon_clients(business_type=business_type)
+@router.get("/reactivation/stats")
+async def get_reactivation_stats(
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Вычисляет динамическую статистику для активного мастера (тенанта)."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
+    clients = load_salon_clients(business_type=b_type)
     total_clients = len(clients)
     
     clients_with_deposit = 0
@@ -379,13 +504,13 @@ async def get_reactivation_stats(business_type: str = "gladkaya"):
             clients_with_deposit += 1
             
     try:
-        orders = store.get_all_orders()
+        orders = target_store.get_all_orders()
         reactivated_phones = set(normalize_phone(o.get("phone", "")) for o in orders if o.get("phone"))
     except Exception:
         reactivated_phones = set()
         
     try:
-        all_sessions = store.get_all_sessions()
+        all_sessions = target_store.get_all_sessions()
     except Exception:
         all_sessions = {}
         
@@ -397,7 +522,7 @@ async def get_reactivation_stats(business_type: str = "gladkaya"):
     for c in clients:
         phone = c.get("phone", "").strip()
         normalized_phone = normalize_phone(phone)
-        status = determine_client_status(phone, normalized_phone, reactivated_phones, all_sessions)
+        status = determine_client_status(phone, normalized_phone, reactivated_phones, all_sessions, target_store=target_store)
         if status == "reactivated":
             reactivated_count += 1
         elif status == "paused":
@@ -421,11 +546,16 @@ async def get_reactivation_stats(business_type: str = "gladkaya"):
     }
 
 
-@router.post("/reactivation/start", dependencies=[Depends(verify_crm_auth)])
-async def start_reactivation(req: StartReactivationRequest):
-    """Генерирует сообщения для всех клиентов и сохраняет их как черновики в БД."""
-    logger.info(f"Запуск генерации сообщений для кампании реактивации '{req.segment}', промпт: '{req.prompt}'")
-    clients = load_salon_clients(business_type=req.business_type if hasattr(req, "business_type") else "gladkaya")
+@router.post("/reactivation/start")
+async def start_reactivation(
+    req: StartReactivationRequest,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Генерирует сообщения для всех клиентов тенанта и сохраняет их как черновики в изолированной БД."""
+    b_type = resolve_business_type(current_user, req.business_type)
+    target_store = get_store(b_type)
+    logger.info(f"Запуск генерации сообщений для бизнеса '{b_type}' ('{req.segment}'), промпт: '{req.prompt}'")
+    clients = load_salon_clients(business_type=b_type)
     
     processed_count = 0
     reactivated_clients = []
@@ -435,21 +565,23 @@ async def start_reactivation(req: StartReactivationRequest):
         if not phone:
             continue
             
-        message = generate_personalized_message_salon(client, req.prompt)
+        message = generate_personalized_message_salon(client, req.prompt, business_type=b_type)
         clean_phone, chat_id, session_id = get_normalized_session(phone)
         try:
-            state = store.get_session_state(session_id)
+            state = target_store.get_session_state(session_id)
             state["reactivation_message"] = message
-            store.save_session_state(session_id, state)
+            state["business_type"] = b_type
+            target_store.save_session_state(session_id, state)
             processed_count += 1
         except Exception as e:
-            logger.error(f"Error saving draft message for {phone}: {e}")
+            logger.error(f"Error saving draft message for {phone} ({b_type}): {e}")
             
+        prev_serv = client.get("previous_service") or ("Салон «Форма»" if b_type == "forma" else "Консультация косметолога")
         reactivated_clients.append({
             "name": client.get("name", ""),
             "phone": phone,
             "balance": client.get("balance", ""),
-            "previous_service": client.get("previous_service", "Консультация косметолога"),
+            "previous_service": prev_serv,
             "status": "sleeping",
             "generated_message": message
         })
@@ -461,12 +593,18 @@ async def start_reactivation(req: StartReactivationRequest):
     }
 
 
-@router.get("/reactivation/chat/{phone}", dependencies=[Depends(verify_crm_auth)])
-async def get_reactivation_chat(phone: str):
-    """Возвращает историю переписки и состояние ИИ для конкретного клиента."""
+@router.get("/reactivation/chat/{phone}")
+async def get_reactivation_chat(
+    phone: str,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Возвращает историю переписки и состояние ИИ для конкретного клиента в изолированной БД."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
     norm_phone = normalize_phone(phone)
-    all_sessions = store.get_all_sessions()
-    target_session = find_target_session(phone, norm_phone, all_sessions)
+    all_sessions = target_store.get_all_sessions()
+    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store)
     
     if not target_session:
         clean_phone, chat_id, session_id = get_normalized_session(phone)
@@ -476,12 +614,12 @@ async def get_reactivation_chat(phone: str):
 
     try:
         try:
-            orders = store.get_all_orders()
+            orders = target_store.get_all_orders()
             reactivated_phones = set(normalize_phone(o.get("phone", "")) for o in orders if o.get("phone"))
         except Exception:
             reactivated_phones = set()
 
-        status = determine_client_status(phone, norm_phone, reactivated_phones, all_sessions)
+        status = determine_client_status(phone, norm_phone, reactivated_phones, all_sessions, target_store=target_store)
         is_sleeping = (status == "sleeping")
         
         if not target_session:
@@ -494,8 +632,8 @@ async def get_reactivation_chat(phone: str):
                 "reactivation_message": ""
             }
             
-        messages = store.get_session_messages(target_session)
-        state = store.get_session_state(target_session)
+        messages = target_store.get_session_messages(target_session)
+        state = target_store.get_session_state(target_session)
         ai_paused = (status == "paused") or state.get("ai_paused", False)
         
         return {
@@ -507,7 +645,7 @@ async def get_reactivation_chat(phone: str):
             "reactivation_message": state.get("reactivation_message", "")
         }
     except Exception as e:
-        logger.error(f"Error reading chat for {phone}: {e}")
+        logger.error(f"Error reading chat for {phone} ({b_type}): {e}")
         return {
             "phone": clean_phone,
             "messages": [],
@@ -518,12 +656,19 @@ async def get_reactivation_chat(phone: str):
         }
 
 
-@router.post("/reactivation/chat/{phone}/toggle_ai", dependencies=[Depends(verify_crm_auth)])
-async def toggle_ai(phone: str, ai_paused: bool):
+@router.post("/reactivation/chat/{phone}/toggle_ai")
+async def toggle_ai(
+    phone: str,
+    ai_paused: bool,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
     """Включает или выключает ИИ для конкретного клиента во всех его сессиях."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
     norm_phone = normalize_phone(phone)
-    all_sessions = store.get_all_sessions()
-    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions)
+    all_sessions = target_store.get_all_sessions()
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
     
     if not matching_sessions:
         clean_phone, chat_id, session_id = get_normalized_session(phone)
@@ -531,29 +676,29 @@ async def toggle_ai(phone: str, ai_paused: bool):
 
     try:
         for target_session in matching_sessions:
-            state = store.get_session_state(target_session)
+            state = target_store.get_session_state(target_session)
             state["ai_paused"] = ai_paused
             if not ai_paused:
                 state["last_paused_notify_time"] = 0.0
             else:
                 state["last_paused_notify_time"] = time.time()
-            store.save_session_state(target_session, state)
+            target_store.save_session_state(target_session, state)
             
             chat_id = target_session.replace("whatsapp_", "")
             clean_phone = chat_id.replace("@c.us", "")
-            logger.info(f"AI state for {clean_phone} ({target_session}) set to paused={ai_paused}")
+            logger.info(f"AI state for {clean_phone} ({target_session}, {b_type}) set to paused={ai_paused}")
 
         admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
         if admin_chat_id:
             from services.telegram_service import send_telegram_message
-            b_type, cb_data, disp_id, client_name = get_primary_notify_info(
-                matching_sessions, matching_sessions[0], phone, store
+            b_notif_type, cb_data, disp_id, client_name = get_primary_notify_info(
+                matching_sessions, matching_sessions[0], phone, target_store=target_store
             )
 
             try:
                 if ai_paused:
                     notify_text = (
-                        f"⚠️ <b>ИИ переведен на паузу из Кабинета мастера!</b>\n\n"
+                        f"⚠️ <b>ИИ переведен на паузу из Кабинета мастера ({b_type})!</b>\n\n"
                         f"👤 <b>Клиент:</b> {client_name}\n"
                         f"📞 <b>Контакты:</b> {disp_id}\n\n"
                         f"ℹ️ <i>ИИ-ассистент приостановил автоответы по команде из Кабинета мастера.</i>"
@@ -573,7 +718,7 @@ async def toggle_ai(phone: str, ai_paused: bool):
                     )
                 else:
                     notify_text = (
-                        f"🟢 <b>ИИ успешно включен обратно из Кабинета мастера!</b>\n\n"
+                        f"🟢 <b>ИИ успешно включен обратно из Кабинета мастера ({b_type})!</b>\n\n"
                         f"👤 <b>Клиент:</b> {client_name}\n"
                         f"📞 <b>Контакты:</b> {disp_id}\n\n"
                         f"ℹ️ <i>ИИ-ассистент возобновил работу с клиентом.</i>"
@@ -588,17 +733,24 @@ async def toggle_ai(phone: str, ai_paused: bool):
 
         return {"status": "success", "ai_paused": ai_paused}
     except Exception as e:
-        logger.error(f"Error toggling AI for {phone}: {e}")
+        logger.error(f"Error toggling AI for {phone} ({b_type}): {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/reactivation/chat/{phone}/send", dependencies=[Depends(verify_crm_auth)])
-async def send_manual_message(phone: str, req: SendMessageRequest):
+@router.post("/reactivation/chat/{phone}/send")
+async def send_manual_message(
+    phone: str,
+    req: SendMessageRequest,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
     """Отправляет ручное сообщение клиенту в WhatsApp/Telegram/MaxBot и ставит ИИ на паузу."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
     norm_phone = normalize_phone(phone)
-    all_sessions = store.get_all_sessions()
-    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions)
-    target_session = find_target_session(phone, norm_phone, all_sessions)
+    all_sessions = target_store.get_all_sessions()
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
+    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store)
 
     if not target_session:
         clean_phone, chat_id, session_id = get_normalized_session(phone)
@@ -612,46 +764,46 @@ async def send_manual_message(phone: str, req: SendMessageRequest):
         if target_session.startswith("tg_"):
             from api.telegram import send_telegram_message
             parts = target_session.split("_", 2)
-            b_type = parts[1] if len(parts) > 2 else "gladkaya"
+            tg_biz = parts[1] if len(parts) > 2 else b_type
             tg_chat = parts[2] if len(parts) > 2 else target_session.replace("tg_", "")
-            send_telegram_message(tg_chat, req.text, business_type=b_type)
+            send_telegram_message(tg_chat, req.text, business_type=tg_biz)
         elif target_session.startswith("maxbot_"):
             from services.maxbot_service import send_maxbot_message
             parts = target_session.split("_", 2)
-            b_type = parts[1] if len(parts) > 2 else "gladkaya"
+            max_biz = parts[1] if len(parts) > 2 else b_type
             max_chat = parts[2] if len(parts) > 2 else target_session.replace("maxbot_", "")
-            send_maxbot_message(max_chat, req.text, business_type=b_type)
+            send_maxbot_message(max_chat, req.text, business_type=max_biz)
         else:
             from services.whatsapp_service import send_whatsapp_message
             send_whatsapp_message(chat_id, req.text)
     except Exception as e:
-        logger.error(f"Failed to send manual message for {clean_phone}: {e}")
+        logger.error(f"Failed to send manual message for {clean_phone} ({b_type}): {e}")
         raise HTTPException(status_code=500, detail="Ошибка при отправке сообщения")
 
     try:
-        messages = store.get_session_messages(target_session)
+        messages = target_store.get_session_messages(target_session)
         messages.append({"role": "assistant", "text": req.text})
-        store.save_session_messages(target_session, messages)
+        target_store.save_session_messages(target_session, messages)
 
         now_ts = time.time()
         for s_id in matching_sessions:
-            state = store.get_session_state(s_id)
+            state = target_store.get_session_state(s_id)
             state["ai_paused"] = True
             state["session_active"] = True
             state["last_operator_message_time"] = now_ts
             if "reactivation_message" in state:
                 state["reactivation_message"] = ""
-            store.save_session_state(s_id, state)
+            target_store.save_session_state(s_id, state)
 
         admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
         if admin_chat_id:
             from services.telegram_service import send_telegram_message
-            b_type, cb_data, disp_id, client_name = get_primary_notify_info(
-                matching_sessions, target_session, phone, store
+            b_notif_type, cb_data, disp_id, client_name = get_primary_notify_info(
+                matching_sessions, target_session, phone, target_store=target_store
             )
 
             notify_text = (
-                f"⚠️ <b>ИИ переведен на паузу (оператор ответил из Кабинета мастера)</b>\n\n"
+                f"⚠️ <b>ИИ переведен на паузу (оператор {b_type} ответил из Кабинета мастера)</b>\n\n"
                 f"👤 <b>Клиент:</b> {client_name}\n"
                 f"📞 <b>Контакты:</b> {disp_id}\n"
                 f"💬 <b>Отправлено сообщение:</b> \"{req.text}\"\n\n"
@@ -676,14 +828,19 @@ async def send_manual_message(phone: str, req: SendMessageRequest):
 
         return {"status": "success", "messages": messages}
     except Exception as e:
-        logger.error(f"Failed to save manual message to DB for {clean_phone}: {e}")
+        logger.error(f"Failed to save manual message to DB for {clean_phone} ({b_type}): {e}")
         raise HTTPException(status_code=500, detail="Сообщение отправлено, но произошла ошибка при сохранении в базу данных")
 
 
-@router.post("/reactivation/export", dependencies=[Depends(verify_crm_auth)])
-async def export_reactivation_messages(req: ExportRequest):
-    """Экспортирует сгенерированные сообщения."""
-    clients = load_salon_clients(business_type=req.business_type if hasattr(req, "business_type") else "gladkaya")
+@router.post("/reactivation/export")
+async def export_reactivation_messages(
+    req: ExportRequest,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Экспортирует сгенерированные сообщения для текущего мастера (тенанта)."""
+    b_type = resolve_business_type(current_user, req.business_type)
+    target_store = get_store(b_type)
+    clients = load_salon_clients(business_type=b_type)
     
     export_data = []
     for client in clients:
@@ -691,13 +848,13 @@ async def export_reactivation_messages(req: ExportRequest):
         clean_phone, chat_id, session_id = get_normalized_session(phone)
         
         try:
-            state = store.get_session_state(session_id)
+            state = target_store.get_session_state(session_id)
             message = state.get("reactivation_message", "")
         except Exception:
             message = ""
             
         if not message:
-            message = generate_personalized_message_salon(client, "")
+            message = generate_personalized_message_salon(client, "", business_type=b_type)
             
         export_data.append({
             "client_name": client.get("name", ""),
@@ -713,12 +870,17 @@ async def export_reactivation_messages(req: ExportRequest):
     }
 
 
-@router.post("/reactivation/record_order", dependencies=[Depends(verify_crm_auth)])
-async def record_reactivation_order(req: RecordReactivationOrderRequest):
-    """Регистрирует успешный заказ/запись в CRM."""
+@router.post("/reactivation/record_order")
+async def record_reactivation_order(
+    req: RecordReactivationOrderRequest,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Регистрирует успешный заказ/запись в CRM тенанта."""
+    b_type = resolve_business_type(current_user, req.business_type)
+    target_store = get_store(b_type)
     normalized_phone = normalize_phone(req.phone)
     mock_order = {
-        "business_type": req.business_type,
+        "business_type": b_type,
         "name": req.name,
         "phone": normalized_phone,
         "address": req.address,
@@ -726,27 +888,33 @@ async def record_reactivation_order(req: RecordReactivationOrderRequest):
         "descr": req.descr,
         "status": "Реактивирован (Запись)"
     }
-    order_id = store.add_order(mock_order)
+    order_id = target_store.add_order(mock_order)
     return {"status": "success", "order_id": order_id}
 
 
-@router.post("/reactivation/chat/{phone}/reset", dependencies=[Depends(verify_crm_auth)])
-async def reset_client_status_and_chat(phone: str):
-    """Сбрасывает статус 'записан' и историю переписки клиента для отладки."""
+@router.post("/reactivation/chat/{phone}/reset")
+async def reset_client_status_and_chat(
+    phone: str,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Сбрасывает статус 'записан' и историю переписки клиента для отладки в изолированной БД."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
     clean_phone, chat_id, session_id = get_normalized_session(phone)
     norm_phone = normalize_phone(phone)
     
     try:
         for p in set([clean_phone, phone, norm_phone, f"+{norm_phone}" if norm_phone else ""]):
             if p:
-                store.delete_orders_by_phone(p)
+                target_store.delete_orders_by_phone(p)
         
-        if hasattr(store, "clear_session_by_phone"):
-            store.clear_session_by_phone(clean_phone)
+        if hasattr(target_store, "clear_session_by_phone"):
+            target_store.clear_session_by_phone(clean_phone)
             if norm_phone and norm_phone != clean_phone:
-                store.clear_session_by_phone(norm_phone)
+                target_store.clear_session_by_phone(norm_phone)
             if phone and phone not in (clean_phone, norm_phone):
-                store.clear_session_by_phone(phone)
+                target_store.clear_session_by_phone(phone)
                 
         session_ids_to_clear = set([
             session_id,
@@ -756,12 +924,12 @@ async def reset_client_status_and_chat(phone: str):
         ])
         for s_id in session_ids_to_clear:
             if s_id:
-                store.clear_session(s_id)
+                target_store.clear_session(s_id)
         
-        logger.info(f"Сброшен статус и история для клиента с телефоном {clean_phone} ({session_id})")
+        logger.info(f"Сброшен статус и история для клиента с телефоном {clean_phone} ({session_id}, {b_type})")
         return {"status": "success", "message": "Статус и история переписки успешно сброшены"}
     except Exception as e:
-        logger.error(f"Ошибка при сбросе клиента {phone}: {e}")
+        logger.error(f"Ошибка при сбросе клиента {phone} ({b_type}): {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -772,15 +940,20 @@ async def get_whatsapp_status_endpoint():
     return get_whatsapp_bridge_status()
 
 
-@router.post("/reactivation/launch", dependencies=[Depends(verify_crm_auth)])
-async def launch_reactivation_campaign_endpoint(req: LaunchCampaignRequest):
-    """Запускает автоматическую рассылку персональных сообщений клиентам в WhatsApp."""
+@router.post("/reactivation/launch")
+async def launch_reactivation_campaign_endpoint(
+    req: LaunchCampaignRequest,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Запускает автоматическую рассылку персональных сообщений клиентам в WhatsApp для тенанта."""
+    b_type = resolve_business_type(current_user, req.business_type)
     from services.campaign_manager import launch_campaign_async
     return launch_campaign_async(
         prompt=req.prompt,
         delay_sec=req.delay_sec,
         limit=req.limit,
-        target_phones=req.target_phones
+        target_phones=req.target_phones,
+        business_type=b_type
     )
 
 
@@ -791,22 +964,34 @@ async def get_campaign_status_endpoint():
     return get_campaign_status()
 
 
-@router.get("/cosmetics/purchases", dependencies=[Depends(verify_crm_auth)])
-async def get_cosmetic_purchases_endpoint(phone: str = None, tenant_id: int = None):
+@router.get("/cosmetics/purchases")
+async def get_cosmetic_purchases_endpoint(
+    phone: str = None,
+    tenant_id: int = None,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
     """Возвращает список покупок косметических средств и статусы напоминаний."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
     try:
-        purchases = store.get_all_cosmetic_purchases(client_phone=phone, tenant_id=tenant_id)
+        purchases = target_store.get_all_cosmetic_purchases(client_phone=phone, tenant_id=tenant_id)
         return {"status": "success", "purchases": purchases, "total": len(purchases)}
     except Exception as e:
-        logger.error(f"Ошибка при получении покупок косметики: {e}")
+        logger.error(f"Ошибка при получении покупок косметики ({b_type}): {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/cosmetics/purchases", dependencies=[Depends(verify_crm_auth)])
-async def add_cosmetic_purchase_endpoint(req: AddCosmeticPurchaseRequest):
+@router.post("/cosmetics/purchases")
+async def add_cosmetic_purchase_endpoint(
+    req: AddCosmeticPurchaseRequest,
+    current_user: dict = Depends(verify_crm_auth)
+):
     """Добавляет запись о покупке косметики клиентом с расчетом даты напоминания."""
+    b_type = resolve_business_type(current_user)
+    target_store = get_store(b_type)
     try:
-        purchase_id = store.add_cosmetic_purchase(
+        purchase_id = target_store.add_cosmetic_purchase(
             client_name=req.client_name,
             client_phone=req.client_phone,
             product_name=req.product_name,
@@ -818,7 +1003,7 @@ async def add_cosmetic_purchase_endpoint(req: AddCosmeticPurchaseRequest):
         )
         return {"status": "success", "purchase_id": purchase_id, "message": "Покупка успешно зарегистрирована"}
     except Exception as e:
-        logger.error(f"Ошибка при добавлении покупки косметики: {e}")
+        logger.error(f"Ошибка при добавлении покупки косметики ({b_type}): {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -834,15 +1019,21 @@ async def check_cosmetic_reminders_endpoint(target_date: str = None):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.delete("/cosmetics/purchases/{purchase_id}", dependencies=[Depends(verify_crm_auth)])
-async def delete_cosmetic_purchase_endpoint(purchase_id: int):
+@router.delete("/cosmetics/purchases/{purchase_id}")
+async def delete_cosmetic_purchase_endpoint(
+    purchase_id: int,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
     """Удаляет запись о покупке косметики."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
     try:
-        success = store.delete_cosmetic_purchase(purchase_id)
+        success = target_store.delete_cosmetic_purchase(purchase_id)
         if success:
             return {"status": "success", "message": f"Покупка ID {purchase_id} успешно удалена"}
         else:
             raise HTTPException(status_code=404, detail="Покупка не найдена")
     except Exception as e:
-        logger.error(f"Ошибка при удалении покупки ID {purchase_id}: {e}")
+        logger.error(f"Ошибка при удалении покупки ID {purchase_id} ({b_type}): {e}")
         raise HTTPException(status_code=500, detail=str(e))

@@ -56,15 +56,19 @@ def parse_balance(balance_str: str) -> tuple:
     return balance_type, 0.0, balance_str_clean
 
 def load_salon_clients(business_type: str = "gladkaya") -> list:
-    """Загружает список клиентов из таблицы в директории database/<business_type>/"""
-    target_biz = "gladkaya" if business_type in ("salon", "gladkaya") else business_type
+    """Загружает список клиентов из таблицы в директории database/<business_type>/ или из SQLite БД."""
+    b_type = (business_type or "gladkaya").lower().strip()
+    if b_type in ("forma", "salon", "potapova", "forma_potapova"):
+        target_biz = "forma"
+    elif b_type in ("it_school", "new_generation", "cyberschool", "school"):
+        target_biz = "it_school"
+    else:
+        target_biz = "gladkaya"
+
     possible_paths = [
         os.path.join("database", target_biz, "clients.csv"),
-        os.path.join("database", "gladkaya", "clients.csv"),
         os.path.join("database", target_biz, "cleaned_clients_july.csv"),
         os.path.join("database", target_biz, "Клиенты.xls"),
-        os.path.join("Forma Customers DB", "cleaned_clients_july.csv"),
-        os.path.join("database", "cleaned_clients_july.csv")
     ]
     
     csv_path = None
@@ -81,56 +85,89 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
                     csv_path = os.path.join(biz_dir, fname)
                     break
 
-    if not csv_path or not os.path.exists(csv_path):
-        logger.warning(f"Client database file for '{business_type}' not found in database/{target_biz}")
-        return []
-
     clients = []
-    try:
-        # Пробуем UTF-8, при неудаче - CP1251
-        raw_lines = None
+    if csv_path and os.path.exists(csv_path):
         try:
-            with open(csv_path, mode="r", encoding="utf-8") as f:
-                raw_lines = f.read()
-        except UnicodeDecodeError:
-            with open(csv_path, mode="r", encoding="cp1251") as f:
-                raw_lines = f.read()
+            # Пробуем UTF-8, при неудаче - CP1251
+            raw_lines = None
+            try:
+                with open(csv_path, mode="r", encoding="utf-8-sig") as f:
+                    raw_lines = f.read()
+            except UnicodeDecodeError:
+                with open(csv_path, mode="r", encoding="cp1251") as f:
+                    raw_lines = f.read()
 
-        import io
-        f = io.StringIO(raw_lines)
-        content = raw_lines[:100]
-        delimiter = ";" if ";" in content else ","
-        reader = csv.DictReader(f, delimiter=delimiter)
-        for row in reader:
-            clean_row = {k.lstrip('\ufeff').replace('"', '').strip(): v.replace('"', '').strip() for k, v in row.items() if k}
-            fio = clean_row.get("ФИО", "") or clean_row.get("Имя", "")
-            if not fio:
-                continue
-            if fio.endswith(" уч"):
-                fio = fio[:-3]
-            phone = clean_row.get("Телефон", "").strip()
-            balance = clean_row.get("Баланс в Клатч", "").strip() or clean_row.get("Баланс", "").strip()
-            message_text = clean_row.get("Текст Сообщения", "").strip()
-            clients.append({
-                "name": fio.strip(),
-                "phone": phone,
-                "balance": balance if balance else "Депозит: 0,00 р.",
-                "previous_service": "Косметология / Уход за кожей",
-                "status": "Спит",
-                "message": message_text
-            })
-    except Exception as e:
-        logger.error(f"Error parsing client CSV {csv_path}: {e}")
+            import io
+            f = io.StringIO(raw_lines)
+            content = raw_lines[:100]
+            delimiter = ";" if ";" in content else ","
+            reader = csv.DictReader(f, delimiter=delimiter)
+            for row in reader:
+                clean_row = {k.lstrip('\ufeff').replace('"', '').strip(): v.replace('"', '').strip() for k, v in row.items() if k}
+                fio = clean_row.get("ФИО", "") or clean_row.get("Имя", "")
+                if not fio:
+                    continue
+                if fio.endswith(" уч"):
+                    fio = fio[:-3]
+                phone = clean_row.get("Телефон", "").strip()
+                balance = clean_row.get("Баланс в Клатч", "").strip() or clean_row.get("Баланс", "").strip()
+                message_text = clean_row.get("Текст Сообщения", "").strip()
+                
+                prev_service = "Косметология / Уход за кожей"
+                if target_biz == "forma":
+                    prev_service = "Салон красоты / Подология «Форма»"
+                elif target_biz == "it_school":
+                    prev_service = "Программирование / IT-курсы"
+
+                clients.append({
+                    "name": fio.strip(),
+                    "phone": phone,
+                    "balance": balance if balance else "Депозит: 0,00 р.",
+                    "previous_service": prev_service,
+                    "status": "Спит",
+                    "message": message_text
+                })
+        except Exception as e:
+            logger.error(f"Error parsing client CSV {csv_path}: {e}")
+
+    # Если CSV пуст или не найден, загружаем клиентов напрямую из изолированной БД
+    if not clients:
+        try:
+            from database import get_store
+            biz_store = get_store(target_biz)
+            db_clients = biz_store.get_all_clients()
+            for c in db_clients:
+                fio = c.get("name", "")
+                if not fio:
+                    continue
+                if fio.endswith(" уч"):
+                    fio = fio[:-3]
+                prev_service = "Косметология / Уход за кожей"
+                if target_biz == "forma":
+                    prev_service = "Салон красоты / Подология «Форма»"
+                elif target_biz == "it_school":
+                    prev_service = "Программирование / IT-курсы"
+                clients.append({
+                    "name": fio.strip(),
+                    "phone": c.get("phone", ""),
+                    "balance": c.get("balance", "Депозит: 0,00 р."),
+                    "previous_service": prev_service,
+                    "status": "Спит",
+                    "message": ""
+                })
+        except Exception as e:
+            logger.error(f"Error loading clients from DB for '{target_biz}': {e}")
+
     return clients
 
-def generate_personal_message(fio: str, balance_str: str, prompt: str = "", client: dict = None) -> str:
+def generate_personal_message(fio: str, balance_str: str, prompt: str = "", client: dict = None, business_type: str = "gladkaya") -> str:
     from api.admin import generate_personalized_message_salon
     c_dict = client.copy() if client else {}
     if fio:
         c_dict["name"] = fio
     if balance_str:
         c_dict["balance"] = balance_str
-    return generate_personalized_message_salon(c_dict, prompt)
+    return generate_personalized_message_salon(c_dict, prompt, business_type=business_type)
 
 def is_client_in_database(phone: str, business_type: str = None) -> bool:
     if not phone:
@@ -155,11 +192,12 @@ def is_client_in_database(phone: str, business_type: str = None) -> bool:
                 return True
     return False
 
-def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phones: list = None):
+def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phones: list = None, business_type: str = "gladkaya"):
     from services.whatsapp_service import send_whatsapp_message
-    from database import store
+    from database import get_store
 
-    clients = load_salon_clients()
+    target_store = get_store(business_type)
+    clients = load_salon_clients(business_type=business_type)
     if target_phones:
         target_norm = set(normalize_phone(p) for p in target_phones if p)
         clients = [c for c in clients if normalize_phone(c.get("phone", "")) in target_norm]
@@ -187,14 +225,14 @@ def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phone
 
         # Получаем сохраненный черновик или генерируем новый
         try:
-            state = store.get_session_state(session_id)
+            state = target_store.get_session_state(session_id)
             message = state.get("reactivation_message", "")
         except Exception:
             state = {}
             message = ""
 
         if not message:
-            message = generate_personal_message(name, client.get("balance", ""), prompt=prompt, client=client)
+            message = generate_personal_message(name, client.get("balance", ""), prompt=prompt, client=client, business_type=business_type)
 
         log_entry = f"[{idx}/{len(clients)}] Отправка для {name} (+{norm_phone})..."
         logger.info(log_entry)
@@ -210,12 +248,12 @@ def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phone
             state["ai_paused"] = False # Бот ответит если клиент напишет
             state["last_campaign_send"] = time.time()
             state["reactivation_message"] = message
-            store.save_session_state(session_id, state)
+            target_store.save_session_state(session_id, state)
 
             # Сохраняем исходящее сообщение в историю
-            msgs = store.get_session_messages(session_id)
+            msgs = target_store.get_session_messages(session_id)
             msgs.append({"role": "assistant", "text": message})
-            store.save_session_messages(session_id, msgs)
+            target_store.save_session_messages(session_id, msgs)
 
             with _campaign_lock:
                 _campaign_state["sent"] += 1
@@ -241,14 +279,14 @@ def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phone
         _campaign_state["is_running"] = False
         _campaign_state["logs"].append(f"Рассылка завершена! Отправлено: {_campaign_state['sent']}, Ошибок: {_campaign_state['failed']}")
 
-def launch_campaign_async(prompt: str = "", delay_sec: float = 60.0, limit: int = 0, target_phones: list = None) -> dict:
+def launch_campaign_async(prompt: str = "", delay_sec: float = 60.0, limit: int = 0, target_phones: list = None, business_type: str = "gladkaya") -> dict:
     with _campaign_lock:
         if _campaign_state["is_running"]:
             return {"status": "error", "message": "Рассылка уже выполняется!"}
 
     t = threading.Thread(
         target=_run_campaign_thread,
-        args=(prompt, delay_sec, limit, target_phones),
+        args=(prompt, delay_sec, limit, target_phones, business_type),
         daemon=True
     )
     t.start()
