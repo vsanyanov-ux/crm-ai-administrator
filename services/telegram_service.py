@@ -2,6 +2,7 @@ import logging
 import re
 import requests
 import time
+import asyncio
 
 from core.config import get_telegram_token
 
@@ -51,6 +52,59 @@ def markdown_to_html(text: str) -> str:
         
     return escaped_text
 
+async def async_send_telegram_message(
+    chat_id: int,
+    text: str,
+    max_retries: int = 3,
+    business_type: str = "salon",
+    reply_markup: dict = None
+) -> bool:
+    """
+    Асинхронно отправляет текстовое сообщение в Telegram через httpx.AsyncClient.
+    """
+    token = get_telegram_token(business_type)
+    if not token or "your_telegram" in token:
+        logger.warning(f"[MOCK] Telegram Token для {business_type} отсутствует. Имитируем отправку сообщения в chat_id {chat_id}: {text}")
+        return True
+
+    formatted_text = markdown_to_html(text)
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = {
+        "chat_id": chat_id,
+        "text": formatted_text,
+        "parse_mode": "HTML"
+    }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+
+    import httpx
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        for attempt in range(1, max_retries + 1):
+            try:
+                res = await client.post(url, json=payload)
+                if res.status_code == 200:
+                    logger.info(f"Сообщение успешно отправлено в Telegram chat_id {chat_id}")
+                    return True
+
+                logger.error(f"Ошибка отправки в Telegram (попытка {attempt}): {res.status_code}, Ответ: {res.text}")
+                if res.status_code == 400 and ("can't parse entities" in res.text or "parse" in res.text.lower()):
+                    plain_payload = payload.copy()
+                    plain_payload.pop("parse_mode", None)
+                    plain_payload["text"] = re.sub(r"<[^>]*>", "", text)
+                    res_plain = await client.post(url, json=plain_payload)
+                    if res_plain.status_code == 200:
+                        logger.info("Сообщение успешно отправлено в Telegram в текстовом режиме без HTML.")
+                        return True
+
+                if attempt < max_retries:
+                    await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
+            except Exception as e:
+                logger.warning(f"Исключение при асинхронной отправке в Telegram (попытка {attempt}): {e}")
+                if attempt < max_retries:
+                    await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
+    return False
+
+
 def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, business_type: str = "salon", reply_markup: dict = None):
     """
     Отправляет текстовое сообщение в Telegram через Bot API с повторными попытками.
@@ -73,7 +127,7 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
     for attempt in range(1, max_retries + 1):
         try:
             logger.info(f"Отправка сообщения в Telegram chat_id {chat_id} (попытка {attempt}/{max_retries}): {text[:100]}...")
-            res = requests.post(url, json=payload, timeout=2)
+            res = requests.post(url, json=payload, timeout=3)
             if res.status_code != 200:
                 logger.error(f"Ошибка отправки в Telegram (попытка {attempt}): {res.status_code}, Ответ: {res.text}")
                 
@@ -82,17 +136,15 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
                     logger.warning("Обнаружена ошибка разметки. Повторяю отправку сообщения в Telegram без HTML-форматирования...")
                     plain_payload = payload.copy()
                     plain_payload.pop("parse_mode", None)
-                    # Дополнительно очищаем текст от любых XML-подобных тегов для надежности
-                    import re
                     plain_payload["text"] = re.sub(r"<[^>]*>", "", text)
-                    res_plain = requests.post(url, json=plain_payload, timeout=2)
+                    res_plain = requests.post(url, json=plain_payload, timeout=3)
                     if res_plain.status_code == 200:
                         logger.info("Сообщение успешно отправлено в Telegram в текстовом режиме без HTML.")
                         return
                 
                 if attempt == max_retries:
                     break
-                time.sleep(0.2)
+                time.sleep(0.2 * (2 ** (attempt - 1)))
             else:
                 logger.info(f"Сообщение успешно отправлено в Telegram chat_id {chat_id}")
                 return
@@ -101,5 +153,6 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
             if attempt == max_retries:
                 logger.exception("Все попытки отправки сообщения в Telegram исчерпаны")
                 break
-            time.sleep(0.2)
+            time.sleep(0.2 * (2 ** (attempt - 1)))
+
 

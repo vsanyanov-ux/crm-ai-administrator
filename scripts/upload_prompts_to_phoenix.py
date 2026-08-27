@@ -25,8 +25,7 @@ except ImportError:
     pass  # dotenv optional; rely on exported env vars
 
 PHOENIX_API_KEY  = os.getenv("PHOENIX_API_KEY", "")
-raw_base_url     = os.getenv("PHOENIX_BASE_URL", "https://app.phoenix.arize.com")
-PHOENIX_BASE_URL = raw_base_url.split("/s/")[0] if "/s/" in raw_base_url else raw_base_url
+PHOENIX_BASE_URL = os.getenv("PHOENIX_BASE_URL", "https://app.phoenix.arize.com")
 PROMPTS_DIR      = Path(__file__).resolve().parent.parent / "prompts"
 
 # -- Validate -----------------------------------------------------------------

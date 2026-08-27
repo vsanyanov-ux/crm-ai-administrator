@@ -465,7 +465,7 @@ async def telegram_webhook(business_type: str, update: dict, request: Request):
 
 
 @router.post("/telegram/{business_type}/unpause/{chat_id}")
-def unpause_ai_for_telegram_client(business_type: str, chat_id: str):
+async def unpause_ai_for_telegram_client(business_type: str, chat_id: str):
     """
     Ручной эндпоинт для снятия ИИ с паузы для клиента в Telegram.
     """
@@ -503,13 +503,7 @@ def unpause_ai_for_telegram_client(business_type: str, chat_id: str):
             except Exception as tg_err:
                 logger.error(f"Не удалось отправить уведомление о снятии с паузы в Telegram: {tg_err}")
 
-        import asyncio
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(trigger_telegram_reply(chat_id, business_type))
-        finally:
-            loop.close()
+        await trigger_telegram_reply(chat_id, business_type)
             
         return {"status": "ok", "message": f"ИИ включен для Telegram {chat_id}"}
     except Exception as e:

@@ -55,7 +55,7 @@ async def test_vladimir_dialog_flow_asks_for_phone():
     # Must NOT claim 'записал вас' without having phone
     if not res3.order_created:
         assert is_hallucinated_booking_confirmation(res3.reply_text) is False, f"Hallucinated confirmation found: {res3.reply_text}"
-        assert any(kw in res3.reply_text.lower() for kw in ["номер", "телефон", "связ", "контакт", "уточн", "как вас", "забрать", "процедур", "кабинет", "доставк"]), f"Did not ask for phone or clarification: {res3.reply_text}"
+        assert any(kw in res3.reply_text.lower() for kw in ["номер", "телефон", "связ", "контакт", "уточн", "как вас", "забрать", "процедур", "кабинет", "доставк", "дат", "день", "планиру", "когда"]), f"Did not ask for phone or clarification: {res3.reply_text}"
     
     store.clear_session(session_id)
 

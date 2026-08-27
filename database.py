@@ -22,8 +22,14 @@ class SQLiteStore:
         self._init_db()
 
     def _get_conn(self):
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA busy_timeout=5000;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+        except Exception:
+            pass
         return conn
 
     def _init_db(self):
@@ -421,6 +427,127 @@ class SQLiteStore:
         except Exception:
             return []
 
+    @staticmethod
+    def format_booking_notes(address: str = "", descr: str = "", service_name: str = "") -> str:
+        """
+        Формирует читаемую, структурированную и очищенную от дублирования заметку для бронирования / записи.
+        Исключает повторы адреса ('Самовывоз', 'ул. Курчатова'), дублирование названия услуги и лишние технические теги.
+        """
+        address = (address or "").strip()
+        descr = (descr or "").strip()
+        service_name = (service_name or "").strip()
+
+        # 1. Первичная очистка descr от системных тегов времени и деталей
+        descr = re.sub(r"\(Время/Детали:[^)]*\)", "", descr).strip()
+        descr = re.sub(r"Время/Детали:[^|.]*", "", descr).strip()
+        descr = re.sub(r"Время записи:[^|.]*", "", descr).strip()
+        descr = descr.strip(" |.")
+
+        def _extract_address_candidate(text: str) -> str:
+            text = text.strip()
+            if not text:
+                return ""
+            if "|" in text:
+                text = text.split("|")[0].strip()
+            cleaned = re.sub(r"\([^)]*\)", lambda m: m.group(0).replace(".", "§DOT§"), text)
+            cleaned = re.sub(r"\b(ул|пр|просп|д|кв|пер|бул|стр|корп|г)\.", r"\1§DOT§", cleaned, flags=re.IGNORECASE)
+            parts = cleaned.split(".")
+            res = parts[0].replace("§DOT§", ".").strip()
+            return res
+
+        clean_addr = address
+        if "Услуга:" in clean_addr:
+            clean_addr = clean_addr.split("Услуга:")[0].strip()
+        if "Время записи:" in clean_addr:
+            clean_addr = clean_addr.split("Время записи:")[0].strip()
+        clean_addr = clean_addr.strip(" |.")
+
+        # Если явного address нет, пробуем извлечь его из descr
+        if not clean_addr and descr:
+            m = re.search(r"(?:Адрес/Способ получения|Способ получения|Адрес доставки|Доставка):\s*([^|\n]+)", descr, flags=re.IGNORECASE)
+            if m:
+                clean_addr = _extract_address_candidate(m.group(1))
+            elif any(w in descr.lower() for w in ("самовывоз", "в кабинете", "строителей")):
+                m2 = re.search(r"(?:🏢\s*)?([^\n|]*(?:самовывоз|строителей|в кабинете)[^\n|]*)", descr, flags=re.IGNORECASE)
+                if m2:
+                    clean_addr = _extract_address_candidate(m2.group(1))
+            elif any(w in descr.lower() for w in ("доставк", "ул.", "пр.", "д.", "кв.", "пер.", "бул.")):
+                m2 = re.search(r"(?:🚚\s*)?([^\n|]*(?:доставк|ул\.|пр\.|д\.|кв\.)[^\n|]*)", descr, flags=re.IGNORECASE)
+                if m2:
+                    clean_addr = _extract_address_candidate(m2.group(1))
+
+        notes_parts = []
+        if clean_addr:
+            clean_addr_pure = re.sub(r"^[🏢🚚\s]+", "", clean_addr).strip()
+            if clean_addr.startswith("🏢") or clean_addr.startswith("🚚"):
+                formatted_addr = clean_addr
+            elif any(w in clean_addr_pure.lower() for w in ("самовывоз", "в кабинете", "строителей")):
+                formatted_addr = f"🏢 {clean_addr_pure}"
+            elif any(w in clean_addr_pure.lower() for w in ("доставк", "ул.", "пр.", "д.", "кв.", "пер.", "бул.")) or re.search(r"\d+[-/]\d+", clean_addr_pure):
+                addr_prefix = "" if clean_addr_pure.lower().startswith("доставк") else "🚚 Доставка: "
+                formatted_addr = f"{addr_prefix}{clean_addr_pure}"
+            else:
+                formatted_addr = clean_addr_pure
+            notes_parts.append(formatted_addr)
+
+        clean_descr = descr
+        clean_descr = re.sub(r"\(Время/Детали:[^)]*\)", "", clean_descr).strip()
+        clean_descr = re.sub(r"Время/Детали:[^|.]*", "", clean_descr).strip()
+        clean_descr = re.sub(r"Время записи:[^|.]*", "", clean_descr).strip()
+
+        # Удаляем упоминание адреса из descr, чтобы исключить дублирование
+        if clean_addr:
+            pattern_addr = re.escape(clean_addr)
+            clean_descr = re.sub(pattern_addr, "", clean_descr, flags=re.IGNORECASE)
+            clean_addr_pure = re.sub(r"^[🏢🚚\s]+", "", clean_addr).strip()
+            if clean_addr_pure:
+                clean_descr = re.sub(re.escape(clean_addr_pure), "", clean_descr, flags=re.IGNORECASE)
+
+        # Удаляем технические префиксы
+        clean_descr = re.sub(r"(?:Адрес/Способ получения|Способ получения|Адрес доставки|Доставка):\s*", "", clean_descr, flags=re.IGNORECASE)
+        
+        # Удаляем service_name или префиксы услуг/товаров
+        if service_name:
+            clean_descr = re.sub(re.escape(service_name), "", clean_descr, flags=re.IGNORECASE)
+        clean_descr = re.sub(r"(?:Товар|Услуга|Косметика|Выбранный курс):\s*", "", clean_descr, flags=re.IGNORECASE)
+        
+        # Удаляем оставшиеся эмодзи зданий/машинок если адрес уже был извлечен
+        if clean_addr:
+            clean_descr = clean_descr.replace("🏢", "").replace("🚚", "")
+
+        # Удаляем оставшиеся висящие точки, пайпы, запятые, двоеточия
+        clean_descr = re.sub(r"^[ |.,;:\-]+", "", clean_descr)
+        clean_descr = re.sub(r"[ |.,;:\-]+$", "", clean_descr).strip()
+
+        if clean_descr:
+            sub_parts = [p.strip(" |.,;:-") for p in clean_descr.split("|") if p.strip(" |.,;:-")]
+            seen_sub = set()
+            unique_subs = []
+            for sp in sub_parts:
+                sp_clean = re.sub(r"^[ |.,;:\-]+", "", sp)
+                sp_clean = re.sub(r"[ |.,;:\-]+$", "", sp_clean).strip()
+                if sp_clean and sp_clean.lower() not in seen_sub:
+                    seen_sub.add(sp_clean.lower())
+                    unique_subs.append(sp_clean)
+
+            for us in unique_subs:
+                d_low = us.lower()
+                a_low = clean_addr.lower()
+                s_low = service_name.lower()
+                if (
+                    d_low != a_low and
+                    d_low != s_low and
+                    (not a_low or d_low not in a_low) and
+                    (not s_low or d_low not in s_low) and
+                    us not in notes_parts
+                ):
+                    notes_parts.append(us)
+
+        if not notes_parts:
+            return descr or address
+
+        return " | ".join(notes_parts)
+
     def _sync_order_to_booking(self, order: dict, tenant_id: int = 1):
         try:
             business_type = order.get("business_type", "direct")
@@ -508,31 +635,7 @@ class SQLiteStore:
                 status = "new"
 
             # 4. Формирование читаемых заметок (notes)
-            notes_parts = []
-            clean_descr = re.sub(r"\(Время/Детали:[^)]*\)", "", descr).strip()
-            clean_descr = re.sub(r"Время/Детали:[^|.]*", "", clean_descr).strip()
-            clean_descr = clean_descr.strip(" |.")
-
-            clean_addr = address
-            if "Услуга:" in clean_addr:
-                clean_addr = clean_addr.split("Услуга:")[0].strip()
-            if "Время записи:" in clean_addr:
-                clean_addr = clean_addr.split("Время записи:")[0].strip()
-            clean_addr = clean_addr.strip(" |.")
-
-            if clean_addr:
-                if any(w in clean_addr.lower() for w in ("самовывоз", "в кабинете", "строителей")):
-                    notes_parts.append(f"🏢 {clean_addr}")
-                elif any(w in clean_addr.lower() for w in ("доставк", "ул.", "пр.", "д.", "кв.", "пер.", "бул.")) or re.search(r"\d+[-/]\d+", clean_addr):
-                    addr_prefix = "" if clean_addr.lower().startswith("доставк") else "🚚 Доставка: "
-                    notes_parts.append(f"{addr_prefix}{clean_addr}")
-                else:
-                    notes_parts.append(clean_addr)
-
-            if clean_descr and clean_descr not in notes_parts and not clean_descr.startswith("Товар/Услуга:"):
-                notes_parts.append(clean_descr)
-
-            notes = " | ".join(notes_parts) if notes_parts else (descr or address)
+            notes = self.format_booking_notes(address=address, descr=descr, service_name=service_name)
 
             from services.order_service import normalize_phone
             from core.utils import estimate_service_price

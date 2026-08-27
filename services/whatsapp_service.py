@@ -4,6 +4,7 @@ import requests
 import time
 import re
 import threading
+import asyncio
 
 logger = logging.getLogger("ai_admin")
 
@@ -116,6 +117,48 @@ def get_whatsapp_bridge_status() -> dict:
         "qr": None,
         "message": "Мост WhatsApp Web не запущен. Для запуска выполните `npm start` в папке `whatsapp_bridge`."
     }
+
+async def async_send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3) -> dict:
+    """
+    Асинхронно отправляет текстовое сообщение в WhatsApp через httpx.AsyncClient.
+    """
+    provider = get_whatsapp_provider()
+    text = convert_markdown_to_whatsapp(text)
+    register_recent_bot_message(chat_id, text)
+
+    if provider == "whatsapp-web":
+        url = f"{BRIDGE_URL}/send-message"
+        payload = {"chatId": chat_id, "message": text}
+        import httpx
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            for attempt in range(1, max_retries + 1):
+                try:
+                    logger.info(f"[WhatsApp Web] Асинхронная отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
+                    res = await client.post(url, json=payload)
+                    if res.status_code == 200:
+                        res_data = res.json()
+                        sent_id = res_data.get("idMessage")
+                        if sent_id:
+                            register_recent_bot_message(chat_id, text, id_message=sent_id)
+                        logger.info(f"[WhatsApp Web] Сообщение успешно отправлено в {chat_id}")
+                        return res_data
+                    else:
+                        logger.error(f"[WhatsApp Web] Ошибка отправки ({res.status_code}): {res.text}")
+                        if attempt < max_retries:
+                            await asyncio.sleep(0.5 * (2 ** (attempt - 1)))
+                except httpx.ConnectError as e:
+                    logger.warning(f"[WhatsApp Web] Мост WhatsApp недоступен ({BRIDGE_URL}): {e}. Переключаемся в Mock.")
+                    break
+                except Exception as e:
+                    logger.warning(f"[WhatsApp Web] Исключение при отправке (попытка {attempt}): {e}")
+                    if attempt == max_retries:
+                        logger.error("Все попытки отправки через WhatsApp Web исчерпаны. Переключаемся в Mock.")
+                        break
+                    await asyncio.sleep(0.5 * (2 ** (attempt - 1)))
+
+    logger.info(f"[MOCK WhatsApp] Имитация отправки в chat_id {chat_id}: {text}")
+    return {"status": "mock", "chatId": chat_id}
+
 
 def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
     """

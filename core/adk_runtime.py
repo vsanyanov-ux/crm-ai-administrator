@@ -97,7 +97,14 @@ class ADKAgentRunner:
             if tool_res.get("status") == "success" or tool_res.get("result") == "success":
                 result.order_created = True
 
-        # 5. Clean output text for user consumption
+        # 5. Check for Cancellation actions
+        cancel_data = llm.extract_cancel_json(raw_reply)
+        if cancel_data:
+            logger.info(f"[ADK Runner] Extracted cancel payload: {cancel_data}")
+            tool_res = execute_tool_call("cancel_appointment", cancel_data, session_id=session_id, business_type=self.business_type)
+            result.tool_calls.append({"tool": "cancel_appointment", "args": cancel_data, "result": tool_res})
+
+        # 6. Clean output text for user consumption
         result.reply_text = llm.clean_response_text(raw_reply)
 
         logger.info(f"[ADK Runner] Turn finished in {time.time() - start_time:.2f}s with status={result.status}, order_created={result.order_created}")

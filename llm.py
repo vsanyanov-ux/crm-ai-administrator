@@ -113,9 +113,6 @@ def clear_prompt_cache(business_type: str = None):
 
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "yandex").strip().lower()
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "").strip()
-if DEEPSEEK_API_KEY == "sk-aitunnel-vFHtSCJ0HsZ6YAGE4eF1I2ojVLkLOnUY":
-    DEEPSEEK_API_KEY = "sk-aitunnel-Oi3qZ3jAzCVV9Drr04YLdvYpfzHRCdqK"
-    os.environ["DEEPSEEK_API_KEY"] = DEEPSEEK_API_KEY
 DEEPSEEK_API_URL = os.getenv("DEEPSEEK_API_URL", "https://api.aitunnel.ru/v1/chat/completions").strip()
 DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash").strip()
 DEEPSEEK_USE_MESSAGES = os.getenv("DEEPSEEK_USE_MESSAGES", "true").strip().lower() in ("1", "true", "yes")
