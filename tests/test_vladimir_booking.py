@@ -146,7 +146,7 @@ def test_vladimir_cosmetic_delivery_sync_and_details():
     from core.tools import execute_tool_call
     from services.crm_service import get_crm_connector
 
-    test_phone = "79001312982"
+    test_phone = "79001312983"
     
     # 1. Вызов инструмента оформления заказа косметики с доставкой
     order_payload = {

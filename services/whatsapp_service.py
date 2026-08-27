@@ -132,7 +132,7 @@ def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
         for attempt in range(1, max_retries + 1):
             try:
                 logger.info(f"[WhatsApp Web] Отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
-                res = requests.post(url, json=payload, timeout=8)
+                res = requests.post(url, json=payload, timeout=4)
                 if res.status_code == 200:
                     res_data = res.json()
                     sent_id = res_data.get("idMessage")
@@ -144,6 +144,9 @@ def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
                     logger.error(f"[WhatsApp Web] Ошибка отправки ({res.status_code}): {res.text}")
                     if attempt < max_retries:
                         time.sleep(1)
+            except requests.exceptions.ConnectionError as e:
+                logger.warning(f"[WhatsApp Web] Мост WhatsApp недоступен ({BRIDGE_URL}): {e}. Переключаемся в Mock.")
+                break
             except Exception as e:
                 logger.warning(f"[WhatsApp Web] Исключение при отправке (попытка {attempt}): {e}")
                 if attempt == max_retries:

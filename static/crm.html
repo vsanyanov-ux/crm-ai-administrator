@@ -1252,6 +1252,9 @@
             <button id="nav-analytics" class="main-nav-tab" onclick="switchMainTab('analytics')">
                 <i class="fas fa-chart-line"></i> Экономика и ROI
             </button>
+            <button id="nav-telephony" class="main-nav-tab" onclick="switchMainTab('telephony')">
+                <i class="fas fa-phone-alt"></i> Мост Звонки ➡️ Чат
+            </button>
         </div>
 
         <!-- ==================================================================== -->
@@ -1649,29 +1652,51 @@
                 </div>
             </div>
 
-            <!-- Conversion Funnel Row -->
+            <!-- Customer Journey Map (CJM) & Dual Funnel Module -->
             <div style="background: var(--glass-bg); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: 16px; padding: 1.25rem; margin-bottom: 1.5rem;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-                    <h3 style="font-size: 0.95rem; font-weight: 600; color: var(--text-main);"><i class="fas fa-filter"></i> Воронка конверсии ИИ за выбранный месяц</h3>
-                    <span id="roiFunnelSummary" style="font-size: 0.82rem; color: var(--text-muted);"></span>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <h3 style="font-size: 1.05rem; font-weight: 600; color: var(--text-main); margin: 0;">
+                            <i class="fas fa-route" style="color: var(--accent-purple);"></i> Customer Journey (Карта пути клиента и этапы воронки)
+                        </h3>
+                        <p style="font-size: 0.8rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">
+                            Оцифрованный путь клиента: Процедуры в кабинете vs Подбор ухода и кремов
+                        </p>
+                    </div>
+                    <!-- Funnel Branch Selector -->
+                    <div style="display: flex; gap: 0.5rem; background: rgba(0,0,0,0.3); padding: 0.25rem; border-radius: 10px; border: 1px solid var(--border-color);">
+                        <button id="tab-cjm-services" class="sub-tab active" style="padding: 0.35rem 0.85rem; font-size: 0.8rem;" onclick="switchCjmTrack('services')">
+                            <i class="fas fa-spa"></i> Процедуры / Запись
+                        </button>
+                        <button id="tab-cjm-cosmetics" class="sub-tab" style="padding: 0.35rem 0.85rem; font-size: 0.8rem;" onclick="switchCjmTrack('cosmetics')">
+                            <i class="fas fa-pump-soap"></i> Косметика / Кремы
+                        </button>
+                    </div>
                 </div>
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; text-align: center;">
-                    <div style="background: rgba(0,0,0,0.25); padding: 0.75rem; border-radius: 12px;">
-                        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">1. Диалоги</div>
-                        <div id="funnel-dialogs" style="font-size: 1.3rem; font-weight: 700; color: var(--text-main); margin-top: 0.25rem;">0</div>
+
+                <!-- Top Alert: Smart Bottleneck & Drop-off Diagnostics -->
+                <div id="cjmBottleneckAlert" style="background: linear-gradient(135deg, rgba(239, 68, 68, 0.12), rgba(245, 158, 11, 0.08)); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 12px; padding: 0.75rem 1rem; margin-bottom: 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
+                    <div style="display: flex; align-items: center; gap: 0.75rem;">
+                        <span style="font-size: 1.3rem;"><i class="fas fa-bolt" style="color: #f59e0b;"></i></span>
+                        <div>
+                            <div id="cjmBottleneckTitle" style="font-size: 0.85rem; font-weight: 700; color: #fca5a5;">Анализ узких мест (Drop-off Diagnostics)</div>
+                            <div id="cjmBottleneckText" style="font-size: 0.8rem; color: var(--text-muted);">Загрузка данных пути...</div>
+                        </div>
                     </div>
-                    <div style="background: rgba(0,0,0,0.25); padding: 0.75rem; border-radius: 12px;">
-                        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">2. Новые контакты</div>
-                        <div id="funnel-contacts" style="font-size: 1.3rem; font-weight: 700; color: #74b9ff; margin-top: 0.25rem;">0</div>
+                    <div id="cjmRevenueSplitBadge" style="text-align: right; min-width: 170px;">
+                        <span style="font-size: 0.75rem; color: var(--text-muted);">Выручка (Услуги / Кремы):</span>
+                        <div style="font-size: 0.85rem; font-weight: 700;"><span id="cjmRevServices" style="color: var(--accent-green);">0 ₽</span> / <span id="cjmRevCosmetics" style="color: #74b9ff;">0 ₽</span></div>
                     </div>
-                    <div style="background: rgba(0,0,0,0.25); padding: 0.75rem; border-radius: 12px;">
-                        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">3. Записались</div>
-                        <div id="funnel-bookings" style="font-size: 1.3rem; font-weight: 700; color: var(--accent-yellow); margin-top: 0.25rem;">0</div>
-                    </div>
-                    <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.2); padding: 0.75rem; border-radius: 12px;">
-                        <div style="font-size: 0.75rem; color: var(--accent-green); text-transform: uppercase;">4. Оплатили визит</div>
-                        <div id="funnel-paid" style="font-size: 1.3rem; font-weight: 700; color: var(--accent-green); margin-top: 0.25rem;">0</div>
-                    </div>
+                </div>
+
+                <!-- Services Journey Stepper Grid -->
+                <div id="cjmGridServices" class="cjm-stepper-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; text-align: center;">
+                    <div style="background: rgba(0,0,0,0.25); padding: 0.75rem; border-radius: 12px;"><i class="fas fa-spinner fa-spin"></i> Загрузка этапов...</div>
+                </div>
+
+                <!-- Cosmetics Journey Stepper Grid -->
+                <div id="cjmGridCosmetics" class="cjm-stepper-grid" style="display: none; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; text-align: center;">
+                    <div style="background: rgba(0,0,0,0.25); padding: 0.75rem; border-radius: 12px;"><i class="fas fa-spinner fa-spin"></i> Загрузка этапов...</div>
                 </div>
             </div>
 
@@ -1704,6 +1729,209 @@
                         </thead>
                         <tbody id="roiDealsTbody">
                             <tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">Загрузка данных...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================================================================== -->
+        <!-- SECTION 5: CALL-TO-CHAT BRIDGE (МОСТ ЗВОНКИ ➡️ ЧАТ)                 -->
+        <!-- ==================================================================== -->
+        <div id="section-telephony" class="view-section">
+            <!-- Header Controls Panel -->
+            <div class="controls-panel" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem;">
+                <div>
+                    <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                        <i class="fas fa-phone-volume" style="color: #3b82f6;"></i> Мост перевода звонков в чат (Call-to-Chat)
+                    </h2>
+                    <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">
+                        Автоматический перехват пропущенных вызовов и мгновенная отправка ссылки на ИИ-администратора
+                    </p>
+                </div>
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                    <button class="btn-primary" style="background: linear-gradient(135deg, #3b82f6, #1d4ed8);" onclick="openTestCallModal()">
+                        <i class="fas fa-play"></i> Тестовый звонок
+                    </button>
+                    <button class="btn-secondary" onclick="loadTelephonyData()" title="Обновить журнал и статистику">
+                        <i class="fas fa-sync-alt"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPI Stats Grid for Telephony -->
+            <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 1.5rem;">
+                <div class="stat-card" style="border-left: 4px solid #3b82f6;">
+                    <div class="stat-icon blue"><i class="fas fa-phone-missed"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-calls-total" style="color: #3b82f6;">0</h3>
+                        <p>Всего звонков</p>
+                    </div>
+                </div>
+                <div class="stat-card" style="border-left: 4px solid var(--accent-green);">
+                    <div class="stat-icon green"><i class="fab fa-whatsapp"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-calls-wa" style="color: var(--accent-green);">0</h3>
+                        <p>В WhatsApp</p>
+                    </div>
+                </div>
+                <div class="stat-card" style="border-left: 4px solid var(--accent-yellow);">
+                    <div class="stat-icon yellow"><i class="fas fa-sms"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-calls-sms" style="color: var(--accent-yellow);">0</h3>
+                        <p>Отправлено SMS</p>
+                    </div>
+                </div>
+                <div class="stat-card" style="border-left: 4px solid var(--accent-purple);">
+                    <div class="stat-icon purple"><i class="fas fa-check-circle"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-calls-bookings" style="color: var(--accent-purple);">0</h3>
+                        <p>Записей из звонков (<span id="stat-calls-cr">0%</span>)</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Telephony Layout: 2 Columns -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 1.5rem; margin-bottom: 1.5rem;">
+                
+                <!-- Left: Settings & Template Form -->
+                <div style="background: var(--glass-bg); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: 16px; padding: 1.25rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+                        <h3 style="font-size: 1.05rem; font-family: 'Outfit', sans-serif; margin: 0;">
+                            <i class="fas fa-cog" style="color: var(--text-muted);"></i> Параметры автоответа
+                        </h3>
+                        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.88rem; font-weight: 600;">
+                            <input type="checkbox" id="bridgeEnabledToggle" onchange="saveTelephonySettingsQuick()" style="width: 18px; height: 18px; accent-color: var(--accent-green); cursor: pointer;">
+                            <span id="bridgeEnabledLabel" style="color: var(--accent-green);">Активен</span>
+                        </label>
+                    </div>
+
+                    <form id="callBridgeSettingsForm" onsubmit="handleSaveTelephonySettings(event)">
+                        <div class="form-group" style="margin-bottom: 1rem;">
+                            <label style="font-size: 0.82rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">Приоритет каналов отправки:</label>
+                            <select id="bridgePreferredChannel" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+                                <option value="whatsapp_first">WhatsApp сначала (с SMS fallback)</option>
+                                <option value="whatsapp_only">Только WhatsApp</option>
+                                <option value="sms_only">Только SMS</option>
+                                <option value="both">WhatsApp + SMS одновременно</option>
+                            </select>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+                            <div class="form-group">
+                                <label style="font-size: 0.82rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">Telegram бот username:</label>
+                                <input type="text" id="bridgeTgUsername" placeholder="GladkayaBeautyBot" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+                            </div>
+                            <div class="form-group">
+                                <label style="font-size: 0.82rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">WhatsApp номер (wa.me):</label>
+                                <input type="tel" id="bridgeWaPhone" placeholder="79001312982" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+                            </div>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+                            <div class="form-group">
+                                <label style="font-size: 0.82rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">SMS Шлюз:</label>
+                                <select id="bridgeSmsProvider" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+                                    <option value="mock">Тестовый Mock (эмуляция)</option>
+                                    <option value="sms_ru">SMS.RU</option>
+                                    <option value="smsc_ru">SMSC.RU</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label style="font-size: 0.82rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">SMS API Ключ:</label>
+                                <input type="password" id="bridgeSmsApiKey" placeholder="API ключ шлюза..." style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+                            </div>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom: 1rem;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+                                <label style="font-size: 0.82rem; color: var(--text-muted);">Текст автосообщения:</label>
+                                <span style="font-size: 0.75rem; color: #3b82f6;">Переменные: {link}, {phone}</span>
+                            </div>
+                            <textarea id="bridgeMessageTemplate" rows="3" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem; resize: vertical;"></textarea>
+                        </div>
+
+                        <div style="display: flex; gap: 0.75rem; align-items: center;">
+                            <button type="submit" class="btn-primary" style="flex: 1; justify-content: center;">
+                                <i class="fas fa-save"></i> Сохранить настройки
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Right: Webhook & Integration Instructions -->
+                <div style="background: var(--glass-bg); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: 16px; padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between;">
+                    <div>
+                        <h3 style="font-size: 1.05rem; font-family: 'Outfit', sans-serif; margin: 0 0 1rem 0;">
+                            <i class="fas fa-network-wired" style="color: #3b82f6;"></i> Подключение телефонии
+                        </h3>
+
+                        <div style="background: rgba(0,0,0,0.35); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.85rem; margin-bottom: 1rem;">
+                            <label style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px; display: block; margin-bottom: 0.4rem;">
+                                Webhook URL для вашей АТС / Автосекретаря:
+                            </label>
+                            <div style="display: flex; gap: 0.5rem;">
+                                <input type="text" id="telephonyWebhookUrl" readonly style="flex: 1; background: transparent; border: none; color: #38bdf8; font-family: monospace; font-size: 0.85rem; outline: none;">
+                                <button class="btn-secondary" style="padding: 0.4rem 0.75rem; font-size: 0.8rem;" onclick="copyTelephonyWebhook()" title="Скопировать URL">
+                                    <i class="fas fa-copy"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div style="font-size: 0.84rem; color: var(--text-muted); line-height: 1.5; display: flex; flex-direction: column; gap: 0.6rem;">
+                            <div style="display: flex; align-items: flex-start; gap: 0.5rem;">
+                                <span style="color: #e11d48; font-weight: bold;">• МТС Автосекретарь:</span> В разделе Webhooks укажите URL выше на событие <code>Пропущенный вызов</code>.
+                            </div>
+                            <div style="display: flex; align-items: flex-start; gap: 0.5rem;">
+                                <span style="color: #059669; font-weight: bold;">• Мегафон ВАТС:</span> В настройках HTTP-уведомлений выберите событие статуса <code>Не отвечен</code>.
+                            </div>
+                            <div style="display: flex; align-items: flex-start; gap: 0.5rem;">
+                                <span style="color: #ea580c; font-weight: bold;">• Mango / Zadarma:</span> Добавьте URL в уведомления о завершении неотвеченного звонка.
+                            </div>
+                            <div style="display: flex; align-items: flex-start; gap: 0.5rem;">
+                                <span style="color: #3b82f6; font-weight: bold;">• Обычный Android-телефон:</span> Установите приложение <code>SMS Forwarder</code> и шлите HTTP POST при пропущенном звонке.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+                        <span style="font-size: 0.8rem; color: var(--text-muted);"><i class="fas fa-shield-alt"></i> Защита от дублей: 15 мин</span>
+                        <button class="btn-secondary" style="font-size: 0.82rem;" onclick="openTestCallModal()">
+                            <i class="fas fa-vial"></i> Проверить отправку
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Converted Calls History Table -->
+            <div style="background: var(--glass-bg); border-radius: 16px; border: 1px solid var(--glass-border); padding: 1.25rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+                    <div>
+                        <h3 style="font-size: 1.1rem; font-family: 'Outfit', sans-serif; margin: 0;">Журнал перехваченных звонков</h3>
+                        <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.2rem;">Все входящие вызовы, перенаправленные к ИИ-администратору</p>
+                    </div>
+                    <div class="search-box" style="margin: 0; min-width: 240px;">
+                        <span class="search-icon"><i class="fas fa-search"></i></span>
+                        <input type="text" id="telephonySearchInput" placeholder="Поиск по телефону..." oninput="filterTelephonyEventsTable()">
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Дата / Время</th>
+                                <th>Телефон клиента</th>
+                                <th>Телефония</th>
+                                <th>Канал отправки</th>
+                                <th>Статус</th>
+                                <th>Текст сообщения</th>
+                                <th style="text-align: right;">Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="telephonyEventsTbody">
+                            <tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">Загрузка истории звонков...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -1809,6 +2037,42 @@
             <button class="btn-secondary" style="margin-top: 1rem; width: 100%; justify-content: center;" onclick="checkWhatsAppStatus()">
                 <i class="fas fa-sync-alt"></i> Обновить статус
             </button>
+        </div>
+    </div>
+
+    <!-- Test Call Simulation Modal -->
+    <div class="modal-overlay" id="testCallModal">
+        <div class="modal" style="max-width: 480px;">
+            <div class="modal-header">
+                <h2><i class="fas fa-phone-volume" style="color: #3b82f6;"></i> Тест перехвата звонка</h2>
+                <button class="btn-close" onclick="closeTestCallModal()">✕</button>
+            </div>
+            <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1.25rem;">
+                Введите свой номер телефона, чтобы сымитировать пропущенный вызов и проверить реальную отправку в WhatsApp/SMS
+            </p>
+            <form id="testCallForm" onsubmit="handleExecuteTestCall(event)">
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Номер телефона для теста</label>
+                    <input type="tel" id="testCallPhoneInput" required placeholder="+7 (999) 123-45-67" style="width: 100%; padding: 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.95rem;">
+                </div>
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Эмулируемый провайдер</label>
+                    <select id="testCallProviderSelect" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+                        <option value="mts_exolve">МТС Автосекретарь</option>
+                        <option value="megafon">Мегафон ВАТС</option>
+                        <option value="mango_office">Mango Office</option>
+                        <option value="zadarma">Zadarma</option>
+                        <option value="android_forwarder">Android Шлюз</option>
+                    </select>
+                </div>
+                <div id="testCallResultAlert" style="display: none; padding: 0.85rem; border-radius: 8px; margin-bottom: 1rem; font-size: 0.85rem; line-height: 1.4;"></div>
+                <div style="display: flex; gap: 0.75rem;">
+                    <button type="submit" id="testCallSubmitBtn" class="btn-primary" style="flex: 1; justify-content: center; background: linear-gradient(135deg, #3b82f6, #1d4ed8);">
+                        <i class="fas fa-paper-plane"></i> Запустить симуляцию
+                    </button>
+                    <button type="button" class="btn-secondary" onclick="closeTestCallModal()">Закрыть</button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -2032,6 +2296,9 @@
             if (document.getElementById('nav-reactivator')?.classList.contains('active')) {
                 startReactivatorTabPolling();
             }
+            if (document.getElementById('nav-analytics')?.classList.contains('active')) {
+                loadRoiAnalytics();
+            }
         }
 
         function startReactivatorTabPolling() {
@@ -2066,6 +2333,7 @@
             }
             if (tabName === 'clients') fetchFullClients();
             if (tabName === 'analytics') loadRoiAnalytics();
+            if (tabName === 'telephony') loadTelephonyData();
         }
 
         // ====================================================================
@@ -2948,6 +3216,12 @@
                 if (tbody) {
                     tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--accent-pink); padding: 2rem;">Ошибка при загрузке аналитики</td></tr>';
                 }
+                const gServ = document.getElementById('cjmGridServices');
+                const gCosm = document.getElementById('cjmGridCosmetics');
+                if (gServ) gServ.innerHTML = '<div style="grid-column: 1 / -1; color: var(--accent-pink); padding: 1rem;">Не удалось загрузить данные пути клиента</div>';
+                if (gCosm) gCosm.innerHTML = '<div style="grid-column: 1 / -1; color: var(--accent-pink); padding: 1rem;">Не удалось загрузить данные пути клиента</div>';
+                const alertText = document.getElementById('cjmBottleneckText');
+                if (alertText) alertText.textContent = 'Ошибка загрузки данных';
             }
         }
 
@@ -2987,18 +3261,117 @@
             const hoursElem = document.getElementById('stat-roi-hours');
             if (hoursElem) hoursElem.textContent = `~${f.saved_labor_hours} ч`;
 
-            // Funnel
-            document.getElementById('funnel-dialogs').textContent = funnel.total_dialogs;
-            document.getElementById('funnel-contacts').textContent = funnel.total_new_clients;
-            document.getElementById('funnel-bookings').textContent = funnel.total_bookings;
-            document.getElementById('funnel-paid').textContent = funnel.completed_clients;
+            // Funnel (if legacy cards present)
+            const fDialogs = document.getElementById('funnel-dialogs');
+            if (fDialogs) fDialogs.textContent = funnel.total_dialogs;
+            const fContacts = document.getElementById('funnel-contacts');
+            if (fContacts) fContacts.textContent = funnel.total_new_clients;
+            const fBookings = document.getElementById('funnel-bookings');
+            if (fBookings) fBookings.textContent = funnel.total_bookings;
+            const fPaid = document.getElementById('funnel-paid');
+            if (fPaid) fPaid.textContent = funnel.completed_clients;
 
             const convSummary = document.getElementById('roiFunnelSummary');
             if (convSummary) {
                 convSummary.textContent = `Конверсия в оплату: ${funnel.conversion_booking_to_paid}% (из диалога в бронь: ${funnel.conversion_dialog_to_booking}%)`;
             }
 
+            // CJM Customer Journey & Funnels Rendering
+            if (data.journey) {
+                const j = data.journey;
+                renderCjmStepperGrid('cjmGridServices', j.services_funnel || []);
+                renderCjmStepperGrid('cjmGridCosmetics', j.cosmetics_funnel || []);
+
+                // Revenue split
+                const rSplit = j.revenue_split || { services: f.gross_revenue, cosmetics: 0 };
+                const revServElem = document.getElementById('cjmRevServices');
+                const revCosmElem = document.getElementById('cjmRevCosmetics');
+                if (revServElem) revServElem.textContent = `${(rSplit.services || 0).toLocaleString('ru-RU')} ₽`;
+                if (revCosmElem) revCosmElem.textContent = `${(rSplit.cosmetics || 0).toLocaleString('ru-RU')} ₽`;
+
+                // Top Drop-off Diagnostic Alert
+                const topD = j.top_dropoff;
+                const alertTitle = document.getElementById('cjmBottleneckTitle');
+                const alertText = document.getElementById('cjmBottleneckText');
+                if (topD && topD.count > 0) {
+                    if (alertTitle) alertTitle.innerHTML = `⚠️ Узкое место: Ветка «${topD.branch}» → ${topD.step}`;
+                    if (alertText) alertText.innerHTML = `На этом этапе потеряно <b>${topD.count} клиентов</b> (отвал <b>${topD.rate}%</b>). Рекомендация: оптимизировать скрипт/предложение на данном шаге.`;
+                } else {
+                    if (alertTitle) alertTitle.innerHTML = `✨ Воронка Customer Journey работает стабильно`;
+                    if (alertText) alertText.innerHTML = `Критических отвалов на промежуточных этапах за выбранный период не зафиксировано.`;
+                }
+            }
+
             renderRoiTable(roiAllDeals);
+        }
+
+        function switchCjmTrack(track) {
+            const btnServ = document.getElementById('tab-cjm-services');
+            const btnCosm = document.getElementById('tab-cjm-cosmetics');
+            const gridServ = document.getElementById('cjmGridServices');
+            const gridCosm = document.getElementById('cjmGridCosmetics');
+
+            if (track === 'services') {
+                if (btnServ) btnServ.classList.add('active');
+                if (btnCosm) btnCosm.classList.remove('active');
+                if (gridServ) gridServ.style.display = 'grid';
+                if (gridCosm) gridCosm.style.display = 'none';
+            } else {
+                if (btnServ) btnServ.classList.remove('active');
+                if (btnCosm) btnCosm.classList.add('active');
+                if (gridServ) gridServ.style.display = 'none';
+                if (gridCosm) gridCosm.style.display = 'grid';
+            }
+        }
+
+        function renderCjmStepperGrid(gridId, steps) {
+            const container = document.getElementById(gridId);
+            if (!container) return;
+
+            if (!steps || steps.length === 0) {
+                container.innerHTML = '<div style="grid-column: 1 / -1; color: var(--text-muted); padding: 1rem;">Нет данных по этапам за выбранный период</div>';
+                return;
+            }
+
+            const icons = {
+                'GREETING': 'fa-comments',
+                'NEEDS_DISCOVERY': 'fa-search',
+                'SERVICE_SELECTION': 'fa-spa',
+                'SLOT_SELECTION': 'fa-calendar-check',
+                'CONTACT_COLLECTION': 'fa-id-card',
+                'BOOKING_CONFIRMED': 'fa-check-circle',
+                'PRODUCT_CONSULTATION': 'fa-heartbeat',
+                'PRODUCT_OFFER': 'fa-pump-soap',
+                'DELIVERY_AND_CONTACTS': 'fa-truck',
+                'ORDER_CONFIRMED': 'fa-shopping-bag'
+            };
+
+            container.innerHTML = steps.map((s, idx) => {
+                const isLast = idx === steps.length - 1;
+                const isFirst = idx === 0;
+                const icon = icons[s.id] || 'fa-arrow-right';
+                const dropRate = s.drop_off_rate || 0;
+                const convRate = isFirst ? 100 : (s.conversion_from_prev || 0);
+                const dropBadge = (!isFirst && dropRate > 0) 
+                    ? `<div style="font-size: 0.7rem; color: #f87171; margin-top: 0.25rem;"><i class="fas fa-arrow-down"></i> -${dropRate}% отвал (${s.drop_off_count})</div>`
+                    : `<div style="font-size: 0.7rem; color: #34d399; margin-top: 0.25rem;"><i class="fas fa-check"></i> ${convRate}% конв.</div>`;
+
+                const bgStyle = isLast 
+                    ? 'background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3);'
+                    : 'background: rgba(0,0,0,0.25); border: 1px solid var(--border-color);';
+
+                return `
+                    <div style="${bgStyle} padding: 0.85rem 0.6rem; border-radius: 12px; position: relative;">
+                        <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.3rem;">
+                            <i class="fas ${icon}" style="margin-right: 4px; color: ${isLast ? 'var(--accent-green)' : '#74b9ff'};"></i> ${s.name}
+                        </div>
+                        <div style="font-size: 1.35rem; font-weight: 700; color: ${isLast ? 'var(--accent-green)' : 'var(--text-main)'};">
+                            ${s.count}
+                        </div>
+                        ${dropBadge}
+                    </div>
+                `;
+            }).join('');
         }
 
         function recalcRoiMetricsLive() {
@@ -3160,6 +3533,258 @@ ${clientsList}
             } catch (err) {
                 console.error(err);
                 prompt('Скопируйте текст отчёта вручную:', reportText);
+            }
+        }
+
+        // ====================================================================
+        // TELEPHONY CALL-TO-CHAT BRIDGE LOGIC
+        // ====================================================================
+        let allTelephonyEvents = [];
+
+        async function loadTelephonyData() {
+            try {
+                // 1. Загрузка настроек и статистики
+                const res = await fetch('/api/telephony/settings');
+                if (res.ok) {
+                    const data = await res.json();
+                    const s = data.settings || {};
+                    const st = data.stats || {};
+
+                    // Заполнение формы
+                    const enabledToggle = document.getElementById('bridgeEnabledToggle');
+                    const enabledLabel = document.getElementById('bridgeEnabledLabel');
+                    if (enabledToggle) {
+                        enabledToggle.checked = Boolean(s.enabled);
+                        enabledLabel.textContent = s.enabled ? 'Активен' : 'Отключен';
+                        enabledLabel.style.color = s.enabled ? 'var(--accent-green)' : 'var(--text-muted)';
+                    }
+
+                    if (document.getElementById('bridgePreferredChannel')) document.getElementById('bridgePreferredChannel').value = s.preferred_channel || 'whatsapp_first';
+                    if (document.getElementById('bridgeTgUsername')) document.getElementById('bridgeTgUsername').value = s.telegram_bot_username || '';
+                    if (document.getElementById('bridgeWaPhone')) document.getElementById('bridgeWaPhone').value = s.whatsapp_phone || '';
+                    if (document.getElementById('bridgeSmsProvider')) document.getElementById('bridgeSmsProvider').value = s.sms_provider || 'mock';
+                    if (document.getElementById('bridgeSmsApiKey')) document.getElementById('bridgeSmsApiKey').value = s.sms_api_key || '';
+                    if (document.getElementById('bridgeMessageTemplate')) document.getElementById('bridgeMessageTemplate').value = s.message_template || '';
+                    
+                    // Webhook URL
+                    const webhookUrlInput = document.getElementById('telephonyWebhookUrl');
+                    if (webhookUrlInput) {
+                        webhookUrlInput.value = window.location.origin + (data.webhook_url || '/api/telephony/webhook?business_type=gladkaya');
+                    }
+
+                    // Статистика
+                    if (document.getElementById('stat-calls-total')) document.getElementById('stat-calls-total').textContent = st.total_calls || 0;
+                    if (document.getElementById('stat-calls-wa')) document.getElementById('stat-calls-wa').textContent = st.converted_whatsapp || 0;
+                    if (document.getElementById('stat-calls-sms')) document.getElementById('stat-calls-sms').textContent = st.converted_sms || 0;
+                    if (document.getElementById('stat-calls-bookings')) document.getElementById('stat-calls-bookings').textContent = st.converted_bookings || 0;
+                    if (document.getElementById('stat-calls-cr')) document.getElementById('stat-calls-cr').textContent = (st.conversion_rate_pct || 0) + '%';
+                }
+
+                // 2. Загрузка журнала событий
+                const eventsRes = await fetch('/api/telephony/events');
+                if (eventsRes.ok) {
+                    allTelephonyEvents = await eventsRes.json();
+                    renderTelephonyEventsTable(allTelephonyEvents);
+                }
+            } catch (err) {
+                console.error('Ошибка загрузки данных моста телефонии:', err);
+            }
+        }
+
+        function renderTelephonyEventsTable(events) {
+            const tbody = document.getElementById('telephonyEventsTbody');
+            if (!tbody) return;
+
+            if (!events || events.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">Пока нет перехваченных звонков. Нажмите "Тестовый звонок" для проверки.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = events.map((ev, idx) => {
+                const dateStr = ev.created_at ? new Date(ev.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+                const phoneFormatted = ev.caller_phone ? ('+7 (' + ev.caller_phone.slice(1,4) + ') ' + ev.caller_phone.slice(4,7) + '-' + ev.caller_phone.slice(7,9) + '-' + ev.caller_phone.slice(9,11)) : (ev.raw_phone || '—');
+                
+                let statusBadge = '<span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);"><i class="fas fa-check"></i> Отправлено</span>';
+                if (ev.status === 'rate_limited') {
+                    statusBadge = '<span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3);"><i class="fas fa-history"></i> Повтор (Rate Limit)</span>';
+                } else if (ev.status === 'disabled') {
+                    statusBadge = '<span class="badge" style="background: rgba(100, 116, 139, 0.15); color: #94a3b8;"><i class="fas fa-ban"></i> Мост выключен</span>';
+                } else if (ev.status === 'invalid_phone') {
+                    statusBadge = '<span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #ef4444;"><i class="fas fa-times"></i> Ошибка номера</span>';
+                }
+
+                let channelBadge = '<span style="color: var(--text-muted); font-size: 0.8rem;">—</span>';
+                if (ev.channel_used && ev.channel_used.includes('whatsapp')) {
+                    channelBadge = '<span style="color: var(--accent-green); font-weight: 600; font-size: 0.85rem;"><i class="fab fa-whatsapp"></i> WhatsApp</span>';
+                } else if (ev.channel_used && ev.channel_used.includes('sms')) {
+                    channelBadge = '<span style="color: var(--accent-yellow); font-weight: 600; font-size: 0.85rem;"><i class="fas fa-sms"></i> SMS</span>';
+                }
+
+                return `
+                    <tr>
+                        <td style="color: var(--text-muted); font-size: 0.82rem;">${idx + 1}</td>
+                        <td style="font-size: 0.85rem; font-weight: 500;">${dateStr}</td>
+                        <td>
+                            <strong style="color: #f8fafc; font-family: monospace; font-size: 0.9rem;">${phoneFormatted}</strong>
+                        </td>
+                        <td style="font-size: 0.82rem; color: var(--text-muted); text-transform: uppercase;">
+                            <i class="fas fa-broadcast-tower" style="margin-right: 4px; color: #3b82f6;"></i>${escapeHtml(ev.provider || 'Webhook')}
+                        </td>
+                        <td>${channelBadge}</td>
+                        <td>${statusBadge}</td>
+                        <td style="max-width: 260px; font-size: 0.8rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(ev.message_sent || '')}">
+                            ${escapeHtml(ev.message_sent || '—')}
+                        </td>
+                        <td style="text-align: right;">
+                            <a href="tel:+${ev.caller_phone}" class="btn-action" style="display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: rgba(59, 130, 246, 0.15); color: #3b82f6;" title="Позвонить клиенту">
+                                <i class="fas fa-phone"></i>
+                            </a>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function filterTelephonyEventsTable() {
+            const query = (document.getElementById('telephonySearchInput')?.value || '').toLowerCase().trim();
+            if (!query) {
+                renderTelephonyEventsTable(allTelephonyEvents);
+                return;
+            }
+            const filtered = allTelephonyEvents.filter(ev => 
+                (ev.caller_phone && ev.caller_phone.toLowerCase().includes(query)) ||
+                (ev.raw_phone && ev.raw_phone.toLowerCase().includes(query)) ||
+                (ev.provider && ev.provider.toLowerCase().includes(query)) ||
+                (ev.message_sent && ev.message_sent.toLowerCase().includes(query))
+            );
+            renderTelephonyEventsTable(filtered);
+        }
+
+        async function handleSaveTelephonySettings(e) {
+            if (e) e.preventDefault();
+            const payload = {
+                enabled: document.getElementById('bridgeEnabledToggle')?.checked ?? true,
+                preferred_channel: document.getElementById('bridgePreferredChannel')?.value || 'whatsapp_first',
+                telegram_bot_username: document.getElementById('bridgeTgUsername')?.value || '',
+                whatsapp_phone: document.getElementById('bridgeWaPhone')?.value || '',
+                sms_provider: document.getElementById('bridgeSmsProvider')?.value || 'mock',
+                sms_api_key: document.getElementById('bridgeSmsApiKey')?.value || '',
+                message_template: document.getElementById('bridgeMessageTemplate')?.value || ''
+            };
+
+            try {
+                const res = await fetch('/api/telephony/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) {
+                    alert('✅ Настройки моста перевода звонков успешно сохранены!');
+                    loadTelephonyData();
+                } else {
+                    const err = await res.json();
+                    alert('❌ Ошибка сохранения: ' + (err.detail || 'Не удалось сохранить'));
+                }
+            } catch (err) {
+                console.error(err);
+                alert('❌ Ошибка сети при сохранении настроек');
+            }
+        }
+
+        async function saveTelephonySettingsQuick() {
+            const toggle = document.getElementById('bridgeEnabledToggle');
+            const label = document.getElementById('bridgeEnabledLabel');
+            if (label && toggle) {
+                label.textContent = toggle.checked ? 'Активен' : 'Отключен';
+                label.style.color = toggle.checked ? 'var(--accent-green)' : 'var(--text-muted)';
+            }
+            await handleSaveTelephonySettings();
+        }
+
+        function copyTelephonyWebhook() {
+            const input = document.getElementById('telephonyWebhookUrl');
+            if (!input) return;
+            navigator.clipboard.writeText(input.value).then(() => {
+                alert('✅ Webhook URL скопирован в буфер обмена!\n\nВставьте его в личный кабинет вашей телефонии (МТС, Мегафон, Mango, Zadarma).');
+            }).catch(() => {
+                prompt('Скопируйте URL вручную:', input.value);
+            });
+        }
+
+        // --- Test Call Modal ---
+        function openTestCallModal() {
+            const m = document.getElementById('testCallModal');
+            const alertBox = document.getElementById('testCallResultAlert');
+            if (alertBox) alertBox.style.display = 'none';
+            if (m) m.classList.add('active');
+        }
+
+        function closeTestCallModal() {
+            const m = document.getElementById('testCallModal');
+            if (m) m.classList.remove('active');
+        }
+
+        async function handleExecuteTestCall(e) {
+            e.preventDefault();
+            const phone = document.getElementById('testCallPhoneInput')?.value || '';
+            const provider = document.getElementById('testCallProviderSelect')?.value || 'mts_exolve';
+            const alertBox = document.getElementById('testCallResultAlert');
+            const submitBtn = document.getElementById('testCallSubmitBtn');
+
+            if (!phone) return;
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Выполняется...';
+            }
+
+            try {
+                const res = await fetch('/api/telephony/test-call', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        phone: phone,
+                        provider: provider,
+                        call_type: 'missed',
+                        force: true
+                    })
+                });
+
+                const data = await res.json();
+                if (alertBox) {
+                    alertBox.style.display = 'block';
+                    if (data.success) {
+                        alertBox.style.background = 'rgba(16, 185, 129, 0.15)';
+                        alertBox.style.border = '1px solid rgba(16, 185, 129, 0.3)';
+                        alertBox.style.color = '#10b981';
+                        alertBox.innerHTML = `
+                            <strong>✅ Пропущенный звонок успешно перехвачен!</strong><br>
+                            📞 <b>Клиент:</b> ${data.formatted_phone || data.phone}<br>
+                            💬 <b>Канал:</b> ${(data.channels || []).join(', ').toUpperCase() || 'MOCK'}<br>
+                            ✉️ <b>Текст автоответа:</b><br>
+                            <i>"${escapeHtml(data.message || '')}"</i>
+                        `;
+                    } else {
+                        alertBox.style.background = 'rgba(239, 68, 68, 0.15)';
+                        alertBox.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+                        alertBox.style.color = '#ef4444';
+                        alertBox.innerHTML = `<strong>❌ Ошибка:</strong> ${escapeHtml(data.error || data.message || 'Не удалось обработать вызов')}`;
+                    }
+                }
+                loadTelephonyData();
+            } catch (err) {
+                console.error(err);
+                if (alertBox) {
+                    alertBox.style.display = 'block';
+                    alertBox.style.background = 'rgba(239, 68, 68, 0.15)';
+                    alertBox.style.color = '#ef4444';
+                    alertBox.innerHTML = '<strong>❌ Ошибка сети</strong>';
+                }
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Запустить симуляцию';
+                }
             }
         }
 

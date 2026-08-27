@@ -359,6 +359,7 @@ class LocalCRMConnector(BaseCRMConnector):
             if not descr_clean and service:
                 descr_clean = f"Товар/Услуга: {service}"
 
+            raw_amount = order_data.get("amount") or order_data.get("price") or 0.0
             order_dict = {
                 "business_type": business_type or "gladkaya",
                 "name": client_name,
@@ -368,7 +369,8 @@ class LocalCRMConnector(BaseCRMConnector):
                 "service": service,
                 "booking_time": booking_time,
                 "descr": descr_clean,
-                "status": "new"
+                "status": "new",
+                "amount": float(raw_amount or 0.0)
             }
 
             order_id = target_store.add_order(order_dict)

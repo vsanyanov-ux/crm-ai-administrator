@@ -224,6 +224,7 @@ async def get_roi_analytics_endpoint(
     """
     target_store = resolve_target_store(current_user, business_type)
     raw_data = target_store.get_roi_analytics(month=month)
+    journey_data = target_store.get_journey_analytics(month=month, business_type=business_type) if hasattr(target_store, "get_journey_analytics") else {}
     
     total_expenses = float(token_cost + server_cost + messenger_cost)
     gross_revenue = float(raw_data.get("gross_revenue", 0.0))
@@ -250,8 +251,10 @@ async def get_roi_analytics_endpoint(
             "conversion_dialog_to_booking": round((total_bookings / total_sessions * 100.0), 1) if total_sessions > 0 else 0.0,
             "conversion_booking_to_paid": round((completed_count / total_bookings * 100.0), 1) if total_bookings > 0 else 0.0,
         },
+        "journey": journey_data,
         "financials": {
             "gross_revenue": gross_revenue,
+            "revenue_split": journey_data.get("revenue_split", {"services": gross_revenue, "cosmetics": 0.0, "total": gross_revenue}),
             "expenses": {
                 "token_cost": token_cost,
                 "server_cost": server_cost,
@@ -267,3 +270,21 @@ async def get_roi_analytics_endpoint(
         "attributed_bookings": raw_data.get("bookings", []),
         "new_clients": raw_data.get("new_clients", [])
     }
+
+
+@router.get("/analytics/journey")
+async def get_journey_analytics_endpoint(
+    month: Optional[str] = Query(None, description="Месяц в формате YYYY-MM (по умолчанию текущий)"),
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """
+    Возвращает детальную карту пути клиента (Customer Journey Map),
+    воронки по этапам для услуг и косметики, конверсии и узкие места.
+    """
+    target_store = resolve_target_store(current_user, business_type)
+    if hasattr(target_store, "get_journey_analytics"):
+        data = target_store.get_journey_analytics(month=month, business_type=business_type)
+        return {"status": "success", "journey": data}
+    return {"status": "success", "journey": {}}
+

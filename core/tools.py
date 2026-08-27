@@ -35,6 +35,7 @@ class CosmeticOrderInput(BaseModel):
     address: Optional[str] = Field(default="", description="Адрес доставки или самовывоза")
     delivery_type: str = Field(default="Самовывоз (пр. Строителей, 8)", description="Способ получения: самовывоз из кабинета или адрес доставки")
     booking_time: Optional[str] = Field(default="", description="Желаемая дата и время самовывоза или доставки")
+    amount: Optional[float] = Field(default=0.0, description="Сумма заказа в рублях (если известна)")
     notes: Optional[str] = Field(default="", description="Дополнительные пожелания к заказу")
 
 
@@ -46,6 +47,7 @@ class AppointmentBookingInput(BaseModel):
     booking_time: Optional[str] = Field(default="", description="Желаемая дата и время записи (алиас для appointment_time)")
     address: Optional[str] = Field(default="", description="Адрес проведения или доставки")
     business_type: str = Field(default="gladkaya", description="Тип бизнеса: gladkaya, forma или new_generation")
+    amount: Optional[float] = Field(default=0.0, description="Стоимость услуги в рублях (если известна)")
     notes: Optional[str] = Field(default="", description="Дополнительные примечания к записи")
 
 
@@ -108,7 +110,8 @@ def tool_create_cosmetic_order(order: Union[CosmeticOrderInput, Dict[str, Any]],
         "booking_time": booking_time_str,
         "address": delivery_target,
         "delivery_type": delivery_target,
-        "descr": f"Товар: {items_str}. Адрес/Способ получения: {delivery_target}. {order.notes}".strip()
+        "descr": f"Товар: {items_str}. Адрес/Способ получения: {delivery_target}. {order.notes}".strip(),
+        "amount": float(order.amount or 0.0)
     }
     
     result = connector.send_lead(payload, "gladkaya", session_id)
@@ -138,7 +141,8 @@ def tool_book_appointment(booking: Union[AppointmentBookingInput, Dict[str, Any]
         "service": booking.service,
         "booking_time": resolved_time,
         "address": booking.address or "",
-        "descr": booking.notes or f"Услуга: {booking.service}"
+        "descr": booking.notes or f"Услуга: {booking.service}",
+        "amount": float(booking.amount or 0.0)
     }
 
     result = connector.send_lead(payload, booking.business_type, session_id)

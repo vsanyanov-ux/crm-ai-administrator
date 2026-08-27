@@ -190,4 +190,55 @@ def extract_unanswered_user_messages(session_messages: list) -> tuple[str | None
         
     return None, messages
 
+def estimate_service_price(service_name: str, business_type: str = "gladkaya", default_price: float = 0.0) -> float:
+    """
+    Автоматически определяет базовую стоимость услуги/процедуры по названию из базы знаний/прайс-листа.
+    Если передан явный default_price > 0, возвращает его.
+    """
+    if default_price and float(default_price) > 0:
+        return float(default_price)
+    
+    if not service_name:
+        return 0.0
+    
+    s_lower = str(service_name).lower().strip()
+    
+    # 1. Консультации и диагностика (Татьяна Гладкая / Салон)
+    if any(k in s_lower for k in ("консультаци", "подбор уход", "диагностик", "разбор уход", "разбор косметич", "трихоскопи")):
+        return 1500.0
+        
+    # 2. Пилинги и карбокситерапия
+    if any(k in s_lower for k in ("пилинг", "карбокси", "biorepeel", "retinol", "ретинол", "уходовые процедур")):
+        return 3500.0
+        
+    # 3. Чистка лица
+    if "чистк" in s_lower:
+        return 3000.0
+        
+    # 4. Салон Форма процедуры
+    if any(k in s_lower for k in ("кератин", "нанопластик")):
+        return 20000.0
+    if "ботокс" in s_lower and "волос" in s_lower:
+        return 15000.0
+    if any(k in s_lower for k in ("окрашиван", "сложное окрашиван", "airtouch", "шатуш", "балаяж")):
+        return 5000.0
+    if any(k in s_lower for k in ("стрижк", "укладк")):
+        return 1800.0
+    if "маникюр" in s_lower or "педикюр" in s_lower:
+        return 1800.0
+    if "макияж" in s_lower or "прическ" in s_lower:
+        return 3000.0
+    if "ресниц" in s_lower:
+        return 2200.0
+        
+    # 5. IT-Школа (курсы)
+    if any(k in s_lower for k in ("пробный", "пробное", "открытый урок", "знакомство")):
+        return 0.0
+    if any(k in s_lower for k in ("scratch", "minecraft", "робототехник", "python", "веб", "web", "unity")):
+        return 4500.0
 
+    # 6. Косметические средства (по умолчанию)
+    if any(k in s_lower for k in ("ute", "myrica", "virgin hair", "aiva", "celimax", "angiopharm", "sesderma", "bioderma", "крем", "сыворотк", "бальзам", "шампунь")):
+        return 2500.0
+        
+    return 0.0

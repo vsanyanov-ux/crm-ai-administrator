@@ -1,0 +1,308 @@
+{
+  "unique_count": 13,
+  "urls": [
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NottpXYf2a1NuMqmHKX90XGxv2yqJTE5rsj8crrlQY4CCG-lVzsyQysV3DaVqjHCp2E&expires=1787828495489",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotPdQm-MXSJN4n8ig6Z4ZD2Z1DJ_9EcALiLEGW_dHL_5u-lVzsyQysV3DaVqjHCp2E&expires=1787825868115",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotuY6GzEb0aMQMBKxRj6ecGwtc271id93WtcwyWM1S8zC-lVzsyQysV3DaVqjHCp2E&expires=1787822031377",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not1xUSgKeWNkXXcXp7TfruG04Z5JvYeAbHYFU_8tQs1oC-lVzsyQysV3DaVqjHCp2E&expires=1787824658751",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotYsEv297Py4PL6L-F1YXzaNs7qJ7wZYXTNqLCug8Q1yu-lVzsyQysV3DaVqjHCp2E&expires=1787837885090",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotCBsUXhhzEMX4_rpEuTdeFcV_XHS5c7uW84ORd22wNBO-lVzsyQysV3DaVqjHCp2E&expires=1787836338153",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotV5qcMHqIcQPflOIKX-bX2tV1FAETPM5cgh-fZdalgL6-lVzsyQysV3DaVqjHCp2E&expires=1787820285872",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotdbI0cTv1CY0GxlYDbwSUSGGKGhiIL04pAnJ8dSYXWby-lVzsyQysV3DaVqjHCp2E&expires=1787839884109",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotTuR0H4RGNHIreV-5FkFUQiCnbNNQfs-oh9sBY6dbjS--lVzsyQysV3DaVqjHCp2E&expires=1787834043044",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not6cXFgamTOaFKbL9bLNI5ZH2PIVDxqNhd_Nn95j0ToDm-lVzsyQysV3DaVqjHCp2E&expires=1787825347496",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not9Vryk9zLyDzRo8u_SgZaciwVsl8PDrh_MYqTlNi8FGW-lVzsyQysV3DaVqjHCp2E&expires=1787833858929",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not81apnL8vfzBpesdDeFSpagLBtYTZiElxHCKXftB6L5i-lVzsyQysV3DaVqjHCp2E&expires=1787827369440",
+    "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotkGiEgm2NcEJsX5ut_lJ_QPMrot-DRkpdNu4ORVC44o--lVzsyQysV3DaVqjHCp2E&expires=1787831415670"
+  ],
+  "mapped_cards": [
+    {
+      "w_idx": 0,
+      "t_idx": 0,
+      "text": "07:40 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotYsEv297Py4PL6L-F1YXzaNs7qJ7wZYXTNqLCug8Q1yu-lVzsyQysV3DaVqjHCp2E&expires=1787837885090",
+      "matched_size": 338914
+    },
+    {
+      "w_idx": 0,
+      "t_idx": 1,
+      "text": "07:40 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotdbI0cTv1CY0GxlYDbwSUSGGKGhiIL04pAnJ8dSYXWby-lVzsyQysV3DaVqjHCp2E&expires=1787839884109",
+      "matched_size": 106108
+    },
+    {
+      "w_idx": 1,
+      "t_idx": 0,
+      "text": "07:43 AM",
+      "modal_data": null,
+      "has_matched_item": true,
+      "matched_url": "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotkGiEgm2NcEJsX5ut_lJ_QPMrot-DRkpdNu4ORVC44o--lVzsyQysV3DaVqjHCp2E&expires=1787831415670",
+      "matched_size": 188298
+    },
+    {
+      "w_idx": 1,
+      "t_idx": 1,
+      "text": "07:43 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 2,
+      "t_idx": null,
+      "text": "07:45 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 3,
+      "t_idx": null,
+      "text": "07:46 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 4,
+      "t_idx": null,
+      "text": "07:50 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 5,
+      "t_idx": null,
+      "text": "07:56 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 6,
+      "t_idx": null,
+      "text": "07:57 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 7,
+      "t_idx": null,
+      "text": "07:59 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 8,
+      "t_idx": null,
+      "text": "08:00 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 9,
+      "t_idx": null,
+      "text": "08:01 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 10,
+      "t_idx": null,
+      "text": "08:03 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 11,
+      "t_idx": null,
+      "text": "08:03 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 12,
+      "t_idx": null,
+      "text": "08:05 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 13,
+      "t_idx": null,
+      "text": "08:07 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 14,
+      "t_idx": null,
+      "text": "08:09 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 15,
+      "t_idx": null,
+      "text": "08:11 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 16,
+      "t_idx": null,
+      "text": "08:12 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 17,
+      "t_idx": null,
+      "text": "08:14 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 18,
+      "t_idx": null,
+      "text": "08:15 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 19,
+      "t_idx": null,
+      "text": "08:20 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 20,
+      "t_idx": null,
+      "text": "Зиновьева Лида\n08:21 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 21,
+      "t_idx": null,
+      "text": "Вова это все\nОстальны нет номера \nБуду просматривать \nМожет кого вспомню как записано в телефоне\n08:23 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 22,
+      "t_idx": null,
+      "text": "00:49\n08:24 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 23,
+      "t_idx": null,
+      "text": "08:24 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 24,
+      "t_idx": null,
+      "text": "11:51 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 25,
+      "t_idx": null,
+      "text": "11:52 AM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 26,
+      "t_idx": null,
+      "text": "Принято.\nВсё добавлю.\n12:29 PM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 27,
+      "t_idx": null,
+      "text": "Спасибо)))\n01:14 PM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 28,
+      "t_idx": null,
+      "text": "Владимир\nЯ перепроверил нашу базу — базовую информацию о кабинете (адрес, график Пн/Вт/Пт/Сб/Вс, регламенты процедур и правила подбора ухода) я уже внес в память ИИ-администратора!\nЧтобы мы могли запустить бота в работу, остался совсем небольшой точечный список:\n1. Фото остальных карточек клиентов (если есть еще бумажные карты/записи) — чтобы ИИ знал историю назначений.\n2. Свободные окошки на ближайшую неделю (или доступ к вашему календарю) — чтобы ИИ мог называть клиентам точное время для записи.\n3. Цены на баночки косметики, которые есть в наличии в кабинете (чтобы ИИ мог сразу называть стоимость при покупке ухода).\n4. Памятка перед пилингом (что клиенту можно/нельзя делать накануне визита).\nКак только пришлешь — всё оцифруем и сможем полноценно тестировать записи!\nВижу что не сделала \nМожет ещё что-то нужно?\n01:15 PM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    },
+    {
+      "w_idx": 29,
+      "t_idx": null,
+      "text": "Пока достаточно\n1\n03:23 PM",
+      "modal_data": null,
+      "has_matched_item": false,
+      "matched_url": null,
+      "matched_size": null
+    }
+  ]
+}

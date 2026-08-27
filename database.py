@@ -7,6 +7,7 @@ import ydb
 import time
 import re
 from datetime import datetime
+from typing import Optional, Dict, Any, List
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +169,58 @@ class SQLiteStore:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_dialog_logs_session ON dialog_logs(session_id)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_dialog_logs_phone ON dialog_logs(client_phone)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_dialog_logs_created_at ON dialog_logs(created_at)")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS journey_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    stage TEXT NOT NULL,
+                    previous_stage TEXT,
+                    business_type TEXT DEFAULT 'gladkaya',
+                    client_phone TEXT,
+                    turn_count INTEGER DEFAULT 1,
+                    tenant_id INTEGER DEFAULT 1,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_journey_events_session ON journey_events(session_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_journey_events_stage ON journey_events(stage)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_journey_events_created_at ON journey_events(created_at)")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS call_bridge_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    caller_phone TEXT NOT NULL,
+                    raw_phone TEXT,
+                    provider TEXT DEFAULT 'generic',
+                    call_type TEXT DEFAULT 'missed',
+                    status TEXT DEFAULT 'pending',
+                    channel_used TEXT,
+                    message_sent TEXT,
+                    business_type TEXT DEFAULT 'gladkaya',
+                    tenant_id INTEGER DEFAULT 1,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_call_bridge_phone ON call_bridge_events(caller_phone)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_call_bridge_created ON call_bridge_events(created_at)")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS call_bridge_settings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    business_type TEXT UNIQUE NOT NULL,
+                    enabled INTEGER DEFAULT 1,
+                    preferred_channel TEXT DEFAULT 'whatsapp_first',
+                    sms_provider TEXT DEFAULT 'mock',
+                    sms_api_key TEXT DEFAULT '',
+                    message_template TEXT DEFAULT 'Здравствуйте! Не успела ответить на звонок — сейчас на процедуре. Наш ИИ-администратор на связи 24/7, готов ответить на любые вопросы и записать вас онлайн: {link}',
+                    telegram_bot_username TEXT DEFAULT 'GladkayaBeautyBot',
+                    whatsapp_phone TEXT DEFAULT '',
+                    rate_limit_minutes INTEGER DEFAULT 15,
+                    tenant_id INTEGER DEFAULT 1,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
 
             # Создаем системного администратора по умолчанию при первом запуске
             user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -482,8 +535,15 @@ class SQLiteStore:
             notes = " | ".join(notes_parts) if notes_parts else (descr or address)
 
             from services.order_service import normalize_phone
+            from core.utils import estimate_service_price
             norm_p = normalize_phone(phone)
             p_core = norm_p[-10:] if len(norm_p) >= 10 else norm_p
+
+            order_amount = order.get("amount") or order.get("price") or 0.0
+            if not order_amount:
+                b_type = order.get("business_type") or "gladkaya"
+                order_amount = estimate_service_price(service_name, business_type=b_type)
+            order_amount = float(order_amount or 0.0)
 
             with self._get_conn() as conn:
                 existing = conn.execute(
@@ -494,10 +554,11 @@ class SQLiteStore:
                     conn.execute(
                         """
                         UPDATE bookings 
-                        SET service_name = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?
+                        SET service_name = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
+                            amount = CASE WHEN (amount IS NULL OR amount = 0) AND ? > 0 THEN ? ELSE amount END
                         WHERE id = ?
                         """,
-                        (service_name, booking_time, status, notes, name, phone, existing["id"])
+                        (service_name, booking_time, status, notes, name, phone, order_amount, order_amount, existing["id"])
                     )
                     conn.commit()
                 else:
@@ -510,7 +571,8 @@ class SQLiteStore:
                         client_id=client_id,
                         status=status,
                         notes=notes,
-                        tenant_id=tenant_id
+                        tenant_id=tenant_id,
+                        amount=order_amount
                     )
         except Exception as e:
             logger.error(f"Error syncing order to booking: {e}")
@@ -625,10 +687,20 @@ class SQLiteStore:
                 if amount is not None:
                     conn.execute("UPDATE bookings SET status = ?, amount = ? WHERE id = ?", (status, float(amount), booking_id))
                 else:
-                    conn.execute("UPDATE bookings SET status = ? WHERE id = ?", (status, booking_id))
+                    row = conn.execute("SELECT service_name, amount FROM bookings WHERE id = ?", (booking_id,)).fetchone()
+                    if row and (row["amount"] is None or float(row["amount"]) == 0.0) and str(status).lower() in ("completed", "confirmed", "оплачено", "проведено", "завершен"):
+                        from core.utils import estimate_service_price
+                        auto_amount = estimate_service_price(row["service_name"] or "")
+                        if auto_amount > 0:
+                            conn.execute("UPDATE bookings SET status = ?, amount = ? WHERE id = ?", (status, auto_amount, booking_id))
+                        else:
+                            conn.execute("UPDATE bookings SET status = ? WHERE id = ?", (status, booking_id))
+                    else:
+                        conn.execute("UPDATE bookings SET status = ? WHERE id = ?", (status, booking_id))
                 conn.commit()
                 return True
-        except Exception:
+        except Exception as e:
+            logger.error(f"Error updating booking status: {e}")
             return False
 
     def update_booking_amount(self, booking_id: int, amount: float) -> bool:
@@ -727,7 +799,164 @@ class SQLiteStore:
                 "new_clients": []
             }
 
-    def mark_booking_reminder_sent(self, booking_id: int, reminder_type: str = "24h") -> bool:
+    def record_journey_event(
+        self,
+        session_id: str,
+        stage: str,
+        previous_stage: str = None,
+        business_type: str = "gladkaya",
+        client_phone: str = "",
+        turn_count: int = 1,
+        tenant_id: int = 1
+    ) -> bool:
+        """Сохраняет событие смены этапа Customer Journey в базу данных."""
+        try:
+            with self._get_conn() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO journey_events (session_id, stage, previous_stage, business_type, client_phone, turn_count, tenant_id, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        session_id,
+                        stage,
+                        previous_stage or "",
+                        business_type or "gladkaya",
+                        client_phone or "",
+                        turn_count,
+                        tenant_id,
+                        datetime.now().isoformat()
+                    )
+                )
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"SQLiteStore: record_journey_event failed: {e}")
+            return False
+
+    def get_journey_analytics(self, month: str = None, tenant_id: int = None, business_type: str = None) -> dict:
+        """
+        Рассчитывает детализированную конверсию Customer Journey по этапам
+        (ветка процедур vs ветка косметики) и выявляет узкие места (drop-offs).
+        """
+        if not month:
+            month = datetime.now().strftime("%Y-%m")
+
+        try:
+            with self._get_conn() as conn:
+                # 1. Считываем все события за указанный месяц
+                query = "SELECT * FROM journey_events WHERE created_at LIKE ?"
+                params = [f"{month}%"]
+                if tenant_id is not None:
+                    query += " AND tenant_id = ?"
+                    params.append(tenant_id)
+                if business_type:
+                    query += " AND business_type = ?"
+                    params.append(business_type)
+                query += " ORDER BY created_at ASC"
+
+                events = [dict(r) for r in conn.execute(query, params).fetchall()]
+
+                # Группируем максимальный пройденный этап по каждой уникальной сессии
+                session_stages = {}
+                session_phones = {}
+                for ev in events:
+                    s_id = ev["session_id"]
+                    session_stages.setdefault(s_id, set()).add(ev["stage"])
+                    if ev.get("client_phone"):
+                        session_phones[s_id] = ev["client_phone"]
+
+                total_sessions_count = len(session_stages)
+                
+                # Если в таблице journey_events мало данных (только внедрили), считываем также из sessions
+                if total_sessions_count == 0:
+                    sess_rows = conn.execute("SELECT session_id, session_state_json FROM sessions WHERE updated_at LIKE ?", (f"{month}%",)).fetchall()
+                    for r in sess_rows:
+                        s_id = r["session_id"]
+                        state_val = json.loads(r["session_state_json"]) if r["session_state_json"] else {}
+                        st = state_val.get("journey_stage", "GREETING")
+                        session_stages.setdefault(s_id, set()).add(st)
+                        total_sessions_count = len(session_stages)
+
+                def count_reached(stage_name: str) -> int:
+                    return sum(1 for st_set in session_stages.values() if stage_name in st_set)
+
+                # Ветка А: Процедуры
+                services_steps = [
+                    {"id": "GREETING", "name": "1. Первое касание", "count": total_sessions_count},
+                    {"id": "NEEDS_DISCOVERY", "name": "2. Квалификация", "count": max(count_reached("NEEDS_DISCOVERY"), count_reached("SERVICE_SELECTION"), count_reached("SLOT_SELECTION"), count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
+                    {"id": "SERVICE_SELECTION", "name": "3. Подбор услуги", "count": max(count_reached("SERVICE_SELECTION"), count_reached("SLOT_SELECTION"), count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
+                    {"id": "SLOT_SELECTION", "name": "4. Выбор слота", "count": max(count_reached("SLOT_SELECTION"), count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
+                    {"id": "CONTACT_COLLECTION", "name": "5. Сбор контактов", "count": max(count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
+                    {"id": "BOOKING_CONFIRMED", "name": "6. Запись в CRM", "count": count_reached("BOOKING_CONFIRMED")}
+                ]
+
+                # Ветка Б: Косметика и домашний уход
+                cosmetics_steps = [
+                    {"id": "GREETING", "name": "1. Первое касание", "count": total_sessions_count},
+                    {"id": "NEEDS_DISCOVERY", "name": "2. Квалификация", "count": max(count_reached("NEEDS_DISCOVERY"), count_reached("PRODUCT_CONSULTATION"), count_reached("PRODUCT_OFFER"), count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
+                    {"id": "PRODUCT_CONSULTATION", "name": "3. Диагностика кожи", "count": max(count_reached("PRODUCT_CONSULTATION"), count_reached("PRODUCT_OFFER"), count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
+                    {"id": "PRODUCT_OFFER", "name": "4. Подбор крема", "count": max(count_reached("PRODUCT_OFFER"), count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
+                    {"id": "DELIVERY_AND_CONTACTS", "name": "5. Доставка и телефон", "count": max(count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
+                    {"id": "ORDER_CONFIRMED", "name": "6. Оформлен заказ", "count": count_reached("ORDER_CONFIRMED")}
+                ]
+
+                # Вычисляем конверсии между шагами и отвалы
+                def calculate_funnel_metrics(steps: list) -> list:
+                    for i, step in enumerate(steps):
+                        prev_cnt = steps[i - 1]["count"] if i > 0 else step["count"]
+                        step["conversion_from_prev"] = round((step["count"] / prev_cnt * 100.0), 1) if prev_cnt > 0 else 0.0
+                        step["drop_off_count"] = max(0, prev_cnt - step["count"]) if i > 0 else 0
+                        step["drop_off_rate"] = round((step["drop_off_count"] / prev_cnt * 100.0), 1) if prev_cnt > 0 and i > 0 else 0.0
+                    return steps
+
+                services_steps = calculate_funnel_metrics(services_steps)
+                cosmetics_steps = calculate_funnel_metrics(cosmetics_steps)
+
+                # Поиск главного узкого места (Top Drop-off)
+                all_dropoffs = []
+                for s in services_steps[1:]:
+                    all_dropoffs.append({"branch": "Процедуры", "step": s["name"], "rate": s["drop_off_rate"], "count": s["drop_off_count"]})
+                for s in cosmetics_steps[1:]:
+                    all_dropoffs.append({"branch": "Косметика", "step": s["name"], "rate": s["drop_off_rate"], "count": s["drop_off_count"]})
+                all_dropoffs.sort(key=lambda x: (x["count"], x["rate"]), reverse=True)
+                top_dropoff = all_dropoffs[0] if all_dropoffs and all_dropoffs[0]["count"] > 0 else None
+
+                # Разделение выручки (Процедуры vs Косметика)
+                query_bookings = "SELECT amount, service_name, status FROM bookings WHERE (booking_date LIKE ? OR created_at LIKE ?)"
+                b_rows = conn.execute(query_bookings, [f"{month}%", f"{month}%"]).fetchall()
+                rev_services = sum(float(r["amount"] or 0.0) for r in b_rows if str(r["status"]).lower() in ("completed", "confirmed", "оплачено", "завершен"))
+
+                query_orders = "SELECT amount, descr, status FROM orders WHERE 1=1"
+                o_rows = conn.execute(query_orders).fetchall()
+                rev_cosmetics = sum(float(r["amount"] or 0.0) for r in o_rows if str(r["status"]).lower() in ("completed", "paid", "готово", "доставлен"))
+
+                return {
+                    "month": month,
+                    "total_sessions": total_sessions_count,
+                    "services_funnel": services_steps,
+                    "cosmetics_funnel": cosmetics_steps,
+                    "top_dropoff": top_dropoff,
+                    "revenue_split": {
+                        "services": rev_services,
+                        "cosmetics": rev_cosmetics,
+                        "total": rev_services + rev_cosmetics
+                    },
+                    "handovers_count": count_reached("HUMAN_HANDOVER"),
+                    "recent_events": events[-15:] if events else []
+                }
+        except Exception as e:
+            logger.error(f"SQLiteStore: get_journey_analytics failed: {e}")
+            return {
+                "month": month,
+                "total_sessions": 0,
+                "services_funnel": [],
+                "cosmetics_funnel": [],
+                "top_dropoff": None,
+                "revenue_split": {"services": 0.0, "cosmetics": 0.0, "total": 0.0},
+                "handovers_count": 0,
+                "recent_events": []
+            }
         try:
             with self._get_conn() as conn:
                 col = "reminder_sent_24h"
@@ -985,6 +1214,190 @@ class SQLiteStore:
             logger.error(f"Error deleting cosmetic purchase: {e}")
             return False
 
+    # --------------------------------------------------------------------------
+    # CALL-TO-CHAT BRIDGE (МОСТ ПЕРЕВОДА ЗВОНКОВ В ЧАТ)
+    # --------------------------------------------------------------------------
+
+    def get_call_bridge_settings(self, business_type: str = "gladkaya") -> dict:
+        """Возвращает настройки моста звонков для бизнеса."""
+        biz = (business_type or "gladkaya").lower().strip()
+        default_settings = {
+            "business_type": biz,
+            "enabled": True,
+            "preferred_channel": "whatsapp_first",
+            "sms_provider": "mock",
+            "sms_api_key": "",
+            "message_template": "Здравствуйте! Не успела ответить на звонок — сейчас на процедуре. Наш ИИ-администратор на связи 24/7, готов ответить на любые вопросы и записать вас онлайн: {link}",
+            "telegram_bot_username": "GladkayaBeautyBot" if biz == "gladkaya" else "AICyberSchoolBot",
+            "whatsapp_phone": "79001312982" if biz == "gladkaya" else "",
+            "rate_limit_minutes": 15
+        }
+        try:
+            with self._get_conn() as conn:
+                row = conn.execute("SELECT * FROM call_bridge_settings WHERE business_type = ?", (biz,)).fetchone()
+                if row:
+                    d = dict(row)
+                    d["enabled"] = bool(d.get("enabled", 1))
+                    return d
+                else:
+                    # Создаем дефолтную запись
+                    conn.execute(
+                        """
+                        INSERT INTO call_bridge_settings (business_type, enabled, preferred_channel, sms_provider, sms_api_key, message_template, telegram_bot_username, whatsapp_phone, rate_limit_minutes)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            biz,
+                            1,
+                            default_settings["preferred_channel"],
+                            default_settings["sms_provider"],
+                            default_settings["sms_api_key"],
+                            default_settings["message_template"],
+                            default_settings["telegram_bot_username"],
+                            default_settings["whatsapp_phone"],
+                            default_settings["rate_limit_minutes"]
+                        )
+                    )
+                    conn.commit()
+                    return default_settings
+        except Exception as e:
+            logger.error(f"Error fetching call bridge settings: {e}")
+            return default_settings
+
+    def update_call_bridge_settings(self, business_type: str, settings: dict) -> dict:
+        """Обновляет настройки моста звонков."""
+        biz = (business_type or "gladkaya").lower().strip()
+        current = self.get_call_bridge_settings(biz)
+        enabled = int(settings.get("enabled", current.get("enabled", True)))
+        preferred_channel = settings.get("preferred_channel", current.get("preferred_channel", "whatsapp_first"))
+        sms_provider = settings.get("sms_provider", current.get("sms_provider", "mock"))
+        sms_api_key = settings.get("sms_api_key", current.get("sms_api_key", ""))
+        message_template = settings.get("message_template", current.get("message_template", ""))
+        telegram_bot_username = settings.get("telegram_bot_username", current.get("telegram_bot_username", ""))
+        whatsapp_phone = settings.get("whatsapp_phone", current.get("whatsapp_phone", ""))
+        rate_limit_minutes = int(settings.get("rate_limit_minutes", current.get("rate_limit_minutes", 15)))
+
+        try:
+            with self._get_conn() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO call_bridge_settings 
+                        (business_type, enabled, preferred_channel, sms_provider, sms_api_key, message_template, telegram_bot_username, whatsapp_phone, rate_limit_minutes, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(business_type) DO UPDATE SET
+                        enabled=excluded.enabled,
+                        preferred_channel=excluded.preferred_channel,
+                        sms_provider=excluded.sms_provider,
+                        sms_api_key=excluded.sms_api_key,
+                        message_template=excluded.message_template,
+                        telegram_bot_username=excluded.telegram_bot_username,
+                        whatsapp_phone=excluded.whatsapp_phone,
+                        rate_limit_minutes=excluded.rate_limit_minutes,
+                        updated_at=CURRENT_TIMESTAMP
+                    """,
+                    (biz, enabled, preferred_channel, sms_provider, sms_api_key, message_template, telegram_bot_username, whatsapp_phone, rate_limit_minutes)
+                )
+                conn.commit()
+                return self.get_call_bridge_settings(biz)
+        except Exception as e:
+            logger.error(f"Error updating call bridge settings: {e}")
+            return current
+
+    def log_call_bridge_event(
+        self,
+        caller_phone: str,
+        raw_phone: str = "",
+        provider: str = "generic",
+        call_type: str = "missed",
+        status: str = "pending",
+        channel_used: str = "",
+        message_sent: str = "",
+        business_type: str = "gladkaya",
+        tenant_id: int = 1
+    ) -> int:
+        """Сохраняет событие перехвата звонка в журнал."""
+        try:
+            with self._get_conn() as conn:
+                cursor = conn.execute(
+                    """
+                    INSERT INTO call_bridge_events 
+                        (caller_phone, raw_phone, provider, call_type, status, channel_used, message_sent, business_type, tenant_id, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    """,
+                    (caller_phone, raw_phone, provider, call_type, status, channel_used, message_sent, business_type, tenant_id)
+                )
+                conn.commit()
+                return cursor.lastrowid
+        except Exception as e:
+            logger.error(f"Error logging call bridge event: {e}")
+            return 0
+
+    def get_recent_call_event_by_phone(self, caller_phone: str, minutes: int = 15, business_type: str = "gladkaya") -> Optional[dict]:
+        """Проверяет, было ли недавнее событие по этому номеру (для защиты от дублей/спама)."""
+        try:
+            with self._get_conn() as conn:
+                row = conn.execute(
+                    """
+                    SELECT * FROM call_bridge_events 
+                    WHERE caller_phone = ? 
+                      AND business_type = ?
+                      AND created_at >= datetime('now', '-' || ? || ' minutes')
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (caller_phone, business_type, minutes)
+                ).fetchone()
+                return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error checking recent call event: {e}")
+            return None
+
+    def get_call_bridge_events(self, business_type: str = "gladkaya", limit: int = 50) -> list:
+        """Возвращает историю перехваченных звонков."""
+        try:
+            with self._get_conn() as conn:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM call_bridge_events 
+                    WHERE business_type = ?
+                    ORDER BY id DESC LIMIT ?
+                    """,
+                    (business_type, limit)
+                ).fetchall()
+                return [dict(r) for r in rows]
+        except Exception as e:
+            logger.error(f"Error fetching call bridge events: {e}")
+            return []
+
+    def get_call_bridge_stats(self, business_type: str = "gladkaya") -> dict:
+        """Возвращает агрегированную аналитику по конверсии звонков в чат."""
+        try:
+            with self._get_conn() as conn:
+                total_calls = conn.execute("SELECT COUNT(*) FROM call_bridge_events WHERE business_type = ?", (business_type,)).fetchone()[0]
+                converted_whatsapp = conn.execute("SELECT COUNT(*) FROM call_bridge_events WHERE business_type = ? AND channel_used LIKE '%whatsapp%' AND status = 'sent'", (business_type,)).fetchone()[0]
+                converted_sms = conn.execute("SELECT COUNT(*) FROM call_bridge_events WHERE business_type = ? AND channel_used LIKE '%sms%' AND status = 'sent'", (business_type,)).fetchone()[0]
+                rate_limited = conn.execute("SELECT COUNT(*) FROM call_bridge_events WHERE business_type = ? AND status = 'rate_limited'", (business_type,)).fetchone()[0]
+                
+                # Клиенты, которые записались после звонка (через source call_bridge)
+                converted_bookings = conn.execute("SELECT COUNT(*) FROM bookings WHERE source IN ('call_bridge', 'missed_call')").fetchone()[0]
+
+                return {
+                    "total_calls": total_calls,
+                    "converted_whatsapp": converted_whatsapp,
+                    "converted_sms": converted_sms,
+                    "rate_limited": rate_limited,
+                    "converted_bookings": converted_bookings,
+                    "conversion_rate_pct": round((converted_bookings / total_calls * 100), 1) if total_calls > 0 else 0.0
+                }
+        except Exception as e:
+            logger.error(f"Error calculating call bridge stats: {e}")
+            return {
+                "total_calls": 0,
+                "converted_whatsapp": 0,
+                "converted_sms": 0,
+                "rate_limited": 0,
+                "converted_bookings": 0,
+                "conversion_rate_pct": 0.0
+            }
 
 
 class YDBStore:

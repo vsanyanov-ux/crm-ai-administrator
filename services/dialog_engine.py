@@ -40,6 +40,7 @@ from services.order_service import (
 )
 from services.crm_service import get_crm_connector
 from services.telegram_service import send_telegram_message
+from services.journey_service import track_journey_event
 
 logger = logging.getLogger("ai_admin")
 
@@ -232,6 +233,18 @@ async def process_dialog_turn(
                     )
                 except Exception as tg_err:
                     logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
+
+            # Трекинг эскалации в Customer Journey
+            track_journey_event(
+                store=active_store,
+                session_id=session_id,
+                user_message=user_message,
+                assistant_reply=handover_reply,
+                business_type=business_type,
+                client_phone=sender_phone or "",
+                is_handover=True,
+                is_paused=True
+            )
 
             return DialogResult(
                 reply_text=handover_reply,
@@ -474,6 +487,20 @@ async def process_dialog_turn(
                 channel=channel or "unknown",
                 business_type=business_type or "general"
             )
+
+        # 12. Отслеживание Customer Journey и фиксация этапа
+        track_journey_event(
+            store=active_store,
+            session_id=session_id,
+            user_message=user_message,
+            assistant_reply=cleaned_reply,
+            business_type=business_type,
+            client_phone=sender_phone or (order_data.get("phone") if order_data else ""),
+            order_data=order_data,
+            order_created=order_created,
+            is_handover=False,
+            is_paused=False
+        )
 
         return DialogResult(
             reply_text=cleaned_reply,
