@@ -197,3 +197,57 @@ def test_vladimir_cosmetic_delivery_sync_and_details():
     print(f"[Test] Latest Purchase: {latest_purchase}")
     assert "Virgin Hair" in latest_purchase["product_name"], f"Purchase product name wrong: {latest_purchase['product_name']}"
 
+
+def test_validate_booking_date_range_unit():
+    from core.utils import validate_booking_date_range, detect_past_or_invalid_date_in_text
+
+    # Проверка прошедшей даты (12 августа при текущей дате 28 августа)
+    is_valid, err_msg, resolved_date = validate_booking_date_range("12 августа в 10:00")
+    assert is_valid is False
+    assert "уже прошла" in err_msg.lower() or "прошедшие" in err_msg.lower()
+
+    # Проверка будущей даты в пределах горизонта
+    is_valid_future, _, _ = validate_booking_date_range("29 августа в 14:00")
+    assert is_valid_future is True
+
+    # Проверка даты на год вперед (> 45 дней)
+    is_valid_far, far_err, _ = validate_booking_date_range("2027-08-12 в 10:00")
+    assert is_valid_far is False
+    assert "слишком далеко" in far_err.lower() or "год вперед" in far_err.lower()
+
+    # Проверка detect_past_or_invalid_date_in_text
+    is_inv, reason, phrase = detect_past_or_invalid_date_in_text("Запиши меня на консультацию на 12 августа.")
+    assert is_inv is True
+    assert reason == "past"
+    assert "12 августа" in phrase
+
+
+@pytest.mark.asyncio
+async def test_past_date_dialog_flow_rejection():
+    """
+    Тест сценария из скриншота:
+    Пользователь просит: 'Запиши меня на консультацию на 12 августа.' (при сегодняшней дате 28 августа).
+    Бот ОБЯЗАН вежливо указать, что 12 августа уже прошло, и НЕ подтверждать запись на прошедшую дату.
+    """
+    session_id = "test_past_date_rejection_session"
+    store.clear_session(session_id)
+
+    res = await process_dialog_turn(
+        session_id=session_id,
+        user_message="Запиши меня на консультацию на 12 августа.",
+        business_type="gladkaya",
+        channel="whatsapp",
+        client_name="Владимир"
+    )
+    print(f"\n[Past Date Dialog Test] Reply: {res.reply_text}")
+    assert res.status == "ok"
+    assert res.order_created is False
+    assert is_hallucinated_booking_confirmation(res.reply_text) is False
+
+    # Бот должен предупредить, что дата прошла, либо предложить актуальные ближайшие даты
+    reply_lower = res.reply_text.lower()
+    assert any(kw in reply_lower for kw in ("прошл", "уже", "сегодня", "28", "29", "август", "ближайш", "свободн")), f"Bot did not indicate past date: {res.reply_text}"
+
+    store.clear_session(session_id)
+
+

@@ -95,10 +95,15 @@ class TestModularDatabase(unittest.TestCase):
         b_upd = repo.get_booking_by_id(bid)
         self.assertEqual(b_upd["status"], "confirmed")
 
-        # Напоминание
+        # Напоминание 24h и 2h
         repo.mark_reminder_sent_24h(bid)
         b_rem = repo.get_booking_by_id(bid)
         self.assertEqual(b_rem["reminder_sent_24h"], 1)
+        self.assertEqual(b_rem["reminder_sent_2h"], 0)
+
+        repo.mark_booking_reminder_sent(bid, reminder_type="2h")
+        b_rem2 = repo.get_booking_by_id(bid)
+        self.assertEqual(b_rem2["reminder_sent_2h"], 1)
 
     def test_sessions_and_dialog_logs(self):
         """Проверка управления сессиями и несгораемыми логами диалогов."""

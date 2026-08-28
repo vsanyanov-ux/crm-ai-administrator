@@ -106,6 +106,7 @@ class DatabaseConnection:
                     amount REAL DEFAULT 0.0,
                     source TEXT DEFAULT 'ai_assistant',
                     reminder_sent_24h INTEGER DEFAULT 0,
+                    reminder_sent_2h INTEGER DEFAULT 0,
                     tenant_id INTEGER DEFAULT 1,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
@@ -208,6 +209,7 @@ class DatabaseConnection:
             for migration in (
                 "ALTER TABLE sessions ADD COLUMN session_state_json TEXT",
                 "ALTER TABLE bookings ADD COLUMN reminder_sent_24h INTEGER DEFAULT 0",
+                "ALTER TABLE bookings ADD COLUMN reminder_sent_2h INTEGER DEFAULT 0",
                 "ALTER TABLE bookings ADD COLUMN amount REAL DEFAULT 0.0",
                 "ALTER TABLE bookings ADD COLUMN source TEXT DEFAULT 'ai_assistant'",
                 "ALTER TABLE orders ADD COLUMN amount REAL DEFAULT 0.0",
@@ -229,8 +231,8 @@ class DatabaseConnection:
                 from core.security import hash_password, CRM_PASSWORD
                 default_hash = hash_password(CRM_PASSWORD or "gladkaya2026")
                 conn.execute(
-                    "INSERT INTO users (username, password_hash, full_name, role) VALUES (?, ?, ?, ?)",
-                    ("gladkaya", default_hash, "Татьяна Гладкая", "admin")
+                    "INSERT INTO users (username, password_hash, full_name, salon_address, role) VALUES (?, ?, ?, ?, ?)",
+                    ("gladkaya", default_hash, "Татьяна Гладкая", "г. Волгодонск, проспект Строителей, 8 (салон «Мята»)", "admin")
                 )
 
             conn.commit()

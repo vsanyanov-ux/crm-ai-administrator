@@ -2312,6 +2312,34 @@
             }, 5000);
         }
 
+        function getItemTypeInfo(serviceName) {
+            if (!serviceName) return { label: 'Услуга:', isProduct: false, cleanName: '' };
+            let s = serviceName.trim();
+            const sLower = s.toLowerCase();
+            const productKeywords = ['крем', 'сыворотк', 'бальзам', 'шампунь', 'маск', 'тоник', 'спрей', 'лосьон', 'пенк', 'пудр', 'гель', 'масл', 'ute', 'myrica', 'virgin', 'aiva', 'celimax', 'sesderma', 'atopalm', 'angiopharm', 'товар', 'косметик'];
+            const procedureKeywords = ['чистк', 'пилинг', 'карбокси', 'консультац', 'диагностик', 'разбор', 'урок', 'стрижк', 'массаж', 'прием', 'prx', 'биоре'];
+            
+            let isProd = false;
+            if (procedureKeywords.some(kw => sLower.includes(kw))) {
+                isProd = false;
+            } else if (productKeywords.some(kw => sLower.includes(kw))) {
+                isProd = true;
+            }
+
+            let cleanName = s;
+            if (isProd) {
+                // Очищаем избыточные префиксы вроде "Заказ крема", "Заказ товара", "Покупка", "Заказ"
+                cleanName = cleanName.replace(/^(?:заказ(?:\s+(?:крема|товара|косметики|продукции))?|покупка(?:\s+(?:крема|товара|косметики))?|оформление(?:\s+заказа)?)\s*[:\-]?\s*/i, '').trim();
+                if (!cleanName) cleanName = s;
+            }
+
+            return {
+                label: isProd ? 'Товар:' : 'Услуга:',
+                isProduct: isProd,
+                cleanName: cleanName
+            };
+        }
+
         // --- Main Navigation Tabs ---
         function switchMainTab(tabName) {
             document.querySelectorAll('.main-nav-tab').forEach(b => b.classList.remove('active'));
@@ -2405,13 +2433,19 @@
             grid.innerHTML = '';
 
             if (list.length === 0) {
-                grid.className = (activeBookingTab === 'completed') ? 'bookings-list-container' : 'bookings-grid';
-                grid.innerHTML = `<div class="empty-state" style="padding: 2.5rem; text-align: center; color: var(--text-muted); font-size: 0.95rem;">${activeBookingTab === 'completed' ? 'История записей пуста' : 'Записи не найдены'}</div>`;
+                grid.className = 'bookings-empty';
+                grid.innerHTML = `
+                    <div style="text-align: center; color: var(--text-secondary);">
+                        <i class="fas fa-calendar-times" style="font-size: 3rem; margin-bottom: 1rem; opacity: 0.5;"></i>
+                        <p style="font-size: 1.1rem; font-weight: 500;">Записей не найдено</p>
+                        <p style="font-size: 0.85rem; margin-top: 0.25rem;">Попробуйте изменить параметры поиска или фильтр</p>
+                    </div>
+                `;
                 return;
             }
 
             if (activeBookingTab === 'completed') {
-                grid.className = 'bookings-list-container';
+                grid.className = 'bookings-history-table-container';
 
                 const wrapper = document.createElement('div');
                 wrapper.className = 'history-table-wrapper';
@@ -2423,7 +2457,7 @@
                         <tr>
                             <th>Дата и время</th>
                             <th>Клиент</th>
-                            <th>Услуга / Заметка</th>
+                            <th>Тип и наименование</th>
                             <th>Статус</th>
                             <th style="text-align: right;">Действия</th>
                         </tr>
@@ -2449,6 +2483,7 @@
                         statusBadge = `<span class="status-badge">${escapeHtml(b.status)}</span>`;
                     }
 
+                    const itemInfo = getItemTypeInfo(b.service_name);
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
                         <td>
@@ -2465,7 +2500,7 @@
                         </td>
                         <td>
                             <div class="history-service-info">
-                                <span class="history-service-title">${escapeHtml(b.service_name)}</span>
+                                <span class="history-service-title"><small style="color: var(--text-secondary); margin-right: 4px;">${itemInfo.label}</small>${escapeHtml(itemInfo.cleanName || b.service_name)}</span>
                                 ${b.notes ? `<span class="history-service-notes"><i class="fas fa-sticky-note" style="color: var(--accent-yellow); margin-right: 3px;"></i>${escapeHtml(b.notes)}</span>` : ''}
                             </div>
                         </td>
@@ -2522,6 +2557,8 @@
                         </div>`;
                     }
 
+                    const itemInfo = getItemTypeInfo(b.service_name);
+
                     card.innerHTML = `
                         <div class="card-header">
                             <div>
@@ -2532,8 +2569,8 @@
                         </div>
                         <div class="card-body">
                             <div class="detail-item">
-                                <span class="detail-label">Услуга:</span>
-                                <span class="detail-value">${escapeHtml(b.service_name)}</span>
+                                <span class="detail-label">${itemInfo.label}</span>
+                                <span class="detail-value">${escapeHtml(itemInfo.cleanName || b.service_name)}</span>
                             </div>
                             <div class="detail-item">
                                 <span class="detail-label">Дата и время:</span>

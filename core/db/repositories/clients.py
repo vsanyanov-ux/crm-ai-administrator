@@ -39,7 +39,12 @@ class ClientsRepository:
                 (name.strip() if name else "", clean_phone, str(balance or "0.00"), source or "direct", tenant_id)
             )
             conn.commit()
-            return cursor.lastrowid
+            client_id = cursor.lastrowid
+            if not client_id and clean_phone:
+                row = conn.execute("SELECT id FROM clients WHERE phone = ?", (clean_phone,)).fetchone()
+                if row:
+                    client_id = row["id"]
+            return client_id or 0
 
     def get_client_by_phone(self, phone: str, tenant_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
         """

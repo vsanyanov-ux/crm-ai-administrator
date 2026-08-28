@@ -106,6 +106,100 @@ def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> s
     logger.info(f"resolve_date: пересчитана дата {result} ({days_ru[target_weekday]}) для trial_time='{trial_time}'")
     return result
 
+
+def validate_booking_date_range(trial_time: str, max_days_ahead: int = 45) -> tuple[bool, str, str | None]:
+    """
+    Проверяет, является ли дата записи актуальной:
+    - Дата не должна быть в прошлом относительно текущей даты (datetime.now()).
+    - Дата не должна превышать горизонт записи max_days_ahead (запись на год вперед не ведется).
+    Возвращает (is_valid, error_msg, resolved_iso_date).
+    """
+    from datetime import datetime, timedelta
+    
+    if not trial_time:
+        return True, "OK", None
+        
+    resolved_date = resolve_date_from_trial_time(trial_time)
+    if not resolved_date:
+        return True, "OK", None
+        
+    try:
+        dt = datetime.strptime(resolved_date, "%Y-%m-%d").date()
+        today = datetime.now().date()
+        
+        if dt < today:
+            months_ru = {
+                1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня",
+                7: "июля", 8: "августа", 9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"
+            }
+            passed_str = f"{dt.day} {months_ru.get(dt.month, '')}"
+            today_str = f"{today.day} {months_ru.get(today.month, '')}"
+            return False, f"Указанная дата ({passed_str}) уже прошла (сегодня {today_str}). Запись на прошедшие даты невозможна.", resolved_date
+            
+        if dt > today + timedelta(days=max_days_ahead):
+            return False, f"Указанная дата ({resolved_date}) находится слишком далеко в будущем (более {max_days_ahead} дней). Запись на год вперед не ведется, запись открыта только на ближайшие даты.", resolved_date
+            
+        return True, "OK", resolved_date
+    except Exception as e:
+        logger.error(f"validate_booking_date_range error: {e}")
+        return True, "OK", resolved_date
+
+
+def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int = 45) -> tuple[bool, str | None, str | None]:
+    """
+    Сканирует текст пользователя или ассистента на наличие указания прошедших дат 
+    (например, '12 августа' при текущей дате 28 августа) или дат слишком далеко в будущем.
+    Возвращает (is_invalid, reason, matched_phrase), где reason: 'past' | 'far_future'.
+    """
+    import re
+    from datetime import datetime, timedelta
+    
+    if not text:
+        return False, None, None
+        
+    text_lower = text.lower()
+    now = datetime.now()
+    today = now.date()
+    
+    months_map = {
+        "янв": 1, "фев": 2, "мар": 3, "апр": 4, "май": 5, "мая": 5,
+        "июн": 6, "июл": 7, "авг": 8, "сен": 9, "окт": 10, "ноя": 11, "дек": 12
+    }
+    
+    # 1. Поиск '12 августа', '12 авг'
+    m_month = re.search(r"\b(\d{1,2})\s+([а-яё]+)\b", text_lower)
+    if m_month:
+        day = int(m_month.group(1))
+        month_word = m_month.group(2)[:3]
+        if month_word in months_map:
+            month = months_map[month_word]
+            try:
+                dt = datetime(now.year, month, day).date()
+                if dt < today:
+                    return True, "past", m_month.group(0)
+                if dt > today + timedelta(days=max_days_ahead):
+                    return True, "far_future", m_month.group(0)
+            except ValueError:
+                pass
+                
+    # 2. Поиск цифровых дат '12.08', '12.08.2026', '12/08'
+    m_dot = re.search(r"\b(\d{1,2})[\.\/](\d{1,2})(?:[\.\/](\d{4}))?\b", text_lower)
+    if m_dot:
+        day = int(m_dot.group(1))
+        month = int(m_dot.group(2))
+        year = int(m_dot.group(3)) if m_dot.group(3) else now.year
+        try:
+            dt = datetime(year, month, day).date()
+            if dt < today:
+                return True, "past", m_dot.group(0)
+            if dt > today + timedelta(days=max_days_ahead):
+                return True, "far_future", m_dot.group(0)
+        except ValueError:
+            pass
+            
+    return False, None, None
+
+
 def setup_ipv4_only():
     original_getaddrinfo = socket.getaddrinfo
 

@@ -160,6 +160,14 @@ def validate_order_data(order_data: dict, business_type: str) -> tuple[bool, str
             except ValueError:
                 return False, rule.get("error_msg", f"Поле {field} должно быть числом.")
                 
+    # Календарная валидация даты записи (прошедшие даты / даты более чем на 45 дней вперед)
+    from core.utils import validate_booking_date_range
+    time_val = order_data.get("booking_time") or order_data.get("trial_time")
+    if time_val:
+        is_date_valid, date_err, _ = validate_booking_date_range(str(time_val))
+        if not is_date_valid:
+            return False, date_err
+
     return True, "OK"
 
 
@@ -240,22 +248,23 @@ def extract_delivery_info_from_dialog(session_messages: list) -> str:
     user_texts = [m.get("text", "") for m in session_messages if m.get("role") == "user"]
     all_user_text = " \n ".join(user_texts)
 
-    # 1. Поиск конкретных адресов (улица, проспект, дом-квартира)
+    # 1. Поиск конкретных адресов доставки (с явными маркерами улиц, домов, квартир)
     addr_patterns = [
-        r"(?:ул\.?|улиц\w*|пр\.?|просп\w*|пер\.?|переул\w*|бул\.?|бульвар\w*)\s+[А-Яа-я0-9\s\-]+,?\s*(?:д\.?)?\s*\d+(?:[/-]\d+)?",
-        r"(?i)\b([А-ЯЁ][а-яё]+(?:\s+[А-ЯЁ][а-яё]+)?)\s+(\d{1,4}\s*[-/]\s*\d{1,4})\b",
-        r"(?i)\b([А-ЯЁ][а-яё]+)\s+(\d{1,4})\b(?!\s*:\s*\d{2})"
+        r"(?i)(?:г\.?|город|пос\.?|ул\.?|улиц[аеы]?|пр\.?|просп\.?|проспект[ае]?|пер\.?|переулок|бул\.?|бульвар[ае]?|проезд|ш\.?|шоссе|наб\.?|набережн[аяой]+)\s+[А-Яа-я0-9\s\.\-]+,?\s*(?:д\.?|дом)?\s*\d+(?:[/-]\d+)?(?:\s*,?\s*(?:кв\.?|квартир[аы])\s*\d+)?",
+        r"(?i)(?:доставка|доставить|привезти|отправить|курьер|адрес)\s+(?:по\s+адресу\s+|на\s+)?([А-Яа-я0-9\s\.\-,/]+?\d+(?:[/-]\d+)?)"
     ]
     for pattern in addr_patterns:
         match = re.search(pattern, all_user_text)
         if match:
-            found = match.group(0).strip()
-            # Проверяем, что это не дата/время
-            if not any(w in found.lower() for w in ("август", "сентябр", "октябр", "ноябр", "декабр", "январ", "феврал", "март", "апрел", "май", "июн", "июл", "утра", "дня", "вечера", "суббот", "воскресень", "пятниц", "четверг", "сред", "вторник", "понедельник")):
-                return found
+            found = match.group(0 if not match.groups() or not match.group(1) else 1).strip()
+            # Проверяем, что это не дата, время или название процедуры
+            found_lower = found.lower()
+            if not any(w in found_lower for w in ("август", "сентябр", "октябр", "ноябр", "декабр", "январ", "феврал", "март", "апрел", "май", "июн", "июл", "утра", "дня", "вечера", "суббот", "воскресень", "пятниц", "четверг", "сред", "вторник", "понедельник", "чистк", "пилинг", "безягольно", "отдельно", "добавить")):
+                if not re.match(r"^\d{1,2}[-:]\d{2}$", found.strip()):
+                    return found
 
     # 2. Если пользователь указал самовывоз
-    if any(re.search(p, all_user_text, re.IGNORECASE) for p in (r"\bсамовывоз\b", r"\bв кабинете\b", r"\bзаберу сам\b", r"\bзаберу в\b")):
+    if any(re.search(p, all_user_text, re.IGNORECASE) for p in (r"\bсамовывоз\b", r"\bзаберу сам\b", r"\bзаберу в кабинете\b")):
         return "Самовывоз (пр. Строителей, 8)"
 
     return ""
@@ -329,8 +338,10 @@ def cancel_booking_by_ai(
     Отменяет активную запись клиента в базе данных и CRM при поступлении команды от умного ассистента.
     Переводит статус записи из активного в 'cancelled' в локальной БД и во внешней CRM (AlfaCRM/Bitrix24).
     """
-    from database import store
+    from database import store, get_store
     from core.utils import resolve_date_from_trial_time
+    
+    target_store = get_store(business_type) if business_type else store
     
     order_phone = cancel_data.get("phone") if cancel_data else ""
     client_name = cancel_data.get("client_name") if cancel_data else ""
@@ -341,11 +352,20 @@ def cancel_booking_by_ai(
         sender_phone=sender_phone,
         chat_id=chat_id,
         client_name=client_name,
-        store=store,
+        store=target_store,
         session_id=session_id
     )
+    if not real_phone and store != target_store:
+        real_phone = resolve_real_phone(
+            order_phone=order_phone,
+            sender_phone=sender_phone,
+            chat_id=chat_id,
+            client_name=client_name,
+            store=store,
+            session_id=session_id
+        )
     
-    # Разрешаем целевую дату из текста отмены (например: "14 авг 10:00" -> "2026-08-14")
+    # Разрешаем целевую дату из текста отмены (например: "14 авг 10:00" -> "2026-08-14" или "завтра, 29 августа" -> "2026-08-29")
     target_date = resolve_date_from_trial_time(booking_time_str) if booking_time_str else None
     
     logger.info(f"[CancelBooking] Запрос отмены от ИИ. real_phone='{real_phone}', target_date='{target_date}', cancel_data={cancel_data}")
@@ -360,94 +380,102 @@ def cancel_booking_by_ai(
     
     # Получаем сессионное имя/состояние для контекста
     active_sid = session_id or (f"telegram_{chat_id}" if chat_id else None)
-    session_state = store.get_session_state(active_sid) if (store and active_sid) else {}
+    session_state = target_store.get_session_state(active_sid) if (target_store and active_sid) else {}
+    if not session_state and store != target_store and active_sid:
+        session_state = store.get_session_state(active_sid)
     if not client_name and session_state:
         client_name = session_state.get("name") or session_state.get("parent_name") or session_state.get("client_name") or ""
         
-    # 1. Поиск по всем записям в таблице bookings
-    bookings_to_check = store.get_all_bookings(tenant_id=tenant_id)
-    if not bookings_to_check:
-        bookings_to_check = store.get_all_bookings(tenant_id=None)
+    # 1. Поиск по всем записям в таблице bookings (в целевой базе и дефолтной)
+    stores_to_check = [target_store]
+    if store != target_store:
+        stores_to_check.append(store)
         
-    for b in bookings_to_check:
-        b_status = str(b.get("status", "")).lower()
-        if b_status in INACTIVE_STATUSES:
-            continue
+    for cur_store in stores_to_check:
+        bookings_to_check = cur_store.get_all_bookings(tenant_id=tenant_id)
+        if not bookings_to_check:
+            bookings_to_check = cur_store.get_all_bookings(tenant_id=None)
             
-        b_phone = normalize_phone(b.get("client_phone", ""))
-        b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
-        
-        is_match = False
-        if target_core and b_core and target_core == b_core:
-            is_match = True
-        elif client_name:
-            c_name = client_name.strip().lower()
-            b_name = (b.get("client_name") or "").strip().lower()
-            if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
-                cyr_name = lat_to_cyr_name(c_name)
-                name_vars = [c_name]
-                if cyr_name and cyr_name != c_name:
-                    name_vars.append(cyr_name)
-                for nv in name_vars:
-                    if b_name and (nv in b_name or b_name in nv):
-                        is_match = True
-                        break
-        
-        if not is_match and target_date and b.get("booking_date") == target_date:
-            is_match = True
+        for b in bookings_to_check:
+            b_status = str(b.get("status", "")).lower()
+            if b_status in INACTIVE_STATUSES:
+                continue
+                
+            b_phone = normalize_phone(b.get("client_phone", ""))
+            b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
             
-        if is_match:
-            if store.update_booking_status(b["id"], "cancelled"):
-                cancelled_booking_ids.append(b["id"])
-
-    # 2. Также ищем и обновляем записи в таблице orders
-    all_orders = store.get_all_orders(tenant_id=None)
-    for o in all_orders:
-        o_status = str(o.get("status", "")).lower()
-        if any(s in o_status for s in ("cancelled", "completed", "отменен", "проведено")):
-            continue
-            
-        o_phone = normalize_phone(o.get("phone", ""))
-        o_core = o_phone[-10:] if len(o_phone) >= 10 else o_phone
-        
-        is_match = False
-        if target_core and o_core and target_core == o_core:
-            is_match = True
-        elif client_name:
-            c_name = client_name.strip().lower()
-            o_name = (o.get("name") or "").strip().lower()
-            if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
-                cyr_name = lat_to_cyr_name(c_name)
-                name_vars = [c_name]
-                if cyr_name and cyr_name != c_name:
-                    name_vars.append(cyr_name)
-                for nv in name_vars:
-                    if o_name and (nv in o_name or o_name in nv):
-                        is_match = True
-                        break
-        
-        if not is_match and target_date:
-            addr = (o.get("address") or "") + " " + (o.get("descr") or "")
-            if target_date in addr:
+            is_match = False
+            if target_core and b_core and target_core == b_core:
                 is_match = True
-                        
-        if is_match:
-            try:
-                with store._get_conn() as conn:
-                    conn.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (o["id"],))
-                    conn.commit()
-                    cancelled_order_ids.append(o["id"])
-            except Exception as err:
-                logger.error(f"[CancelBooking] Ошибка при обновлении заказа #{o['id']}: {err}")
+            elif client_name:
+                c_name = client_name.strip().lower()
+                b_name = (b.get("client_name") or "").strip().lower()
+                if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
+                    cyr_name = lat_to_cyr_name(c_name)
+                    name_vars = [c_name]
+                    if cyr_name and cyr_name != c_name:
+                        name_vars.append(cyr_name)
+                    for nv in name_vars:
+                        if b_name and (nv in b_name or b_name in nv):
+                            is_match = True
+                            break
+            
+            if not is_match and target_date and b.get("booking_date") == target_date:
+                is_match = True
+                
+            if is_match:
+                if cur_store.update_booking_status(b["id"], "cancelled"):
+                    cancelled_booking_ids.append(b["id"])
+
+        # 2. Также ищем и обновляем записи в таблице orders
+        all_orders = cur_store.get_all_orders(tenant_id=None)
+        for o in all_orders:
+            o_status = str(o.get("status", "")).lower()
+            if any(s in o_status for s in ("cancelled", "completed", "отменен", "проведено")):
+                continue
+                
+            o_phone = normalize_phone(o.get("phone", ""))
+            o_core = o_phone[-10:] if len(o_phone) >= 10 else o_phone
+            
+            is_match = False
+            if target_core and o_core and target_core == o_core:
+                is_match = True
+            elif client_name:
+                c_name = client_name.strip().lower()
+                o_name = (o.get("name") or "").strip().lower()
+                if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
+                    cyr_name = lat_to_cyr_name(c_name)
+                    name_vars = [c_name]
+                    if cyr_name and cyr_name != c_name:
+                        name_vars.append(cyr_name)
+                    for nv in name_vars:
+                        if o_name and (nv in o_name or o_name in nv):
+                            is_match = True
+                            break
+            
+            if not is_match and target_date:
+                addr = (o.get("address") or "") + " " + (o.get("descr") or "")
+                if target_date in addr:
+                    is_match = True
+                            
+            if is_match:
+                try:
+                    with cur_store._get_conn() as conn:
+                        conn.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (o["id"],))
+                        conn.commit()
+                        cancelled_order_ids.append(o["id"])
+                except Exception as err:
+                    logger.error(f"[CancelBooking] Ошибка при обновлении заказа #{o['id']}: {err}")
 
     # Если прямого совпадения в БД не было, но запрос поступил — отменяем свежие активные записи данного клиента
     if len(cancelled_booking_ids) == 0 and len(cancelled_order_ids) == 0:
-        for b in bookings_to_check:
-            b_status = str(b.get("status", "")).lower()
-            if b_status not in INACTIVE_STATUSES:
-                if store.update_booking_status(b["id"], "cancelled"):
-                    cancelled_booking_ids.append(b["id"])
-                    break
+        for cur_store in stores_to_check:
+            for b in cur_store.get_all_bookings(tenant_id=None):
+                b_status = str(b.get("status", "")).lower()
+                if b_status not in INACTIVE_STATUSES:
+                    if cur_store.update_booking_status(b["id"], "cancelled"):
+                        cancelled_booking_ids.append(b["id"])
+                        break
 
     total_cancelled = len(cancelled_booking_ids) + len(cancelled_order_ids)
     logger.info(f"[CancelBooking] Успешно отменено в локальной БД: bookings={cancelled_booking_ids}, orders={cancelled_order_ids}")

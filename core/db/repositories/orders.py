@@ -69,11 +69,17 @@ class OrdersRepository:
         notes_parts = []
         if clean_addr:
             clean_addr_pure = re.sub(r"^[🏢🚚\s]+", "", clean_addr).strip()
-            if clean_addr.startswith("🏢") or clean_addr.startswith("🚚"):
+            # Для процедур и услуг в кабинете устанавливаем "Кабинет: пр. Строителей, 8"
+            is_proc = any(w in (service_name or "").lower() for w in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием", "prx", "биоре", "уход"))
+            if is_proc:
+                formatted_addr = "🏢 Кабинет: пр. Строителей, 8"
+            elif clean_addr.startswith("🏢") or clean_addr.startswith("🚚"):
                 formatted_addr = clean_addr
-            elif any(w in clean_addr_pure.lower() for w in ("самовывоз", "в кабинете", "строителей")):
+            elif any(w in clean_addr_pure.lower() for w in ("кабинет", "строителей", "в кабинете")):
                 formatted_addr = f"🏢 {clean_addr_pure}"
-            elif any(w in clean_addr_pure.lower() for w in ("доставк", "ул.", "пр.", "д.", "кв.", "пер.", "бул.")) or re.search(r"\d+[-/]\d+", clean_addr_pure):
+            elif "самовывоз" in clean_addr_pure.lower():
+                formatted_addr = f"🏢 {clean_addr_pure}"
+            elif any(w in clean_addr_pure.lower() for w in ("доставк", "ул.", "пр.", "д.", "кв.", "пер.", "бул.")) or (re.search(r"\d+[-/]\d+", clean_addr_pure) and not re.search(r"^\d{1,2}[-:]\d{2}$", clean_addr_pure)):
                 addr_prefix = "" if clean_addr_pure.lower().startswith("доставк") else "🚚 Доставка: "
                 formatted_addr = f"{addr_prefix}{clean_addr_pure}"
             else:
@@ -118,6 +124,15 @@ class OrdersRepository:
                 d_low = us.lower()
                 a_low = clean_addr.lower()
                 s_low = service_name.lower()
+                
+                # Игнорируем остаточные обрывки дат и времени (например: "на 20", "на 29", "в 14:00", "на субботу")
+                if re.match(r"^(?:на|в|к|до)?\s*\d{1,2}(?::\d{2})?$", d_low, re.IGNORECASE):
+                    continue
+                if re.match(r"^(?:на|в|к)?\s*(?:понедельник|вторник|сред[ау]|четверг|пятниц[ау]|суббот[ау]|воскресень[ея]|сегодня|завтра|\d{1,2}\s*(?:янв|фев|мар|апр|ма[яе]|июн|июл|авг|сен|окт|ноя|дек)[а-я]*)", d_low, re.IGNORECASE):
+                    continue
+                if d_low in ("на", "в", "к", "до", "запись", "заявка", "услуга", "товар", "консультация"):
+                    continue
+
                 if (
                     d_low != a_low and
                     d_low != s_low and
@@ -128,7 +143,10 @@ class OrdersRepository:
                     notes_parts.append(us)
 
         if not notes_parts:
-            return descr or address
+            # Если реального адреса или осмысленной заметки нет — оставляем пустую строку или чистый адрес
+            if clean_addr and not re.match(r"^(?:на|в|к)?\s*\d+", clean_addr, re.I):
+                return clean_addr
+            return ""
 
         return " | ".join(notes_parts)
 
@@ -220,6 +238,10 @@ class OrdersRepository:
                 status = "confirmed"
             else:
                 status = "new"
+
+            cleaned_srv = re.sub(r"^(?:заказ(?:\s+(?:крема|товара|косметики|продукции))?|покупка(?:\s+(?:крема|товара|косметики))?|оформление(?:\s+заказа)?)\s*[:\-]?\s*", "", service_name, flags=re.IGNORECASE).strip()
+            if cleaned_srv:
+                service_name = cleaned_srv
 
             notes = self.format_booking_notes(address=address, descr=descr, service_name=service_name)
             norm_p = normalize_phone(phone)

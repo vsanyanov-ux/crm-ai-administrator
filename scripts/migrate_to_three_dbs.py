@@ -93,6 +93,7 @@ DDL_STATEMENTS = [
         status TEXT DEFAULT 'new',
         notes TEXT,
         reminder_sent_24h INTEGER DEFAULT 0,
+        reminder_sent_2h INTEGER DEFAULT 0,
         tenant_id INTEGER DEFAULT 1,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )

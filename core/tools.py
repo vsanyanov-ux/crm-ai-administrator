@@ -62,11 +62,12 @@ class HumanHandoverInput(BaseModel):
 
 
 class CancelBookingInput(BaseModel):
-    phone: str = Field(..., description="Контактный номер телефона клиента, на который оформлена запись")
+    phone: Optional[str] = Field(default="", description="Контактный номер телефона клиента, на который оформлена запись")
+    client_name: Optional[str] = Field(default="", description="Имя клиента")
     booking_time: Optional[str] = Field(default="", description="Дата и время отменяемой записи")
     business_type: str = Field(default="gladkaya", description="Тип бизнеса")
     reason: Optional[str] = Field(default="", description="Причина отмены записи")
-    confirmed: Optional[bool] = Field(default=False, description="Флаг подтверждения отмены клиентом")
+    confirmed: Optional[bool] = Field(default=True, description="Флаг подтверждения отмены клиентом")
 
 
 # --- Tool Implementation Functions ---
@@ -97,6 +98,12 @@ def tool_create_cosmetic_order(order: Union[CosmeticOrderInput, Dict[str, Any]],
 
     if not items_list and order.service:
         items_list = [s.strip() for s in order.service.split(",") if s.strip()]
+
+    cleaned_items = []
+    for item in items_list:
+        c_item = re.sub(r"^(?:заказ(?:\s+(?:крема|товара|косметики|продукции))?|покупка(?:\s+(?:крема|товара|косметики))?|оформление(?:\s+заказа)?)\s*[:\-]?\s*", "", item, flags=re.IGNORECASE).strip()
+        cleaned_items.append(c_item if c_item else item)
+    items_list = cleaned_items or items_list
 
     items_str = ", ".join(items_list) if items_list else "Косметика"
     booking_time_str = order.booking_time or ""
@@ -180,18 +187,29 @@ def tool_request_human_handover(req: Union[HumanHandoverInput, Dict[str, Any]]) 
 
 def tool_cancel_appointment(req: Union[CancelBookingInput, Dict[str, Any]], session_id: str = "tool_call") -> Dict[str, Any]:
     """
-    Отменяет ранее созданную запись клиента в CRM.
+    Отменяет ранее созданную запись клиента в CRM и локальной базе данных.
     """
     if isinstance(req, dict):
         req = CancelBookingInput(**req)
 
-    norm_phone = normalize_phone(req.phone)
-    connector = get_crm_connector(req.business_type)
-    payload = {
-        "phone": norm_phone,
-        "booking_time": req.booking_time
+    from services.order_service import cancel_booking_by_ai
+    
+    clean_chat = session_id.replace("whatsapp_", "").replace("telegram_", "").replace("maxbot_", "") if session_id else ""
+    cancel_payload = {
+        "phone": req.phone or "",
+        "client_name": req.client_name or "",
+        "booking_time": req.booking_time or "",
+        "reason": req.reason or "Отмена по запросу клиента",
+        "business_type": req.business_type
     }
-    result = connector.cancel_booking(payload, req.business_type, session_id)
+    
+    result = cancel_booking_by_ai(
+        cancel_data=cancel_payload,
+        sender_phone=req.phone or "",
+        chat_id=clean_chat,
+        business_type=req.business_type,
+        session_id=session_id
+    )
     return result
 
 

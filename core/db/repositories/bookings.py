@@ -101,6 +101,65 @@ class BookingsRepository:
             logger.error(f"[BookingsRepository] update_booking_amount failed: {e}")
             return False
 
+    def update_booking(
+        self,
+        booking_id: int,
+        client_name: Optional[str] = None,
+        client_phone: Optional[str] = None,
+        service_name: Optional[str] = None,
+        booking_date: Optional[str] = None,
+        booking_time: Optional[str] = None,
+        status: Optional[str] = None,
+        notes: Optional[str] = None,
+        amount: Optional[float] = None,
+        source: Optional[str] = None
+    ) -> bool:
+        """Обновляет любые поля бронирования."""
+        try:
+            with self.db.connect() as conn:
+                updates = []
+                params = []
+                if client_name is not None:
+                    updates.append("client_name = ?")
+                    params.append(client_name.strip())
+                if client_phone is not None:
+                    from core.phone_utils import normalize_phone
+                    updates.append("client_phone = ?")
+                    params.append(normalize_phone(client_phone))
+                if service_name is not None:
+                    updates.append("service_name = ?")
+                    params.append(service_name.strip())
+                if booking_date is not None:
+                    updates.append("booking_date = ?")
+                    params.append(booking_date.strip())
+                if booking_time is not None:
+                    updates.append("booking_time = ?")
+                    params.append(booking_time.strip())
+                if status is not None:
+                    updates.append("status = ?")
+                    params.append(status.strip())
+                if notes is not None:
+                    updates.append("notes = ?")
+                    params.append(notes.strip())
+                if amount is not None:
+                    updates.append("amount = ?")
+                    params.append(float(amount))
+                if source is not None:
+                    updates.append("source = ?")
+                    params.append(source.strip())
+
+                if not updates:
+                    return True
+
+                params.append(booking_id)
+                query = f"UPDATE bookings SET {', '.join(updates)} WHERE id = ?"
+                conn.execute(query, params)
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"[BookingsRepository] update_booking failed for ID {booking_id}: {e}")
+            return False
+
     def mark_reminder_sent_24h(self, booking_id: int) -> bool:
         """Отмечает отправку 24-часового напоминания о записи."""
         try:
@@ -112,8 +171,21 @@ class BookingsRepository:
             logger.error(f"[BookingsRepository] mark_reminder_sent_24h failed: {e}")
             return False
 
+    def mark_reminder_sent_2h(self, booking_id: int) -> bool:
+        """Отмечает отправку 2-часового напоминания о записи."""
+        try:
+            with self.db.connect() as conn:
+                conn.execute("UPDATE bookings SET reminder_sent_2h = 1 WHERE id = ?", (booking_id,))
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"[BookingsRepository] mark_reminder_sent_2h failed: {e}")
+            return False
+
     def mark_booking_reminder_sent(self, booking_id: int, reminder_type: str = "24h") -> bool:
-        """Алиас для отметки отправленного напоминания о записи."""
+        """Алиас для отметки отправленного напоминания о записи (24h или 2h)."""
+        if str(reminder_type).lower() in ("2h", "2_hours", "2hours", "2 часа"):
+            return self.mark_reminder_sent_2h(booking_id)
         return self.mark_reminder_sent_24h(booking_id)
 
     def delete_booking(self, booking_id: int) -> bool:

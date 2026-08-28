@@ -134,8 +134,14 @@ class SQLiteStore:
     def update_booking_amount(self, booking_id: int, amount: float) -> bool:
         return self.bookings.update_booking_amount(booking_id, amount)
 
+    def update_booking(self, booking_id: int, **kwargs) -> bool:
+        return self.bookings.update_booking(booking_id, **kwargs)
+
     def mark_reminder_sent_24h(self, booking_id: int) -> bool:
         return self.bookings.mark_reminder_sent_24h(booking_id)
+
+    def mark_reminder_sent_2h(self, booking_id: int) -> bool:
+        return self.bookings.mark_reminder_sent_2h(booking_id)
 
     def mark_booking_reminder_sent(self, booking_id: int, reminder_type: str = "24h") -> bool:
         return self.bookings.mark_booking_reminder_sent(booking_id, reminder_type)

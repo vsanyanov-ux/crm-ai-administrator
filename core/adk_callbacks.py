@@ -34,16 +34,49 @@ def before_tool_callback(tool_name: str, tool_args: Dict[str, Any], session_id: 
     args = dict(tool_args)
 
     # 1. Phone number normalization & validation
-    if "phone" in args:
+    if "phone" in args and args["phone"]:
         raw_phone = str(args["phone"])
         norm_phone = normalize_phone(raw_phone)
         if not is_valid_phone(norm_phone):
-            logger.warning(f"[ADK Guardrail] Некорректный номер телефона '{raw_phone}' в вызове {tool_name}")
-            return ADKCallbackResult(
-                proceed=False,
-                error_message=f"Некорректный номер телефона '{raw_phone}'. Пожалуйста, уточните номер в формате +7XXXXXXXXXX."
-            )
-        args["phone"] = norm_phone
+            # For cancel_appointment, attempt resolving from session/chat if provided phone is invalid
+            if tool_name == "cancel_appointment":
+                from services.order_service import resolve_real_phone
+                from database import get_store
+                cur_store = get_store(business_type)
+                clean_chat = session_id.replace("whatsapp_", "").replace("telegram_", "").replace("maxbot_", "") if session_id else ""
+                resolved = resolve_real_phone(
+                    sender_phone="",
+                    chat_id=clean_chat,
+                    client_name=args.get("client_name", ""),
+                    store=cur_store,
+                    session_id=session_id
+                )
+                if resolved and is_valid_phone(resolved):
+                    args["phone"] = resolved
+                else:
+                    args["phone"] = norm_phone
+            else:
+                logger.warning(f"[ADK Guardrail] Некорректный номер телефона '{raw_phone}' в вызове {tool_name}")
+                return ADKCallbackResult(
+                    proceed=False,
+                    error_message=f"Некорректный номер телефона '{raw_phone}'. Пожалуйста, уточните номер в формате +7XXXXXXXXXX."
+                )
+        else:
+            args["phone"] = norm_phone
+    elif tool_name == "cancel_appointment":
+        from services.order_service import resolve_real_phone
+        from database import get_store
+        cur_store = get_store(business_type)
+        clean_chat = session_id.replace("whatsapp_", "").replace("telegram_", "").replace("maxbot_", "") if session_id else ""
+        resolved = resolve_real_phone(
+            sender_phone="",
+            chat_id=clean_chat,
+            client_name=args.get("client_name", ""),
+            store=cur_store,
+            session_id=session_id
+        )
+        if resolved:
+            args["phone"] = resolved
 
     # 2. String sanitization
     for key in ("client_name", "notes", "reason", "delivery_type", "service"):
@@ -62,10 +95,10 @@ def before_tool_callback(tool_name: str, tool_args: Dict[str, Any], session_id: 
 
     # 4. Approval Gate for critical / irreversible actions
     if tool_name == "cancel_appointment" and not args.get("confirmed"):
-        if not args.get("phone"):
+        if not args.get("phone") and not args.get("client_name"):
             return ADKCallbackResult(
                 proceed=False,
-                error_message="Для отмены записи необходимо указать номер телефона клиента."
+                error_message="Для отмены записи необходимо указать номер телефона или имя клиента."
             )
 
     return ADKCallbackResult(proceed=True, modified_args=args)

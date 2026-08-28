@@ -11,7 +11,9 @@ from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
 from core.utils import (
     sanitize_user_input,
     is_human_handover_requested,
-    resolve_date_from_trial_time
+    resolve_date_from_trial_time,
+    validate_booking_date_range,
+    detect_past_or_invalid_date_in_text
 )
 from core.phone_utils import normalize_phone, is_valid_phone, format_display_phone
 from database import store, get_store
@@ -66,12 +68,13 @@ def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
     lower = reply_text.lower()
     patterns = [
         r"\bзаписал(а)?\s+вас\b",
+        r"\bзаписал(а)?\s+(вас\s+)?на\s+(консультаци|процедур|при[её]м|урок|заняти|стрижк|пилинг)\b",
         r"\bвы\s+записаны\b",
         r"\bзапись\s+(оформлена|создана|подтверждена|зафиксирована)\b",
         r"\b(зафиксировал|зафиксировала|забронировал|забронировала)\s+(вас|запись|время|визит)\b",
         r"\bоформил(а)?\s+(для\s+вас\s+)?заказ\b",
         r"\bзаказ\s+(оформлен|принят|сохранен)\b",
-        r"\b(жд[её]м|будем\s+ждать)\s+вас\s+(в\s+кабинете|в\s+салоне|на\s+строителей|на\s+уроке|на\s+занятии)\b",
+        r"\b(жд[её]м|будем\s+ждать|буду\s+ждать)\s+вас\b",
         r"\bдо\s+встречи\s+(в\s+кабинете|на\s+строителей|в\s+салоне|на\s+уроке)\b"
     ]
     for p in patterns:
@@ -254,6 +257,16 @@ async def process_dialog_turn(
             )
 
         # 3. Формирование контекста (Расписание + RAG + Метаданные клиента)
+        # Если клиент в текущем сообщении указал номер телефона, обновляем стейт сразу
+        user_phone_match = re.search(r'(?:\+?7|8)[\s\(\-]*(\d{3})[\s\)\-]*(\d{3})[\s\-]*(\d{2})[\s\-]*(\d{2})', user_message)
+        if user_phone_match:
+            detected_p = normalize_phone(user_phone_match.group(0))
+            if is_valid_phone(detected_p):
+                session_state["phone"] = detected_p
+                session_state["client_phone"] = detected_p
+                active_store.save_session_state(session_id, session_state)
+                sender_phone = detected_p
+
         context_parts = []
         schedule_ctx = build_proactive_schedule_context(agent)
         if schedule_ctx:
@@ -270,7 +283,7 @@ async def process_dialog_turn(
             client_meta_parts.append(f"Телефон: {sender_phone}")
         if client_meta_parts:
             meta_str = ", ".join(client_meta_parts)
-            context_parts.append(f"<system_feedback>Данные клиента из канала связи: {meta_str}. Телефон уже подтвержден системой.</system_feedback>")
+            context_parts.append(f"<system_feedback>Данные клиента из сообщения/канала связи: {meta_str}. Телефон подтвержден клиентом, не запрашивайте его повторно!</system_feedback>")
 
         additional_context = "\n\n".join(context_parts) if context_parts else None
 
@@ -317,7 +330,12 @@ async def process_dialog_turn(
         order_data = extract_order_json(ai_raw_reply)
         order_data = normalize_order_keys(order_data, business_type)
         if order_data:
-            if not order_data.get("address"):
+            srv_lower = str(order_data.get("service", "")).lower()
+            is_proc = any(kw in srv_lower for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием"))
+            if is_proc:
+                order_data["address"] = "🏢 Кабинет: пр. Строителей, 8"
+                order_data["delivery_type"] = "🏢 Кабинет: пр. Строителей, 8"
+            elif not order_data.get("address"):
                 found_addr = extract_delivery_info_from_dialog(session_messages)
                 if found_addr:
                     order_data["address"] = found_addr
@@ -442,13 +460,79 @@ async def process_dialog_turn(
                     update_session_state(session_id, order_data)
                 cleaned_reply = clean_response_text(ai_raw_reply)
 
+        # 8.3. Guardrail: Если клиент упомянул прошедшую дату или дату за пределами горизонта (на год вперед),
+        # а ассистент не предупредил об этом и согласился на невалидную дату
+        is_invalid_date, date_reason, matched_date_phrase = detect_past_or_invalid_date_in_text(user_message)
+        if is_invalid_date and matched_date_phrase:
+            reply_lower = cleaned_reply.lower()
+            is_bot_aware = any(kw in reply_lower for kw in ("прошл", "уже", "сегодня", "на год вперед", "ближайш", "горизонт", "не ведет"))
+            if not is_bot_aware:
+                logger.warning(f"[DialogEngine] Сессия {session_id}. Клиент запросил невалидную дату '{matched_date_phrase}' ({date_reason}), а ИИ согласился без предупреждения. Запуск рефлексии LLM.")
+                today_dt = datetime.now().date()
+                months_ru = {
+                    1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня",
+                    7: "июля", 8: "августа", 9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"
+                }
+                today_str = f"{today_dt.day} {months_ru.get(today_dt.month, '')}"
+                if date_reason == "past":
+                    fb_text = f"<system_feedback>Внимание: Клиент попросил записать его на дату, которая уже прошла ({matched_date_phrase}, сегодня {today_str}). Запись на прошедшие даты и на год вперед не ведется! Категорически запрещено соглашаться на эту дату или подтверждать запись. Пожалуйста, вежливо объясните клиенту, что {matched_date_phrase} уже прошло, и предложите записаться на актуальные ближайшие свободные дни и время.</system_feedback>"
+                else:
+                    fb_text = f"<system_feedback>Внимание: Клиент попросил записать его на дату слишком далеко в будущем ({matched_date_phrase}). Запись на год вперед не ведется (горизонт записи — строго ближайшие даты/недели). Пожалуйста, вежливо объясните это клиенту и предложите выбрать ближайшую дату.</system_feedback>"
+
+                if session_messages:
+                    session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
+                session_messages.append({
+                    "role": "user",
+                    "text": fb_text
+                })
+                history = trim_history_by_tokens(session_messages)
+                ai_raw_reply = call_yandex_gpt(
+                    YANDEX_API_KEY,
+                    YANDEX_FOLDER_ID,
+                    history,
+                    business_type,
+                    session_id=session_id,
+                    trace_id=trace_id,
+                    additional_context=additional_context
+                )
+                session_messages.append({"role": "assistant", "text": ai_raw_reply})
+                store.save_session_messages(session_id, session_messages)
+                order_data = extract_order_json(ai_raw_reply)
+                order_data = normalize_order_keys(order_data, business_type)
+                if order_data:
+                    update_session_state(session_id, order_data)
+                cleaned_reply = clean_response_text(ai_raw_reply)
+
         # 9. Проверка отмены записи (через ADK Tool Pipeline)
         cancel_data = extract_cancel_json(ai_raw_reply)
         if cancel_data:
             logger.info(f"[DialogEngine] Сессия {session_id}. Отмена записи от ИИ: {cancel_data}")
+            resolved_cancel_phone = (
+                cancel_data.get("phone") or
+                sender_phone or
+                (order_data.get("phone") if order_data else None) or
+                session_state.get("real_phone") or
+                session_state.get("phone") or
+                resolve_real_phone(
+                    order_phone=cancel_data.get("phone"),
+                    sender_phone=sender_phone,
+                    chat_id=chat_id,
+                    client_name=client_name or cancel_data.get("client_name"),
+                    store=active_store,
+                    session_id=session_id
+                )
+            )
+            resolved_client_name = (
+                cancel_data.get("client_name") or
+                client_name or
+                session_state.get("client_name") or
+                session_state.get("name") or
+                "Клиент"
+            )
             from core.tools import execute_tool_call
             execute_tool_call("cancel_appointment", {
-                "phone": cancel_data.get("phone") or sender_phone,
+                "phone": resolved_cancel_phone or "",
+                "client_name": resolved_client_name,
                 "booking_time": cancel_data.get("booking_time", ""),
                 "business_type": business_type,
                 "reason": cancel_data.get("reason", "Отмена по запросу клиента"),
@@ -462,9 +546,14 @@ async def process_dialog_turn(
             if is_valid:
                 logger.info(f"[DialogEngine] Сессия {session_id}. Валидный заказ: {order_data}. Отправка в CRM через ADK...")
                 from core.tools import execute_tool_call
-                is_cosmetic = business_type in ("gladkaya", "salon", "cosmetology") and (
-                    "items" in order_data or
-                    any(kw in str(order_data.get("service", "")).lower() for kw in ("крем", "сыворотк", "бальзам", "шампунь", "маск", "пилинг", "уход", "ute", "myrica", "virgin", "aiva", "celimax", "sesderma", "доставка", "покупк", "товар"))
+                srv_name_lower = str(order_data.get("service", "")).lower()
+                is_proc = any(kw in srv_name_lower for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "разбор", "урок", "стрижк", "массаж", "прием"))
+                is_cosmetic = (
+                    not is_proc and
+                    business_type in ("gladkaya", "salon", "cosmetology") and (
+                        "items" in order_data or
+                        any(kw in srv_name_lower for kw in ("крем", "сыворотк", "бальзам", "шампунь", "маск", "тоник", "ute", "myrica", "virgin", "aiva", "celimax", "sesderma", "доставка", "покупк", "товар"))
+                    )
                 )
                 tool_name = "create_cosmetic_order" if is_cosmetic else "book_cabinet_appointment"
                 crm_result = execute_tool_call(tool_name, order_data, session_id=session_id, business_type=business_type)
@@ -472,6 +561,20 @@ async def process_dialog_turn(
                 if crm_result.get("result") == "success" or crm_result.get("status") == "success":
                     order_created = True
                     logger.info(f"[DialogEngine] Сессия {session_id}. Запись успешно создана в CRM через ADK Tool '{tool_name}'!")
+                    
+                    # Гарантированное добавление рекомендаций перед визитом для процедур
+                    if business_type in ("gladkaya", "salon", "cosmetology") and not is_cosmetic:
+                        srv_str = str(order_data.get("service", "")).lower()
+                        rep_low = cleaned_reply.lower()
+                        if not any(kw in rep_low for kw in ("памятк", "рекомендац", "макияж", "скраб", "кислот", "строителей")):
+                            if any(kw in srv_str for kw in ("чистк", "комбинированн")):
+                                cleaned_reply += "\n\n💡 Памятка перед визитом: в день процедуры не наносите плотный макияж, за 2–3 дня воздержитесь от скрабов и кислот. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                            elif any(kw in srv_str for kw in ("пилинг", "карбокси", "biorepeel", "prx", "ретинол")):
+                                cleaned_reply += "\n\n💡 Памятка перед визитом: за 2–3 дня исключите кислоты, скрабы и ретинол. После процедуры потребуется SPF-защита. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                            elif any(kw in srv_str for kw in ("консультац", "диагностик", "разбор")):
+                                cleaned_reply += "\n\n💡 Памятка: можете взять с собой фото баночек вашего текущего домашнего ухода. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                            else:
+                                cleaned_reply += "\n\nЖдём вас по адресу: пр. Строителей, 8! ✨"
 
         # 11. Финальное сохранение истории
         if not session_messages or session_messages[-1].get("role") != "assistant":

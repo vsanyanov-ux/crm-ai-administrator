@@ -395,11 +395,26 @@ class LocalCRMConnector(BaseCRMConnector):
         logger.info(f"Сессия {session_id}. Отмена записи в базе '{business_type}' (client={client_name}, phone={phone}, time={booking_time})...")
         
         try:
+            phone_core = phone[-10:] if len(phone) >= 10 else phone
             with target_store._get_conn() as conn:
-                conn.execute(
-                    "UPDATE bookings SET status = 'cancelled', notes = notes || ' [Отменено клиентом через ИИ]' WHERE client_phone LIKE ? AND status != 'cancelled'",
-                    (f"%{phone[-10:]}%" if len(phone) >= 10 else f"%{phone}%",)
-                )
+                if phone_core:
+                    conn.execute(
+                        "UPDATE bookings SET status = 'cancelled', notes = notes || ' [Отменено клиентом через ИИ]' WHERE client_phone LIKE ? AND status != 'cancelled'",
+                        (f"%{phone_core}%",)
+                    )
+                    conn.execute(
+                        "UPDATE orders SET status = 'cancelled' WHERE phone LIKE ? AND status != 'cancelled'",
+                        (f"%{phone_core}%",)
+                    )
+                elif client_name and client_name.strip().lower() not in ("клиент", "оператор", "администратор"):
+                    conn.execute(
+                        "UPDATE bookings SET status = 'cancelled', notes = notes || ' [Отменено клиентом через ИИ]' WHERE client_name LIKE ? AND status != 'cancelled'",
+                        (f"%{client_name.strip()}%",)
+                    )
+                    conn.execute(
+                        "UPDATE orders SET status = 'cancelled' WHERE name LIKE ? AND status != 'cancelled'",
+                        (f"%{client_name.strip()}%",)
+                    )
                 conn.commit()
             return {"result": "success", "message": f"Запись успешно отменена в базе {business_type}"}
         except Exception as e:

@@ -50,6 +50,19 @@ class BookingAmountUpdateRequest(BaseModel):
     business_type: Optional[str] = None
 
 
+class BookingUpdateRequest(BaseModel):
+    client_name: Optional[str] = None
+    client_phone: Optional[str] = None
+    service_name: Optional[str] = None
+    booking_date: Optional[str] = None
+    booking_time: Optional[str] = None
+    notes: Optional[str] = None
+    status: Optional[str] = None
+    amount: Optional[float] = None
+    source: Optional[str] = None
+    business_type: Optional[str] = None
+
+
 class ClientCreateRequest(BaseModel):
     name: str
     phone: str
@@ -215,6 +228,33 @@ async def update_booking_amount_endpoint(
     raise HTTPException(status_code=400, detail="Ошибка при обновлении суммы")
 
 
+@router.put("/bookings/{booking_id}")
+@router.patch("/bookings/{booking_id}")
+async def update_booking_endpoint(
+    booking_id: int,
+    req: BookingUpdateRequest,
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Обновляет любые поля записи (дата, время, услуга, сумма, статус, примечания и т.д.)."""
+    target_store = resolve_target_store(current_user, req.business_type or business_type)
+    res = target_store.update_booking(
+        booking_id=booking_id,
+        client_name=req.client_name,
+        client_phone=req.client_phone,
+        service_name=req.service_name,
+        booking_date=req.booking_date,
+        booking_time=req.booking_time,
+        status=req.status,
+        notes=req.notes,
+        amount=req.amount,
+        source=req.source
+    )
+    if res:
+        return {"status": "success", "message": "Запись успешно обновлена"}
+    raise HTTPException(status_code=400, detail="Ошибка при обновлении записи")
+
+
 @router.delete("/bookings/{booking_id}")
 async def delete_booking_endpoint(
     booking_id: int,
@@ -227,6 +267,34 @@ async def delete_booking_endpoint(
     if res:
         return {"status": "success", "message": "Запись удалена"}
     raise HTTPException(status_code=400, detail="Ошибка при удалении записи")
+
+
+@router.post("/bookings/check-reminders", dependencies=[Depends(verify_crm_auth)])
+async def check_booking_reminders_endpoint(
+    reminder_type: Optional[str] = Query(None, description="Тип напоминания: '24h', '2h' или 'all'")
+):
+    """
+    Принудительно запускает сканирование записей и отправку напоминаний (24ч и/или 2ч).
+    """
+    from services.reminder_service import (
+        check_and_send_24h_reminders,
+        check_and_send_2h_reminders,
+        check_and_send_all_booking_reminders
+    )
+    try:
+        if reminder_type == "24h":
+            count = check_and_send_24h_reminders()
+            return {"status": "success", "sent_count": count, "reminder_type": "24h"}
+        elif reminder_type == "2h":
+            count = check_and_send_2h_reminders()
+            return {"status": "success", "sent_count": count, "reminder_type": "2h"}
+        else:
+            stats = check_and_send_all_booking_reminders()
+            return {"status": "success", **stats}
+    except Exception as e:
+        logger.error(f"Ошибка при проверке напоминаний о записях: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 
 # --------------------------------------------------------------------------
