@@ -1,0 +1,128 @@
+import logging
+from typing import Optional, List, Dict, Any
+from core.db.base import DatabaseConnection
+
+logger = logging.getLogger(__name__)
+
+
+class BookingsRepository:
+    """Репозиторий для управления записями на прием и бронированиями."""
+
+    def __init__(self, db: DatabaseConnection):
+        self.db = db
+
+    def add_booking(
+        self,
+        client_name: str,
+        client_phone: str,
+        service_name: str,
+        booking_date: str,
+        booking_time: str,
+        client_id: Optional[int] = None,
+        status: str = "new",
+        notes: str = "",
+        tenant_id: int = 1,
+        amount: float = 0.0,
+        source: str = "ai_assistant"
+    ) -> int:
+        """Создает новую запись на прием."""
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO bookings 
+                (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes, tenant_id, amount, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (client_id, client_name, client_phone, service_name, booking_date, booking_time, status, notes, tenant_id, float(amount or 0.0), source or "ai_assistant")
+            )
+            conn.commit()
+            return cursor.lastrowid
+
+    def get_all_bookings(self, tenant_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Возвращает все записи в хронологическом порядке."""
+        try:
+            with self.db.connect() as conn:
+                if tenant_id is not None:
+                    rows = conn.execute("SELECT * FROM bookings WHERE tenant_id = ? ORDER BY booking_date DESC, booking_time ASC, id DESC", (tenant_id,)).fetchall()
+                else:
+                    rows = conn.execute("SELECT * FROM bookings ORDER BY booking_date DESC, booking_time ASC, id DESC").fetchall()
+                return [dict(r) for r in rows]
+        except Exception as e:
+            logger.error(f"[BookingsRepository] get_all_bookings failed: {e}")
+            return []
+
+    def get_booking_by_id(self, booking_id: int) -> Optional[Dict[str, Any]]:
+        """Возвращает запись по ID."""
+        try:
+            with self.db.connect() as conn:
+                row = conn.execute("SELECT * FROM bookings WHERE id = ?", (booking_id,)).fetchone()
+                return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"[BookingsRepository] get_booking_by_id failed for ID {booking_id}: {e}")
+            return None
+
+    def update_booking_status(self, booking_id: int, status: str, amount: Optional[float] = None) -> bool:
+        """
+        Обновляет статус записи. Если статус завершающий, а сумма не задана —
+        автоматически оценивает стоимость процедуры по прайс-листу.
+        """
+        try:
+            with self.db.connect() as conn:
+                if amount is not None:
+                    conn.execute("UPDATE bookings SET status = ?, amount = ? WHERE id = ?", (status, float(amount), booking_id))
+                else:
+                    row = conn.execute("SELECT service_name, amount FROM bookings WHERE id = ?", (booking_id,)).fetchone()
+                    if row and (row["amount"] is None or float(row["amount"]) == 0.0) and str(status).lower() in ("completed", "confirmed", "оплачено", "проведено", "завершен"):
+                        try:
+                            from core.utils import estimate_service_price
+                            auto_amount = estimate_service_price(row["service_name"] or "")
+                        except Exception:
+                            auto_amount = 0.0
+                        if auto_amount > 0:
+                            conn.execute("UPDATE bookings SET status = ?, amount = ? WHERE id = ?", (status, auto_amount, booking_id))
+                        else:
+                            conn.execute("UPDATE bookings SET status = ? WHERE id = ?", (status, booking_id))
+                    else:
+                        conn.execute("UPDATE bookings SET status = ? WHERE id = ?", (status, booking_id))
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"[BookingsRepository] update_booking_status failed: {e}")
+            return False
+
+    def update_booking_amount(self, booking_id: int, amount: float) -> bool:
+        """Обновляет сумму бронирования."""
+        try:
+            with self.db.connect() as conn:
+                conn.execute("UPDATE bookings SET amount = ? WHERE id = ?", (float(amount or 0.0), booking_id))
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"[BookingsRepository] update_booking_amount failed: {e}")
+            return False
+
+    def mark_reminder_sent_24h(self, booking_id: int) -> bool:
+        """Отмечает отправку 24-часового напоминания о записи."""
+        try:
+            with self.db.connect() as conn:
+                conn.execute("UPDATE bookings SET reminder_sent_24h = 1 WHERE id = ?", (booking_id,))
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"[BookingsRepository] mark_reminder_sent_24h failed: {e}")
+            return False
+
+    def mark_booking_reminder_sent(self, booking_id: int, reminder_type: str = "24h") -> bool:
+        """Алиас для отметки отправленного напоминания о записи."""
+        return self.mark_reminder_sent_24h(booking_id)
+
+    def delete_booking(self, booking_id: int) -> bool:
+        """Удаляет запись."""
+        try:
+            with self.db.connect() as conn:
+                conn.execute("DELETE FROM bookings WHERE id = ?", (booking_id,))
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"[BookingsRepository] delete_booking failed for ID {booking_id}: {e}")
+            return False

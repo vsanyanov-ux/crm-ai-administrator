@@ -1,6 +1,6 @@
 ﻿# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.13.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2096.8%25-success) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.14.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2096.8%25-success) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через собственный мост (`whatsapp_bridge`), выдает автоматические напоминания за 24 часа до приёма и о пополнении косметики через 1.5 месяца, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента (на базе DeepSeek/YandexGPT), позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM) и Telegram-уведомления администратору.
 
@@ -12,7 +12,9 @@
 
 1. **Архитектура стандарта Google ADK & AEBOP™ (Agentic Engineering)**:
    * **Cognition Loop (`core/adk_runtime.py`)**: детерминированный цикл мышления и безопасного выполнения действий агента (*Plan ➔ Tool Dispatch ➔ Guardrails ➔ Audit ➔ Clean Response*).
+   * **Модульный Repository Pattern (`core/db/`)**: чистая архитектура работы с данными (репозитории клиентов, записей, заказов, косметики, диалогов, аналитики) с сохранением 100% обратной совместимости через фасад `database.py`.
    * **Физическая изоляция баз данных (Domain Bounded Context)**: полное физическое разделение на 3 независимых базы SQLite (`gladkaya.db`, `forma.db`, `it_school.db`) с фабрикой маршрутизации `get_store(business_type)`. Исключает любые коллизии и перезаписи клиентов между бизнесами.
+   * **Разделение State & Session**: физическое разделение истории диалога (`messages_json`) и бизнес-состояния FSM (`session_state_json`).
    * **Мультиарендные рассылки и реактивация (Multi-Tenant Reactivator)**: строгая изоляция клиентских баз и генерации рассылок под каждого мастера (Ольга Потапова / салон «Форма» — 42 клиента, Татьяна Гладкая — 14 клиентов).
    * **Сквозная аутентификация (Cross-Tenant Auth & Aliases)**: интеллектуальный поиск учетных записей по всем базам с поддержкой бизнес-алиасов (`forma`, `gladkaya`, `school`) и защитой от перебора (Brute-force protection).
    * **Жизненный цикл и Callbacks (`core/adk_callbacks.py`)**: хуки `before_tool_callback` (E.164 нормализация телефонов, pre-flight проверка свободных слотов) и `after_tool_callback` (OpenInference телеметрия в Arize Phoenix).

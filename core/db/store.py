@@ -1,0 +1,231 @@
+import os
+import json
+import logging
+import time
+from typing import Optional, Dict, Any, List
+
+from core.db.base import DatabaseConnection
+from core.db.repositories.clients import ClientsRepository
+from core.db.repositories.bookings import BookingsRepository
+from core.db.repositories.orders import OrdersRepository
+from core.db.repositories.cosmetics import CosmeticsRepository
+from core.db.repositories.sessions import SessionsRepository
+from core.db.repositories.analytics import AnalyticsRepository
+from core.db.repositories.telephony import TelephonyRepository
+from core.db.repositories.users import UsersRepository
+
+logger = logging.getLogger(__name__)
+
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./crm.db")
+REDIS_URL = os.getenv("REDIS_URL", "")
+
+
+class SQLiteStore:
+    """
+    Фасад хранилища SQLite (ADK Bounded Context).
+    Объединяет репозитории клиентов, записей, заказов, косметики, сессий, аналитики и телефонии.
+    """
+
+    def __init__(self, db_path: str):
+        self.db_path = db_path
+        self.db = DatabaseConnection(db_path)
+        
+        # Инициализация репозиториев
+        self.clients = ClientsRepository(self.db)
+        self.bookings = BookingsRepository(self.db)
+        self.cosmetics = CosmeticsRepository(self.db)
+        self.orders = OrdersRepository(self.db, self.clients, self.bookings, self.cosmetics)
+        self.sessions = SessionsRepository(self.db)
+        self.analytics = AnalyticsRepository(self.db)
+        self.telephony = TelephonyRepository(self.db)
+        self.users = UsersRepository(self.db)
+
+    def _get_conn(self):
+        """Прямой доступ к соединению для обратной совместимости."""
+        return self.db.get_connection()
+
+    # --- Делегирование методов Sessions ---
+    def get_session_messages(self, session_id: str) -> list:
+        return self.sessions.get_session_messages(session_id)
+
+    def save_session_messages(self, session_id: str, messages: list):
+        return self.sessions.save_session_messages(session_id, messages)
+
+    def get_session_state(self, session_id: str) -> dict:
+        return self.sessions.get_session_state(session_id)
+
+    def save_session_state(self, session_id: str, state: dict):
+        return self.sessions.save_session_state(session_id, state)
+
+    def log_dialog_message(self, session_id: str, role: str, text: str, client_phone: str = "", channel: str = "", business_type: str = ""):
+        return self.sessions.log_dialog_message(session_id, role, text, client_phone, channel, business_type)
+
+    def get_dialog_logs(self, session_id: str = None, client_phone: str = None, limit: int = 100) -> list:
+        return self.sessions.get_dialog_logs(session_id, client_phone, limit)
+
+    def append_session_message(self, session_id: str, role: str, text: str, client_phone: str = "", channel: str = "", business_type: str = ""):
+        return self.sessions.append_session_message(session_id, role, text, client_phone, channel, business_type)
+
+    def clear_session(self, session_id: str):
+        return self.sessions.clear_session(session_id)
+
+    def clear_session_by_phone(self, phone: str):
+        return self.sessions.clear_session_by_phone(phone)
+
+    def get_all_sessions(self, tenant_id: int = None) -> dict:
+        return self.sessions.get_all_sessions(tenant_id)
+
+    # --- Делегирование методов Users ---
+    def create_user(self, username: str, password_hash: str, full_name: str = "", phone: str = "", salon_address: str = "", role: str = "master") -> int:
+        return self.users.create_user(username, password_hash, full_name, phone, salon_address, role)
+
+    def get_user_by_username(self, username: str) -> dict:
+        return self.users.get_user_by_username(username)
+
+    def get_user_by_id(self, user_id: int) -> dict:
+        return self.users.get_user_by_id(user_id)
+
+    def get_all_users(self) -> list:
+        return self.users.get_all_users()
+
+    # --- Делегирование методов Orders ---
+    def add_order(self, order: dict, tenant_id: int = 1) -> int:
+        return self.orders.add_order(order, tenant_id)
+
+    def get_all_orders(self, tenant_id: int = None) -> list:
+        return self.orders.get_all_orders(tenant_id)
+
+    def clear_orders(self):
+        return self.orders.clear_orders()
+
+    def delete_orders_by_phone(self, phone: str):
+        return self.orders.delete_orders_by_phone(phone)
+
+    @staticmethod
+    def format_booking_notes(address: str = "", descr: str = "", service_name: str = "") -> str:
+        return OrdersRepository.format_booking_notes(address, descr, service_name)
+
+    # --- Делегирование методов Clients ---
+    def add_client(self, name: str, phone: str, balance: str = "0.00", source: str = "direct", tenant_id: int = 1) -> int:
+        return self.clients.add_client(name, phone, balance, source, tenant_id)
+
+    def get_client_by_phone(self, phone: str, tenant_id: int = None) -> dict:
+        return self.clients.get_client_by_phone(phone, tenant_id)
+
+    def get_all_clients(self, tenant_id: int = None) -> list:
+        return self.clients.get_all_clients(tenant_id)
+
+    def update_client(self, client_id: int, name: str = None, phone: str = None, balance: str = None, source: str = None) -> bool:
+        return self.clients.update_client(client_id, name, phone, balance, source)
+
+    def delete_client(self, client_id: int) -> bool:
+        return self.clients.delete_client(client_id)
+
+    # --- Делегирование методов Bookings ---
+    def add_booking(self, client_name: str, client_phone: str, service_name: str, booking_date: str, booking_time: str, client_id: int = None, status: str = "new", notes: str = "", tenant_id: int = 1, amount: float = 0.0, source: str = "ai_assistant") -> int:
+        return self.bookings.add_booking(client_name, client_phone, service_name, booking_date, booking_time, client_id, status, notes, tenant_id, amount, source)
+
+    def get_all_bookings(self, tenant_id: int = None) -> list:
+        return self.bookings.get_all_bookings(tenant_id)
+
+    def update_booking_status(self, booking_id: int, status: str, amount: float = None) -> bool:
+        return self.bookings.update_booking_status(booking_id, status, amount)
+
+    def update_booking_amount(self, booking_id: int, amount: float) -> bool:
+        return self.bookings.update_booking_amount(booking_id, amount)
+
+    def mark_reminder_sent_24h(self, booking_id: int) -> bool:
+        return self.bookings.mark_reminder_sent_24h(booking_id)
+
+    def mark_booking_reminder_sent(self, booking_id: int, reminder_type: str = "24h") -> bool:
+        return self.bookings.mark_booking_reminder_sent(booking_id, reminder_type)
+
+    def delete_booking(self, booking_id: int) -> bool:
+        return self.bookings.delete_booking(booking_id)
+
+    # --- Делегирование методов Cosmetics ---
+    def add_cosmetic_purchase(self, client_name: str, client_phone: str, product_name: str, product_type: str = "cream", purchase_date: str = None, lifecycle_days: int = 45, client_id: int = None, notes: str = "", tenant_id: int = 1) -> int:
+        return self.cosmetics.add_cosmetic_purchase(client_name, client_phone, product_name, product_type, purchase_date, lifecycle_days, client_id, notes, tenant_id)
+
+    def get_due_cosmetic_purchases(self, target_date: str = None, tenant_id: int = None) -> list:
+        return self.cosmetics.get_due_cosmetic_purchases(target_date, tenant_id)
+
+    def mark_cosmetic_reminder_sent(self, purchase_id: int) -> bool:
+        return self.cosmetics.mark_cosmetic_reminder_sent(purchase_id)
+
+    def get_all_cosmetic_purchases(self, client_phone: str = None, tenant_id: int = None) -> list:
+        return self.cosmetics.get_all_cosmetic_purchases(client_phone, tenant_id)
+
+    def delete_cosmetic_purchase(self, purchase_id: int) -> bool:
+        return self.cosmetics.delete_cosmetic_purchase(purchase_id)
+
+    # --- Делегирование методов Analytics ---
+    def get_roi_analytics(self, month: str = None, tenant_id: int = None) -> dict:
+        return self.analytics.get_roi_analytics(month, tenant_id)
+
+    def record_journey_event(self, session_id: str, stage: str, previous_stage: str = None, business_type: str = "gladkaya", client_phone: str = "", turn_count: int = 1, tenant_id: int = 1) -> bool:
+        return self.analytics.record_journey_event(session_id, stage, previous_stage, business_type, client_phone, turn_count, tenant_id)
+
+    def get_journey_analytics(self, month: str = None, tenant_id: int = None, business_type: str = None) -> dict:
+        return self.analytics.get_journey_analytics(month, tenant_id, business_type)
+
+    # --- Делегирование методов Telephony ---
+    def get_call_bridge_settings(self, business_type: str = "gladkaya") -> dict:
+        return self.telephony.get_call_bridge_settings(business_type)
+
+    def update_call_bridge_settings(self, business_type: str, settings: dict) -> dict:
+        return self.telephony.update_call_bridge_settings(business_type, settings)
+
+    def log_call_bridge_event(self, caller_phone: str, raw_phone: str = "", provider: str = "generic", call_type: str = "missed", status: str = "pending", channel_used: str = "", message_sent: str = "", business_type: str = "gladkaya", tenant_id: int = 1) -> int:
+        return self.telephony.log_call_bridge_event(caller_phone, raw_phone, provider, call_type, status, channel_used, message_sent, business_type, tenant_id)
+
+    def get_recent_call_event_by_phone(self, caller_phone: str, minutes: int = 15, business_type: str = "gladkaya") -> Optional[dict]:
+        return self.telephony.get_recent_call_event_by_phone(caller_phone, minutes, business_type)
+
+    def get_call_bridge_events(self, business_type: str = "gladkaya", limit: int = 50) -> list:
+        return self.telephony.get_call_bridge_events(business_type, limit)
+
+    def get_call_bridge_stats(self, business_type: str = "gladkaya") -> dict:
+        return self.telephony.get_call_bridge_stats(business_type)
+
+
+# Кэш экземпляров хранилищ для 3 изолированных баз данных (ADK Bounded Contexts)
+_STORES_CACHE = {}
+
+
+def get_store(business_type: str = None):
+    """
+    Фабрика хранилища по стандарту ADK (Domain Bounded Context).
+    Возвращает изолированный экземпляр базы данных для соответствующего бизнеса:
+    - 'gladkaya' / 'cosmetology' -> gladkaya.db
+    - 'forma' / 'salon' / 'potapova' -> forma.db
+    - 'it_school' / 'new_generation' / 'cyberschool' -> it_school.db
+    """
+    biz = (business_type or os.getenv("DEFAULT_BUSINESS_TYPE", "gladkaya")).lower().strip()
+    
+    if biz in ("forma", "salon", "potapova", "forma_potapova"):
+        target_db = "forma.db"
+    elif biz in ("it_school", "new_generation", "cyberschool", "school"):
+        target_db = "it_school.db"
+    elif biz in ("gladkaya", "cosmetology"):
+        target_db = "gladkaya.db"
+    else:
+        if biz.endswith(".db"):
+            target_db = biz
+        else:
+            target_db = "gladkaya.db"
+
+    if target_db not in _STORES_CACHE:
+        logger.info(f"[StoreFactory] Initializing modular SQLite store for '{biz}' at {target_db}")
+        _STORES_CACHE[target_db] = SQLiteStore(target_db)
+
+    return _STORES_CACHE[target_db]
+
+
+# Готовые именованные инстансы для прямого импорта
+gladkaya_store = get_store("gladkaya")
+forma_store = get_store("forma")
+it_school_store = get_store("it_school")
+
+# Основной store по умолчанию
+store = gladkaya_store

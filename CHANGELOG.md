@@ -1,5 +1,36 @@
 # История изменений (Changelog)
 
+## [4.14.0] — 2026-08-28
+
+### 🏛️ Модульная архитектура БД (Repository Pattern) & Google ADK / AEBOP™ Compliance
+* **Переход на паттерн Репозиторий (`core/db/`)**:
+  - Полный архитектурный рефакторинг монолитного `database.py` (>2000 строк) в структурированный пакет репозиториев `core/db/`:
+    - [`core/db/repositories/clients.py`](file:///core/db/repositories/clients.py): типизированный CRUD клиентов, каскадная синхронизация данных, быстрый полнотекстовый поиск `search_clients`, массовый импорт `bulk_import` с дедупликацией.
+    - [`core/db/repositories/bookings.py`](file:///core/db/repositories/bookings.py): управление бронированиями, статусы, перенос записей, автоматический расчет чека по прайсу при подтверждении/завершении и отметка напоминаний `mark_booking_reminder_sent`.
+    - [`core/db/repositories/orders.py`](file:///core/db/repositories/orders.py): заказы из чата с фоновой синхронизацией в CRM и график уходовых процедур.
+    - [`core/db/repositories/cosmetics.py`](file:///core/db/repositories/cosmetics.py): покупки косметических средств, расчет 45-дневных жизненных циклов и умные напоминания о пополнении ухода.
+    - [`core/db/repositories/sessions.py`](file:///core/db/repositories/sessions.py): строгое разделение `messages_json` (история диалога) и `session_state_json` (FSM стейт) по стандарту Google ADK, несгораемый аудит-лог `dialog_logs`.
+    - [`core/db/repositories/analytics.py`](file:///core/db/repositories/analytics.py): сквозная воронка Customer Journey (CJM), разделение выручки (процедуры vs косметика), анализ drop-off узких мест и калькулятор ROI.
+    - [`core/db/repositories/telephony.py`](file:///core/db/repositories/telephony.py): настройки моста Call-to-Chat Bridge, антиспам rate-limit (15 мин) и агрегация конверсий звонков.
+    - [`core/db/repositories/users.py`](file:///core/db/repositories/users.py): аутентификация и управление правами мастеров/администраторов.
+* **100% обратная совместимость и фасад (`database.py`, `core.db.store.SQLiteStore`)**:
+  - Сохранён корневой фасад `database.py` с сохранением всех импортов (`get_store`, `store`, `gladkaya_store`, `forma_store`, `it_school_store`, `SQLiteStore`).
+  - Все эндпоинты FastAPI, сервисы диалогов, фоновые воркеры и ADK Tool Callers работают без изменений.
+* **Новые API-эндпоинты CRM (`api/crm.py`)**:
+  - `GET /api/crm/clients/search?q=...` — мгновенный поиск клиентов по части имени или номеру телефона.
+  - `POST /api/crm/clients/bulk-import` — пакетная загрузка и валидация клиентских списков.
+* **Преддемонстрационный аудит и стабилизация (Pre-Demo Safe Track)**:
+  - Проведена проверка целостности баз данных (`PRAGMA integrity_check` ➔ OK, 0 FK errors) для всех 3 изолированных контекстов: `gladkaya.db` (104 клиента), `forma.db` (42 клиента), `it_school.db` (6 клиентов).
+  - Создан контрольный снапшот данных `backups/pre_demo_snapshot_20260828/`.
+  - Устаревшие дампы перенесены в архив `backups/legacy_archive/`.
+* **Автоматизированное тестирование**:
+  - Разработан новый тестовый набор `tests/test_modular_db.py` (5/5 passed).
+  - Все 6 тестовых комплексов (`test_three_dbs.py`, `test_adk_components.py`, `test_vladimir_booking.py`, `test_service_pricing_and_roi.py`, `test_call_bridge.py`) успешно пройдены на 100%.
+* **Деплой в прод**:
+  - Продакшн-образ собран и развернут на VPS (`156-67-63-13.nip.io`). Health check `GET /healthz` ➔ 200 OK.
+
+---
+
 ## [4.13.0] — 2026-08-27
 
 ### 🧭 Стейт-машина диалога (State Machine Workflow) и Сквозная эскалация

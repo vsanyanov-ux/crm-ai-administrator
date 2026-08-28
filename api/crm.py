@@ -112,6 +112,30 @@ async def update_client_endpoint(
     raise HTTPException(status_code=400, detail="Ошибка при обновлении данных клиента")
 
 
+@router.get("/clients/search")
+async def search_clients_endpoint(
+    q: str = Query(..., description="Поисковый запрос (имя или телефон)"),
+    business_type: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Полнотекстовый поиск клиентов по имени или номеру телефона."""
+    target_store = resolve_target_store(current_user, business_type)
+    return target_store.clients.search_clients(query_str=q, limit=limit)
+
+
+@router.post("/clients/bulk-import")
+async def bulk_import_clients_endpoint(
+    items: list[dict],
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Массовый импорт клиентов со встроенной дедупликацией и валидацией."""
+    target_store = resolve_target_store(current_user, business_type)
+    imported = target_store.clients.bulk_import(items)
+    return {"status": "success", "imported_count": imported}
+
+
 @router.delete("/clients/{client_id}")
 async def delete_client_endpoint(
     client_id: int,
