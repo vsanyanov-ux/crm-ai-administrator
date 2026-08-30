@@ -93,7 +93,7 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
             latest_state["last_ai_response_time"] = time.time()
             store.save_session_state(session_id, latest_state)
 
-            if dialog_res.reply_text and not dialog_res.is_handover and dialog_res.status not in ("ignored", "paused"):
+            if dialog_res.reply_text and dialog_res.status not in ("ignored", "paused"):
                 send_maxbot_message(chat_id, dialog_res.reply_text, business_type=business_type)
 
             return {"status": "ok"}

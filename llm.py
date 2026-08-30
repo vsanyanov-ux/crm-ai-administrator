@@ -703,16 +703,29 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
     if provider == "deepseek":
         effective_key = os.getenv("DEEPSEEK_API_KEY", DEEPSEEK_API_KEY) or api_key
         try:
-            res = call_deepseek(effective_key, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
-            if res and "Ошибка" not in res and res.strip():
-                return res
-            logger.warning(f"DeepSeek вернул ошибку: '{res}'. Сервис недоступен.")
+            raw_res = call_deepseek(effective_key, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
+            if raw_res and "Ошибка" not in raw_res and raw_res.strip():
+                from core.adk_callbacks import apply_response_guardrail
+                guarded = apply_response_guardrail(str(raw_res), history, business_type)
+                if isinstance(raw_res, LLMResponse):
+                    return LLMResponse(guarded, raw_res.input_tokens, raw_res.output_tokens, constructed_prompt=raw_res.constructed_prompt)
+                return guarded
+            logger.warning(f"DeepSeek вернул ошибку: '{raw_res}'. Сервис недоступен.")
             return LLMResponse("Ошибка: Сервис временно недоступен. Попробуйте позже.", 0, 0)
         except Exception as ds_err:
             logger.error(f"Исключение при вызове DeepSeek: {ds_err}. Сервис недоступен.")
             return LLMResponse("Ошибка: Сервис временно недоступен. Попробуйте позже.", 0, 0)
 
-    return call_yandex_provider(api_key, folder_id, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
+    raw_res = call_yandex_provider(api_key, folder_id, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
+    try:
+        from core.adk_callbacks import apply_response_guardrail
+        guarded = apply_response_guardrail(str(raw_res), history, business_type)
+        if isinstance(raw_res, LLMResponse):
+            return LLMResponse(guarded, raw_res.input_tokens, raw_res.output_tokens, constructed_prompt=raw_res.constructed_prompt)
+        return guarded
+    except Exception as g_err:
+        logger.error(f"Ошибка в post-generation guardrail: {g_err}")
+        return raw_res
 
 
 call_yandex_gpt = call_llm
@@ -821,13 +834,21 @@ def extract_cancel_json(text: str) -> dict:
 
 def clean_response_text(text: str) -> str:
     """
-    Удаляет JSON-структуры [ORDER_JSON] и [CANCEL_JSON] из текста ответа и зачищает галлюцинации диалога.
+    Удаляет JSON-структуры ([ORDER_JSON], [CANCEL_JSON]), служебные теги ([TRANSFER_TO_HUMAN],
+    [CHECK_SLOT] и т.д.) из текста ответа и зачищает галлюцинации диалога.
     Поддерживает теги, содержащие экранирующие бэкслеши (\\).
     """
     patterns = [
         r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]",
         r"\\*\[\\*CANCEL\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*CANCEL\\*[-_]\\*JSON\\*\]",
-        r"\\*\[\\*CANCEL\\*[-_]\\*BOOKING\\*\].*?\\*\[\\*\/\\*CANCEL\\*[-_]\\*BOOKING\\*\]"
+        r"\\*\[\\*CANCEL\\*[-_]\\*BOOKING\\*\].*?\\*\[\\*\/\\*CANCEL\\*[-_]\\*BOOKING\\*\]",
+        r"\\*\[\\*CHECK\\*[-_]\\*SLOT\\*\].*?\\*\[\\*\/\\*CHECK\\*[-_]\\*SLOT\\*\]",
+        r"\\*\[\\*CHECK\\*[-_]\\*SLOT\\*\]",
+        r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]",
+        r"\\*\[\\*TRANSFER\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]",
+        r"\\*\[\\*TRANSFER\\*\]",
+        r"<system_feedback>.*?</system_feedback>",
+        r"<system_feedback>"
     ]
     
     cleaned = text
@@ -849,12 +870,14 @@ def clean_response_text(text: str) -> str:
         r"(?i)\n*пользователь\s*:",
         r"(?i)\n*user\s*:",
         r"\n*<system_feedback>",
-        r"\n*\[CHECK_SLOT\]"
+        r"\n*\[CHECK_SLOT\]",
+        r"\n*\[TRANSFER"
     ]
     for hp in hallucination_patterns:
-        parts = re.split(hp, cleaned)
+        parts = re.split(hp, cleaned, flags=re.IGNORECASE)
         if len(parts) > 1:
             cleaned = parts[0]
             
     return cleaned.strip()
+
 

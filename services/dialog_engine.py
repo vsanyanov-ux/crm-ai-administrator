@@ -15,7 +15,7 @@ from core.utils import (
     validate_booking_date_range,
     detect_past_or_invalid_date_in_text
 )
-from core.phone_utils import normalize_phone, is_valid_phone, format_display_phone
+from core.phone_utils import normalize_phone, is_valid_phone, is_dummy_phone, format_display_phone
 from database import store, get_store
 from agent_manager import agent_manager
 import llm
@@ -59,8 +59,8 @@ class DialogResult:
 
 def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
     """
-    Проверяет, содержит ли ответ модели утверждения об успешной записи/оформлении заказа
-    (например, 'записал вас', 'ждем вас', 'оформил заказ', 'вы записаны'), чтобы предотвратить
+    Проверяет, содержит ли ответ модели утверждения об успешной записи/оформлении заказа или доставки
+    (например, 'записал вас', 'ждем вас', 'оформил заказ', 'вы записаны', 'ждите доставку'), чтобы предотвратить
     ложные обещания клиенту без реального создания записи в CRM.
     """
     if not reply_text:
@@ -72,9 +72,12 @@ def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
         r"\bвы\s+записаны\b",
         r"\bзапись\s+(оформлена|создана|подтверждена|зафиксирована)\b",
         r"\b(зафиксировал|зафиксировала|забронировал|забронировала)\s+(вас|запись|время|визит)\b",
-        r"\bоформил(а)?\s+(для\s+вас\s+)?заказ\b",
-        r"\bзаказ\s+(оформлен|принят|сохранен)\b",
+        r"\bоформил(а)?\s+(для\s+вас\s+)?(заказ|доставку)\b",
+        r"\b(заказ|доставка)\s+(оформлен[ао]?|принят[ао]?|сохранен[ао]?|подтвержден[ао]?)\b",
         r"\b(жд[её]м|будем\s+ждать|буду\s+ждать)\s+вас\b",
+        r"\bждите\s+(яндекс\s+)?доставку\b",
+        r"\b(крем|сыворотк|шампунь|бальзам|средство|заказ)\s+будет\s+у\s+вас\b",
+        r"\b(отправлю|отправим|доставим)\s+(вам\s+)?(яндекс\s+)?доставк",
         r"\bдо\s+встречи\s+(в\s+кабинете|на\s+строителей|в\s+салоне|на\s+уроке)\b"
     ]
     for p in patterns:
@@ -257,6 +260,17 @@ async def process_dialog_turn(
             )
 
         # 3. Формирование контекста (Расписание + RAG + Метаданные клиента)
+        # Если клиент в текущем сообщении указал имя, извлекаем его сразу
+        user_name_match = re.search(r'(?:меня зовут|мое имя|я\s*[-—:]?\s*)([А-Яа-яЁёA-Za-z]+)', user_message, re.IGNORECASE)
+        if user_name_match:
+            cand_name = user_name_match.group(1).strip().capitalize()
+            if cand_name.lower() not in ("клиент", "здравствуйте", "привет", "хочу", "можно", "заказ", "доставка", "этой", "завтра"):
+                if not client_name or client_name.strip().lower() in ("клиент", "пользователь", "оператор"):
+                    client_name = cand_name
+                    session_state["client_name"] = cand_name
+                    session_state["name"] = cand_name
+                    active_store.save_session_state(session_id, session_state)
+
         # Если клиент в текущем сообщении указал номер телефона, обновляем стейт сразу
         user_phone_match = re.search(r'(?:\+?7|8)[\s\(\-]*(\d{3})[\s\)\-]*(\d{3})[\s\-]*(\d{2})[\s\-]*(\d{2})', user_message)
         if user_phone_match:
@@ -279,11 +293,22 @@ async def process_dialog_turn(
         client_meta_parts = []
         if client_name and client_name.strip().lower() not in ("клиент", "оператор", "администратор"):
             client_meta_parts.append(f"Имя: {client_name}")
+            if not sender_phone or not is_valid_phone(sender_phone):
+                resolved_p = resolve_real_phone(
+                    client_name=client_name,
+                    store=active_store,
+                    session_id=session_id
+                )
+                if resolved_p and is_valid_phone(resolved_p):
+                    sender_phone = resolved_p
+                    session_state["phone"] = resolved_p
+                    session_state["client_phone"] = resolved_p
+                    active_store.save_session_state(session_id, session_state)
         if sender_phone and is_valid_phone(sender_phone):
-            client_meta_parts.append(f"Телефон: {sender_phone}")
+            client_meta_parts.append(f"Телефон: +7 ({sender_phone[1:4]}) {sender_phone[4:7]}-{sender_phone[7:9]}-{sender_phone[9:11]}" if len(sender_phone) == 11 and sender_phone.startswith("7") else f"Телефон: {sender_phone}")
         if client_meta_parts:
             meta_str = ", ".join(client_meta_parts)
-            context_parts.append(f"<system_feedback>Данные клиента из сообщения/канала связи: {meta_str}. Телефон подтвержден клиентом, не запрашивайте его повторно!</system_feedback>")
+            context_parts.append(f"<system_feedback>Данные клиента из сообщения/канала связи: {meta_str}. Данные подтверждены клиентом, не запрашивайте их повторно!</system_feedback>")
 
         additional_context = "\n\n".join(context_parts) if context_parts else None
 
@@ -340,6 +365,19 @@ async def process_dialog_turn(
                 if found_addr:
                     order_data["address"] = found_addr
                     order_data["delivery_type"] = found_addr
+
+            if not is_proc and order_data.get("address"):
+                all_text = " ".join([m.get("text", "") for m in session_messages])
+                cur_addr = str(order_data.get("address", "")).strip()
+                if "яндекс" in all_text.lower() and "яндекс" not in cur_addr.lower() and "самовывоз" not in cur_addr.lower():
+                    cur_addr = f"{cur_addr} (Яндекс Доставка)"
+                    order_data["address"] = cur_addr
+                    order_data["delivery_type"] = cur_addr
+                elif ("сдэк" in all_text.lower() or "cdek" in all_text.lower()) and "сдэк" not in cur_addr.lower() and "самовывоз" not in cur_addr.lower():
+                    cur_addr = f"{cur_addr} (СДЭК)"
+                    order_data["address"] = cur_addr
+                    order_data["delivery_type"] = cur_addr
+
             update_session_state(session_id, order_data)
 
         # 7. Проверка доступности слота
@@ -382,19 +420,24 @@ async def process_dialog_turn(
         # 8. Валидация данных заказа и рефлексия при ошибках / ложных подтверждениях
         cleaned_reply = clean_response_text(ai_raw_reply)
         
-        # 8.0. Попытка восстановить номер телефона из метаданных сессии/канала, если он отсутствует в order_data
-        if order_data and not is_valid_phone(order_data.get("phone", "")):
-            found_phone = resolve_real_phone(
-                order_phone=order_data.get("phone"),
-                sender_phone=sender_phone,
-                chat_id=chat_id,
-                client_name=client_name or order_data.get("client_name"),
-                store=store,
-                session_id=session_id
-            )
-            if found_phone and is_valid_phone(found_phone):
-                order_data["phone"] = found_phone
-                update_session_state(session_id, order_data)
+        # 8.0. Попытка восстановить номер телефона из метаданных сессии/канала, если он отсутствует или является заглушкой
+        if order_data:
+            raw_order_phone = order_data.get("phone", "")
+            if not is_valid_phone(raw_order_phone) or is_dummy_phone(raw_order_phone):
+                found_phone = resolve_real_phone(
+                    order_phone=raw_order_phone,
+                    sender_phone=sender_phone,
+                    chat_id=chat_id,
+                    client_name=client_name or order_data.get("client_name"),
+                    store=active_store,
+                    session_id=session_id
+                )
+                if found_phone and is_valid_phone(found_phone):
+                    order_data["phone"] = found_phone
+                    update_session_state(session_id, order_data)
+                else:
+                    order_data["phone"] = ""
+                    update_session_state(session_id, order_data)
 
         # 8.1. Если блок [ORDER_JSON] сформирован, проверяем обязательные поля
         if order_data:
@@ -425,13 +468,33 @@ async def process_dialog_turn(
                     update_session_state(session_id, order_data)
                 cleaned_reply = clean_response_text(ai_raw_reply)
 
-        # 8.2. Guardrail: Если [ORDER_JSON] не выведен, но ассистент выдал ложное подтверждение ("записал вас/ждем вас")
-        elif is_hallucinated_booking_confirmation(cleaned_reply):
+        # 8.2. Guardrail: Если [ORDER_JSON] не выведен, но ассистент выдал ложное подтверждение ("записал вас/ждем вас/ждите доставку")
+        # Предварительно определяем наличие эскалации (включая словесные обещания уточнить цену/наличие)
+        verbal_handover_patterns = [
+            r"уточню\s+(?:цену|стоимость|наличие)",
+            r"уточнить\s+(?:цену|стоимость|наличие)",
+            r"уточню\s+у\s+татьян",
+            r"уточнить\s+у\s+татьян",
+            r"татьян\w*\s+(?:ответит|свяжется)",
+            r"администратор\s+(?:ответит|свяжется)",
+            r"свяжемся\s+для\s+уточнения",
+            r"уточню\s+у\s+администратор"
+        ]
+        reply_lower = cleaned_reply.lower()
+        is_verbal_handover = any(re.search(p, reply_lower) for p in verbal_handover_patterns)
+        is_price_clarification = is_verbal_handover and any(kw in reply_lower for kw in ("цен", "стоимост", "налич", "крем", "товар", "средств"))
+        is_llm_handover = bool(re.search(r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]", ai_raw_reply, re.IGNORECASE))
+        should_handover = is_llm_handover or is_verbal_handover
+
+        # Проверяем, была ли запись уже создана в предыдущих репликах этой сессии
+        already_booked_in_session = any("[ORDER_JSON]" in m.get("text", "") for m in session_messages if isinstance(m, dict))
+
+        if is_hallucinated_booking_confirmation(cleaned_reply) and not should_handover and not already_booked_in_session:
             sess_phone = resolve_real_phone(
                 sender_phone=sender_phone,
                 chat_id=chat_id,
                 client_name=client_name,
-                store=store,
+                store=active_store,
                 session_id=session_id
             )
             if not sess_phone or not is_valid_phone(sess_phone):
@@ -440,7 +503,32 @@ async def process_dialog_turn(
                     session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
                 session_messages.append({
                     "role": "user",
-                    "text": "<system_feedback>Внимание: Вы сообщили клиенту о записи/оформлении заказа ('записал вас'/'ждем вас'), но контактный номер телефона клиента не получен и блок [ORDER_JSON] не сформирован! Запись НЕ создана. Пожалуйста, НЕ подтверждайте запись, а вежливо уточните у клиента его контактный номер телефона для завершения оформления.</system_feedback>"
+                    "text": "<system_feedback>Внимание: Вы сообщили клиенту о записи/оформлении заказа ('записал вас'/'ждем вас'/'ждите доставку'), но контактный номер телефона клиента не получен и блок [ORDER_JSON] не сформирован! Запись НЕ создана. Пожалуйста, НЕ подтверждайте запись, а вежливо уточните у клиента его контактный номер телефона для завершения оформления.</system_feedback>"
+                })
+                history = trim_history_by_tokens(session_messages)
+                ai_raw_reply = call_yandex_gpt(
+                    YANDEX_API_KEY,
+                    YANDEX_FOLDER_ID,
+                    history,
+                    business_type,
+                    session_id=session_id,
+                    trace_id=trace_id,
+                    additional_context=additional_context
+                )
+                session_messages.append({"role": "assistant", "text": ai_raw_reply})
+                store.save_session_messages(session_id, session_messages)
+                order_data = extract_order_json(ai_raw_reply)
+                order_data = normalize_order_keys(order_data, business_type)
+                if order_data:
+                    update_session_state(session_id, order_data)
+                cleaned_reply = clean_response_text(ai_raw_reply)
+            else:
+                logger.warning(f"[DialogEngine] Сессия {session_id}. Обнаружено подтверждение заказа/доставки без блока [ORDER_JSON] при известном телефоне '{sess_phone}'. Запуск рефлексии LLM.")
+                if session_messages:
+                    session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
+                session_messages.append({
+                    "role": "user",
+                    "text": f"<system_feedback>Внимание: Вы подтвердили клиенту запись или доставку заказа ('{cleaned_reply[:60]}...'), но забыли прикрепить блок [ORDER_JSON] в конце ответа! Телефон клиента: {sess_phone}. Заказ/запись НЕ создана в CRM. Пожалуйста, подтвердите заказ клиенту и ОБЯЗАТЕЛЬНО прикрепите в конце блок [ORDER_JSON] с полями: client_name, phone (укажите {sess_phone}), service (наименование товара/услуги), booking_time (согласованная дата и время), address (адрес доставки или самовывоз).</system_feedback>"
                 })
                 history = trim_history_by_tokens(session_messages)
                 ai_raw_reply = call_yandex_gpt(
@@ -502,6 +590,61 @@ async def process_dialog_turn(
                 if order_data:
                     update_session_state(session_id, order_data)
                 cleaned_reply = clean_response_text(ai_raw_reply)
+
+        # 8.5. Проверка эскалации на человека от LLM ([TRANSFER_TO_HUMAN] или обещания уточнить цену/наличие)
+        is_llm_handover = bool(re.search(r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]", ai_raw_reply, re.IGNORECASE))
+        reply_lower = cleaned_reply.lower()
+        is_verbal_handover = any(re.search(p, reply_lower) for p in verbal_handover_patterns)
+        is_price_clarification = is_verbal_handover and any(kw in reply_lower for kw in ("цен", "стоимост", "налич", "крем", "товар", "средств"))
+        should_handover = is_llm_handover or is_verbal_handover
+
+        if should_handover:
+            logger.info(f"[DialogEngine] Сессия {session_id}. Обнаружена передача человеку (LLM tag={is_llm_handover}, verbal={is_verbal_handover}, price_clarification={is_price_clarification}). Переводим сессию на паузу.")
+            session_state["ai_paused"] = True
+            session_state["session_active"] = True
+            session_state["last_paused_notify_time"] = time.time()
+            active_store.save_session_state(session_id, session_state)
+
+            admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+            if admin_chat_id:
+                disp_phone = format_display_phone(sender_phone, chat_id)
+                disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
+                cb_data = f"unpause_{channel[:2]}_{chat_id}"
+
+                if is_price_clarification:
+                    notify_text = (
+                        f"🔔 <b>ВНИМАНИЕ! Требуется связаться с клиентом для уточнения цены / наличия товара ({channel.upper()})!</b>\n\n"
+                        f"👤 <b>Клиент:</b> {disp_name}\n"
+                        f"📞 <b>Контакты:</b> {disp_phone}\n"
+                        f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
+                        f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n"
+                        f"📝 <b>Задача мастеру:</b> Связаться с клиентом для уточнения точной цены/наличия товара к визиту.\n\n"
+                        f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
+                    )
+                else:
+                    notify_text = (
+                        f"🔔 <b>ВНИМАНИЕ! ИИ передал диалог администратору ({channel.upper()})!</b>\n\n"
+                        f"👤 <b>Клиент:</b> {disp_name}\n"
+                        f"📞 <b>Контакты:</b> {disp_phone}\n"
+                        f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
+                        f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
+                        f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
+                    )
+
+                reply_markup = {
+                    "inline_keyboard": [
+                        [{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]
+                    ]
+                }
+                try:
+                    send_telegram_message(
+                        chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
+                        text=notify_text,
+                        business_type=business_type,
+                        reply_markup=reply_markup
+                    )
+                except Exception as tg_err:
+                    logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
 
         # 9. Проверка отмены записи (через ADK Tool Pipeline)
         cancel_data = extract_cancel_json(ai_raw_reply)
@@ -601,13 +744,15 @@ async def process_dialog_turn(
             client_phone=sender_phone or (order_data.get("phone") if order_data else ""),
             order_data=order_data,
             order_created=order_created,
-            is_handover=False,
-            is_paused=False
+            is_handover=is_llm_handover,
+            is_paused=is_llm_handover
         )
 
         return DialogResult(
             reply_text=cleaned_reply,
             order_created=order_created,
             order_data=order_data or {},
-            status="ok"
+            is_paused=is_llm_handover,
+            is_handover=is_llm_handover,
+            status="handover" if is_llm_handover else "ok"
         )

@@ -23,10 +23,47 @@ def normalize_phone(phone: str) -> str:
     return digits
 
 
-def is_valid_phone(phone: str) -> bool:
+DUMMY_PHONE_EXACT = {
+    "79001112233", "79991112233", "79001234567", "79991234567", "79123456789",
+    "79281234567", "79001110000", "79000000000", "79999999999", "79001111111",
+    "79111111111", "79001231212", "79990000000", "79999990000", "70000000000",
+    "71234567890", "79876543210"
+}
+
+
+def is_dummy_phone(phone: str) -> bool:
     """
-    Проверяет, является ли строка валидным телефонным номером пользователя РФ/СНГ (11 цифр).
-    Отсекает WhatsApp LID-идентификаторы (14+ цифр, начинающиеся на 75179... или содержащие @lid).
+    Проверяет, является ли номер телефона вымышленным/заглушечным/тестовым плейсхолдером
+    (например, 79001112233, 79991234567, 70000000000 и т.д.).
+    """
+    if not phone:
+        return True
+        
+    s = str(phone).strip()
+    digits = re.sub(r"\D", "", s)
+    if len(digits) == 11 and digits.startswith("8"):
+        digits = "7" + digits[1:]
+    elif len(digits) == 10:
+        digits = "7" + digits
+        
+    if digits in DUMMY_PHONE_EXACT:
+        return True
+        
+    if len(digits) == 11:
+        # Все одинаковые цифры после кода страны (напр. 79999999999, 70000000000)
+        if len(set(digits[1:])) <= 1 or len(set(digits[2:])) <= 1:
+            return True
+        # Типичные паттерны заглушек
+        if "1112233" in digits or "1234567" in digits or "7654321" in digits or "000000" in digits:
+            return True
+            
+    return False
+
+
+def is_valid_phone(phone: str, allow_dummy: bool = False) -> bool:
+    """
+    Проверяет, является ли строка валидным реальным телефонным номером пользователя РФ/СНГ (11 цифр).
+    Отсекает WhatsApp LID-идентификаторы (14+ цифр) и вымышленные номера-заглушки (79001112233 и т.д.).
     """
     if not phone:
         return False
@@ -46,6 +83,9 @@ def is_valid_phone(phone: str) -> bool:
         return False
         
     if digits.startswith("75179"):
+        return False
+        
+    if not allow_dummy and is_dummy_phone(digits):
         return False
         
     return True

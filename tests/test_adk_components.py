@@ -33,12 +33,12 @@ def test_before_tool_callback_valid_phone():
     """Verify phone normalization in before_tool_callback."""
     args = {
         "client_name": "Анна Смирнова",
-        "phone": "8 (920) 123-45-67",
+        "phone": "8 (920) 456-78-91",
         "items": ["AIVA Redness Serum"]
     }
     res = before_tool_callback("create_cosmetic_order", args, session_id="test_sess", business_type="gladkaya")
     assert res.proceed is True
-    assert res.modified_args["phone"] == "79201234567"
+    assert res.modified_args["phone"] == "79204567891"
 
 
 def test_before_tool_callback_invalid_phone():
@@ -113,6 +113,63 @@ def test_is_hallucinated_booking_confirmation():
     assert is_hallucinated_booking_confirmation("Отлично, пятница в 15:00 подходит! Подскажите ваш контактный номер телефона?") is False
 
 
+def test_guardrail_blocks_peel_on_dry_damaged_skin():
+    """Verify guardrail intercepts peel recommendations when client reports dry/tight/flaky skin."""
+    from core.adk_callbacks import apply_response_guardrail
+    
+    history = [
+        {"role": "user", "text": "Здравствуйте! У меня очень сухая кожа, шелушится и стянута после умывания. Что можете посоветовать?"}
+    ]
+    bad_model_response = (
+        "Здравствуйте! Для такой кожи отлично подойдёт мягкий увлажняющий уход, "
+        "например, миндальный пилинг или восстанавливающая процедура с церамидами."
+    )
+    
+    guarded_response = apply_response_guardrail(bad_model_response, history, business_type="gladkaya")
+    
+    # Assert bad peeling offer was intercepted and replaced
+    assert "миндальный пилинг" not in guarded_response
+    assert "пилинг" not in guarded_response.lower() or "противопоказаны" in guarded_response
+    assert "поврежденного защитного барьера" in guarded_response
+    assert "Подбор домашнего ухода" in guarded_response or "церамидами" in guarded_response
+
+
+def test_guardrail_allows_peel_on_healthy_oily_skin():
+    """Verify guardrail allows peeling when skin is healthy / oily / non-damaged."""
+    from core.adk_callbacks import apply_response_guardrail
+    
+    history = [
+        {"role": "user", "text": "Здравствуйте! У меня жирная кожа, черные точки и расширенные поры на носу. Хочу пилинг."}
+    ]
+    good_model_response = (
+        "Здравствуйте! Для очищения пор и себорегуляции отлично подойдет миндальный или азелаиновый пилинг (от 3 500 ₽). На какой день вас записать?"
+    )
+    
+    guarded_response = apply_response_guardrail(good_model_response, history, business_type="gladkaya")
+    
+    # Should not be intercepted
+    assert guarded_response == good_model_response
+
+
+def test_clean_response_text_removes_service_tags():
+    """Verify clean_response_text removes [TRANSFER_TO_HUMAN], [ORDER_JSON], [CHECK_SLOT], etc."""
+    from llm import clean_response_text
+    
+    # 1. Exactly as in the user's screenshot
+    raw1 = "Отлично, передаю запрос Татьяне — она ответит вам в ближайшее время с точной ценой и наличием. ✨\n\n[TRANSFER_TO_HUMAN]"
+    assert clean_response_text(raw1) == "Отлично, передаю запрос Татьяне — она ответит вам в ближайшее время с точной ценой и наличием. ✨"
+    
+    # 2. With backslashes or variations
+    raw2 = "Передаю ваш вопрос мастеру.\n\n\\[TRANSFER_TO_HUMAN\\]"
+    assert clean_response_text(raw2) == "Передаю ваш вопрос мастеру."
+    
+    raw3 = "Секунду, перевожу на администратора.\n\n[TRANSFER_TO_OPERATOR]"
+    assert clean_response_text(raw3) == "Секунду, перевожу на администратора."
+    
+    raw4 = "Спасибо за запись!\n\n[ORDER_JSON]{\"client_name\": \"Анна\", \"phone\": \"+79204567891\"}[/ORDER_JSON]"
+    assert clean_response_text(raw4) == "Спасибо за запись!"
+
+
 if __name__ == "__main__":
     test_tool_declarations()
     test_before_tool_callback_valid_phone()
@@ -122,4 +179,7 @@ if __name__ == "__main__":
     test_after_tool_callback_formatting()
     test_tool_aliases_support()
     test_is_hallucinated_booking_confirmation()
+    test_guardrail_blocks_peel_on_dry_damaged_skin()
+    test_guardrail_allows_peel_on_healthy_oily_skin()
+    test_clean_response_text_removes_service_tags()
     print("ALL ADK Unit Tests Passed Successfully!")

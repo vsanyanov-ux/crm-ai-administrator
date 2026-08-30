@@ -80,8 +80,17 @@ class OrdersRepository:
             elif "самовывоз" in clean_addr_pure.lower():
                 formatted_addr = f"🏢 {clean_addr_pure}"
             elif any(w in clean_addr_pure.lower() for w in ("доставк", "ул.", "пр.", "д.", "кв.", "пер.", "бул.")) or (re.search(r"\d+[-/]\d+", clean_addr_pure) and not re.search(r"^\d{1,2}[-:]\d{2}$", clean_addr_pure)):
-                addr_prefix = "" if clean_addr_pure.lower().startswith("доставк") else "🚚 Доставка: "
-                formatted_addr = f"{addr_prefix}{clean_addr_pure}"
+                if "яндекс" in clean_addr_pure.lower():
+                    clean_addr_without_brackets = re.sub(r"^(?:🚚\s*)?(?:яндекс\s+доставка|доставка\s+яндекс|доставка)\s*[:\-]?\s*", "", clean_addr_pure, flags=re.IGNORECASE).strip()
+                    clean_addr_without_brackets = re.sub(r"\s*\([^)]*яндекс[^)]*\)", "", clean_addr_without_brackets, flags=re.IGNORECASE).strip()
+                    formatted_addr = f"🚚 Яндекс Доставка: {clean_addr_without_brackets}"
+                elif "сдэк" in clean_addr_pure.lower() or "cdek" in clean_addr_pure.lower():
+                    clean_addr_without_brackets = re.sub(r"^(?:🚚\s*)?(?:сдэк|доставка\s+сдэк)\s*[:\-]?\s*", "", clean_addr_pure, flags=re.IGNORECASE).strip()
+                    clean_addr_without_brackets = re.sub(r"\s*\([^)]*(?:сдэк|cdek)[^)]*\)", "", clean_addr_without_brackets, flags=re.IGNORECASE).strip()
+                    formatted_addr = f"🚚 СДЭК: {clean_addr_without_brackets}"
+                else:
+                    addr_prefix = "" if clean_addr_pure.lower().startswith("доставк") else "🚚 Доставка: "
+                    formatted_addr = f"{addr_prefix}{clean_addr_pure}"
             else:
                 formatted_addr = clean_addr_pure
             notes_parts.append(formatted_addr)
@@ -259,19 +268,82 @@ class OrdersRepository:
 
             with self.db.connect() as conn:
                 existing = conn.execute(
-                    "SELECT id FROM bookings WHERE (client_phone LIKE ? OR client_name LIKE ?) AND booking_date = ? ORDER BY id DESC",
+                    "SELECT id, service_name, notes, amount FROM bookings WHERE (client_phone LIKE ? OR client_name LIKE ?) AND booking_date = ? ORDER BY id DESC",
                     (f"%{p_core}%", name, booking_date)
                 ).fetchone()
                 if existing:
-                    conn.execute(
-                        """
-                        UPDATE bookings 
-                        SET service_name = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
-                            amount = CASE WHEN (amount IS NULL OR amount = 0) AND ? > 0 THEN ? ELSE amount END
-                        WHERE id = ?
-                        """,
-                        (service_name, booking_time, status, notes, name, phone, order_amount, order_amount, existing["id"])
-                    )
+                    existing_srv = str(existing["service_name"] or "").strip()
+                    existing_notes = str(existing["notes"] or "").strip()
+
+                    is_existing_proc = any(kw in existing_srv.lower() for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием"))
+                    is_new_cosmetic = any(kw in service_name.lower() for kw in ("крем", "сыворотк", "лосьон", "флюид", "шампунь", "бальзам", "маск", "aiva", "celimax", "sesderma", "ute", "myrica", "virgin", "товар", "уход"))
+                    
+                    if is_existing_proc and is_new_cosmetic:
+                        # 1. Извлекаем чистую базовую процедуру из existing_srv или service_name
+                        base_proc = existing_srv
+                        for sep in (" + Товар:", " + товар:", " + крем", " + сыворотк", " + косметика", " + уход", " + "):
+                            if sep in base_proc:
+                                base_proc = base_proc.split(sep)[0].strip()
+                        if not base_proc or not any(kw in base_proc.lower() for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием")):
+                            if " + " in service_name:
+                                cand_proc = service_name.split(" + ")[0].strip()
+                                if any(kw in cand_proc.lower() for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием")):
+                                    base_proc = cand_proc
+                        if not base_proc:
+                            base_proc = "Процедура"
+
+                        # 2. Извлекаем чистое название косметического средства
+                        pure_product = service_name
+                        if " + Товар:" in pure_product:
+                            pure_product = pure_product.split(" + Товар:")[1].strip()
+                        elif " + товар:" in pure_product:
+                            pure_product = pure_product.split(" + товар:")[1].strip()
+                        elif " + " in pure_product:
+                            parts = pure_product.split(" + ")
+                            # Берем часть, где содержится косметика
+                            cosm_parts = [p.strip() for p in parts if any(kw in p.lower() for kw in ("крем", "сыворотк", "лосьон", "флюид", "шампунь", "бальзам", "маск", "aiva", "celimax", "sesderma", "ute", "myrica", "virgin"))]
+                            if cosm_parts:
+                                pure_product = cosm_parts[-1]
+                            else:
+                                pure_product = parts[-1].strip()
+
+                        pure_product = re.sub(r"^(?:Товар|Услуга|Косметика|Выдача товара)\s*[:\-]?\s*", "", pure_product, flags=re.IGNORECASE).strip()
+                        # Удаляем возможное дублирование названия процедуры внутри товара
+                        if base_proc and base_proc.lower() in pure_product.lower():
+                            pure_product = re.sub(re.escape(base_proc), "", pure_product, flags=re.IGNORECASE).strip(" +:-")
+
+                        merged_service = f"{base_proc} + Товар: {pure_product}" if pure_product else base_proc
+
+                        # 3. Формируем чистую заметку
+                        base_address = "🏢 Кабинет: пр. Строителей, 8"
+                        if "🏢" in existing_notes or "Кабинет" in existing_notes or "Строителей" in existing_notes:
+                            addr_cand = existing_notes.split("|")[0].strip()
+                            if addr_cand:
+                                base_address = addr_cand
+                        elif clean_addr:
+                            base_address = clean_addr
+
+                        merged_notes = f"{base_address} | Выдача товара: {pure_product}" if pure_product else base_address
+
+                        conn.execute(
+                            """
+                            UPDATE bookings 
+                            SET service_name = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
+                                amount = CASE WHEN (amount IS NULL OR amount = 0) AND ? > 0 THEN ? ELSE amount END
+                            WHERE id = ?
+                            """,
+                            (merged_service, booking_time, status, merged_notes, name, phone, order_amount, order_amount, existing["id"])
+                        )
+                    else:
+                        conn.execute(
+                            """
+                            UPDATE bookings 
+                            SET service_name = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
+                                amount = CASE WHEN (amount IS NULL OR amount = 0) AND ? > 0 THEN ? ELSE amount END
+                            WHERE id = ?
+                            """,
+                            (service_name, booking_time, status, notes, name, phone, order_amount, order_amount, existing["id"])
+                        )
                     conn.commit()
                 else:
                     if self.bookings_repo:

@@ -142,3 +142,58 @@ def after_tool_callback(tool_name: str, tool_args: Dict[str, Any], result: Dict[
         logger.debug(f"[ADK Telemetry] Error emitting tool span: {trace_err}")
 
     return result
+
+
+def apply_response_guardrail(response_text: str, history: list, business_type: str = "gladkaya") -> str:
+    """
+    Standard ADK Post-Generation Guardrail.
+    Intercepts and corrects responses violating domain safety rules before transmission to users.
+    
+    Rule 1 (Corneotherapy / Gladkaya):
+      If client presents damaged skin barrier symptoms (dryness, tightness, flaking, burning, redness, hypersensitivity)
+      and the model proposes peelings/cleanings/acids on the face:
+      -> Automatically intercepts and replaces with expert barrier restoration & consultation workflow.
+    """
+    if not response_text or not isinstance(response_text, str):
+        return response_text
+
+    norm_biz = (business_type or "").lower()
+    if norm_biz in ("gladkaya", "salon", "cosmetology"):
+        # 1. Aggregate recent client text
+        client_messages = []
+        if history:
+            for msg in history:
+                if isinstance(msg, dict) and msg.get("role") == "user":
+                    client_messages.append(msg.get("text", ""))
+        client_full_text = " ".join(client_messages).lower()
+
+        # Damaged barrier triggers
+        barrier_triggers = [
+            "сух", "стянут", "стягива", "шелуш", "жжен", "горит", "щип",
+            "зуд", "раздраж", "покраснен", "реактивн", "чувствительн", "обезвожен"
+        ]
+        has_barrier_damage = any(trig in client_full_text for trig in barrier_triggers)
+
+        # Prohibited peel/clean words in response for damaged skin
+        peel_words = [
+            "пилинг", "миндальн", "азелаин", "карбокси", "гликолев", "чистк", "отшелуш"
+        ]
+        resp_lower = response_text.lower()
+        proposes_peel = any(pw in resp_lower for pw in peel_words)
+
+        if has_barrier_damage and proposes_peel:
+            logger.warning(
+                f"[ADK Guardrail] 🛑 Intercepted peeling offer for damaged skin barrier! "
+                f"Client symptoms detected. Replacing with safe corneotherapy response."
+            )
+            # Safe expert response adhering to concise messaging protocol
+            safe_text = (
+                "Шелушение и стянутость — признаки поврежденного защитного барьера. "
+                "В таком состоянии любые пилинги противопоказаны, чтобы не усилить раздражение.\n\n"
+                "Сейчас важно восстановить барьер: мягкое умывание и крем с церамидами. "
+                "Можем начать с подбора домашнего ухода (1 500 ₽) или очной диагностики кожи в кабинете. "
+                "Подскажите, какой формат для вас удобнее?"
+            )
+            return safe_text
+
+    return response_text

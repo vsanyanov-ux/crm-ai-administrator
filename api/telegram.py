@@ -90,7 +90,7 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                 trace_id=trace_id
             )
 
-            if dialog_res.reply_text and not dialog_res.is_handover and dialog_res.status not in ("ignored", "paused"):
+            if dialog_res.reply_text and dialog_res.status not in ("ignored", "paused"):
                 send_telegram_message(chat_id, dialog_res.reply_text, business_type=business_type)
 
             return {"status": "ok"}

@@ -12,9 +12,10 @@ Provides export to ADK/Gemini/OpenAI Tool definitions, lifecycle callbacks,
 and unified safe execution.
 """
 
+import re
+import logging
 from typing import List, Optional, Dict, Any, Union, Callable
 from pydantic import BaseModel, Field
-import logging
 
 from database import store
 from core.phone_utils import normalize_phone, is_valid_phone
@@ -102,6 +103,7 @@ def tool_create_cosmetic_order(order: Union[CosmeticOrderInput, Dict[str, Any]],
     cleaned_items = []
     for item in items_list:
         c_item = re.sub(r"^(?:заказ(?:\s+(?:крема|товара|косметики|продукции))?|покупка(?:\s+(?:крема|товара|косметики))?|оформление(?:\s+заказа)?)\s*[:\-]?\s*", "", item, flags=re.IGNORECASE).strip()
+        c_item = re.sub(r"\s*\([^)]*(?:доставк|самовывоз|яндекс)[^)]*\)", "", c_item, flags=re.IGNORECASE).strip()
         cleaned_items.append(c_item if c_item else item)
     items_list = cleaned_items or items_list
 
