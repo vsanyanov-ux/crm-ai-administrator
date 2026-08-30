@@ -92,6 +92,9 @@ class SQLiteStore:
     def add_order(self, order: dict, tenant_id: int = 1) -> int:
         return self.orders.add_order(order, tenant_id)
 
+    def add_or_update_order(self, order: dict, tenant_id: int = 1, session_order_id: int = None) -> tuple[int, bool]:
+        return self.orders.add_or_update_order(order, tenant_id, session_order_id)
+
     def get_all_orders(self, tenant_id: int = None) -> list:
         return self.orders.get_all_orders(tenant_id)
 
@@ -127,6 +130,12 @@ class SQLiteStore:
 
     def get_all_bookings(self, tenant_id: int = None) -> list:
         return self.bookings.get_all_bookings(tenant_id)
+
+    def get_client_bookings(self, phone: str = None, name: str = None, tenant_id: int = None) -> list:
+        return self.bookings.get_client_bookings(phone, name, tenant_id)
+
+    def get_client_bookings_summary(self, phone: str = None, name: str = None, tenant_id: int = None) -> dict:
+        return self.bookings.get_client_bookings_summary(phone, name, tenant_id)
 
     def update_booking_status(self, booking_id: int, status: str, amount: float = None) -> bool:
         return self.bookings.update_booking_status(booking_id, status, amount)

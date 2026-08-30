@@ -66,6 +66,12 @@ def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
     if not reply_text:
         return False
     lower = reply_text.lower()
+
+    # Если в ответе задается уточняющий вопрос (например: "Какой крем для век вас интересует?"), это не окончательное подтверждение бронирования
+    clarifying_keywords = ("какой", "какая", "какие", "какую", "подскажите", "уточните", "выберите", "какой вариант", "какое средство", "какой крем", "какой бренд")
+    if "?" in reply_text and any(kw in lower for kw in clarifying_keywords):
+        return False
+
     patterns = [
         r"\bзаписал(а)?\s+вас\b",
         r"\bзаписал(а)?\s+(вас\s+)?на\s+(консультаци|процедур|при[её]м|урок|заняти|стрижк|пилинг)\b",
@@ -78,7 +84,12 @@ def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
         r"\bждите\s+(яндекс\s+)?доставку\b",
         r"\b(крем|сыворотк|шампунь|бальзам|средство|заказ)\s+будет\s+у\s+вас\b",
         r"\b(отправлю|отправим|доставим)\s+(вам\s+)?(яндекс\s+)?доставк",
-        r"\bдо\s+встречи\s+(в\s+кабинете|на\s+строителей|в\s+салоне|на\s+уроке)\b"
+        r"\bдо\s+встречи\s+(в\s+кабинете|на\s+строителей|в\s+салоне|на\s+уроке)\b",
+        r"\bперен[её]с(ла)?\s+(вашу\s+)?запись\b",
+        r"\bпереношу\s+(вашу\s+)?запись\b",
+        r"\bпереписал(а)?\s+(вас|запись)\b",
+        r"\bперезаписал(а)?\s+(вас|запись)\b",
+        r"\bперенос\s+(вашей\s+)?записи\b"
     ]
     for p in patterns:
         if re.search(p, lower):
@@ -117,7 +128,7 @@ def build_proactive_schedule_context(agent) -> str:
         return (
             "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
             + "\n".join(lines) +
-            "\n(Если клиент спрашивает о свободных часах/слотах, обязательно предлагай ему время из этого списка!)"
+            "\n(Примечание: в списке выше показаны лишь ближайшие свободные окна. Если клиент просит записать или перенести на другой день/время (например, во вторник в 16:00), согласовывайте и подтверждайте желаемое клиентом время!)"
         )
     except Exception as e:
         logger.error(f"[DialogEngine] Ошибка при вычислении проактивного расписания: {e}")
@@ -134,6 +145,90 @@ def build_kb_context(query: str, business_type: str, agent) -> str:
     except Exception as kb_err:
         logger.error(f"[DialogEngine] Ошибка при поиске в базе знаний: {kb_err}")
         return ""
+
+
+def build_client_crm_context(store, sender_phone: str = "", client_name: str = "", business_type: str = "gladkaya") -> str:
+    """
+    Формирует структурированный контекст из базы данных CRM об актуальных записях и истории процедур клиента.
+    Четко разделяет:
+    - Активные предстоящие записи (подлежат переносу/отмене/обслуживанию)
+    - Проведенные/завершенные процедуры (уже состоялись в прошлом, категорически запрещено переносить/отменять)
+    """
+    if not store or (not sender_phone and not client_name):
+        return ""
+
+    try:
+        if not hasattr(store, "get_client_bookings_summary"):
+            return ""
+
+        summary = store.get_client_bookings_summary(phone=sender_phone, name=client_name)
+        active_list = summary.get("active", [])
+        completed_list = summary.get("completed", [])
+
+        # Если записей вообще нет в CRM, ничего не инжектируем
+        if not active_list and not completed_list:
+            return ""
+
+        lines = ["### [ДАННЫЕ КЛИЕНТА И ИСТОРИЯ ЗАПИСЕЙ В CRM]"]
+
+        # 1. Активные предстоящие записи
+        if active_list:
+            lines.append("📅 АКТИВНЫЕ (ПРЕДСТОЯЩИЕ) ЗАПИСИ КЛИЕНТА В CRM:")
+            for b in active_list:
+                b_date = b.get("booking_date", "")
+                b_time = b.get("booking_time", "")
+                b_srv = b.get("service_name", "")
+                b_status = b.get("status", "Подтверждена")
+                b_notes = b.get("notes", "")
+
+                date_label = b_date
+                if b_date:
+                    try:
+                        dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
+                        weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+                        months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+                        date_label = f"{dt_obj.day} {months_ru[dt_obj.month]} ({weekdays_ru[dt_obj.weekday()]})"
+                    except Exception:
+                        pass
+
+                status_label = "ПОДТВЕРЖДЕНА (АКТИВНА)" if b_status in ("confirmed", "подтверждена") else "ОЖИДАЕТ ПОДТВЕРЖДЕНИЯ"
+                line = f"- Запись #{b.get('id')}: {date_label} в {b_time} — {b_srv} [Статус: {status_label}]"
+                if b_notes:
+                    line += f" | {b_notes}"
+                lines.append(line)
+        else:
+            lines.append("📅 АКТИВНЫЕ ЗАПИСИ: Нет действующих предстоящих записей.")
+
+        # 2. Проведенные / завершенные процедуры
+        if completed_list:
+            lines.append("\n📜 АРХИВ ЗАВЕРШЕННЫХ ПРОЦЕДУР (УЖЕ ПРОВЕДЕНЫ / СОСТОЯЛИСЬ):")
+            for b in completed_list:
+                b_srv = b.get("service_name", "")
+                b_date = b.get("booking_date", "")
+                date_str = ""
+                if b_date:
+                    try:
+                        dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
+                        months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+                        date_str = f" (была запланирована на {dt_obj.day} {months_ru[dt_obj.month]})"
+                    except Exception:
+                        pass
+                lines.append(f"- Процедура «{b_srv}»{date_str} — УЖЕ ПРОВЕДЕНА (визит завершен, в CRM закрыта).")
+
+        # 3. Четкие правила обработки
+        lines.append("\n⚠️ КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА РАБОТЫ С ЗАПИСЯМИ:")
+        lines.append("1. Процедуры со статусом «УЖЕ ПРОВЕДЕНА» — это архив! На них клиент сейчас НЕ записан, эти даты/слоты полностью свободны, и их КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО упоминать как действующие записи, переносить или отменять!")
+        lines.append("2. Список действующих записей выше содержит ВСЕ актуальные записи клиента. Если какой-то даты/времени в этом списке нет, значит у клиента на это время НЕТ никакой записи!")
+        lines.append("3. Когда клиент просит перенести свою запись на новую дату/время:")
+        lines.append("   - Переносите его действующую АКТИВНУЮ запись на запрошенные клиентом новые дату и время.")
+        lines.append("   - Подтвердите клиенту успешный перенос его активной записи.")
+        lines.append("   - ОБЯЗАТЕЛЬНО выведите в самом конце ответа тег [ORDER_JSON] с новыми согласованными датой и временем!")
+
+        return "<system_feedback>\n" + "\n".join(lines) + "\n</system_feedback>"
+    except Exception as e:
+        logger.error(f"[DialogEngine] Ошибка при формировании CRM-контекста клиента: {e}")
+        return ""
+
 
 
 @observe(name="process-dialog-turn")
@@ -310,13 +405,23 @@ async def process_dialog_turn(
             meta_str = ", ".join(client_meta_parts)
             context_parts.append(f"<system_feedback>Данные клиента из сообщения/канала связи: {meta_str}. Данные подтверждены клиентом, не запрашивайте их повторно!</system_feedback>")
 
+        # 3.1. Данные клиента и актуальные записи из базы данных CRM
+        crm_ctx = build_client_crm_context(
+            store=active_store,
+            sender_phone=sender_phone,
+            client_name=client_name,
+            business_type=business_type
+        )
+        if crm_ctx:
+            context_parts.append(crm_ctx)
+
         additional_context = "\n\n".join(context_parts) if context_parts else None
 
         # 4. Подготовка истории сообщений
-        session_messages = store.get_session_messages(session_id)
+        session_messages = active_store.get_session_messages(session_id)
         if user_message:
             session_messages.append({"role": "user", "text": sanitize_user_input(user_message)})
-            store.save_session_messages(session_id, session_messages)
+            active_store.save_session_messages(session_id, session_messages)
 
         history = trim_history_by_tokens(session_messages)
         logger.info(f"[DialogEngine] ({business_type}/{channel}) Сессия {session_id}. Запрос к LLM: {user_message}")
@@ -336,7 +441,7 @@ async def process_dialog_turn(
         if "Ошибка" in ai_raw_reply or not ai_raw_reply.strip():
             if session_messages:
                 session_messages.pop()
-                store.save_session_messages(session_id, session_messages)
+                active_store.save_session_messages(session_id, session_messages)
             return DialogResult(
                 reply_text="Извините, сервис ассистента временно недоступен. Пожалуйста, попробуйте написать позже.",
                 status="error"
@@ -351,7 +456,7 @@ async def process_dialog_turn(
             additional_context=additional_context
         )
 
-        session_messages = store.get_session_messages(session_id)
+        session_messages = active_store.get_session_messages(session_id)
         order_data = extract_order_json(ai_raw_reply)
         order_data = normalize_order_keys(order_data, business_type)
         if order_data:
@@ -411,7 +516,7 @@ async def process_dialog_turn(
                     additional_context=additional_context
                 )
                 session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                store.save_session_messages(session_id, session_messages)
+                active_store.save_session_messages(session_id, session_messages)
                 order_data = extract_order_json(ai_raw_reply)
                 order_data = normalize_order_keys(order_data, business_type)
                 if order_data:
@@ -461,7 +566,7 @@ async def process_dialog_turn(
                     additional_context=additional_context
                 )
                 session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                store.save_session_messages(session_id, session_messages)
+                active_store.save_session_messages(session_id, session_messages)
                 order_data = extract_order_json(ai_raw_reply)
                 order_data = normalize_order_keys(order_data, business_type)
                 if order_data:
@@ -516,7 +621,7 @@ async def process_dialog_turn(
                     additional_context=additional_context
                 )
                 session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                store.save_session_messages(session_id, session_messages)
+                active_store.save_session_messages(session_id, session_messages)
                 order_data = extract_order_json(ai_raw_reply)
                 order_data = normalize_order_keys(order_data, business_type)
                 if order_data:

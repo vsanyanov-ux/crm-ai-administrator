@@ -241,9 +241,10 @@ class OrdersRepository:
             if time_match:
                 booking_time = time_match.group(1)
 
-            if any(s in status_raw.lower() for s in ("cancelled", "отменен", "отменено", "отменена")):
+            st_low = status_raw.lower()
+            if any(s in st_low for s in ("cancelled", "отменен", "отменено", "отменена")):
                 status = "cancelled"
-            elif any(s in status_raw for s in ("Отправлено в CRM", "Урок создан", "Подтверждена")):
+            elif any(s in st_low for s in ("отправлено в crm", "урок создан", "подтверждена", "подтверждено", "confirmed")):
                 status = "confirmed"
             else:
                 status = "new"
@@ -267,10 +268,57 @@ class OrdersRepository:
             order_amount = float(order_amount or 0.0)
 
             with self.db.connect() as conn:
-                existing = conn.execute(
-                    "SELECT id, service_name, notes, amount FROM bookings WHERE (client_phone LIKE ? OR client_name LIKE ?) AND booking_date = ? ORDER BY id DESC",
-                    (f"%{p_core}%", name, booking_date)
-                ).fetchone()
+                # 1. Сначала ищем активную запись клиента на ту же дату
+                if p_core:
+                    existing = conn.execute(
+                        """
+                        SELECT id, service_name, notes, amount, booking_date, status 
+                        FROM bookings 
+                        WHERE client_phone LIKE ? 
+                          AND booking_date = ?
+                          AND status NOT IN ('cancelled', 'completed', 'отменен', 'отменено', 'отменена', 'проведено', 'выполнен', 'выполнено')
+                        ORDER BY id DESC
+                        """,
+                        (f"%{p_core}%", booking_date)
+                    ).fetchone()
+                else:
+                    existing = conn.execute(
+                        """
+                        SELECT id, service_name, notes, amount, booking_date, status 
+                        FROM bookings 
+                        WHERE client_name LIKE ? 
+                          AND booking_date = ?
+                          AND status NOT IN ('cancelled', 'completed', 'отменен', 'отменено', 'отменена', 'проведено', 'выполнен', 'выполнено')
+                        ORDER BY id DESC
+                        """,
+                        (f"%{name}%", booking_date)
+                    ).fetchone()
+
+                # 2. Если на эту дату нет, но у клиента есть другая АКТИВНАЯ запись (сценарий переноса записи на другую дату)
+                if not existing:
+                    if p_core:
+                        existing = conn.execute(
+                            """
+                            SELECT id, service_name, notes, amount, booking_date, status 
+                            FROM bookings 
+                            WHERE client_phone LIKE ? 
+                              AND status NOT IN ('cancelled', 'completed', 'отменен', 'отменено', 'отменена', 'проведено', 'выполнен', 'выполнено')
+                            ORDER BY id DESC
+                            """,
+                            (f"%{p_core}%",)
+                        ).fetchone()
+                    else:
+                        existing = conn.execute(
+                            """
+                            SELECT id, service_name, notes, amount, booking_date, status 
+                            FROM bookings 
+                            WHERE client_name LIKE ? 
+                              AND status NOT IN ('cancelled', 'completed', 'отменен', 'отменено', 'отменена', 'проведено', 'выполнен', 'выполнено')
+                            ORDER BY id DESC
+                            """,
+                            (f"%{name}%",)
+                        ).fetchone()
+
                 if existing:
                     existing_srv = str(existing["service_name"] or "").strip()
                     existing_notes = str(existing["notes"] or "").strip()
@@ -328,21 +376,21 @@ class OrdersRepository:
                         conn.execute(
                             """
                             UPDATE bookings 
-                            SET service_name = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
+                            SET service_name = ?, booking_date = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
                                 amount = CASE WHEN (amount IS NULL OR amount = 0) AND ? > 0 THEN ? ELSE amount END
                             WHERE id = ?
                             """,
-                            (merged_service, booking_time, status, merged_notes, name, phone, order_amount, order_amount, existing["id"])
+                            (merged_service, booking_date, booking_time, status, merged_notes, name, phone, order_amount, order_amount, existing["id"])
                         )
                     else:
                         conn.execute(
                             """
                             UPDATE bookings 
-                            SET service_name = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
+                            SET service_name = ?, booking_date = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
                                 amount = CASE WHEN (amount IS NULL OR amount = 0) AND ? > 0 THEN ? ELSE amount END
                             WHERE id = ?
                             """,
-                            (service_name, booking_time, status, notes, name, phone, order_amount, order_amount, existing["id"])
+                            (service_name, booking_date, booking_time, status, notes, name, phone, order_amount, order_amount, existing["id"])
                         )
                     conn.commit()
                 else:
@@ -412,31 +460,114 @@ class OrdersRepository:
         except Exception as e:
             logger.error(f"[OrdersRepository] Error syncing order to cosmetic purchase: {e}")
 
-    def add_order(self, order: dict, tenant_id: int = 1) -> int:
-        """Добавляет заказ и запускает фоновую синхронизацию."""
+    def add_or_update_order(self, order: dict, tenant_id: int = 1, session_order_id: Optional[int] = None) -> tuple[int, bool]:
+        """
+        Добавляет новый заказ или обновляет существующий заказ для текущей сессии диалога.
+        Предотвращает создание дубликатов заявок при повторных/уточняющих репликах в рамках одного диалога.
+        Возвращает (order_id, is_new).
+        """
+        phone = order.get("phone", "")
+        norm_p = normalize_phone(phone) if phone else ""
+        p_core = norm_p[-10:] if len(norm_p) >= 10 else norm_p
+        
+        name = (order.get("name") or order.get("client_name") or "").strip()
+        new_products = order.get("products", [])
+        if isinstance(new_products, str):
+            new_products = [new_products]
+        new_descr = order.get("descr", "") or ""
+        new_address = order.get("address", "") or ""
+        
         with self.db.connect() as conn:
-            cursor = conn.execute(
-                """
-                INSERT INTO orders (business_type, name, phone, address, products_json, descr, status, tenant_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    order.get("business_type", ""),
-                    order.get("name", ""),
-                    order.get("phone", ""),
-                    order.get("address", ""),
-                    json.dumps(order.get("products", []), ensure_ascii=False),
-                    order.get("descr", ""),
-                    order.get("status", ""),
-                    tenant_id
-                )
-            )
-            conn.commit()
-            last_id = cursor.lastrowid
+            existing = None
+            if session_order_id:
+                existing = conn.execute(
+                    """
+                    SELECT id, name, phone, address, products_json, descr, status
+                    FROM orders 
+                    WHERE id = ? AND (tenant_id = ? OR tenant_id IS NULL)
+                    """,
+                    (session_order_id, tenant_id)
+                ).fetchone()
 
-        self._sync_order_to_booking(order, tenant_id=tenant_id)
-        self._sync_order_to_cosmetic_purchase(order, tenant_id=tenant_id)
-        return last_id
+            if not existing and p_core:
+                existing = conn.execute(
+                    """
+                    SELECT id, name, phone, address, products_json, descr, status
+                    FROM orders 
+                    WHERE phone LIKE ? 
+                      AND (status IS NULL OR status = '' OR status NOT IN ('cancelled', 'completed', 'отменен', 'отменено', 'проведено'))
+                      AND (tenant_id = ? OR tenant_id IS NULL)
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (f"%{p_core}%", tenant_id)
+                ).fetchone()
+
+            if existing:
+                order_id = existing["id"]
+                # Объединяем продукты и описание, если пришли новые уточняющие данные
+                old_prods = json.loads(existing["products_json"]) if existing["products_json"] else []
+                merged_prods = list(old_prods) if isinstance(old_prods, list) else [str(old_prods)]
+                for np in new_products:
+                    if np and np not in merged_prods:
+                        # Если новый продукт содержит более детальное описание, заменяем общее
+                        replaced = False
+                        for idx, op in enumerate(merged_prods):
+                            if isinstance(op, str) and isinstance(np, str) and (op.lower() in np.lower() or np.lower() in op.lower()):
+                                merged_prods[idx] = np if len(np) >= len(op) else op
+                                replaced = True
+                                break
+                        if not replaced:
+                            merged_prods.append(np)
+
+                final_address = new_address or existing["address"]
+                final_descr = new_descr or existing["descr"]
+                
+                conn.execute(
+                    """
+                    UPDATE orders
+                    SET name = ?, phone = ?, address = ?, products_json = ?, descr = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        name or existing["name"],
+                        phone or existing["phone"],
+                        final_address,
+                        json.dumps(merged_prods, ensure_ascii=False),
+                        final_descr,
+                        order_id
+                    )
+                )
+                conn.commit()
+                self._sync_order_to_booking(order, tenant_id=tenant_id)
+                self._sync_order_to_cosmetic_purchase(order, tenant_id=tenant_id)
+                return order_id, False
+            else:
+                cursor = conn.execute(
+                    """
+                    INSERT INTO orders (business_type, name, phone, address, products_json, descr, status, tenant_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        order.get("business_type", ""),
+                        order.get("name", ""),
+                        order.get("phone", ""),
+                        order.get("address", ""),
+                        json.dumps(new_products, ensure_ascii=False),
+                        order.get("descr", ""),
+                        order.get("status", "new"),
+                        tenant_id
+                    )
+                )
+                conn.commit()
+                last_id = cursor.lastrowid
+                self._sync_order_to_booking(order, tenant_id=tenant_id)
+                self._sync_order_to_cosmetic_purchase(order, tenant_id=tenant_id)
+                return last_id, True
+
+    def add_order(self, order: dict, tenant_id: int = 1) -> int:
+        """Добавляет заказ (или обновляет существующий активный для устранения дублей) и синхронизирует."""
+        order_id, _ = self.add_or_update_order(order, tenant_id)
+        return order_id
 
     def get_all_orders(self, tenant_id: Optional[int] = None) -> List[Dict[str, Any]]:
         """Возвращает все заказы."""

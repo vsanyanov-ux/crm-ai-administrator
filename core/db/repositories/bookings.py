@@ -198,3 +198,74 @@ class BookingsRepository:
         except Exception as e:
             logger.error(f"[BookingsRepository] delete_booking failed for ID {booking_id}: {e}")
             return False
+
+    def get_client_bookings(
+        self,
+        phone: Optional[str] = None,
+        name: Optional[str] = None,
+        tenant_id: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        """Возвращает все записи конкретного клиента по телефону и/или имени."""
+        from core.phone_utils import normalize_phone
+        try:
+            norm_p = normalize_phone(phone) if phone else ""
+            p_core = norm_p[-10:] if len(norm_p) >= 10 else norm_p
+            name_clean = (name or "").strip()
+
+            if not p_core and not name_clean:
+                return []
+
+            with self.db.connect() as conn:
+                clauses = []
+                params = []
+                if p_core:
+                    clauses.append("client_phone LIKE ?")
+                    params.append(f"%{p_core}%")
+                elif name_clean and name_clean.lower() not in ("клиент", "пользователь", "оператор"):
+                    clauses.append("client_name LIKE ?")
+                    params.append(f"%{name_clean}%")
+
+                where_sql = " AND ".join(clauses) if clauses else "1=1"
+                if tenant_id is not None:
+                    sql = f"SELECT * FROM bookings WHERE ({where_sql}) AND tenant_id = ? ORDER BY booking_date DESC, booking_time ASC, id DESC"
+                    params.append(tenant_id)
+                else:
+                    sql = f"SELECT * FROM bookings WHERE ({where_sql}) ORDER BY booking_date DESC, booking_time ASC, id DESC"
+
+                rows = conn.execute(sql, params).fetchall()
+                return [dict(r) for r in rows]
+        except Exception as e:
+            logger.error(f"[BookingsRepository] get_client_bookings failed: {e}")
+            return []
+
+    def get_client_bookings_summary(
+        self,
+        phone: Optional[str] = None,
+        name: Optional[str] = None,
+        tenant_id: Optional[int] = None
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """
+        Возвращает структурированную сводку записей клиента:
+        - 'active': активные предстоящие записи (статусы 'new', 'confirmed', 'ожидает', 'подтверждена')
+        - 'completed': завершенные/проведенные процедуры (статусы 'completed', 'проведено', 'выполнено')
+        - 'cancelled': отмененные записи (статусы 'cancelled', 'отменено', 'отменен', 'отменена')
+        """
+        all_client_bookings = self.get_client_bookings(phone=phone, name=name, tenant_id=tenant_id)
+        
+        summary = {
+            "active": [],
+            "completed": [],
+            "cancelled": []
+        }
+        
+        for b in all_client_bookings:
+            st = str(b.get("status", "")).strip().lower()
+            if st in ("completed", "проведено", "выполнен", "выполнено", "завершен", "завершено", "оплачено"):
+                summary["completed"].append(b)
+            elif st in ("cancelled", "отменен", "отменено", "отменена"):
+                summary["cancelled"].append(b)
+            else:
+                summary["active"].append(b)
+                
+        return summary
+

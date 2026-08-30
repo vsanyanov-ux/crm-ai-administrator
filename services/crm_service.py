@@ -373,8 +373,22 @@ class LocalCRMConnector(BaseCRMConnector):
                 "amount": float(raw_amount or 0.0)
             }
 
-            order_id = target_store.add_order(order_dict)
-            logger.info(f"Сессия {session_id}. Заказ #{order_id} успешно сохранен в базе '{business_type}'.")
+            session_state = target_store.get_session_state(session_id) if session_id else {}
+            sess_order_id = session_state.get("crm_order_id") if session_state else None
+            last_notified_service = session_state.get("last_notified_service", "") if session_state else ""
+
+            if hasattr(target_store, "add_or_update_order"):
+                order_id, is_new = target_store.add_or_update_order(order_dict, session_order_id=sess_order_id)
+            else:
+                order_id = target_store.add_order(order_dict)
+                is_new = True
+
+            if session_state and session_id:
+                session_state["crm_order_id"] = order_id
+                session_state["last_notified_service"] = service
+                target_store.save_session_state(session_id, session_state)
+
+            logger.info(f"Сессия {session_id}. Заказ #{order_id} (новый={is_new}) успешно сохранен в базе '{business_type}'.")
 
             # 3. Отправка карточки заказа в Telegram мастеру/администратору
             import os
@@ -387,8 +401,13 @@ class LocalCRMConnector(BaseCRMConnector):
                     disp_phone = format_display_phone(phone, phone) if phone else "Не указан"
                     amount_str = f"{raw_amount:,.0f} ₽".replace(",", " ") if raw_amount else "Уточняется"
                     
+                    if is_new:
+                        header = f"🛍 <b>Новый заказ / Заявка в CRM (#{order_id})!</b>"
+                    else:
+                        header = f"🔄 <b>Уточнение к заявке (#{order_id})!</b>"
+
                     notify_text = (
-                        f"🛍 <b>Новый заказ / Заявка в CRM (#{order_id})!</b>\n\n"
+                        f"{header}\n\n"
                         f"👤 <b>Клиент:</b> {client_name}\n"
                         f"📞 <b>Телефон:</b> {disp_phone}\n"
                         f"📦 <b>Товар / Услуга:</b> {service}\n"
@@ -404,13 +423,14 @@ class LocalCRMConnector(BaseCRMConnector):
                         text=notify_text,
                         business_type=business_type or "gladkaya"
                     )
-                    logger.info(f"Сессия {session_id}. Telegram-уведомление о новом заказе #{order_id} отправлено в чат {admin_chat_id}.")
+                    logger.info(f"Сессия {session_id}. Telegram-уведомление (новый={is_new}) о заказе #{order_id} отправлено в чат {admin_chat_id}.")
                 except Exception as tg_err:
                     logger.error(f"Не удалось отправить уведомление о заказе в Telegram: {tg_err}")
 
             return {
                 "result": "success",
                 "order_id": order_id,
+                "is_new": is_new,
                 "message": f"Заявка #{order_id} успешно сохранена в локальной CRM ({business_type})"
             }
         except Exception as e:
