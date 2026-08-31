@@ -359,6 +359,22 @@
             border-left: 3px solid var(--primary-light);
         }
 
+        .client-table tr.broadcast-selected {
+            background: rgba(0, 184, 148, 0.08);
+        }
+
+        .client-table tr.selected.broadcast-selected {
+            background: rgba(108, 92, 231, 0.2);
+        }
+
+        .client-cb {
+            cursor: pointer;
+            width: 17px;
+            height: 17px;
+            accent-color: #00b894;
+            vertical-align: middle;
+        }
+
         .status-badge {
             padding: 4px 10px;
             border-radius: 20px;
@@ -928,6 +944,29 @@
                         <div class="filter-chip" id="chip-paused" onclick="filterByStatus('paused')">На паузе</div>
                         <div class="filter-chip" id="chip-reactivated" onclick="filterByStatus('reactivated')">Записаны</div>
                     </div>
+
+                    <!-- Fast Selection Toolbar -->
+                    <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 8px 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; font-size: 0.85rem; flex-wrap: wrap; gap: 8px;">
+                        <div style="display: flex; align-items: center; gap: 6px;">
+                            <span style="color: #a0aec0;">Выбрано:</span>
+                            <span id="final-selected-count-badge" style="background: rgba(0, 184, 148, 0.2); color: #00b894; border: 1px solid rgba(0, 184, 148, 0.4); padding: 2px 8px; border-radius: 10px; font-weight: 700; font-size: 0.8rem;">0</span>
+                            <span style="color: #718096; font-size: 0.8rem;">из <span id="final-total-count-span">0</span></span>
+                        </div>
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-secondary" style="padding: 4px 10px; font-size: 0.75rem;" onclick="selectAllFilteredFinalClients()">
+                                <i class="fas fa-check-double"></i> Все
+                            </button>
+                            <button type="button" class="btn btn-secondary" style="padding: 4px 10px; font-size: 0.75rem;" onclick="selectTopNFinalClients(5)">
+                                +5
+                            </button>
+                            <button type="button" class="btn btn-secondary" style="padding: 4px 10px; font-size: 0.75rem;" onclick="selectTopNFinalClients(15)">
+                                +15
+                            </button>
+                            <button type="button" class="btn btn-secondary" style="padding: 4px 10px; font-size: 0.75rem; background: rgba(239, 68, 68, 0.1); color: #f87171; border-color: rgba(239, 68, 68, 0.3);" onclick="clearFinalSelection()">
+                                <i class="fas fa-times"></i> Сброс
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Client Table -->
@@ -935,6 +974,9 @@
                     <table class="client-table" id="client-table">
                         <thead>
                             <tr>
+                                <th style="width: 40px; text-align: center;">
+                                    <input type="checkbox" id="final-select-all-cb" class="client-cb" onchange="toggleSelectAllFinalClients(this.checked)" title="Выбрать все">
+                                </th>
                                 <th>ФИО</th>
                                 <th>Телефон</th>
                                 <th>Баланс</th>
@@ -944,7 +986,7 @@
                         </thead>
                         <tbody id="client-table-body">
                             <tr>
-                                <td colspan="5" style="text-align: center; padding: 40px; color: #a0aec0;">
+                                <td colspan="6" style="text-align: center; padding: 40px; color: #a0aec0;">
                                     Загрузка базы клиентов...
                                 </td>
                             </tr>
@@ -1022,6 +1064,7 @@
         // Global variables
         let allClients = [];
         let filteredClients = [];
+        let selectedBroadcastPhones = new Set();
         let activeFilter = 'all';
         let selectedClientPhone = null;
         let selectedClientName = null;
@@ -1095,7 +1138,7 @@
             } catch (error) {
                 console.error(error);
                 document.getElementById('client-table-body').innerHTML = 
-                    `<tr><td colspan="5" style="text-align: center; padding: 40px; color: #ff7675;">Ошибка загрузки клиентов: ${error.message}</td></tr>`;
+                    `<tr><td colspan="6" style="text-align: center; padding: 40px; color: #ff7675;">Ошибка загрузки клиентов: ${error.message}</td></tr>`;
             }
         }
 
@@ -1105,15 +1148,18 @@
             tbody.innerHTML = '';
 
             if (clientsList.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 40px; color: #a0aec0;">Клиенты не найдены</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 40px; color: #a0aec0;">Клиенты не найдены</td></tr>';
+                updateFinalSelectionUI();
                 return;
             }
 
             clientsList.forEach(client => {
                 const row = document.createElement('tr');
-                if (selectedClientPhone === client.phone) {
-                    row.className = 'selected';
-                }
+                const isSelected = selectedClientPhone === client.phone;
+                const isChecked = selectedBroadcastPhones.has(client.phone);
+
+                if (isSelected) row.classList.add('selected');
+                if (isChecked) row.classList.add('broadcast-selected');
                 
                 row.onclick = () => selectClient(client.phone, client.name);
 
@@ -1129,14 +1175,109 @@
                 }
 
                 row.innerHTML = `
-                    <td><strong>${client.name}</strong></td>
-                    <td><code>${client.phone}</code></td>
-                    <td>${client.balance}</td>
-                    <td>${client.previous_service}</td>
+                    <td style="text-align: center; width: 40px;" onclick="event.stopPropagation()">
+                        <input type="checkbox" class="client-cb" ${isChecked ? 'checked' : ''} onchange="toggleFinalClientSelection('${escapeHtml(client.phone)}', this.checked)">
+                    </td>
+                    <td><strong>${escapeHtml(client.name)}</strong></td>
+                    <td><code>${escapeHtml(client.phone)}</code></td>
+                    <td>${escapeHtml(client.balance)}</td>
+                    <td>${escapeHtml(client.previous_service)}</td>
                     <td>${statusBadge}</td>
                 `;
                 tbody.appendChild(row);
             });
+
+            updateFinalSelectionUI();
+        }
+
+        function toggleFinalClientSelection(phone, checked) {
+            if (checked) {
+                selectedBroadcastPhones.add(phone);
+            } else {
+                selectedBroadcastPhones.delete(phone);
+            }
+            updateFinalSelectionUI();
+            updateFinalTableCheckedRows();
+        }
+
+        function selectAllFilteredFinalClients() {
+            filteredClients.forEach(c => {
+                if (c.phone) selectedBroadcastPhones.add(c.phone);
+            });
+            updateFinalSelectionUI();
+            updateFinalTableCheckedRows();
+        }
+
+        function selectTopNFinalClients(n) {
+            const topList = filteredClients.slice(0, n);
+            topList.forEach(c => {
+                if (c.phone) selectedBroadcastPhones.add(c.phone);
+            });
+            updateFinalSelectionUI();
+            updateFinalTableCheckedRows();
+        }
+
+        function clearFinalSelection() {
+            selectedBroadcastPhones.clear();
+            updateFinalSelectionUI();
+            updateFinalTableCheckedRows();
+        }
+
+        function toggleSelectAllFinalClients(checked) {
+            if (checked) {
+                filteredClients.forEach(c => {
+                    if (c.phone) selectedBroadcastPhones.add(c.phone);
+                });
+            } else {
+                filteredClients.forEach(c => {
+                    if (c.phone) selectedBroadcastPhones.delete(c.phone);
+                });
+            }
+            updateFinalSelectionUI();
+            updateFinalTableCheckedRows();
+        }
+
+        function updateFinalTableCheckedRows() {
+            const tbody = document.getElementById('client-table-body');
+            if (!tbody) return;
+            const rows = tbody.querySelectorAll('tr');
+            rows.forEach(tr => {
+                const cb = tr.querySelector('.client-cb');
+                if (cb) {
+                    const phone = cb.getAttribute('onchange')?.match(/'([^']+)'/)?.[1];
+                    if (phone) {
+                        const isChecked = selectedBroadcastPhones.has(phone);
+                        cb.checked = isChecked;
+                        if (isChecked) tr.classList.add('broadcast-selected');
+                        else tr.classList.remove('broadcast-selected');
+                    }
+                }
+            });
+        }
+
+        function updateFinalSelectionUI() {
+            const count = selectedBroadcastPhones.size;
+            const badge = document.getElementById('final-selected-count-badge');
+            if (badge) {
+                badge.textContent = count;
+            }
+            const totalSpan = document.getElementById('final-total-count-span');
+            if (totalSpan) {
+                totalSpan.textContent = filteredClients.length;
+            }
+            const masterCb = document.getElementById('final-select-all-cb');
+            if (masterCb) {
+                if (filteredClients.length > 0 && filteredClients.every(c => selectedBroadcastPhones.has(c.phone))) {
+                    masterCb.checked = true;
+                    masterCb.indeterminate = false;
+                } else if (filteredClients.some(c => selectedBroadcastPhones.has(c.phone))) {
+                    masterCb.checked = false;
+                    masterCb.indeterminate = true;
+                } else {
+                    masterCb.checked = false;
+                    masterCb.indeterminate = false;
+                }
+            }
         }
 
         // Filter and Search clients
@@ -1531,28 +1672,25 @@
                 const res = await fetch('/api/whatsapp/status');
                 if (!res.ok) return;
                 const data = await res.json();
-                waStatus = data.status;
+                const badge = document.getElementById('wa-status-badge');
+                const btnConnect = document.getElementById('btn-connect-wa');
+                const qrContainer = document.getElementById('qr-container');
 
-                const pill = document.getElementById('wa-status-pill');
-                const text = document.getElementById('wa-status-text');
-
-                if (data.authenticated || data.status === 'READY') {
-                    pill.className = 'wa-status-pill wa-status-ready';
-                    text.textContent = 'WA: Подключен';
-                    if (document.getElementById('qr-modal').style.display === 'flex') {
-                        closeQrModal();
-                        addLog('WhatsApp успешно подключен и готов к рассылке!', 'success');
-                    }
-                } else if (data.status === 'QR_READY' && data.qr) {
-                    pill.className = 'wa-status-pill wa-status-qr';
-                    text.textContent = 'WA: Сканируйте QR';
-                    const qrContainer = document.getElementById('qr-container');
-                    qrContainer.innerHTML = `<img src="${data.qr}" alt="WhatsApp QR Code" style="width: 250px; height: 250px; border-radius: 12px; border: 4px solid white;" />`;
+                if (data.authenticated) {
+                    badge.innerHTML = '<i class="fas fa-circle" style="color: #00b894; font-size: 8px;"></i> WhatsApp подключен';
+                    badge.style.borderColor = 'rgba(0, 184, 148, 0.4)';
+                    badge.style.color = '#00b894';
+                    btnConnect.style.display = 'none';
+                    closeQrModal();
                 } else {
-                    pill.className = 'wa-status-pill wa-status-disconnected';
-                    text.textContent = 'WA: Отключен';
-                    const qrContainer = document.getElementById('qr-container');
-                    qrContainer.innerHTML = `<div style="color: #ff7675; padding: 20px;"><i class="fas fa-plug fa-2x"></i><br><br>${data.message || 'Мост WhatsApp Web не подключен.'}</div>`;
+                    badge.innerHTML = '<i class="fas fa-circle" style="color: #ff7675; font-size: 8px;"></i> WhatsApp отключен';
+                    badge.style.borderColor = 'rgba(255, 118, 117, 0.4)';
+                    badge.style.color = '#ff7675';
+                    btnConnect.style.display = 'inline-flex';
+
+                    if (data.qr_code && document.getElementById('qr-modal').style.display === 'flex') {
+                        qrContainer.innerHTML = `<img src="${data.qr_code}" alt="WhatsApp QR Code" style="max-width: 250px; border-radius: 8px; border: 4px solid white;">`;
+                    }
                 }
             } catch (e) {
                 console.error('Error checking WhatsApp status:', e);
@@ -1569,6 +1707,52 @@
         }
 
         function launchCampaign() {
+            const count = selectedBroadcastPhones.size;
+            const bodyEl = document.getElementById('launch-modal-dynamic-body');
+            const confirmBtn = document.getElementById('launch-modal-confirm-btn');
+
+            if (count > 0) {
+                const selectedClients = (allClients || []).filter(c => selectedBroadcastPhones.has(c.phone));
+                let preview = selectedClients.slice(0, 5).map(c => `<b>${escapeHtml(c.name || 'Клиент')}</b> (+${escapeHtml(c.phone)})`).join(', ');
+                if (selectedClients.length > 5) preview += `<br><span style="color: #a0aec0; font-size: 0.8rem;">... и ещё ${selectedClients.length - 5} контактов</span>`;
+
+                bodyEl.innerHTML = `
+                    <div style="background: rgba(0, 184, 148, 0.1); border: 1px solid rgba(0, 184, 148, 0.3); border-radius: 8px; padding: 12px; margin-bottom: 15px; text-align: left;">
+                        <div style="font-weight: 700; color: #00b894; margin-bottom: 6px;">
+                            <i class="fas fa-check-circle"></i> Выбрано контактов: ${count}
+                        </div>
+                        <div style="font-size: 0.85rem; color: #e2e8f0; max-height: 80px; overflow-y: auto;">
+                            ${preview}
+                        </div>
+                    </div>
+                    <p style="margin-bottom: 20px; font-size: 0.95rem; color: #cbd5e0;">
+                        Рассылка будет выполнена <strong>только по выбранным ${count} контактам</strong>.
+                    </p>
+                `;
+                confirmBtn.style.display = 'inline-flex';
+                confirmBtn.innerHTML = `Отправить (${count})`;
+            } else {
+                bodyEl.innerHTML = `
+                    <div style="background: rgba(253, 203, 110, 0.1); border: 1px solid rgba(253, 203, 110, 0.3); border-radius: 8px; padding: 12px; margin-bottom: 15px; text-align: left;">
+                        <div style="font-weight: 700; color: #ffeaa7; margin-bottom: 6px;">
+                            <i class="fas fa-exclamation-triangle"></i> Контакты не выбраны
+                        </div>
+                        <div style="font-size: 0.85rem; color: #cbd5e0;">
+                            Чтобы не отправить рассылку всей базе случайно, выберите нужные контакты галочками в таблице слева или нажмите:
+                        </div>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 8px;">
+                        <button type="button" class="btn btn-secondary" onclick="selectAllFilteredFinalClients(); launchCampaign();">
+                            <i class="fas fa-check-double"></i> Выбрать всех отфильтрованных (${filteredClients.length})
+                        </button>
+                        <button type="button" class="btn btn-secondary" onclick="selectTopNFinalClients(5); launchCampaign();">
+                            <i class="fas fa-users"></i> Выбрать первые 5 контактов
+                        </button>
+                    </div>
+                `;
+                confirmBtn.style.display = 'none';
+            }
+
             document.getElementById('launch-confirm-modal').style.display = 'flex';
         }
 
@@ -1580,16 +1764,27 @@
             closeLaunchConfirmModal();
             const promptText = document.getElementById('campaign-prompt').value;
             const delaySec = parseFloat(document.getElementById('campaign-delay').value) || 60.0;
-            const limitVal = parseInt(document.getElementById('campaign-limit').value) || 15;
+            const limitVal = parseInt(document.getElementById('campaign-limit').value) || 0;
+            const target_phones = Array.from(selectedBroadcastPhones);
+
+            if (target_phones.length === 0) {
+                alert('Пожалуйста, выберите хотя бы один контакт галочкой в таблице.');
+                return;
+            }
 
             document.getElementById('terminal-section').style.display = 'block';
-            addLog(`Инициализация рассылки (пауза: ${delaySec}с, лимит: ${limitVal})...`, 'system');
+            addLog(`Инициализация целевой рассылки по ${target_phones.length} контактам (пауза: ${delaySec}с)...`, 'system');
 
             try {
                 const res = await fetch('/api/reactivation/launch', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ prompt: promptText, delay_sec: delaySec, limit: limitVal })
+                    body: JSON.stringify({
+                        prompt: promptText,
+                        delay_sec: delaySec,
+                        limit: limitVal,
+                        target_phones: target_phones
+                    })
                 });
                 if (!res.ok) throw new Error('Не удалось запустить рассылку');
                 const data = await res.json();
@@ -1649,15 +1844,15 @@
 
     <!-- Modal for Confirm Launch Campaign -->
     <div id="launch-confirm-modal" class="modal-backdrop" style="display: none;">
-        <div class="modal-content" style="max-width: 400px; text-align: center;">
+        <div class="modal-content" style="max-width: 460px; text-align: center;">
             <div class="modal-header">
                 <h3><i class="fas fa-paper-plane"></i> Подтверждение рассылки</h3>
                 <button class="close-btn" onclick="closeLaunchConfirmModal()">&times;</button>
             </div>
             <div class="modal-body">
-                <p style="margin-bottom: 25px; font-size: 1.05rem; color: #e2e8f0;">Вы уверены, что хотите запустить рассылку?</p>
-                <div style="display: flex; gap: 10px; justify-content: center;">
-                    <button class="btn btn-success" onclick="confirmLaunchCampaign()" style="flex: 1; justify-content: center;">Да</button>
+                <div id="launch-modal-dynamic-body"></div>
+                <div style="display: flex; gap: 10px; justify-content: center; margin-top: 15px;">
+                    <button class="btn btn-success" id="launch-modal-confirm-btn" onclick="confirmLaunchCampaign()" style="flex: 1; justify-content: center;">Да</button>
                     <button class="btn btn-secondary" onclick="closeLaunchConfirmModal()" style="flex: 1; justify-content: center;">Отмена</button>
                 </div>
             </div>

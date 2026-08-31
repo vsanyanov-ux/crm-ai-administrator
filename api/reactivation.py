@@ -48,6 +48,7 @@ class StartReactivationRequest(BaseModel):
     business_type: Optional[str] = None
     segment: str = "all"
     prompt: str = ""
+    target_phones: Optional[list] = None
 
 
 class SendMessageRequest(BaseModel):
@@ -567,6 +568,9 @@ async def start_reactivation(
     target_store = get_store(b_type)
     logger.info(f"Запуск генерации сообщений для бизнеса '{b_type}' ('{req.segment}'), промпт: '{req.prompt}'")
     clients = load_salon_clients(business_type=b_type)
+    if req.target_phones:
+        target_norm = set(normalize_phone(p) for p in req.target_phones if p)
+        clients = [c for c in clients if normalize_phone(c.get("phone", "")) in target_norm]
     
     processed_count = 0
     reactivated_clients = []
