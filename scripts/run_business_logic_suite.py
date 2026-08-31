@@ -99,7 +99,7 @@ def test_create_booking_master_cabinet():
     gladkaya_store.delete_booking(b_id)
 
 def test_create_booking_price_auto_estimate():
-    price_peeling = estimate_service_price("Пилинг лица PRX-T33")
+    price_peeling = estimate_service_price("Пилинг лица BioRePeel")
     assert price_peeling > 0, "Цена пилинга должна определяться"
     price_cleaning = estimate_service_price("Чистка лица комбинированная")
     assert price_cleaning > 0, "Цена чистки должна определяться"

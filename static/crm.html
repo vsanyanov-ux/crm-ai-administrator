@@ -1347,6 +1347,9 @@
             <button id="nav-telephony" class="main-nav-tab" onclick="switchMainTab('telephony')">
                 <i class="fas fa-phone-alt"></i> Мост Звонки ➡️ Чат
             </button>
+            <button id="nav-quality" class="main-nav-tab" onclick="switchMainTab('quality')">
+                <i class="fas fa-bullseye"></i> Маховик качества
+            </button>
         </div>
 
         <!-- ==================================================================== -->
@@ -2060,11 +2063,200 @@
                 </div>
             </div>
         </div>
+
+        <!-- ==================================================================== -->
+        <!-- SECTION 6: QUALITY FLYWHEEL & FAILURE TRIAGE MODULE                  -->
+        <!-- ==================================================================== -->
+        <div id="section-quality" class="view-section">
+            <!-- Header Controls Panel -->
+            <div class="controls-panel" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem;">
+                <div>
+                    <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                        <i class="fas fa-bullseye" style="color: #a78bfa;"></i> Маховик качества диалогов (Quality Flywheel)
+                    </h2>
+                    <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">
+                        Аудит оценок операторов, разбор ошибок бота (дизлайков), выгрузка датасетов и мгновенное обучение на эталонах Few-Shot
+                    </p>
+                </div>
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                    <button class="btn-primary" style="background: linear-gradient(135deg, #a78bfa, #7c3aed);" onclick="openNewFewShotModal()">
+                        <i class="fas fa-plus-circle"></i> Добавить эталон
+                    </button>
+                    <button class="btn-secondary" onclick="exportQualityFlywheelDataset()" title="Скачать тестовый JSON датасет">
+                        <i class="fas fa-file-download"></i> Экспорт Golden Dataset
+                    </button>
+                    <button class="btn-secondary" onclick="loadQualityFlywheelData()" title="Обновить данные">
+                        <i class="fas fa-sync-alt"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPI Stats Grid for Quality Flywheel -->
+            <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 1.5rem;">
+                <div class="stat-card" style="border-left: 4px solid #a78bfa;">
+                    <div class="stat-icon purple"><i class="fas fa-comments"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-q-total" style="color: #a78bfa;">0</h3>
+                        <p>Всего оценок операторов</p>
+                    </div>
+                </div>
+                <div class="stat-card" style="border-left: 4px solid #f87171;">
+                    <div class="stat-icon red"><i class="fas fa-thumbs-down"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-q-dislikes" style="color: #f87171;">0</h3>
+                        <p>Ошибок / Дизлайков (👎)</p>
+                    </div>
+                </div>
+                <div class="stat-card" style="border-left: 4px solid #34d399;">
+                    <div class="stat-icon green"><i class="fas fa-thumbs-up"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-q-likes" style="color: #34d399;">0</h3>
+                        <p>Успешных ответов (👍)</p>
+                    </div>
+                </div>
+                <div class="stat-card" style="border-left: 4px solid #fbbf24;">
+                    <div class="stat-icon yellow"><i class="fas fa-star"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-q-fewshots" style="color: #fbbf24;">0</h3>
+                        <p>Активных эталонов Few-Shot</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabs selector for Quality Module: Feedback Feed vs Few-Shot Database -->
+            <div style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+                <div style="display: flex; gap: 0.5rem; background: rgba(0,0,0,0.25); padding: 4px; border-radius: 10px; border: 1px solid var(--border-color);">
+                    <button id="q-subtab-feedbacks" class="filter-chip active" onclick="switchQualitySubTab('feedbacks')">
+                        <i class="fas fa-list-ul"></i> Журнал фидбека и ошибок
+                    </button>
+                    <button id="q-subtab-fewshots" class="filter-chip" onclick="switchQualitySubTab('fewshots')">
+                        <i class="fas fa-brain"></i> База эталонов Few-Shot
+                    </button>
+                </div>
+
+                <!-- Filters & Search -->
+                <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+                    <select id="qFilterBusiness" onchange="loadQualityFlywheelData()" style="padding: 0.5rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.82rem;">
+                        <option value="gladkaya">Гладкая (Косметология)</option>
+                        <option value="forma">Форма (Фитнес)</option>
+                        <option value="it_school">IT-Школа</option>
+                    </select>
+
+                    <select id="qFilterType" onchange="renderQualityData()" style="padding: 0.5rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.82rem;">
+                        <option value="all">Все типы откликов</option>
+                        <option value="negative">👎 Только ошибки (дизлайки)</option>
+                        <option value="correction">✏️ Исправления операторов</option>
+                        <option value="positive">👍 Положительные</option>
+                    </select>
+
+                    <div class="search-box" style="margin: 0; min-width: 220px;">
+                        <span class="search-icon"><i class="fas fa-search"></i></span>
+                        <input type="text" id="qSearchInput" placeholder="Поиск по диалогу..." oninput="renderQualityData()">
+                    </div>
+                </div>
+            </div>
+
+            <!-- SUB-VIEW 1: FEEDBACKS TABLE -->
+            <div id="q-view-feedbacks" style="background: var(--glass-bg); border-radius: 16px; border: 1px solid var(--glass-border); padding: 1.25rem;">
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width: 50px;">#</th>
+                                <th style="width: 140px;">Дата / Сессия</th>
+                                <th style="width: 110px;">Статус</th>
+                                <th style="width: 30%;">Запрос клиента</th>
+                                <th>Ответ ассистента / Правка оператора</th>
+                                <th style="width: 150px; text-align: right;">Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="qualityFeedbackTbody">
+                            <tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Загрузка оценок качества...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- SUB-VIEW 2: FEW-SHOT DATABASE TABLE -->
+            <div id="q-view-fewshots" style="display: none; background: var(--glass-bg); border-radius: 16px; border: 1px solid var(--glass-border); padding: 1.25rem;">
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width: 50px;">#</th>
+                                <th style="width: 130px;">Категория</th>
+                                <th style="width: 32%;">Паттерн вопроса клиента</th>
+                                <th>Утвержденный эталонный ответ (Few-Shot)</th>
+                                <th style="width: 100px; text-align: center;">Статус</th>
+                                <th style="width: 120px; text-align: right;">Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="qualityFewShotTbody">
+                            <tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Загрузка базы эталонов...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- ==================================================================== -->
     <!-- MODALS                                                               -->
     <!-- ==================================================================== -->
+
+    <!-- Quality Flywheel Few-Shot Modal -->
+    <div class="modal-overlay" id="qualityFewShotModal">
+        <div class="modal" style="max-width: 650px;">
+            <div class="modal-header">
+                <h2 id="fewShotModalTitle"><i class="fas fa-star" style="color: #fbbf24;"></i> Эталон ответа (Few-Shot)</h2>
+                <button class="btn-close" onclick="closeFewShotModal()">✕</button>
+            </div>
+            <form id="fewShotForm" onsubmit="handleSaveFewShot(event)">
+                <input type="hidden" id="fs_feedback_id" value="">
+                
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+                    <div class="form-group">
+                        <label>Бизнес / Проект</label>
+                        <select id="fs_business" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+                            <option value="gladkaya">Гладкая (Косметология)</option>
+                            <option value="forma">Форма (Фитнес)</option>
+                            <option value="it_school">IT-Школа</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Категория эталона</label>
+                        <select id="fs_category" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+                            <option value="procedure">Процедуры и пилинги</option>
+                            <option value="pricing">Прайс и стоимость</option>
+                            <option value="consultation">Подбор ухода / Консультация</option>
+                            <option value="booking">Запись и график</option>
+                            <option value="general">Общие вопросы</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Вопрос клиента (триггер)</label>
+                    <textarea id="fs_query" required rows="2" placeholder="Например: Какие пилинги можно делать летом?" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem; font-family: inherit; resize: vertical;"></textarea>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1.25rem;">
+                    <label>Идеальный ответ ассистента (образец для нейросети)</label>
+                    <textarea id="fs_response" required rows="4" placeholder="Введите эталонный ответ без неактуальных услуг..." style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem; font-family: inherit; resize: vertical;"></textarea>
+                    <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 0.3rem;">
+                        💡 При похожих вопросах клиентов этот эталон будет динамически подаваться в промпт модели для формирования идеального ответа.
+                    </span>
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+                    <button type="button" class="btn-secondary" onclick="closeFewShotModal()">Отмена</button>
+                    <button type="submit" class="btn-primary" style="background: linear-gradient(135deg, #a78bfa, #7c3aed);">
+                        <i class="fas fa-save"></i> Сохранить в Few-Shot
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <!-- Create Booking Modal -->
     <div class="modal-overlay" id="bookingModal">
@@ -2530,6 +2722,7 @@
             if (tabName === 'clients') fetchFullClients();
             if (tabName === 'analytics') loadRoiAnalytics();
             if (tabName === 'telephony') loadTelephonyData();
+            if (tabName === 'quality') loadQualityFlywheelData();
         }
 
         // ====================================================================
@@ -4475,6 +4668,331 @@ ${clientsList}
                     submitBtn.disabled = false;
                     submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Запустить симуляцию';
                 }
+            }
+        }
+
+        // ====================================================================
+        // QUALITY FLYWHEEL & FAILURE TRIAGE LOGIC
+        // ====================================================================
+        let qualityFeedbacks = [];
+        let qualityFewShots = [];
+        let qualityActiveSubTab = 'feedbacks';
+
+        function switchQualitySubTab(subTab) {
+            qualityActiveSubTab = subTab;
+            const btnFeedbacks = document.getElementById('q-subtab-feedbacks');
+            const btnFewshots = document.getElementById('q-subtab-fewshots');
+            const viewFeedbacks = document.getElementById('q-view-feedbacks');
+            const viewFewshots = document.getElementById('q-view-fewshots');
+
+            if (subTab === 'feedbacks') {
+                if (btnFeedbacks) btnFeedbacks.classList.add('active');
+                if (btnFewshots) btnFewshots.classList.remove('active');
+                if (viewFeedbacks) viewFeedbacks.style.display = 'block';
+                if (viewFewshots) viewFewshots.style.display = 'none';
+            } else {
+                if (btnFeedbacks) btnFeedbacks.classList.remove('active');
+                if (btnFewshots) btnFewshots.classList.add('active');
+                if (viewFeedbacks) viewFeedbacks.style.display = 'none';
+                if (viewFewshots) viewFewshots.style.display = 'block';
+            }
+            renderQualityData();
+        }
+
+        async function loadQualityFlywheelData() {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            try {
+                // 1. Fetch feedbacks
+                const resFb = await fetch(`/api/feedback?business_type=${encodeURIComponent(biz)}&limit=150`);
+                if (resFb.ok) {
+                    const dataFb = await resFb.json();
+                    qualityFeedbacks = dataFb.items || [];
+                }
+
+                // 2. Fetch Few-Shot examples
+                const resFs = await fetch(`/api/few-shot?business_type=${encodeURIComponent(biz)}&limit=150`);
+                if (resFs.ok) {
+                    const dataFs = await resFs.json();
+                    qualityFewShots = dataFs.items || [];
+                }
+
+                renderQualityStats();
+                renderQualityData();
+            } catch (e) {
+                console.error('[QualityFlywheel] Load error:', e);
+            }
+        }
+
+        function renderQualityStats() {
+            const total = qualityFeedbacks.length;
+            const dislikes = qualityFeedbacks.filter(f => f.feedback_type === 'negative' || (f.score !== undefined && f.score <= 0.6)).length;
+            const likes = qualityFeedbacks.filter(f => f.feedback_type === 'positive' || (f.score !== undefined && f.score >= 0.9)).length;
+            const fewshots = qualityFewShots.length;
+
+            const elTotal = document.getElementById('stat-q-total');
+            const elDislikes = document.getElementById('stat-q-dislikes');
+            const elLikes = document.getElementById('stat-q-likes');
+            const elFewshots = document.getElementById('stat-q-fewshots');
+
+            if (elTotal) elTotal.textContent = total;
+            if (elDislikes) elDislikes.textContent = dislikes;
+            if (elLikes) elLikes.textContent = likes;
+            if (elFewshots) elFewshots.textContent = fewshots;
+        }
+
+        function renderQualityData() {
+            const query = (document.getElementById('qSearchInput')?.value || '').toLowerCase().trim();
+            const filterType = document.getElementById('qFilterType')?.value || 'all';
+
+            if (qualityActiveSubTab === 'feedbacks') {
+                renderQualityFeedbacksTable(query, filterType);
+            } else {
+                renderQualityFewShotsTable(query);
+            }
+        }
+
+        function renderQualityFeedbacksTable(query, filterType) {
+            const tbody = document.getElementById('qualityFeedbackTbody');
+            if (!tbody) return;
+
+            let filtered = qualityFeedbacks.filter(item => {
+                if (filterType === 'negative' && item.feedback_type !== 'negative' && (item.score > 0.6)) return false;
+                if (filterType === 'correction' && item.feedback_type !== 'correction') return false;
+                if (filterType === 'positive' && item.feedback_type !== 'positive' && (item.score < 0.9)) return false;
+
+                if (query) {
+                    const text = `${item.user_query || ''} ${item.bot_response || ''} ${item.correction_text || ''} ${item.session_id || ''}`.toLowerCase();
+                    if (!text.includes(query)) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Отметок фидбека не найдено</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(item => {
+                const fbType = item.feedback_type || 'feedback';
+                let typeBadge = '';
+                if (fbType === 'negative' || (item.score !== undefined && item.score <= 0.6)) {
+                    typeBadge = `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:12px; font-size:0.75rem; background:rgba(239,68,68,0.15); color:#f87171; border:1px solid rgba(239,68,68,0.3); font-weight:600;"><i class="fas fa-times-circle"></i> Ошибка 👎</span>`;
+                } else if (fbType === 'correction') {
+                    typeBadge = `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:12px; font-size:0.75rem; background:rgba(167,139,250,0.15); color:#a78bfa; border:1px solid rgba(167,139,250,0.3); font-weight:600;"><i class="fas fa-pencil-alt"></i> Правка ✏️</span>`;
+                } else {
+                    typeBadge = `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:12px; font-size:0.75rem; background:rgba(52,211,153,0.15); color:#34d399; border:1px solid rgba(52,211,153,0.3); font-weight:600;"><i class="fas fa-check-circle"></i> Успешно 👍</span>`;
+                }
+
+                const promotedBadge = item.promoted_to_few_shot ? `<span style="margin-left:4px; font-size:0.7rem; color:#fbbf24;" title="Уже в Few-Shot"><i class="fas fa-star"></i> Few-Shot</span>` : '';
+                const dateStr = item.created_at ? item.created_at.replace('T', ' ').slice(0, 16) : '—';
+                const sessionStr = item.session_id ? `<div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(item.session_id)}</div>` : '';
+
+                return `
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                        <td style="font-weight:600; color:var(--text-muted);">${item.id}</td>
+                        <td>
+                            <div style="font-size:0.82rem; font-weight:600;">${dateStr}</div>
+                            ${sessionStr}
+                        </td>
+                        <td>${typeBadge}${promotedBadge}</td>
+                        <td style="font-size:0.85rem; color:var(--text-main); line-height:1.4;">
+                            <div style="background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:8px; border-left:3px solid #3b82f6;">
+                                ${escapeHtml(item.user_query || '—')}
+                            </div>
+                        </td>
+                        <td style="font-size:0.85rem; line-height:1.4;">
+                            <div style="color:rgba(255,255,255,0.85); margin-bottom:4px;">
+                                ${escapeHtml(item.bot_response || '—')}
+                            </div>
+                            ${item.correction_text ? `
+                                <div style="margin-top:6px; padding:6px 10px; border-radius:6px; background:rgba(167,139,250,0.1); border:1px dashed #a78bfa; color:#e9d5ff; font-size:0.8rem;">
+                                    <b>🌟 Эталон оператора:</b> ${escapeHtml(item.correction_text)}
+                                </div>
+                            ` : ''}
+                        </td>
+                        <td style="text-align:right;">
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; background:linear-gradient(135deg, rgba(167,139,250,0.2), rgba(124,58,237,0.2)); border:1px solid #a78bfa; color:#ddd6fe;" onclick="openPromoteToFewShotModal(${item.id}, '${escapeJs(item.user_query || '')}', '${escapeJs(item.bot_response || '')}', '${escapeJs(item.correction_text || '')}')" title="Сделать эталоном для нейросети">
+                                <i class="fas fa-star"></i> В Эталон
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderQualityFewShotsTable(query) {
+            const tbody = document.getElementById('qualityFewShotTbody');
+            if (!tbody) return;
+
+            let filtered = qualityFewShots.filter(item => {
+                if (query) {
+                    const text = `${item.user_query || ''} ${item.ideal_response || ''} ${item.category || ''}`.toLowerCase();
+                    if (!text.includes(query)) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Эталонов Few-Shot пока не создано</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(item => {
+                const categoryBadge = `<span style="padding:2px 6px; border-radius:6px; background:rgba(255,255,255,0.08); font-size:0.75rem; color:var(--text-muted);">${escapeHtml(item.category || 'general')}</span>`;
+                return `
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                        <td style="font-weight:600; color:var(--text-muted);">${item.id}</td>
+                        <td>${categoryBadge}</td>
+                        <td style="font-size:0.85rem;">
+                            <div style="background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:8px; border-left:3px solid #fbbf24; color:var(--text-main);">
+                                ${escapeHtml(item.user_query || '—')}
+                            </div>
+                        </td>
+                        <td style="font-size:0.85rem; color:#e9d5ff; line-height:1.4;">
+                            <div style="background:rgba(167,139,250,0.08); padding:8px 12px; border-radius:8px; border:1px solid rgba(167,139,250,0.2);">
+                                ${escapeHtml(item.ideal_response || '—')}
+                            </div>
+                        </td>
+                        <td style="text-align:center;">
+                            <span style="font-size:0.75rem; padding:2px 8px; border-radius:12px; background:rgba(52,211,153,0.15); color:#34d399; font-weight:600;">
+                                <i class="fas fa-check"></i> Активен
+                            </span>
+                        </td>
+                        <td style="text-align:right;">
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.6rem; color:#f87171; border-color:rgba(239,68,68,0.3);" onclick="deleteFewShotExample(${item.id})" title="Удалить эталон">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function openNewFewShotModal() {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            document.getElementById('fewShotModalTitle').innerHTML = '<i class="fas fa-plus-circle" style="color: #fbbf24;"></i> Новый эталон (Few-Shot)';
+            document.getElementById('fs_feedback_id').value = '';
+            document.getElementById('fs_business').value = biz;
+            document.getElementById('fs_category').value = 'procedure';
+            document.getElementById('fs_query').value = '';
+            document.getElementById('fs_response').value = '';
+
+            const modal = document.getElementById('qualityFewShotModal');
+            if (modal) modal.classList.add('active');
+        }
+
+        function openPromoteToFewShotModal(fbId, userQuery, botResponse, correctionText) {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            document.getElementById('fewShotModalTitle').innerHTML = `<i class="fas fa-star" style="color: #fbbf24;"></i> Создать эталон из фидбека #${fbId}`;
+            document.getElementById('fs_feedback_id').value = fbId;
+            document.getElementById('fs_business').value = biz;
+            document.getElementById('fs_category').value = 'procedure';
+            document.getElementById('fs_query').value = userQuery;
+            document.getElementById('fs_response').value = correctionText || botResponse;
+
+            const modal = document.getElementById('qualityFewShotModal');
+            if (modal) modal.classList.add('active');
+        }
+
+        function closeFewShotModal() {
+            const modal = document.getElementById('qualityFewShotModal');
+            if (modal) modal.classList.remove('active');
+        }
+
+        async function handleSaveFewShot(event) {
+            event.preventDefault();
+            const fbId = document.getElementById('fs_feedback_id')?.value;
+            const biz = document.getElementById('fs_business')?.value || 'gladkaya';
+            const cat = document.getElementById('fs_category')?.value || 'procedure';
+            const userQ = document.getElementById('fs_query')?.value.trim();
+            const idealR = document.getElementById('fs_response')?.value.trim();
+
+            if (!userQ || !idealR) {
+                alert('Пожалуйста, заполните вопрос клиента и эталонный ответ');
+                return;
+            }
+
+            try {
+                const payload = {
+                    business_type: biz,
+                    category: cat,
+                    user_query: userQ,
+                    ideal_response: idealR,
+                    quality_score: 1.0,
+                    is_verified: 1
+                };
+
+                const res = await fetch('/api/few-shot', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+
+                if (res.ok) {
+                    closeFewShotModal();
+                    if (typeof showToast === 'function') {
+                        showToast('🌟 Эталон успешно сохранен и активирован в Few-Shot базе!');
+                    }
+                    loadQualityFlywheelData();
+                } else {
+                    const err = await res.json();
+                    alert(`Ошибка сохранения: ${err.detail || 'Не удалось сохранить эталон'}`);
+                }
+            } catch (e) {
+                console.error('Save Few-Shot error:', e);
+                alert('Ошибка сети при сохранении эталона');
+            }
+        }
+
+        async function deleteFewShotExample(id) {
+            if (!confirm(`Удалить эталон #${id} из базы Few-Shot?`)) return;
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            try {
+                const res = await fetch(`/api/few-shot/${id}?business_type=${encodeURIComponent(biz)}`, {method: 'DELETE'});
+                if (res.ok) {
+                    if (typeof showToast === 'function') {
+                        showToast(`Эталон #${id} удален`);
+                    }
+                    loadQualityFlywheelData();
+                } else {
+                    alert('Не удалось удалить эталон');
+                }
+            } catch (e) {
+                console.error('Delete error:', e);
+            }
+        }
+
+        function exportQualityFlywheelDataset() {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            const failures = qualityFeedbacks.filter(f => f.feedback_type === 'negative' || (f.score !== undefined && f.score <= 0.6) || f.feedback_type === 'correction');
+            
+            const dataset = {
+                dataset_name: `Golden Dataset Failures (${biz})`,
+                business_type: biz,
+                generated_at: new Date().toISOString(),
+                total_cases: failures.length,
+                eval_cases: failures.map(f => ({
+                    eval_case_id: `fb_${f.id}`,
+                    business_type: biz,
+                    user_input: f.user_query,
+                    bot_response_failure: f.bot_response,
+                    ideal_response_reference: f.correction_text || null,
+                    score: f.score,
+                    feedback_type: f.feedback_type,
+                    created_at: f.created_at
+                }))
+            };
+
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataset, null, 2));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `golden_dataset_${biz}_${Date.now()}.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+
+            if (typeof showToast === 'function') {
+                showToast(`📥 Выгружено ${failures.length} кейсов в Golden Dataset JSON!`);
             }
         }
 
