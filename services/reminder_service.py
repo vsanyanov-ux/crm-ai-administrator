@@ -99,7 +99,7 @@ def _send_booking_message(booking: dict, message_text: str, reminder_tag: str) -
     sent = False
 
     # 1. Отправка через WhatsApp
-    if raw_phone and is_valid_phone(raw_phone):
+    if raw_phone and is_valid_phone(raw_phone, allow_dummy=True):
         phone = normalize_phone(raw_phone)
         whatsapp_chat_id = f"{phone}@c.us"
         try:
@@ -121,8 +121,8 @@ def _send_booking_message(booking: dict, message_text: str, reminder_tag: str) -
     if sent:
         # Сохраняем в контекст сессии ИИ
         try:
-            phone_key = normalize_phone(raw_phone) if is_valid_phone(raw_phone) else str(raw_phone)
-            session_id = f"whatsapp_{phone_key}@c.us" if is_valid_phone(raw_phone) else str(raw_phone)
+            phone_key = normalize_phone(raw_phone) if is_valid_phone(raw_phone, allow_dummy=True) else str(raw_phone)
+            session_id = f"whatsapp_{phone_key}@c.us" if is_valid_phone(raw_phone, allow_dummy=True) else str(raw_phone)
             store.append_session_message(session_id, "assistant", message_text)
         except Exception as se:
             logger.debug(f"[AutoReminder] Не удалось записать в сессию: {se}")

@@ -97,7 +97,7 @@ def format_display_phone(real_phone: str = "", raw_chat_id: str = "") -> str:
     Пример: 79001312982 -> +7 (900) 131-29-82.
     Если реального номера нет, форматирует chat_id (WhatsApp LID / Telegram ID).
     """
-    if real_phone and is_valid_phone(real_phone):
+    if real_phone and is_valid_phone(real_phone, allow_dummy=True):
         p = normalize_phone(real_phone)
         if len(p) == 11 and p.startswith("7"):
             return f"+7 ({p[1:4]}) {p[4:7]}-{p[7:9]}-{p[9:11]}"
@@ -110,13 +110,13 @@ def format_display_phone(real_phone: str = "", raw_chat_id: str = "") -> str:
             return f"WhatsApp LID ({lid_num})"
         elif "@c.us" in chat_str:
             num = chat_str.split("@")[0]
-            if is_valid_phone(num):
+            if is_valid_phone(num, allow_dummy=True):
                 p = normalize_phone(num)
                 return f"+7 ({p[1:4]}) {p[4:7]}-{p[7:9]}-{p[9:11]}"
             return f"WhatsApp (+{num})"
         elif str(raw_chat_id).isdigit() and len(str(raw_chat_id)) < 11:
             return f"Telegram ID ({raw_chat_id})"
-        elif is_valid_phone(raw_chat_id):
+        elif is_valid_phone(raw_chat_id, allow_dummy=True):
             p = normalize_phone(raw_chat_id)
             if len(p) == 11 and p.startswith("7"):
                 return f"+7 ({p[1:4]}) {p[4:7]}-{p[7:9]}-{p[9:11]}"
