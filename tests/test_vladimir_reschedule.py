@@ -3,12 +3,7 @@ import pytest
 import asyncio
 from datetime import datetime
 
-if sys.platform == 'win32':
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+
 
 from services.dialog_engine import process_dialog_turn, build_client_crm_context
 from database import get_store

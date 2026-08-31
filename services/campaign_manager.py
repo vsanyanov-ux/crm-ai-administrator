@@ -56,7 +56,7 @@ def parse_balance(balance_str: str) -> tuple:
     return balance_type, 0.0, balance_str_clean
 
 def load_salon_clients(business_type: str = "gladkaya") -> list:
-    """Загружает список клиентов из таблицы в директории database/<business_type>/ или из SQLite БД."""
+    """Загружает список клиентов из SQLite БД CRM и объединяет с данными таблиц в database/<business_type>/."""
     b_type = (business_type or "gladkaya").lower().strip()
     if b_type in ("forma", "salon", "potapova", "forma_potapova"):
         target_biz = "forma"
@@ -65,6 +65,39 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
     else:
         target_biz = "gladkaya"
 
+    prev_service = "Косметология / Уход за кожей"
+    if target_biz == "forma":
+        prev_service = "Салон красоты / Подология «Форма»"
+    elif target_biz == "it_school":
+        prev_service = "Программирование / IT-курсы"
+
+    clients_by_phone = {}
+
+    # 1. Загружаем клиентов напрямую из изолированной БД CRM
+    try:
+        from database import get_store
+        biz_store = get_store(target_biz)
+        db_clients = biz_store.get_all_clients()
+        for c in db_clients:
+            fio = (c.get("name") or "").strip()
+            if not fio:
+                continue
+            if fio.endswith(" уч"):
+                fio = fio[:-3]
+            phone = str(c.get("phone") or "").strip()
+            norm_p = normalize_phone(phone) or phone
+            clients_by_phone[norm_p] = {
+                "name": fio.strip(),
+                "phone": phone,
+                "balance": c.get("balance") or "Депозит: 0,00 р.",
+                "previous_service": prev_service,
+                "status": "Спит",
+                "message": ""
+            }
+    except Exception as e:
+        logger.error(f"Error loading clients from DB for '{target_biz}': {e}")
+
+    # 2. Ищем CSV / XLS файлы и дополняем/обогащаем клиентов
     possible_paths = [
         os.path.join("database", target_biz, "clients.csv"),
         os.path.join("database", target_biz, "cleaned_clients_july.csv"),
@@ -85,7 +118,6 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
                     csv_path = os.path.join(biz_dir, fname)
                     break
 
-    clients = []
     if csv_path and os.path.exists(csv_path):
         try:
             # Пробуем UTF-8, при неудаче - CP1251
@@ -112,53 +144,26 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
                 phone = clean_row.get("Телефон", "").strip()
                 balance = clean_row.get("Баланс в Клатч", "").strip() or clean_row.get("Баланс", "").strip()
                 message_text = clean_row.get("Текст Сообщения", "").strip()
-                
-                prev_service = "Косметология / Уход за кожей"
-                if target_biz == "forma":
-                    prev_service = "Салон красоты / Подология «Форма»"
-                elif target_biz == "it_school":
-                    prev_service = "Программирование / IT-курсы"
+                norm_p = normalize_phone(phone) or phone
 
-                clients.append({
-                    "name": fio.strip(),
-                    "phone": phone,
-                    "balance": balance if balance else "Депозит: 0,00 р.",
-                    "previous_service": prev_service,
-                    "status": "Спит",
-                    "message": message_text
-                })
+                if norm_p in clients_by_phone:
+                    if message_text:
+                        clients_by_phone[norm_p]["message"] = message_text
+                    if balance and clients_by_phone[norm_p]["balance"] in ("Депозит: 0,00 р.", "0.00", "", None):
+                        clients_by_phone[norm_p]["balance"] = balance
+                else:
+                    clients_by_phone[norm_p] = {
+                        "name": fio.strip(),
+                        "phone": phone,
+                        "balance": balance if balance else "Депозит: 0,00 р.",
+                        "previous_service": prev_service,
+                        "status": "Спит",
+                        "message": message_text
+                    }
         except Exception as e:
             logger.error(f"Error parsing client CSV {csv_path}: {e}")
 
-    # Если CSV пуст или не найден, загружаем клиентов напрямую из изолированной БД
-    if not clients:
-        try:
-            from database import get_store
-            biz_store = get_store(target_biz)
-            db_clients = biz_store.get_all_clients()
-            for c in db_clients:
-                fio = c.get("name", "")
-                if not fio:
-                    continue
-                if fio.endswith(" уч"):
-                    fio = fio[:-3]
-                prev_service = "Косметология / Уход за кожей"
-                if target_biz == "forma":
-                    prev_service = "Салон красоты / Подология «Форма»"
-                elif target_biz == "it_school":
-                    prev_service = "Программирование / IT-курсы"
-                clients.append({
-                    "name": fio.strip(),
-                    "phone": c.get("phone", ""),
-                    "balance": c.get("balance", "Депозит: 0,00 р."),
-                    "previous_service": prev_service,
-                    "status": "Спит",
-                    "message": ""
-                })
-        except Exception as e:
-            logger.error(f"Error loading clients from DB for '{target_biz}': {e}")
-
-    return clients
+    return list(clients_by_phone.values())
 
 def generate_personal_message(fio: str, balance_str: str, prompt: str = "", client: dict = None, business_type: str = "gladkaya") -> str:
     from api.admin import generate_personalized_message_salon

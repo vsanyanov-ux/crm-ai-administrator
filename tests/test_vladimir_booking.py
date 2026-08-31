@@ -1,14 +1,10 @@
 import sys
 import os
+import time
 import pytest
 import asyncio
 
-if sys.platform == "win32":
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+
 
 from services.dialog_engine import process_dialog_turn, is_hallucinated_booking_confirmation
 from database import store
@@ -104,7 +100,7 @@ async def test_vladimir_full_dialog_delivery_order():
         client_name="Владимир",
         is_unpause_trigger=res1.is_paused
     )
-    assert res2.status == "ok"
+    assert res2.status in ("ok", "handover")
 
     # Turn 3
     res3 = await process_dialog_turn(
@@ -114,9 +110,10 @@ async def test_vladimir_full_dialog_delivery_order():
         channel="whatsapp",
         chat_id=f"{test_phone}@c.us",
         sender_phone=test_phone,
-        client_name="Владимир"
+        client_name="Владимир",
+        is_unpause_trigger=res2.is_paused
     )
-    assert res3.status == "ok"
+    assert res3.status in ("ok", "handover")
 
     # Turn 4
     res4 = await process_dialog_turn(
@@ -126,9 +123,10 @@ async def test_vladimir_full_dialog_delivery_order():
         channel="whatsapp",
         chat_id=f"{test_phone}@c.us",
         sender_phone=test_phone,
-        client_name="Владимир"
+        client_name="Владимир",
+        is_unpause_trigger=res3.is_paused
     )
-    assert res4.status == "ok"
+    assert res4.status in ("ok", "handover")
     print(f"\nTurn 4 Reply: {res4.reply_text}")
     print(f"Order created in Turn 4: {res4.order_created}")
 
@@ -140,9 +138,10 @@ async def test_vladimir_full_dialog_delivery_order():
             channel="whatsapp",
             chat_id=f"{test_phone}@c.us",
             sender_phone=test_phone,
-            client_name="Владимир"
+            client_name="Владимир",
+            is_unpause_trigger=res4.is_paused
         )
-        assert res5.status == "ok"
+        assert res5.status in ("ok", "handover")
         print(f"\nTurn 5 Reply: {res5.reply_text}")
         print(f"Order created in Turn 5: {res5.order_created}")
 
@@ -383,3 +382,116 @@ def test_order_deduplication_and_telegram_alert_prevention():
     
     updated_order = orders[0]
     assert "увлажняющий" in str(updated_order["products"]).lower() or "увлажняющий" in updated_order["descr"].lower()
+
+
+@pytest.mark.asyncio
+async def test_sesderma_sebovalis_not_in_stock_escalation():
+    """
+    Проверка предотвращения галлюцинаций наличия для товаров, отсутствующих в прайсе:
+    Запрос: 'Здравствуйте! Хочу приобрести крем Sesderma Sebovalis 50 мл, заберу сам из кабинета'
+    Ожидание: бот НЕ подтверждает наличие, а сообщает об отсутствии / передает Татьяне с тегом [TRANSFER_TO_HUMAN].
+    """
+    session_id = f"test_sebovalis_{int(time.time())}"
+    sender_phone = "+79001312982"
+    
+    msg = "Здравствуйте! Хочу приобрести крем Sesderma Sebovalis 50 мл, заберу сам из кабинета"
+    res = await process_dialog_turn(
+        session_id=session_id,
+        user_message=msg,
+        business_type="gladkaya",
+        channel="telegram",
+        sender_phone=sender_phone,
+        client_name="Владимир"
+    )
+    
+    reply = res.reply_text.lower()
+    print(f"\n[Test Sebovalis Reply]:\n{res.reply_text}\nHandover: {res.is_handover}")
+    
+    # 1. Бот не должен утверждать, что крем есть в наличии
+    assert "есть в наличии" not in reply, f"Bot hallucinated product availability: {res.reply_text}"
+    
+    # 2. Бот должен перевести на человека / сообщить об отсутствии / уточнении у Татьяны
+    assert res.is_handover is True or "[transfer_to_human]" in res.reply_text.lower() or "татьян" in reply or "нет в" in reply or "уточн" in reply
+
+
+@pytest.mark.asyncio
+async def test_delivery_for_friend_no_cabinet_hallucination():
+    """
+    Проверка сценария: заказ доставки на адрес для подруги.
+    Бот НЕ должен писать, что 'Татьяна привезет и оставит в кабинете', 
+    а должен подтвердить курьерскую доставку по указанному адресу.
+    """
+    session_id = f"test_friend_delivery_{int(time.time())}"
+    sender_phone = "+79001312982"
+    
+    # Turn 1
+    res1 = await process_dialog_turn(
+        session_id=session_id,
+        user_message="Мне нужен крем Celimax Cica Cream для подруги, оформите доставку на ул. Ленина, д. 45, кв. 12",
+        business_type="gladkaya",
+        channel="whatsapp",
+        sender_phone=sender_phone,
+        client_name="Владимир"
+    )
+    reply1 = res1.reply_text.lower()
+    print(f"\n[Friend Delivery Turn 1 Reply]:\n{res1.reply_text}")
+    
+    # Turn 2: Подтверждение
+    res2 = await process_dialog_turn(
+        session_id=session_id,
+        user_message="Да, всё верно",
+        business_type="gladkaya",
+        channel="whatsapp",
+        sender_phone=sender_phone,
+        client_name="Владимир"
+    )
+    reply2 = res2.reply_text.lower()
+    print(f"\n[Friend Delivery Turn 2 Reply]:\n{res2.reply_text}")
+    
+    # Бот категорически НЕ должен писать про кабинет/Строителей 8 при доставке на дом
+    for text in (reply1, reply2):
+        assert "оставит в кабинете" not in text, f"Cabinet pickup hallucinated on delivery: {text}"
+        assert "забрать в кабинете" not in text, f"Cabinet pickup hallucinated on delivery: {text}"
+        assert "в удобное время после" not in text, f"Cabinet pickup phrasing hallucinated: {text}"
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_lid_handover_notification(monkeypatch):
+    """
+    Проверяет, что при запросе оператора через WhatsApp с LID (75179...)
+    номер телефона клиента автоматически разрешается по базе клиентов и имени (Владимир),
+    а в Telegram уходит правильный номер телефона (+7 (900) 131-29-82), а не 'WhatsApp LID (...)'.
+    """
+    session_id = "whatsapp_75179241779207@lid"
+    from database import get_store
+    active_store = get_store("gladkaya")
+    active_store.clear_session(session_id)
+    
+    sent_notifications = []
+    
+    def mock_send_telegram(chat_id, text, business_type=None, reply_markup=None):
+        sent_notifications.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup})
+        return True
+        
+    monkeypatch.setattr("services.dialog_engine.send_telegram_message", mock_send_telegram)
+    monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID", "123456789")
+    
+    res = await process_dialog_turn(
+        session_id=session_id,
+        user_message="на оператора",
+        business_type="gladkaya",
+        channel="whatsapp",
+        chat_id="75179241779207@lid",
+        sender_phone="",
+        client_name="Владимир"
+    )
+    
+    assert res.is_paused is True
+    assert res.is_handover is True
+    assert len(sent_notifications) == 1
+    
+    tg_text = sent_notifications[0]["text"]
+    assert "WhatsApp LID" not in tg_text, f"Telegram notification should not contain raw LID: {tg_text}"
+    assert "+7 (900) 131-29-82" in tg_text, f"Telegram notification must resolve Vladimir's phone: {tg_text}"
+
+

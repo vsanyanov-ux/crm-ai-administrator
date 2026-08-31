@@ -76,6 +76,9 @@ def convert_markdown_to_whatsapp(text: str) -> str:
     text = re.sub(r'~~(?=\S)([^\n~]+?)(?<=\S)~~', r'~\1~', text)
     return text
 
+_last_bridge_status = None
+_last_bridge_check_ts = 0.0
+
 def get_whatsapp_provider() -> str:
     """
     Возвращает текущий активный провайдер отправки WhatsApp сообщений.
@@ -85,38 +88,43 @@ def get_whatsapp_provider() -> str:
     if env_provider:
         return env_provider
 
-    # Проверяем доступность локального моста whatsapp-web
-    try:
-        res = requests.get(f"{BRIDGE_URL}/status", timeout=1)
-        if res.status_code == 200:
-            return "whatsapp-web"
-    except Exception:
-        pass
+    status = get_whatsapp_bridge_status()
+    if status.get("status") == "CONNECTED" or status.get("provider") == "whatsapp-web":
+        return "whatsapp-web"
 
     return "mock"
 
 def get_whatsapp_bridge_status() -> dict:
     """
     Возвращает состояние локального WhatsApp Web моста (включая QR код для сканирования).
+    Кэширует ответ на 3 секунды для предотвращения блокировок event loop.
     """
-    provider = get_whatsapp_provider()
-    
+    global _last_bridge_status, _last_bridge_check_ts
+    now = time.time()
+    if _last_bridge_status and (now - _last_bridge_check_ts < 3.0):
+        return _last_bridge_status
+
     try:
-        res = requests.get(f"{BRIDGE_URL}/status", timeout=2)
+        res = requests.get(f"{BRIDGE_URL}/status", timeout=0.3)
         if res.status_code == 200:
             data = res.json()
             data["provider"] = "whatsapp-web"
+            _last_bridge_status = data
+            _last_bridge_check_ts = now
             return data
     except Exception as e:
         logger.debug(f"Не удалось связаться с WhatsApp Bridge по адресу {BRIDGE_URL}: {e}")
-        
-    return {
-        "provider": "mock" if provider == "mock" else "whatsapp-web",
+
+    result = {
+        "provider": "mock",
         "status": "DISCONNECTED",
         "authenticated": False,
         "qr": None,
         "message": "Мост WhatsApp Web не запущен. Для запуска выполните `npm start` в папке `whatsapp_bridge`."
     }
+    _last_bridge_status = result
+    _last_bridge_check_ts = now
+    return result
 
 async def async_send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3) -> dict:
     """

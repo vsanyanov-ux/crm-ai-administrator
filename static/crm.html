@@ -2288,10 +2288,11 @@
 
         async function initDashboard() {
             initRoiDate();
-            await fetchBookings();
-            await fetchReactivationStats();
-            await fetchReactivationClients();
-            await fetchFullClients();
+            // Load dashboard data in parallel so slow endpoints don't block other tabs
+            fetchBookings();
+            fetchReactivationStats();
+            fetchReactivationClients();
+            fetchFullClients();
             // Start default reactivator auto-polling if reactivator is active
             if (document.getElementById('nav-reactivator')?.classList.contains('active')) {
                 startReactivatorTabPolling();
@@ -2719,17 +2720,19 @@
         }
 
         function applyReactivationFilters() {
-            const query = document.getElementById('reactSearchInput').value.toLowerCase().trim();
-            filteredReactivationClients = allReactivationClients;
+            const query = (document.getElementById('reactSearchInput')?.value || '').toLowerCase().trim();
+            filteredReactivationClients = allReactivationClients || [];
 
             if (activeReactivationFilter !== 'all') {
                 filteredReactivationClients = filteredReactivationClients.filter(c => c.status === activeReactivationFilter);
             }
 
             if (query) {
-                filteredReactivationClients = filteredReactivationClients.filter(c =>
-                    c.name.toLowerCase().includes(query) || c.phone.includes(query)
-                );
+                filteredReactivationClients = filteredReactivationClients.filter(c => {
+                    const name = (c.name || '').toLowerCase();
+                    const phone = (c.phone || '').toLowerCase();
+                    return name.includes(query) || phone.includes(query);
+                });
             }
 
             renderReactivationClientsTable(filteredReactivationClients);
@@ -3076,52 +3079,82 @@
         // CLIENTS DATABASE LOGIC
         // ====================================================================
         async function fetchFullClients() {
+            const tbody = document.getElementById('fullClientsTbody');
             try {
                 const res = await fetch('/api/clients');
-                if (!res.ok) return;
-                allFullClients = await res.json();
+                if (!res.ok) {
+                    if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--accent-red); padding: 1.5rem;">Ошибка загрузки клиентов (${res.status} ${res.statusText}) <button class="btn-secondary" style="margin-left: 0.5rem; padding: 0.2rem 0.5rem;" onclick="fetchFullClients()"><i class="fas fa-sync-alt"></i> Повторить</button></td></tr>`;
+                    return;
+                }
+                const data = await res.json();
+                allFullClients = Array.isArray(data) ? data : [];
                 const statElem = document.getElementById('stat-clients');
-                if (statElem && Array.isArray(allFullClients)) {
+                if (statElem) {
                     statElem.textContent = allFullClients.length;
                 }
                 filterFullClientsTable();
-            } catch (e) { console.error(e); }
+            } catch (e) {
+                console.error("Ошибка при получении базы клиентов:", e);
+                if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--accent-red); padding: 1.5rem;">Сетевая ошибка при загрузке клиентов <button class="btn-secondary" style="margin-left: 0.5rem; padding: 0.2rem 0.5rem;" onclick="fetchFullClients()"><i class="fas fa-sync-alt"></i> Повторить</button></td></tr>`;
+            }
         }
 
         function filterFullClientsTable() {
-            const query = document.getElementById('fullClientsSearchInput').value.toLowerCase().trim();
-            let filtered = allFullClients;
+            const query = (document.getElementById('fullClientsSearchInput')?.value || '').toLowerCase().trim();
+            let filtered = allFullClients || [];
             if (query) {
-                filtered = filtered.filter(c => c.name.toLowerCase().includes(query) || c.phone.includes(query));
+                filtered = filtered.filter(c => {
+                    const name = (c.name || '').toLowerCase();
+                    const phone = (c.phone || '').toLowerCase();
+                    return name.includes(query) || phone.includes(query);
+                });
             }
             renderFullClientsTable(filtered);
         }
 
         function renderFullClientsTable(list) {
             const tbody = document.getElementById('fullClientsTbody');
+            if (!tbody) return;
             tbody.innerHTML = '';
 
-            if (list.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">База клиентов пуста</td></tr>';
+            if (!list || list.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">База клиентов пуста</td></tr>';
                 return;
             }
 
             list.forEach(c => {
                 const tr = document.createElement('tr');
+                const safeName = escapeHtml(c.name || 'Без имени');
+                const safePhone = escapeHtml(c.phone || '—');
+                const safeBalance = escapeHtml(c.balance || '0.00');
+                const cId = c.id;
+                const cNameRaw = c.name || '';
+                const cPhoneRaw = c.phone || '';
+                const cBalanceRaw = c.balance || '0.00';
+
                 tr.innerHTML = `
-                    <td>#${c.id}</td>
-                    <td><strong>${escapeHtml(c.name)}</strong></td>
-                    <td><code>${escapeHtml(c.phone)}</code></td>
-                    <td>${escapeHtml(c.balance || '0.00')} ₽</td>
+                    <td>#${cId}</td>
+                    <td><strong>${safeName}</strong></td>
+                    <td><code>${safePhone}</code></td>
+                    <td>${safeBalance} ₽</td>
                     <td>
-                        <button class="btn-action" style="padding: 0.35rem 0.65rem;" onclick="openEditClientModal(${c.id}, '${escapeHtml(c.name)}', '${escapeHtml(c.phone)}', '${escapeHtml(c.balance || '0.00')}')">
+                        <button class="btn-action edit-btn" style="padding: 0.35rem 0.65rem;">
                             <i class="fas fa-edit"></i> Изменить
                         </button>
-                        <button class="btn-action cancel" style="padding: 0.35rem 0.65rem; margin-left: 0.35rem;" onclick="openDeleteClientModal(${c.id}, '${escapeHtml(c.name)}')">
+                        <button class="btn-action cancel delete-btn" style="padding: 0.35rem 0.65rem; margin-left: 0.35rem;">
                             <i class="fas fa-trash-alt"></i> Удалить
                         </button>
                     </td>
                 `;
+
+                tr.querySelector('.edit-btn')?.addEventListener('click', () => {
+                    openEditClientModal(cId, cNameRaw, cPhoneRaw, cBalanceRaw);
+                });
+
+                tr.querySelector('.delete-btn')?.addEventListener('click', () => {
+                    openDeleteClientModal(cId, cNameRaw);
+                });
+
                 tbody.appendChild(tr);
             });
         }

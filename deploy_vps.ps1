@@ -80,7 +80,7 @@ $remoteCommands = @"
 cd $DestDir
 unzip -o deploy_temp.zip
 rm deploy_temp.zip
-docker compose build web
+docker compose build web whatsapp-bridge
 docker compose up -d
 "@
 

@@ -105,7 +105,7 @@ def format_display_phone(real_phone: str = "", raw_chat_id: str = "") -> str:
     
     if raw_chat_id:
         chat_str = str(raw_chat_id)
-        if "@lid" in chat_str:
+        if "@lid" in chat_str or chat_str.startswith("75179") or (chat_str.isdigit() and len(chat_str) >= 14):
             lid_num = chat_str.split("@")[0]
             return f"WhatsApp LID ({lid_num})"
         elif "@c.us" in chat_str:
@@ -116,6 +116,11 @@ def format_display_phone(real_phone: str = "", raw_chat_id: str = "") -> str:
             return f"WhatsApp (+{num})"
         elif str(raw_chat_id).isdigit() and len(str(raw_chat_id)) < 11:
             return f"Telegram ID ({raw_chat_id})"
+        elif is_valid_phone(raw_chat_id):
+            p = normalize_phone(raw_chat_id)
+            if len(p) == 11 and p.startswith("7"):
+                return f"+7 ({p[1:4]}) {p[4:7]}-{p[7:9]}-{p[9:11]}"
+            return f"+{p}"
             
     return "Не указан"
 

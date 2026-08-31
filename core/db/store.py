@@ -75,6 +75,9 @@ class SQLiteStore:
     def get_all_sessions(self, tenant_id: int = None) -> dict:
         return self.sessions.get_all_sessions(tenant_id)
 
+    def get_all_session_states(self, tenant_id: int = None) -> dict:
+        return self.sessions.get_all_session_states(tenant_id)
+
     # --- Делегирование методов Users ---
     def create_user(self, username: str, password_hash: str, full_name: str = "", phone: str = "", salon_address: str = "", role: str = "master") -> int:
         return self.users.create_user(username, password_hash, full_name, phone, salon_address, role)

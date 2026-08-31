@@ -9,6 +9,8 @@ def sanitize_user_input(text: str) -> str:
     """
     if not text:
         return text
+    if text.startswith("<system_feedback>") and text.endswith("</system_feedback>"):
+        return text
     return text.replace("<", "&lt;").replace(">", "&gt;")
 
 def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> str | None:
@@ -291,6 +293,23 @@ def extract_unanswered_user_messages(session_messages: list) -> tuple[str | None
         
     return None, messages
 
+def extract_last_operator_message(session_messages: list) -> str | None:
+    """
+    Извлекает последнее осмысленное сообщение оператора/мастера из конца истории (не являющееся handover заглушкой).
+    """
+    if not session_messages:
+        return None
+    for msg in reversed(session_messages):
+        if msg.get("role") == "assistant":
+            if not is_handover_msg(msg):
+                txt = (msg.get("text") or "").strip()
+                if txt and not txt.startswith("<system_feedback>"):
+                    return txt
+        elif msg.get("role") == "user":
+            # Если дошли до сообщения пользователя, дальше вглубь не ищем
+            break
+    return None
+
 def estimate_service_price(service_name: str, business_type: str = "gladkaya", default_price: float = 0.0) -> float:
     """
     Автоматически определяет базовую стоимость услуги/процедуры по названию из базы знаний/прайс-листа.
@@ -306,7 +325,7 @@ def estimate_service_price(service_name: str, business_type: str = "gladkaya", d
     
     # 1. Консультации и диагностика (Татьяна Гладкая / Салон)
     if any(k in s_lower for k in ("консультаци", "подбор уход", "диагностик", "разбор уход", "разбор косметич", "трихоскопи")):
-        return 1500.0
+        return 2000.0
         
     # 2. Пилинги и карбокситерапия
     if any(k in s_lower for k in ("пилинг", "карбокси", "biorepeel", "retinol", "ретинол", "уходовые процедур")):

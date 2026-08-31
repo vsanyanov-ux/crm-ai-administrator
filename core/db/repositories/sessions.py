@@ -166,3 +166,15 @@ class SessionsRepository:
                 return {row["session_id"]: json.loads(row["messages_json"]) if row["messages_json"] else [] for row in rows}
         except Exception:
             return {}
+
+    def get_all_session_states(self, tenant_id: Optional[int] = None) -> Dict[str, dict]:
+        """Возвращает состояния всех сессий одним запросом (для быстрого сопоставления)."""
+        try:
+            with self.db.connect() as conn:
+                if tenant_id is not None:
+                    rows = conn.execute("SELECT session_id, session_state_json FROM sessions WHERE tenant_id = ?", (tenant_id,)).fetchall()
+                else:
+                    rows = conn.execute("SELECT session_id, session_state_json FROM sessions").fetchall()
+                return {row["session_id"]: json.loads(row["session_state_json"]) if row["session_state_json"] else {} for row in rows}
+        except Exception:
+            return {}

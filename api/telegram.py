@@ -12,7 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Request
 from core.config import (
     YANDEX_API_KEY, YANDEX_FOLDER_ID, get_telegram_token
 )
-from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested, extract_unanswered_user_messages
+from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
 from database import store
 from agent_manager import agent_manager
 import llm
@@ -121,9 +121,22 @@ async def trigger_telegram_reply(chat_id: str | int, business_type: str = "gladk
             else:
                 last_msg_text = unanswered_user_text
         else:
-            # Если последнее сообщение от оператора/ассистента, инжектируем системную подсказку
-            last_msg_text = f"<system_feedback>Оператор передал управление ИИ-ассистенту для клиента {first_name}. Пожалуйста, вежливо продолжите диалог с клиентом и предложите помощь.</system_feedback>"
-            logger.info(f"Сессия Telegram {session_id}. Последнее сообщение от оператора/ассистента. Инжектируем системный prompt.")
+            # Если последнее сообщение от оператора/мастера (assistant), инжектируем системную подсказку
+            last_op_msg = extract_last_operator_message(session_messages)
+            expert_label = "Татьяна (эксперт/мастер)" if business_type == "gladkaya" else "Оператор/Администратор"
+            if last_op_msg:
+                last_msg_text = (
+                    f"<system_feedback>{expert_label} только что лично ответил(а) клиенту {first_name}: \"{last_op_msg}\". "
+                    f"Управление диалогом передано вам. "
+                    f"СТРОГИЕ ПРАВИЛА: "
+                    f"1. Категорически ЗАПРЕЩЕНО здороваться заново ('Здравствуйте', 'Добрый день')! "
+                    f"2. Категорически ЗАПРЕЩЕНО писать 'скоро ответит' или 'передаю вопрос' — оператор УЖЕ ответил(а) клиенту! "
+                    f"3. Опираясь на ответ (\"{last_op_msg}\"), сразу продолжите диалог с клиентом и предложите целевое действие (запись на слот или оформление).</system_feedback>"
+                )
+                logger.info(f"Сессия Telegram {session_id}. Последнее сообщение от оператора: '{last_op_msg}'. Инжектируем специализированный prompt.")
+            else:
+                last_msg_text = f"<system_feedback>Оператор передал управление ИИ-ассистенту для клиента {first_name}. Пожалуйста, вежливо продолжите диалог с клиентом и предложите помощь.</system_feedback>"
+                logger.info(f"Сессия Telegram {session_id}. Последнее сообщение от оператора/ассистента. Инжектируем системный prompt.")
 
     mock_update = {
         "update_id": int(time.time() * 1000),
@@ -155,8 +168,8 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
     
     token = get_telegram_token(business_type)
     
-    if data.startswith("unpause_wa_"):
-        wa_chat_id = data.replace("unpause_wa_", "")
+    if data.startswith("unpause_wa_") or data.startswith("unpause_wh_"):
+        wa_chat_id = data.replace("unpause_wa_", "").replace("unpause_wh_", "")
         session_id = f"whatsapp_{wa_chat_id}"
         
         try:
@@ -212,17 +225,12 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         client_name = client_name or "Клиент"
         try:
             import asyncio
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            try:
-                loop.run_until_complete(trigger_whatsapp_reply(wa_chat_id, client_name, None))
-            finally:
-                loop.close()
+            asyncio.run(trigger_whatsapp_reply(wa_chat_id, client_name, None))
         except Exception as e:
             logger.error(f"Ошибка при запуске фонового автоответа WhatsApp: {e}")
             
-    elif data.startswith("unpause_tg_"):
-        tg_chat_id = data.replace("unpause_tg_", "")
+    elif data.startswith("unpause_tg_") or data.startswith("unpause_te_"):
+        tg_chat_id = data.replace("unpause_tg_", "").replace("unpause_te_", "")
         session_id = f"tg_{business_type}_{tg_chat_id}"
         
         try:
@@ -269,17 +277,12 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         # Запускаем фоновую задачу для автоответа на последнее сообщение клиента в Telegram
         try:
             import asyncio
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            try:
-                loop.run_until_complete(trigger_telegram_reply(tg_chat_id, business_type))
-            finally:
-                loop.close()
+            asyncio.run(trigger_telegram_reply(tg_chat_id, business_type))
         except Exception as e:
             logger.error(f"Ошибка при запуске фонового автоответа Telegram: {e}")
 
-    elif data.startswith("unpause_max_"):
-        max_chat_id = data.replace("unpause_max_", "")
+    elif data.startswith("unpause_max_") or data.startswith("unpause_ma_"):
+        max_chat_id = data.replace("unpause_max_", "").replace("unpause_ma_", "")
         session_id = f"maxbot_{max_chat_id}"
         
         try:
@@ -327,12 +330,7 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         from api.maxbot import trigger_maxbot_reply
         try:
             import asyncio
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            try:
-                loop.run_until_complete(trigger_maxbot_reply(max_chat_id, business_type))
-            finally:
-                loop.close()
+            asyncio.run(trigger_maxbot_reply(max_chat_id, business_type))
         except Exception as e:
             logger.error(f"Ошибка при запуске фонового автоответа MAX Bot: {e}")
 

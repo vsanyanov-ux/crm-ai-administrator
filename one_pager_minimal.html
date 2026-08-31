@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>1 iPhone — 2 мира: Личная жизнь и Кабинет 24/7</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800;900&family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      min-height: 100%;
+      margin: 0;
+      padding: 0;
+      background: #f1f5f9;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    
+    .page-container {
+      width: 1000px;
+      height: 1414px;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 44px 50px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.08);
+    }
+
+    @media print {
+      body { background: #ffffff; }
+      .page-container {
+        width: 210mm;
+        height: 297mm;
+        margin: 0;
+        padding: 12mm 14mm;
+        box-shadow: none;
+      }
+    }
+
+    /* Ambient background blobs */
+    .blob-top {
+      position: absolute;
+      top: -140px;
+      right: -100px;
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.14) 0%, rgba(14, 165, 233, 0.08) 45%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .blob-bot {
+      position: absolute;
+      bottom: -120px;
+      left: -100px;
+      width: 450px;
+      height: 450px;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.1) 0%, rgba(244, 63, 94, 0.06) 50%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    /* HEADER */
+    .header {
+      text-align: center;
+      position: relative;
+      z-index: 1;
+      padding-bottom: 20px;
+      border-bottom: 2px solid #f1f5f9;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #ecfdf5;
+      color: #047857;
+      font-size: 13px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 6px 16px;
+      border-radius: 20px;
+      border: 1px solid #a7f3d0;
+      margin-bottom: 12px;
+    }
+    .header h1 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 38px;
+      font-weight: 900;
+      color: #0f172a;
+      letter-spacing: -1px;
+      line-height: 1.15;
+    }
+    .header h1 span {
+      background: linear-gradient(135deg, #059669 0%, #0284c7 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .header p {
+      font-size: 18px;
+      color: #64748b;
+      margin-top: 8px;
+      font-weight: 600;
+    }
+
+    /* 3 KEY STATS BAR */
+    .stats-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+      margin-top: 22px;
+      position: relative;
+      z-index: 1;
+    }
+    .stat-card {
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 16px 18px;
+      text-align: center;
+    }
+    .stat-val {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 32px;
+      font-weight: 900;
+      letter-spacing: -0.5px;
+      line-height: 1;
+    }
+    .stat-card:nth-child(1) .stat-val { color: #059669; }
+    .stat-card:nth-child(2) .stat-val { color: #0284c7; }
+    .stat-card:nth-child(3) .stat-val { color: #7c3aed; }
+    
+    .stat-label {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #475569;
+      margin-top: 6px;
+    }
+
+    /* VISUAL SPLIT (DO vs POSLE) */
+    .split-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin-top: 22px;
+      position: relative;
+      z-index: 1;
+    }
+    .split-col {
+      border-radius: 20px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .split-bad {
+      background: #fff5f5;
+      border: 2px solid #fecaca;
+    }
+    .split-good {
+      background: #f0fdf4;
+      border: 2px solid #86efac;
+      box-shadow: 0 10px 25px rgba(16, 185, 129, 0.1);
+    }
+    .split-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 20px;
+      font-weight: 900;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
+    }
+    .split-bad .split-head {
+      color: #991b1b;
+      border-bottom: 2px dashed #fca5a5;
+    }
+    .split-good .split-head {
+      color: #166534;
+      border-bottom: 2px dashed #86efac;
+    }
+
+    .split-items {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .item-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .split-bad .item-row { color: #475569; }
+    .split-good .item-row { color: #1e293b; }
+
+    .bullet-bad {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #fee2e2;
+      color: #dc2626;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+    .bullet-good {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #dcfce7;
+      color: #16a34a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+
+    /* IPHONE VISUAL SECTION */
+    .iphone-banner {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-radius: 20px;
+      padding: 22px 28px;
+      color: #ffffff;
+      margin-top: 22px;
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.25);
+    }
+    .iphone-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .iphone-title-row h3 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 20px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .zero-rub {
+      background: #059669;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 5px 12px;
+      border-radius: 20px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .dual-app-preview {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .app-box {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .app-box-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      flex-shrink: 0;
+    }
+    .app-box-1 .app-box-icon { background: #25d366; }
+    .app-box-2 .app-box-icon { background: #0284c7; }
+    
+    .app-box-info h4 {
+      font-size: 16px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+    .app-box-info p {
+      font-size: 12.5px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+
+    /* TIMELINE BAR */
+    .timeline-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 12px;
+      margin-top: 20px;
+      position: relative;
+      z-index: 1;
+    }
+    .timeline-step {
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .step-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: #0f172a;
+      color: #38bdf8;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 16px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .step-text h5 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 14px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .step-text span {
+      font-size: 12px;
+      color: #64748b;
+      font-weight: 600;
+    }
+
+    /* FOOTER BANNER */
+    .footer-bar {
+      background: #ecfdf5;
+      border: 2px solid #a7f3d0;
+      border-radius: 16px;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 18px;
+      position: relative;
+      z-index: 1;
+    }
+    .footer-text {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+      color: #065f46;
+    }
+    .footer-btn {
+      background: #059669;
+      color: #ffffff;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 13.5px;
+      font-weight: 800;
+      padding: 8px 18px;
+      border-radius: 10px;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="page-container">
+    <div class="blob-top"></div>
+    <div class="blob-bot"></div>
+
+    <!-- HEADER -->
+    <div class="header">
+      <div class="badge">💎 1 iPhone • 2 номера • 100% порядок</div>
+      <h1>Разделяем номера: <span>Личная жизнь</span> & <span>Кабинет</span></h1>
+      <p>Как забыть о ночных сообщениях и не терять клиентов во время процедур</p>
+    </div>
+
+    <!-- 3 KEY STATS -->
+    <div class="stats-bar">
+      <div class="stat-card">
+        <div class="stat-val">3 сек</div>
+        <div class="stat-label">⚡️ Скорость ответа клиенту</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">0 ₽</div>
+        <div class="stat-label">📱 На покупку 2-го телефона</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">24 / 7</div>
+        <div class="stat-label">🧘‍♀️ Защита сна и выходных</div>
+      </div>
+    </div>
+
+    <!-- VISUAL SPLIT (DO vs POSLE) -->
+    <div class="split-grid">
+      <!-- RED / BAD -->
+      <div class="split-col split-bad">
+        <div class="split-head">
+          <span>❌</span> Один личный номер
+        </div>
+        <div class="split-items">
+          <div class="item-row">
+            <div class="bullet-bad">✕</div>
+            <div>Сообщения в 23:30 и на выходных</div>
+          </div>
+          <div class="item-row">
+            <div class="bullet-bad">✕</div>
+            <div>Мама, подруги и клиенты в куче</div>
+          </div>
+          <div class="item-row">
+            <div class="bullet-bad">✕</div>
+            <div>Руки в перчатках — клиент ушел</div>
+          </div>
+          <div class="item-row">
+            <div class="bullet-bad">✕</div>
+            <div>CRM забита личными переписками</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- GREEN / GOOD -->
+      <div class="split-col split-good">
+        <div class="split-head">
+          <span>✨</span> Рабочий номер + ИИ
+        </div>
+        <div class="split-items">
+          <div class="item-row">
+            <div class="bullet-good">✓</div>
+            <div>100% личная приватность и тишина</div>
+          </div>
+          <div class="item-row">
+            <div class="bullet-good">✓</div>
+            <div>Выходные под защитой (бот переносит запись)</div>
+          </div>
+          <div class="item-row">
+            <div class="bullet-good">✓</div>
+            <div>Ответ за 3 секунды прямо во время чистки</div>
+          </div>
+          <div class="item-row">
+            <div class="bullet-good">✓</div>
+            <div>Авто-напоминания и допродажи косметики</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- IPHONE & DUAL WHATSAPP -->
+    <div class="iphone-banner">
+      <div class="iphone-title-row">
+        <h3>📱 Как это работает на вашем iPhone:</h3>
+        <div class="zero-rub">Второй телефон не нужен</div>
+      </div>
+      <div class="dual-app-preview">
+        <div class="app-box app-box-1">
+          <div class="app-box-icon">💬</div>
+          <div class="app-box-info">
+            <h4>WhatsApp (Личный)</h4>
+            <p>Семья, друзья, личные чаты без работы</p>
+          </div>
+        </div>
+        <div class="app-box app-box-2">
+          <div class="app-box-icon">🤖</div>
+          <div class="app-box-info">
+            <h4>WhatsApp Business (ИИ)</h4>
+            <p>Записи, клиенты, авто-продажи 24/7</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 SIMPLE STEPS -->
+    <div class="timeline-bar">
+      <div class="timeline-step">
+        <div class="step-badge">1</div>
+        <div class="step-text">
+          <h5>eSIM в банке</h5>
+          <span>2 минуты в приложении</span>
+        </div>
+      </div>
+      <div class="timeline-step">
+        <div class="step-badge">2</div>
+        <div class="step-text">
+          <h5>WhatsApp Business</h5>
+          <span>Бесплатно в App Store</span>
+        </div>
+      </div>
+      <div class="timeline-step">
+        <div class="step-badge">3</div>
+        <div class="step-text">
+          <h5>Запуск ИИ-админа</h5>
+          <span>Сканируем QR-код шлюза</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- FOOTER BAR -->
+    <div class="footer-bar">
+      <div class="footer-text">
+        ✨ Вы дарите красоту в кабинете — ИИ держит порядок в переписках
+      </div>
+      <div class="footer-btn">3.5 минуты на запуск 🚀</div>
+    </div>
+
+  </div>
+
+</body>
+</html>

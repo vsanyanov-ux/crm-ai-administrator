@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks
 from core.config import (
     YANDEX_API_KEY, YANDEX_FOLDER_ID, get_maxbot_token
 )
-from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested, extract_unanswered_user_messages
+from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
 from database import store
 from agent_manager import agent_manager
 import llm
@@ -124,8 +124,22 @@ async def trigger_maxbot_reply(chat_id: str, business_type: str = "gladkaya", ba
             else:
                 last_msg_text = unanswered_user_text
         else:
-            last_msg_text = f"<system_feedback>Оператор передал управление ИИ-ассистенту в MAX Bot для клиента {first_name}. Пожалуйста, вежливо продолжите диалог с клиентом и предложите помощь.</system_feedback>"
-            logger.info(f"Сессия MAX Bot {session_id}. Последнее сообщение от оператора/ассистента. Инжектируем системный prompt.")
+            # Если последнее сообщение от оператора/мастера (assistant), инжектируем системную подсказку
+            last_op_msg = extract_last_operator_message(session_messages)
+            expert_label = "Татьяна (эксперт/мастер)" if business_type == "gladkaya" else "Оператор/Администратор"
+            if last_op_msg:
+                last_msg_text = (
+                    f"<system_feedback>{expert_label} только что лично ответил(а) клиенту {first_name}: \"{last_op_msg}\". "
+                    f"Управление диалогом передано вам. "
+                    f"СТРОГИЕ ПРАВИЛА: "
+                    f"1. Категорически ЗАПРЕЩЕНО здороваться заново ('Здравствуйте', 'Добрый день')! "
+                    f"2. Категорически ЗАПРЕЩЕНО писать 'скоро ответит' или 'передаю вопрос' — оператор УЖЕ ответил(а) клиенту! "
+                    f"3. Опираясь на ответ (\"{last_op_msg}\"), сразу продолжите диалог с клиентом и предложите целевое действие (запись на слот или оформление).</system_feedback>"
+                )
+                logger.info(f"Сессия MAX Bot {session_id}. Последнее сообщение от оператора: '{last_op_msg}'. Инжектируем специализированный prompt.")
+            else:
+                last_msg_text = f"<system_feedback>Оператор передал управление ИИ-ассистенту в MAX Bot для клиента {first_name}. Пожалуйста, вежливо продолжите диалог с клиентом и предложите помощь.</system_feedback>"
+                logger.info(f"Сессия MAX Bot {session_id}. Последнее сообщение от оператора/ассистента. Инжектируем системный prompt.")
 
     mock_update = {
         "is_unpause_trigger": True,

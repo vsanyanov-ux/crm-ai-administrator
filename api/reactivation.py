@@ -277,7 +277,7 @@ def generate_personalized_message_salon(client: dict, prompt: str = "", business
         return base_greeting + body + deposit_reminder + contact_footer
 
 
-def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions: dict = None, target_store = None) -> list:
+def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions: dict = None, target_store = None, states_cache: dict = None) -> list:
     """
     Находит все идентификаторы сессий (WhatsApp, Telegram и др.), принадлежащие данному клиенту.
     """
@@ -293,6 +293,12 @@ def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions:
             all_sessions = target_store.get_all_sessions()
         except Exception:
             all_sessions = {}
+
+    if states_cache is None:
+        try:
+            states_cache = target_store.get_all_session_states()
+        except Exception:
+            states_cache = {}
 
     phone_str = str(phone).strip() if phone else ""
     norm_phone = normalized_phone or normalize_phone(phone_str)
@@ -314,7 +320,7 @@ def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions:
 
         if not is_match:
             try:
-                state = target_store.get_session_state(s_id)
+                state = states_cache.get(s_id) if states_cache is not None else target_store.get_session_state(s_id)
                 if state:
                     st_phone = str(state.get("phone") or state.get("client_phone") or "")
                     st_chat = str(state.get("chat_id") or "")
@@ -334,7 +340,7 @@ def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions:
     return matching
 
 
-def find_target_session(phone: str, normalized_phone: str = "", all_sessions: dict = None, target_store = None):
+def find_target_session(phone: str, normalized_phone: str = "", all_sessions: dict = None, target_store = None, states_cache: dict = None):
     if target_store is None:
         from database import store as default_store
         target_store = default_store
@@ -345,7 +351,7 @@ def find_target_session(phone: str, normalized_phone: str = "", all_sessions: di
         except Exception:
             all_sessions = {}
             
-    matching = find_matching_sessions(phone, normalized_phone, all_sessions, target_store=target_store)
+    matching = find_matching_sessions(phone, normalized_phone, all_sessions, target_store=target_store, states_cache=states_cache)
     if not matching:
         return None
         
@@ -363,16 +369,16 @@ def find_target_session(phone: str, normalized_phone: str = "", all_sessions: di
     return matching[0]
 
 
-def determine_client_status(phone: str, normalized_phone: str, reactivated_phones: set, all_sessions: dict, target_store = None):
+def determine_client_status(phone: str, normalized_phone: str, reactivated_phones: set, all_sessions: dict, target_store = None, states_cache: dict = None):
     if target_store is None:
         from database import store as default_store
         target_store = default_store
 
     norm_phone = normalized_phone or normalize_phone(phone)
-    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache)
             
     for s_id in matching_sessions:
-        state = target_store.get_session_state(s_id)
+        state = states_cache.get(s_id) if states_cache is not None else target_store.get_session_state(s_id)
         if state and state.get("ai_paused"):
             return "paused"
 
@@ -382,10 +388,11 @@ def determine_client_status(phone: str, normalized_phone: str, reactivated_phone
     if not matching_sessions:
         return "sleeping"
             
-    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store)
+    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache)
     if target_session:
-        state = target_store.get_session_state(target_session)
-        messages = target_store.get_session_messages(target_session)
+        state = states_cache.get(target_session) if states_cache is not None else target_store.get_session_state(target_session)
+        msgs = all_sessions.get(target_session) if all_sessions else None
+        messages = msgs if msgs is not None else target_store.get_session_messages(target_session)
         if len(messages) > 0 or (state and "ai_paused" in state):
             return "active"
             
@@ -472,16 +479,18 @@ async def get_reactivation_clients(
             
     try:
         all_sessions = target_store.get_all_sessions()
+        states_cache = target_store.get_all_session_states()
     except Exception as e:
         logger.error(f"Error fetching sessions for {b_type}: {e}")
         all_sessions = {}
+        states_cache = {}
         
     for client in clients:
-        phone = client.get("phone", "").strip()
+        phone = (client.get("phone") or "").strip()
         if not phone:
             continue
         normalized_phone = normalize_phone(phone)
-        client["status"] = determine_client_status(phone, normalized_phone, reactivated_phones, all_sessions, target_store=target_store)
+        client["status"] = determine_client_status(phone, normalized_phone, reactivated_phones, all_sessions, target_store=target_store, states_cache=states_cache)
             
     return clients
 
@@ -511,8 +520,10 @@ async def get_reactivation_stats(
         
     try:
         all_sessions = target_store.get_all_sessions()
+        states_cache = target_store.get_all_session_states()
     except Exception:
         all_sessions = {}
+        states_cache = {}
         
     sleeping_count = 0
     active_count = 0
@@ -520,9 +531,9 @@ async def get_reactivation_stats(
     reactivated_count = 0
     
     for c in clients:
-        phone = c.get("phone", "").strip()
+        phone = (c.get("phone") or "").strip()
         normalized_phone = normalize_phone(phone)
-        status = determine_client_status(phone, normalized_phone, reactivated_phones, all_sessions, target_store=target_store)
+        status = determine_client_status(phone, normalized_phone, reactivated_phones, all_sessions, target_store=target_store, states_cache=states_cache)
         if status == "reactivated":
             reactivated_count += 1
         elif status == "paused":

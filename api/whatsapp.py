@@ -9,7 +9,7 @@ import requests
 
 from fastapi import APIRouter, BackgroundTasks, Request
 from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
-from core.utils import sanitize_user_input, is_human_handover_requested, extract_unanswered_user_messages
+from core.utils import sanitize_user_input, is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
 from database import store
 from agent_manager import agent_manager
 from llm import call_yandex_gpt, extract_order_json, extract_cancel_json, clean_response_text, trim_history_by_tokens
@@ -142,7 +142,7 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                 business_type=business_type,
                 channel="whatsapp",
                 chat_id=str(chat_id),
-                sender_phone=sender_phone_number,
+                sender_phone=real_phone or sender_phone_number,
                 client_name=sender_name,
                 is_unpause_trigger=is_unpause_trigger,
                 trace_id=trace_id
@@ -207,9 +207,25 @@ async def trigger_whatsapp_reply(chat_id: str, sender_name: str = None, backgrou
             else:
                 last_msg_text = unanswered_user_text
         else:
-            # Если последнее сообщение от оператора (assistant), инжектируем системную подсказку для подхвата диалога ИИ
-            last_msg_text = f"<system_feedback>Оператор передал управление ИИ-ассистенту для клиента {sender_name}. Пожалуйста, вежливо продолжите диалог с клиентом и предложите выбрать удобное время для записи.</system_feedback>"
-            logger.info(f"Сессия {session_id}. Последнее сообщение от оператора. Инжектируем системный prompt для передачи диалога ИИ.")
+            # Если последнее сообщение от оператора/мастера (assistant), инжектируем четкую системную подсказку для подхвата диалога ИИ
+            last_op_msg = extract_last_operator_message(session_messages)
+            if last_op_msg:
+                last_msg_text = (
+                    f"<system_feedback>Татьяна (эксперт/мастер) только что лично ответила клиенту {sender_name}: \"{last_op_msg}\". "
+                    f"Управление диалогом передано вам. "
+                    f"СТРОГИЕ ПРАВИЛА: "
+                    f"1. Категорически ЗАПРЕЩЕНО здороваться заново ('Здравствуйте', 'Добрый день')! "
+                    f"2. Категорически ЗАПРЕЩЕНО писать, что 'Татьяна скоро ответит' или 'передаю вопрос Татьяне' — Татьяна УЖЕ ответила клиенту! "
+                    f"3. Опираясь на ответ Татьяны (\"{last_op_msg}\"), сразу продолжите диалог с клиентом и предложите целевое действие: "
+                    f"предложите свободные дни/время для записи на процедуру либо оформление заказа косметики/доставки.</system_feedback>"
+                )
+                logger.info(f"Сессия {session_id}. Последнее сообщение от оператора: '{last_op_msg}'. Инжектируем специализированный prompt подхвата.")
+            else:
+                last_msg_text = (
+                    f"<system_feedback>Оператор передал управление ИИ-ассистенту для клиента {sender_name}. "
+                    f"Пожалуйста, вежливо продолжите диалог с клиентом с учетом предыдущих сообщений и предложите помощь (запись на процедуру или оформление заказа косметики/доставки).</system_feedback>"
+                )
+                logger.info(f"Сессия {session_id}. Последнее сообщение от оператора. Инжектируем системный prompt для передачи диалога ИИ.")
     
     mock_update = {
         "is_unpause_trigger": True,

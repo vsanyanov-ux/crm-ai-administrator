@@ -195,6 +195,26 @@ function createClient() {
                         try {
                             const cleanLid = lid.replace('@c.us', '').replace('@lid', '').split('@')[0];
                             if (window.Store) {
+                                if (window.Store.LidUtils && typeof window.Store.LidUtils.getPhoneNumber === 'function') {
+                                    try {
+                                        const res = await window.Store.LidUtils.getPhoneNumber(lid);
+                                        const num = res ? (res.user || res) : '';
+                                        if (num && typeof num === 'string' && !num.startsWith('75179') && num.length >= 10 && num.length <= 12) {
+                                            return num.endsWith('@c.us') ? num : `${num}@c.us`;
+                                        }
+                                    } catch (e) {}
+                                }
+                                if (window.Store.Contact && window.Store.Contact.get) {
+                                    try {
+                                        const cnt = window.Store.Contact.get(lid) || window.Store.Contact.get(`${cleanLid}@lid`);
+                                        if (cnt) {
+                                            const p = cnt.phoneNumber ? (cnt.phoneNumber.user || cnt.phoneNumber) : (cnt.number || (cnt.id && cnt.id.user ? cnt.id.user : ''));
+                                            if (p && typeof p === 'string' && !p.startsWith('75179') && p.length >= 10 && p.length <= 12) {
+                                                return p.endsWith('@c.us') ? p : `${p}@c.us`;
+                                            }
+                                        }
+                                    } catch (e) {}
+                                }
                                 if (window.Store.Chat && window.Store.Chat.models) {
                                     for (const c of window.Store.Chat.models) {
                                         const cId = c.id ? (c.id._serialized || (c.id.user ? c.id.user + '@c.us' : '')) : '';
@@ -214,7 +234,7 @@ function createClient() {
                                     for (const cnt of window.Store.Contact.models) {
                                         const cntIdUser = cnt.id ? cnt.id.user : '';
                                         const cntLidUser = cnt.lid ? cnt.lid.user : '';
-                                        const phoneUser = cnt.phoneNumber ? cnt.phoneNumber.user : (cnt.number || '');
+                                        const phoneUser = cnt.phoneNumber ? (cnt.phoneNumber.user || cnt.phoneNumber) : (cnt.number || '');
                                         if ((cntIdUser === cleanLid || cntLidUser === cleanLid) && phoneUser && !phoneUser.startsWith('75179')) {
                                             return phoneUser.endsWith('@c.us') ? phoneUser : `${phoneUser}@c.us`;
                                         }

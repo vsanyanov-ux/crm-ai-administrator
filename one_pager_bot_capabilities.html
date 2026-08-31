@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Возможности ИИ-Администратора | Шпаргалка и карта функций</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background: #f1f5f9;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #0f172a;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+    
+    .page-container {
+      width: 1000px;
+      height: 1414px;
+      max-height: 1414px;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 40px 46px 32px 46px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.12);
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+      }
+      .page-container {
+        width: 210mm;
+        height: 297mm;
+        margin: 0;
+        padding: 12mm 13mm 10mm 13mm;
+        box-shadow: none;
+      }
+    }
+
+    /* Ambient background glows */
+    .glow-top {
+      position: absolute;
+      top: -120px;
+      right: -80px;
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(79, 70, 229, 0.10) 0%, rgba(14, 165, 233, 0.06) 45%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .glow-bottom {
+      position: absolute;
+      bottom: -120px;
+      left: -80px;
+      width: 450px;
+      height: 450px;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.09) 0%, rgba(99, 102, 241, 0.05) 50%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    /* HEADER */
+    .header {
+      position: relative;
+      z-index: 1;
+      border-bottom: 2px solid #f1f5f9;
+      padding-bottom: 18px;
+    }
+    .header-top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%);
+      color: #4338ca;
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      padding: 5px 14px;
+      border-radius: 20px;
+      border: 1px solid #c7d2fe;
+    }
+    .badge-pill .dot {
+      width: 7px;
+      height: 7px;
+      background: #4f46e5;
+      border-radius: 50%;
+      box-shadow: 0 0 8px #4f46e5;
+    }
+    .header-tag {
+      font-size: 13px;
+      font-weight: 700;
+      color: #64748b;
+      background: #f8fafc;
+      padding: 5px 12px;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+    }
+    .header h1 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 31px;
+      font-weight: 900;
+      color: #0f172a;
+      line-height: 1.2;
+      letter-spacing: -0.6px;
+    }
+    .header h1 span {
+      background: linear-gradient(135deg, #4f46e5 0%, #0ea5e9 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .header-subtitle {
+      font-size: 15px;
+      color: #475569;
+      margin-top: 5px;
+      font-weight: 500;
+    }
+
+    /* METRICS STRIP */
+    .metrics-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-top: 14px;
+      position: relative;
+      z-index: 1;
+    }
+    .metric-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 10px 14px;
+      text-align: center;
+      transition: all 0.2s;
+    }
+    .metric-value {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 20px;
+      font-weight: 800;
+      color: #1e1b4b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+    .metric-value.indigo { color: #4338ca; }
+    .metric-value.emerald { color: #059669; }
+    .metric-value.cyan { color: #0284c7; }
+    .metric-value.purple { color: #7c3aed; }
+    .metric-label {
+      font-size: 11.5px;
+      color: #64748b;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+
+    /* MAIN GRID (6 Core Capabilities) */
+    .section-title {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-title::before {
+      content: '';
+      display: inline-block;
+      width: 4px;
+      height: 16px;
+      background: #4f46e5;
+      border-radius: 2px;
+    }
+
+    .capabilities-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      position: relative;
+      z-index: 1;
+    }
+    .cap-card {
+      background: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.04);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+    }
+    .cap-card:hover {
+      border-color: #cbd5e1;
+    }
+    .cap-card.featured {
+      background: linear-gradient(180deg, #faf5ff 0%, #ffffff 100%);
+      border-color: #e9d5ff;
+    }
+    .cap-card-header {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .icon-box {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 19px;
+      flex-shrink: 0;
+    }
+    .ib-blue { background: #e0f2fe; color: #0284c7; }
+    .ib-emerald { background: #d1fae5; color: #059669; }
+    .ib-indigo { background: #e0e7ff; color: #4338ca; }
+    .ib-amber { background: #fef3c7; color: #d97706; }
+    .ib-purple { background: #f3e8ff; color: #7c3aed; }
+    .ib-rose { background: #ffe4e6; color: #e11d48; }
+
+    .cap-card-header-text h3 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 15.5px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.25;
+    }
+    .cap-card-header-text p {
+      font-size: 11.5px;
+      color: #64748b;
+      font-weight: 500;
+      margin-top: 2px;
+    }
+
+    .cap-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 5.5px;
+    }
+    .cap-list li {
+      font-size: 12.5px;
+      color: #334155;
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      line-height: 1.35;
+    }
+    .cap-list li span.bullet {
+      color: #4f46e5;
+      font-weight: 800;
+      font-size: 13px;
+      line-height: 1.2;
+    }
+    .cap-list li strong {
+      color: #0f172a;
+      font-weight: 700;
+    }
+
+    .cap-tag {
+      margin-top: 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #f1f5f9;
+      color: #475569;
+      align-self: flex-start;
+    }
+
+    /* SECONDARY MODULES (4 Columns) */
+    .extra-section {
+      position: relative;
+      z-index: 1;
+      margin-top: 2px;
+    }
+    .extra-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .extra-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 11px 12px;
+    }
+    .extra-card-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+    .extra-card p {
+      font-size: 11px;
+      color: #64748b;
+      line-height: 1.35;
+    }
+
+    /* WORKFLOW FOOTER */
+    .footer-box {
+      background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+      border-radius: 14px;
+      padding: 16px 20px;
+      color: #ffffff;
+      position: relative;
+      z-index: 1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .footer-left h4 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 14.5px;
+      font-weight: 800;
+      color: #ffffff;
+      margin-bottom: 3px;
+    }
+    .footer-left p {
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .channels-list {
+      display: flex;
+      gap: 8px;
+    }
+    .channel-badge {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 5px 11px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .channel-badge.highlight {
+      background: #4f46e5;
+      border-color: #6366f1;
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="page-container">
+    <!-- Ambient Background Glows -->
+    <div class="glow-top"></div>
+    <div class="glow-bottom"></div>
+
+    <!-- 1. HEADER SECTION -->
+    <div class="header">
+      <div class="header-top-row">
+        <div class="badge-pill">
+          <span class="dot"></span>
+          Шпаргалка возможностей • AI Administrator
+        </div>
+        <div class="header-tag">🤖 Автономная работа 24/7 / 365</div>
+      </div>
+      <h1>Что умеет <span>ИИ-Администратор</span> для бизнеса</h1>
+      <p class="header-subtitle">Полный цикл сопровождения клиента: от первого контакта до повторных продаж без участия человека</p>
+
+      <!-- METRICS BAR -->
+      <div class="metrics-bar">
+        <div class="metric-card">
+          <div class="metric-value indigo">⚡ &lt; 5 сек</div>
+          <div class="metric-label">Скорость ответа клиенту</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value emerald">🎯 100%</div>
+          <div class="metric-label">Захват всех заявок без потерь</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value cyan">📅 Real-time</div>
+          <div class="metric-label">Синхронизация с CRM</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value purple">📈 +35% LTV</div>
+          <div class="metric-label">За счет умной реактивации</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. CORE CAPABILITIES (GRID 2x3) -->
+    <div>
+      <div class="section-title">6 ключевых блоков функций</div>
+      <div class="capabilities-grid">
+
+        <!-- CARD 1: Создание и квалификация -->
+        <div class="cap-card">
+          <div>
+            <div class="cap-card-header">
+              <div class="icon-box ib-blue">⚡</div>
+              <div class="cap-card-header-text">
+                <h3>1. Создание & Лид-захват</h3>
+                <p>Первичный контакт и воронка</p>
+              </div>
+            </div>
+            <ul class="cap-list">
+              <li><span class="bullet">✔</span> <div><strong>Мгновенный ответ</strong> на входящие из мессенджеров, рекламы и сайта</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Квалификация потребности:</strong> выявление услуги, мастера, филиала и бюджета</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Сбор контактных данных</strong> (имя, телефон, комментарии к визиту)</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Автоматический онбординг</strong> нового клиента в систему</div></li>
+            </ul>
+          </div>
+          <div class="cap-tag">📍 Результат: 0 потерянных лидов даже ночью</div>
+        </div>
+
+        <!-- CARD 2: Консультация и общение -->
+        <div class="cap-card">
+          <div>
+            <div class="cap-card-header">
+              <div class="icon-box ib-emerald">💬</div>
+              <div class="cap-card-header-text">
+                <h3>2. Консультация & Диалог</h3>
+                <p>Естественное экспертное общение</p>
+              </div>
+            </div>
+            <ul class="cap-list">
+              <li><span class="bullet">✔</span> <div><strong>Консультация по услугам:</strong> цены, длительность, отличия процедур</div></li>
+              <li><span class="bullet">✔</span> <div><strong>База знаний (RAG):</strong> адрес, парковка, регламенты, противопоказания</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Учет Tone-of-Voice</strong> бренда (забота, вежливость, живая речь)</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Понимание аудиосообщений</strong> и контекста длинной переписки</div></li>
+            </ul>
+          </div>
+          <div class="cap-tag">📍 Результат: ответы экспертного уровня 24/7</div>
+        </div>
+
+        <!-- CARD 3: Создание записей -->
+        <div class="cap-card">
+          <div>
+            <div class="cap-card-header">
+              <div class="icon-box ib-indigo">📅</div>
+              <div class="cap-card-header-text">
+                <h3>3. Создание записей</h3>
+                <p>Бронирование без накладок и овербукинга</p>
+              </div>
+            </div>
+            <ul class="cap-list">
+              <li><span class="bullet">✔</span> <div><strong>Онлайн-проверка слотов:</strong> поиск свободных окон в AlfaCRM / YClients</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Интеллектуальный подбор:</strong> предложение 2-3 идеальных вариантов времени</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Мгновенная фиксация брони</strong> в CRM с привязкой мастера и кабинета</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Отправка подтверждения</strong> с деталями визита и гео-меткой</div></li>
+            </ul>
+          </div>
+          <div class="cap-tag">📍 Результат: запись оформлена за 1 минуту</div>
+        </div>
+
+        <!-- CARD 4: Перенос и отмена -->
+        <div class="cap-card">
+          <div>
+            <div class="cap-card-header">
+              <div class="icon-box ib-amber">🔄</div>
+              <div class="cap-card-header-text">
+                <h3>4. Перенос & Отмена записей</h3>
+                <p>Гибкое управление расписанием</p>
+              </div>
+            </div>
+            <ul class="cap-list">
+              <li><span class="bullet">✔</span> <div><strong>Перенос записи:</strong> быстрый подбор нового времени без потери брони</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Безопасная отмена:</strong> вежливое уточнение причины и фиксация в CRM</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Мгновенное освобождение окна:</strong> слот сразу доступен другим клиентам</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Сохранение лояльности:</strong> предложение перенести на другую неделю</div></li>
+            </ul>
+          </div>
+          <div class="cap-tag">📍 Результат: порядок в календаре без дыр</div>
+        </div>
+
+        <!-- CARD 5: Регистрация в CRM -->
+        <div class="cap-card">
+          <div>
+            <div class="cap-card-header">
+              <div class="icon-box ib-purple">🗂️</div>
+              <div class="cap-card-header-text">
+                <h3>5. Регистрация в CRM</h3>
+                <p>Автоматическое ведение карточек</p>
+              </div>
+            </div>
+            <ul class="cap-list">
+              <li><span class="bullet">✔</span> <div><strong>Создание и обновление карточки</strong> клиента (ФИО, телефон, соцсети)</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Авто-тегирование:</strong> источник заявки, статус лида, предпочтения</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Сохранение истории диалога</strong> прямо в ленту CRM-системы</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Исключение дублей</strong> контактов при повторных обращениях</div></li>
+            </ul>
+          </div>
+          <div class="cap-tag">📍 Результат: идеальная и чистая база клиентов</div>
+        </div>
+
+        <!-- CARD 6: Реактивация базы -->
+        <div class="cap-card featured">
+          <div>
+            <div class="cap-card-header">
+              <div class="icon-box ib-rose">🚀</div>
+              <div class="cap-card-header-text">
+                <h3>6. Реактивация базы</h3>
+                <p>Возврат уснувших и повторные чеки</p>
+              </div>
+            </div>
+            <ul class="cap-list">
+              <li><span class="bullet">✔</span> <div><strong>Сегментация базы:</strong> кто не был 30 / 60 / 90 дней, отмененные визиты</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Персонализированные касания:</strong> спецпредложение любимой услуги</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Обработка возражений</strong> и доведение до повторной записи</div></li>
+              <li><span class="bullet">✔</span> <div><strong>Генерация выручки</strong> со старой базы без затрат на рекламу</div></li>
+            </ul>
+          </div>
+          <div class="cap-tag" style="background:#fae8ff; color:#86198f;">📍 Результат: рост LTV и постоянный поток записей</div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- 3. ADDITIONAL POWER MODULES (4 CARDS) -->
+    <div class="extra-section">
+      <div class="section-title">Дополнительные сервисные возможности</div>
+      <div class="extra-grid">
+        <div class="extra-card">
+          <div class="extra-card-title">⏰ Напоминания</div>
+          <p>Авто-напоминание за 24 ч и 2 ч. Кнопки подтверждения. Снижает неявки до 80%.</p>
+        </div>
+        <div class="extra-card">
+          <div class="extra-card-title">⭐ Сбор отзывов (NPS)</div>
+          <p>Запрос оценки после визита. Довольных ведет на Яндекс/2GIS, негатив передает шефу.</p>
+        </div>
+        <div class="extra-card">
+          <div class="extra-card-title">🤝 Умная эскалация</div>
+          <p>Мгновенно переводит сложный или нестандартный вопрос на живого менеджера с контекстом.</p>
+        </div>
+        <div class="extra-card">
+          <div class="extra-card-title">📊 Аналитика диалогов</div>
+          <p>Отчеты по частым вопросам, конверсии в запись, загрузке мастеров и жалобам.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. FOOTER -->
+    <div class="footer-box">
+      <div class="footer-left">
+        <h4>Готов к интеграции с вашим бизнесом</h4>
+        <p>Работает одновременно во всех каналах связи, подключается к вашей CRM без сбоев</p>
+      </div>
+      <div class="channels-list">
+        <div class="channel-badge highlight">Telegram</div>
+        <div class="channel-badge highlight">WhatsApp</div>
+        <div class="channel-badge">AlfaCRM / YClients</div>
+        <div class="channel-badge">Сайт / Виджет</div>
+      </div>
+    </div>
+
+  </div>
+
+</body>
+</html>

@@ -57,6 +57,20 @@ class DialogResult:
     status: str = "ok"  # "ok", "ignored", "handover", "paused", "error"
 
 
+def get_unpause_callback_data(channel: str, chat_id: str) -> str:
+    """
+    Возвращает корректный callback_data для кнопки снятия ИИ с паузы в Telegram.
+    """
+    ch = (channel or "").lower().strip()
+    if ch.startswith("wa") or ch.startswith("wh"):
+        return f"unpause_wa_{chat_id}"
+    elif ch.startswith("tg") or ch.startswith("te"):
+        return f"unpause_tg_{chat_id}"
+    elif ch.startswith("max") or ch.startswith("ma"):
+        return f"unpause_max_{chat_id}"
+    return f"unpause_{ch}_{chat_id}"
+
+
 def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
     """
     Проверяет, содержит ли ответ модели утверждения об успешной записи/оформлении заказа или доставки
@@ -257,6 +271,24 @@ async def process_dialog_turn(
         active_store = get_store(business_type)
         session_state = active_store.get_session_state(session_id)
 
+        # Автоматическое определение имени клиента и телефона в самом начале обработки хода
+        disp_name = client_name or session_state.get("name") or session_state.get("client_name") or ""
+        if not sender_phone or not is_valid_phone(sender_phone):
+            resolved_phone = resolve_real_phone(
+                order_phone=session_state.get("phone") or session_state.get("client_phone") or session_state.get("real_phone"),
+                sender_phone=sender_phone,
+                chat_id=chat_id,
+                client_name=disp_name or client_name,
+                store=active_store,
+                session_id=session_id
+            )
+            if resolved_phone and is_valid_phone(resolved_phone):
+                sender_phone = resolved_phone
+                session_state["phone"] = resolved_phone
+                session_state["client_phone"] = resolved_phone
+                session_state["real_phone"] = resolved_phone
+                active_store.save_session_state(session_id, session_state)
+
         # Логируем входящее сообщение пользователя в несгораемый архив
         if user_message and not user_message.startswith("<system_feedback>"):
             active_store.log_dialog_message(
@@ -311,7 +343,7 @@ async def process_dialog_turn(
             if admin_chat_id:
                 disp_phone = format_display_phone(sender_phone, chat_id)
                 disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
-                cb_data = f"unpause_{channel[:2]}_{chat_id}"
+                cb_data = get_unpause_callback_data(channel, chat_id)
                 
                 notify_text = (
                     f"🔔 <b>ВНИМАНИЕ! Клиент запросил человека ({channel.upper()})!</b>\n\n"
@@ -356,10 +388,15 @@ async def process_dialog_turn(
 
         # 3. Формирование контекста (Расписание + RAG + Метаданные клиента)
         # Если клиент в текущем сообщении указал имя, извлекаем его сразу
-        user_name_match = re.search(r'(?:меня зовут|мое имя|я\s*[-—:]?\s*)([А-Яа-яЁёA-Za-z]+)', user_message, re.IGNORECASE)
+        user_name_match = re.search(r'(?:\bменя зовут\b|\bмое имя\b|\bмоё имя\b|\bя\s*[-—:]\s*|\bя\s+)([А-Яа-яЁёA-Za-z]+)', user_message, re.IGNORECASE)
         if user_name_match:
             cand_name = user_name_match.group(1).strip().capitalize()
-            if cand_name.lower() not in ("клиент", "здравствуйте", "привет", "хочу", "можно", "заказ", "доставка", "этой", "завтра"):
+            stop_name_candidates = (
+                "клиент", "здравствуйте", "привет", "хочу", "можно", "заказ", "доставка", "этой", "завтра",
+                "появилась", "появились", "думаю", "пигментация", "кожа", "крем", "волосы", "лицо", "тело",
+                "вижу", "знаю", "была", "буду", "могу", "хотела", "хотел", "надо", "нужно"
+            )
+            if cand_name.lower() not in stop_name_candidates and len(cand_name) >= 2:
                 if not client_name or client_name.strip().lower() in ("клиент", "пользователь", "оператор"):
                     client_name = cand_name
                     session_state["client_name"] = cand_name
@@ -714,7 +751,7 @@ async def process_dialog_turn(
             if admin_chat_id:
                 disp_phone = format_display_phone(sender_phone, chat_id)
                 disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
-                cb_data = f"unpause_{channel[:2]}_{chat_id}"
+                cb_data = get_unpause_callback_data(channel, chat_id)
 
                 if is_price_clarification:
                     notify_text = (
@@ -849,15 +886,15 @@ async def process_dialog_turn(
             client_phone=sender_phone or (order_data.get("phone") if order_data else ""),
             order_data=order_data,
             order_created=order_created,
-            is_handover=is_llm_handover,
-            is_paused=is_llm_handover
+            is_handover=should_handover,
+            is_paused=should_handover
         )
 
         return DialogResult(
             reply_text=cleaned_reply,
             order_created=order_created,
             order_data=order_data or {},
-            is_paused=is_llm_handover,
-            is_handover=is_llm_handover,
-            status="handover" if is_llm_handover else "ok"
+            is_paused=should_handover,
+            is_handover=should_handover,
+            status="handover" if should_handover else "ok"
         )

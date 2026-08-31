@@ -59,6 +59,8 @@ class DatabaseConnection:
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON sessions(updated_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_tenant ON sessions(tenant_id)")
 
             # 3. Orders
             conn.execute("""
@@ -73,10 +75,14 @@ class DatabaseConnection:
                     status TEXT,
                     amount REAL DEFAULT 0.0,
                     source TEXT DEFAULT 'ai_assistant',
-                    tenant_id INTEGER DEFAULT 1
+                    tenant_id INTEGER DEFAULT 1,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
             conn.execute("INSERT OR IGNORE INTO sqlite_sequence (name, seq) VALUES ('orders', 1000)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_phone ON orders(phone)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_tenant ON orders(tenant_id)")
 
             # 4. Clients
             conn.execute("""
@@ -90,6 +96,8 @@ class DatabaseConnection:
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_clients_phone ON clients(phone)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_clients_tenant ON clients(tenant_id)")
 
             # 5. Bookings
             conn.execute("""
@@ -111,6 +119,10 @@ class DatabaseConnection:
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_bookings_phone ON bookings(client_phone)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_bookings_date ON bookings(booking_date)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_bookings_status ON bookings(status)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_bookings_tenant ON bookings(tenant_id)")
 
             # 6. Cosmetic Purchases
             conn.execute("""
@@ -132,6 +144,10 @@ class DatabaseConnection:
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cosmetics_phone ON cosmetic_purchases(client_phone)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cosmetics_reminder ON cosmetic_purchases(reminder_date)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cosmetics_status ON cosmetic_purchases(status)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cosmetics_tenant ON cosmetic_purchases(tenant_id)")
 
             # 7. Dialog Logs (несгораемый лог реплик)
             conn.execute("""

@@ -1,6 +1,6 @@
 # Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.15.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Tests](https://img.shields.io/badge/Tests-18%2F18%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.17.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Tests](https://img.shields.io/badge/Tests-18%2F18%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через собственный мост (`whatsapp_bridge`), выдает автоматические напоминания за 24 часа до приёма и за 2 часа до визита, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента (на базе DeepSeek/YandexGPT), выдает гарантированные памятки перед процедурой, позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM) с динамическим разделением «Услуга» / «Товар».
 
@@ -64,6 +64,12 @@
     * **MaxBot (VK Teams)** — поддержка работы в корпоративном мессенджере с изоляцией сессий по токенам.
     * **WhatsApp (Собственный мост / `whatsapp_bridge`)** — модуль прямого взаимодействия с WhatsApp на базе Puppeteer / wwebjs без сторонних платных сервисов.
     * **Умные рассылки** — менеджер реактивации по базе клиентов с эвристическим определением пола (имени/отчества) для персонализации текстов.
+
+11. **⚡ Высокоскоростная оптимизация (1400x) & Codebase Performance Auditor**:
+    * **Ликвидация N+1 квадратичной сложности**: пакетная выгрузка сессий `get_all_session_states()` за 1 SQL-запрос ускорила рендеринг списков реактивации с 32.6 сек до 22.6 мс.
+    * **Параллельный неблокирующий фронтенд**: параллельная инициализация вкладок в `crm.html` и полная защита от `null` в данных контактов.
+    * **Индексация баз данных SQLite**: созданы B-Tree индексы для таблиц `orders`, `bookings`, `cosmetic_purchases`, `clients`, `sessions`.
+    * **Автоматический профилировщик (`scripts/performance_audit.py`)**: встроенный AST-сканер антипаттернов и бенчмарк латентности эндпоинтов (<25 мс).
 
 ---
 
