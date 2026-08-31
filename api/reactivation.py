@@ -640,6 +640,8 @@ async def get_reactivation_chat(
         if not target_session:
             return {
                 "phone": clean_phone,
+                "session_id": session_id,
+                "business_type": b_type,
                 "messages": [],
                 "ai_paused": False,
                 "is_sleeping": True,
@@ -653,6 +655,8 @@ async def get_reactivation_chat(
         
         return {
             "phone": clean_phone,
+            "session_id": target_session,
+            "business_type": b_type,
             "messages": messages,
             "ai_paused": ai_paused,
             "is_sleeping": is_sleeping,
@@ -663,6 +667,8 @@ async def get_reactivation_chat(
         logger.error(f"Error reading chat for {phone} ({b_type}): {e}")
         return {
             "phone": clean_phone,
+            "session_id": target_session or (session_id if 'session_id' in locals() else f"whatsapp_{clean_phone}@c.us"),
+            "business_type": b_type,
             "messages": [],
             "ai_paused": False,
             "is_sleeping": True,

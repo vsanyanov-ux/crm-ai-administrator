@@ -27,6 +27,7 @@ from llm import (
     trim_history_by_tokens
 )
 from rag_search import get_kb_context, search_kb
+from services.few_shot_service import get_dynamic_few_shot_prompt
 from services.slots_service import get_multiple_free_slots, get_upcoming_saturday_str
 from services.chat_service import (
     check_and_process_slot_request,
@@ -451,6 +452,15 @@ async def process_dialog_turn(
         )
         if crm_ctx:
             context_parts.append(crm_ctx)
+
+        # 3.2. Dynamic Few-Shot эталоны качества (Quality Flywheel)
+        few_shot_ctx = get_dynamic_few_shot_prompt(
+            user_query=user_message,
+            business_type=business_type,
+            top_k=2
+        )
+        if few_shot_ctx:
+            context_parts.append(few_shot_ctx)
 
         additional_context = "\n\n".join(context_parts) if context_parts else None
 

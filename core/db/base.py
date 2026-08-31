@@ -221,6 +221,50 @@ class DatabaseConnection:
                 )
             """)
 
+            # 11. Quality Flywheel: Feedback & Operator Corrections
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS dialog_feedback (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT,
+                    message_id TEXT,
+                    user_query TEXT,
+                    bot_response TEXT,
+                    feedback_type TEXT DEFAULT 'positive',
+                    score REAL DEFAULT 1.0,
+                    correction_text TEXT,
+                    comment TEXT,
+                    operator_id TEXT,
+                    business_type TEXT DEFAULT 'gladkaya',
+                    channel TEXT DEFAULT 'web',
+                    is_promoted_to_few_shot INTEGER DEFAULT 0,
+                    tenant_id INTEGER DEFAULT 1,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_dialog_feedback_session ON dialog_feedback(session_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_dialog_feedback_type ON dialog_feedback(feedback_type)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_dialog_feedback_created ON dialog_feedback(created_at)")
+
+            # 12. Quality Flywheel: Dynamic Few-Shot Examples
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS few_shot_examples (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    business_type TEXT NOT NULL,
+                    category TEXT DEFAULT 'general',
+                    user_query TEXT NOT NULL,
+                    ideal_response TEXT NOT NULL,
+                    tool_calls_json TEXT DEFAULT '[]',
+                    quality_score REAL DEFAULT 1.0,
+                    is_verified INTEGER DEFAULT 1,
+                    source TEXT DEFAULT 'manual',
+                    tenant_id INTEGER DEFAULT 1,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_few_shot_biz ON few_shot_examples(business_type)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_few_shot_category ON few_shot_examples(category)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_few_shot_verified ON few_shot_examples(is_verified)")
+
             # Миграции отсутствующих колонок (если база старой версии)
             for migration in (
                 "ALTER TABLE sessions ADD COLUMN session_state_json TEXT",
@@ -234,7 +278,9 @@ class DatabaseConnection:
                 "ALTER TABLE orders ADD COLUMN tenant_id INTEGER DEFAULT 1",
                 "ALTER TABLE clients ADD COLUMN tenant_id INTEGER DEFAULT 1",
                 "ALTER TABLE bookings ADD COLUMN tenant_id INTEGER DEFAULT 1",
-                "ALTER TABLE cosmetic_purchases ADD COLUMN tenant_id INTEGER DEFAULT 1"
+                "ALTER TABLE cosmetic_purchases ADD COLUMN tenant_id INTEGER DEFAULT 1",
+                "ALTER TABLE dialog_feedback ADD COLUMN tenant_id INTEGER DEFAULT 1",
+                "ALTER TABLE few_shot_examples ADD COLUMN tenant_id INTEGER DEFAULT 1"
             ):
                 try:
                     conn.execute(migration)

@@ -613,6 +613,88 @@
             box-shadow: 0 2px 5px rgba(0,0,0,0.1);
         }
 
+        .chat-bubble-actions {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 5px;
+            margin-top: 6px;
+            padding-top: 5px;
+            border-top: 1px dashed rgba(255, 255, 255, 0.2);
+            font-size: 0.72rem;
+        }
+
+        .chat-fb-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 6px;
+            color: rgba(255, 255, 255, 0.8);
+            padding: 2px 7px;
+            font-size: 0.72rem;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            transition: all 0.2s ease;
+        }
+
+        .chat-fb-btn:hover {
+            background: rgba(255, 255, 255, 0.25);
+            color: #fff;
+        }
+
+        .chat-fb-btn.active-positive {
+            background: rgba(16, 185, 129, 0.3);
+            border-color: rgba(16, 185, 129, 0.6);
+            color: #34d399;
+            font-weight: 600;
+        }
+
+        .chat-fb-btn.active-negative {
+            background: rgba(239, 68, 68, 0.3);
+            border-color: rgba(239, 68, 68, 0.6);
+            color: #f87171;
+            font-weight: 600;
+        }
+
+        .chat-fb-status {
+            font-size: 0.68rem;
+            color: #34d399;
+            margin-left: 4px;
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+        }
+
+        .chat-correction-box {
+            margin-top: 8px;
+            padding: 8px;
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(139, 92, 246, 0.4);
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .chat-correction-box textarea {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 6px;
+            color: white;
+            padding: 6px;
+            font-size: 0.78rem;
+            resize: vertical;
+            min-height: 55px;
+        }
+
+        .chat-correction-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 6px;
+        }
+
         .chat-bubble-sender {
             font-size: 0.7rem;
             font-weight: bold;
@@ -1404,26 +1486,107 @@
                 // Save scroll position if we are at bottom
                 const isAtBottom = chatHistoryContainer.scrollHeight - chatHistoryContainer.clientHeight <= chatHistoryContainer.scrollTop + 50;
 
+                const messagesJson = JSON.stringify(data.messages || []);
+                const hasChanged = (chatHistoryContainer.dataset.renderedPhone !== String(phone)) || (chatHistoryContainer.dataset.renderedMessages !== messagesJson);
+
+                // If silent polling and data has not changed, don't wipe/re-render DOM
+                if (silent && !hasChanged) {
+                    return;
+                }
+
+                // Preserve any open correction editors & active user inputs
+                const openCorrections = {};
+                let activeCorrectionId = null;
+                chatHistoryContainer.querySelectorAll('.chat-correction-box').forEach(box => {
+                    if (box.style.display !== 'none' && box.style.display !== '') {
+                        const ta = box.querySelector('textarea');
+                        if (ta) {
+                            openCorrections[box.id] = ta.value;
+                            if (document.activeElement === ta) {
+                                activeCorrectionId = ta.id;
+                            }
+                        }
+                    }
+                });
+
                 chatHistoryContainer.innerHTML = '';
                 
                 if (!data.messages || data.messages.length === 0) {
                     chatHistoryContainer.innerHTML = '<div style="text-align: center; color: #a0aec0; padding: 40px 0; font-size: 0.85rem;">Диалог пуст. Сообщений еще не было.</div>';
+                    chatHistoryContainer.dataset.renderedPhone = String(phone);
+                    chatHistoryContainer.dataset.renderedMessages = messagesJson;
                     return;
                 }
 
-                data.messages.forEach(msg => {
+                let lastUserQuery = '';
+                const currentSessionId = data.session_id || (`whatsapp_${phone}@c.us`);
+                const currentBiz = data.business_type || 'gladkaya';
+
+                data.messages.forEach((msg, idx) => {
                     const bubble = document.createElement('div');
                     const role = msg.role === 'user' ? 'client' : 'assistant';
                     bubble.className = `chat-bubble ${role}`;
                     
-                    const senderLabel = msg.role === 'user' ? 'Клиент' : 'Ассистент/Бот';
-                    
-                    bubble.innerHTML = `
-                        <span class="chat-bubble-sender">${senderLabel}</span>
-                        ${msg.text}
-                    `;
+                    if (msg.role === 'user') {
+                        lastUserQuery = msg.text || '';
+                        bubble.innerHTML = `
+                            <span class="chat-bubble-sender">Клиент</span>
+                            ${escapeHtml(msg.text)}
+                        `;
+                    } else {
+                        const messageText = msg.text || '';
+                        const msgUserQ = lastUserQuery || 'Запрос клиента';
+                        
+                        bubble.innerHTML = `
+                            <span class="chat-bubble-sender">Ассистент/Бот</span>
+                            <div class="chat-bubble-content">${escapeHtml(messageText)}</div>
+                            <div class="chat-bubble-actions" id="fb-actions-${idx}">
+                                <span style="font-size:0.65rem; color:rgba(255,255,255,0.4); margin-right:auto;">Quality Flywheel:</span>
+                                <button class="chat-fb-btn" title="Отличный ответ (добавить в Few-Shot)" onclick="submitMessageFeedback(this, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(messageText)}', 'positive', '${escapeJs(currentBiz)}')">
+                                    <i class="fas fa-thumbs-up"></i>
+                                </button>
+                                <button class="chat-fb-btn" title="Неудачный ответ" onclick="submitMessageFeedback(this, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(messageText)}', 'negative', '${escapeJs(currentBiz)}')">
+                                    <i class="fas fa-thumbs-down"></i>
+                                </button>
+                                <button class="chat-fb-btn" title="Исправить ответ и обучить бота" onclick="toggleCorrectionEditor(${idx})">
+                                    <i class="fas fa-pen"></i> Эталон
+                                </button>
+                            </div>
+                            <div class="chat-correction-box" id="correction-box-${idx}" style="display: none;">
+                                <div style="font-size:0.7rem; color: #c4b5fd;">Эталонный ответ оператора для Few-Shot:</div>
+                                <textarea id="correction-text-${idx}" rows="2">${escapeHtml(messageText)}</textarea>
+                                <div class="chat-correction-actions">
+                                    <button class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 0.72rem;" onclick="toggleCorrectionEditor(${idx})">Отмена</button>
+                                    <button class="btn btn-primary btn-sm" style="padding: 2px 7px; font-size: 0.72rem; background: #8b5cf6;" onclick="submitCorrectionFeedback(${idx}, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(currentBiz)}')">
+                                        <i class="fas fa-check"></i> Сохранить в Few-Shot
+                                    </button>
+                                </div>
+                            </div>
+                        `;
+                    }
                     chatHistoryContainer.appendChild(bubble);
                 });
+
+                // Restore open correction editors and their draft contents
+                Object.keys(openCorrections).forEach(boxId => {
+                    const box = document.getElementById(boxId);
+                    if (box) {
+                        box.style.display = 'flex';
+                        const ta = box.querySelector('textarea');
+                        if (ta && openCorrections[boxId] !== undefined) {
+                            ta.value = openCorrections[boxId];
+                        }
+                    }
+                });
+                if (activeCorrectionId) {
+                    const activeTa = document.getElementById(activeCorrectionId);
+                    if (activeTa) {
+                        activeTa.focus();
+                    }
+                }
+
+                chatHistoryContainer.dataset.renderedPhone = String(phone);
+                chatHistoryContainer.dataset.renderedMessages = messagesJson;
 
                 // Scroll to bottom if selected client changed or user was already at the bottom
                 if (!silent || isAtBottom) {
@@ -1436,6 +1599,133 @@
                     addLog('Ошибка загрузки чата для ' + phone + ': ' + error.message, 'error');
                 }
             }
+        }
+
+        async function submitMessageFeedback(btn, sessionId, userQuery, botResponse, type, businessType) {
+            try {
+                const parent = btn.closest('.chat-bubble-actions');
+                const prevActive = parent.querySelectorAll('.active-positive, .active-negative');
+                prevActive.forEach(el => el.classList.remove('active-positive', 'active-negative'));
+
+                btn.classList.add(type === 'positive' ? 'active-positive' : 'active-negative');
+
+                const payload = {
+                    session_id: sessionId,
+                    user_query: userQuery || 'Диалог с клиентом',
+                    bot_response: botResponse,
+                    feedback_type: type,
+                    score: type === 'positive' ? 1.0 : 0.0,
+                    business_type: businessType || 'gladkaya',
+                    channel: 'whatsapp',
+                    promote_to_few_shot: (type === 'positive')
+                };
+
+                const res = await fetch('/api/feedback', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+
+                if (res.ok) {
+                    let badge = parent.querySelector('.chat-fb-status');
+                    if (!badge) {
+                        badge = document.createElement('span');
+                        badge.className = 'chat-fb-status';
+                        parent.appendChild(badge);
+                    }
+                    if (type === 'positive') {
+                        badge.innerHTML = '<i class="fas fa-check-circle"></i> Few-Shot 👍';
+                        badge.style.color = '#34d399';
+                    } else {
+                        badge.innerHTML = '<i class="fas fa-times-circle"></i> Фидбек 👎';
+                        badge.style.color = '#f87171';
+                    }
+                    addLog(type === 'positive' ? '✨ Ответ оценен и добавлен в Quality Flywheel Few-Shot!' : 'Оценка зафиксирована для маховика качества', 'success');
+                }
+            } catch (e) {
+                console.error('Feedback error:', e);
+            }
+        }
+
+        function toggleCorrectionEditor(idx) {
+            const box = document.getElementById(`correction-box-${idx}`);
+            if (box) {
+                const isHidden = (box.style.display === 'none' || !box.style.display);
+                box.style.display = isHidden ? 'flex' : 'none';
+                if (isHidden) {
+                    const ta = document.getElementById(`correction-text-${idx}`);
+                    if (ta) {
+                        setTimeout(() => {
+                            ta.focus();
+                            ta.setSelectionRange(ta.value.length, ta.value.length);
+                        }, 50);
+                    }
+                }
+            }
+        }
+
+        async function submitCorrectionFeedback(idx, sessionId, userQuery, businessType) {
+            const textarea = document.getElementById(`correction-text-${idx}`);
+            const correctedText = (textarea?.value || '').trim();
+            if (!correctedText) return;
+
+            const actionsBox = document.getElementById(`fb-actions-${idx}`);
+            try {
+                const payload = {
+                    session_id: sessionId,
+                    user_query: userQuery || 'Диалог с клиентом',
+                    bot_response: correctedText,
+                    correction_text: correctedText,
+                    feedback_type: 'correction',
+                    score: 1.0,
+                    business_type: businessType || 'gladkaya',
+                    channel: 'whatsapp',
+                    promote_to_few_shot: true
+                };
+
+                const res = await fetch('/api/feedback', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+
+                if (res.ok) {
+                    toggleCorrectionEditor(idx);
+                    if (actionsBox) {
+                        let badge = actionsBox.querySelector('.chat-fb-status');
+                        if (!badge) {
+                            badge = document.createElement('span');
+                            badge.className = 'chat-fb-status';
+                            actionsBox.appendChild(badge);
+                        }
+                        badge.innerHTML = '<i class="fas fa-star"></i> Эталон Few-Shot ✨';
+                        badge.style.color = '#a78bfa';
+                    }
+                    addLog('🌟 Эталонный ответ сохранен в Few-Shot базу Quality Flywheel!', 'success');
+                }
+            } catch (e) {
+                console.error('Correction submit error:', e);
+            }
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function escapeJs(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/\\/g, '\\\\')
+                .replace(/'/g, "\\'")
+                .replace(/"/g, '&quot;')
+                .replace(/\n/g, '\\n')
+                .replace(/\r/g, '');
         }
 
         // Toggle AI state

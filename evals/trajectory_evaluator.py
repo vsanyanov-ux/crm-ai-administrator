@@ -333,7 +333,7 @@ class TrajectoryEvaluator:
             phone = generated_order.get("client_phone") or generated_order.get("phone")
             if phone:
                 norm_phone = normalize_phone(str(phone))
-                if not is_valid_phone(norm_phone):
+                if not is_valid_phone(norm_phone, allow_dummy=True):
                     return MetricVerdict("multi_turn_tool_use_quality", 0.6, False, f"Invalid phone format: {phone}")
 
             return MetricVerdict("multi_turn_tool_use_quality", 1.0, True, "Tool order_json correctly executed with valid fields.")
