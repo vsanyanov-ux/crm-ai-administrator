@@ -1531,7 +1531,7 @@
                         lastUserQuery = msg.text || '';
                         bubble.innerHTML = `
                             <span class="chat-bubble-sender">Клиент</span>
-                            ${escapeHtml(msg.text)}
+                            <div class="chat-bubble-content">${formatChatMessage(msg.text)}</div>
                         `;
                     } else {
                         const messageText = msg.text || '';
@@ -1539,7 +1539,7 @@
                         
                         bubble.innerHTML = `
                             <span class="chat-bubble-sender">Ассистент/Бот</span>
-                            <div class="chat-bubble-content">${escapeHtml(messageText)}</div>
+                            <div class="chat-bubble-content">${formatChatMessage(messageText)}</div>
                             <div class="chat-bubble-actions" id="fb-actions-${idx}">
                                 <span style="font-size:0.65rem; color:rgba(255,255,255,0.4); margin-right:auto;">Quality Flywheel:</span>
                                 <button class="chat-fb-btn" title="Отличный ответ (добавить в Few-Shot)" onclick="submitMessageFeedback(this, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(messageText)}', 'positive', '${escapeJs(currentBiz)}')">
@@ -1716,6 +1716,24 @@
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;')
                 .replace(/'/g, '&#039;');
+        }
+
+        function formatChatMessage(str) {
+            if (!str) return '';
+            let html = escapeHtml(str);
+            // Markdown bold: **text** -> <strong>text</strong>
+            html = html.replace(/\*\*(.+?)\*\*/gs, '<strong>$1</strong>');
+            // WhatsApp / single asterisk bold: *text* -> <strong>text</strong>
+            html = html.replace(/(^|[\s(.,!?:;«"'\n])\*([^\s*][^*]*?[^\s*]|[^\s*])\*(?=[\s).,!?:\n;»"']|$)/g, '$1<strong>$2</strong>');
+            // Italic: _text_ -> <em>text</em>
+            html = html.replace(/(^|[\s(.,!?:;«"'\n])_([^\s_][^_]*?[^\s_]|[^\s_])_(?=[\s).,!?:\n;»"']|$)/g, '$1<em>$2</em>');
+            // Strikethrough: ~text~ -> <del>text</del>
+            html = html.replace(/(^|[\s(.,!?:;«"'\n])~([^\s~][^~]*?[^\s~]|[^\s~])~(?=[\s).,!?:\n;»"']|$)/g, '$1<del>$2</del>');
+            // Inline code: `code` -> <code>code</code>
+            html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+            // Newlines -> <br>
+            html = html.replace(/\r\n|\n|\r/g, '<br>');
+            return html;
         }
 
         function escapeJs(str) {

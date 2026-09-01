@@ -1,6 +1,6 @@
 ﻿# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.19.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Tests](https://img.shields.io/badge/Tests-18%2F18%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.20.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Tests](https://img.shields.io/badge/Tests-18%2F18%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки (с учетом депозитов и истории клиентов), отправляет их в WhatsApp через собственный мост (`whatsapp_bridge`), выдает автоматические напоминания за 24 часа до приёма и за 2 часа до визита, ведет интеллектуальный диалог с ответившими клиентами с помощью ИИ-ассистента (на базе DeepSeek/YandexGPT), выдает гарантированные памятки перед процедурой, позволяет оператору вручную перехватывать управление и автоматически отправляет готовых лидов/записи в CRM-системы (Битрикс24, AlfaCRM) с динамическим разделением «Услуга» / «Товар».
 
@@ -27,7 +27,7 @@
 3. **Поддержка 3 направлений бизнеса (Multi-Agent & Multi-Database)**:
    * 🚀 **IT-школа "Новое Поколение"** (`new_generation` / `it_school.db`) — интеграция с AlfaCRM, запись на бесплатный пробный урок.
    * 🌸 **Салон красоты и здоровья "Форма"** (`forma` / `forma.db`) — бронирование бьюти-услуг и мастеров с интеграцией в CRM Битрикс24.
-   * ✨ **Косметология "ИП Гладкая"** (`gladkaya` / `gladkaya.db`) — консультация по подбору уходовой косметики, протоколы пилингов, трихология и запись на процедуры. Оцифровано и верифицировано **81 карточка клиентов** с привязкой скан-копий анкет.
+   * ✨ **Косметология "ИП Гладкая"** (`gladkaya` / `gladkaya.db`) — консультация по подбору уходовой косметики, протоколы пилингов, трихология и запись на процедуры. Оцифровано и верифицировано **85 карточек клиентов** с привязкой скан-копий анкет.
    * 📄 **Генерация официальных PDF-карточек клиентов**: исполнительские карточки в формате A4 с полной поддержкой кириллицы ReportLab.
 
 4. **Двухэтапные автоматические напоминания о визитах (за 24 часа и за 2 часа)**:

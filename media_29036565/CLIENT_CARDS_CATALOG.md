@@ -1,6 +1,6 @@
 # Реестр выгруженных медиа и карточек клиентов (Диалог 29036565)
 
-Всего скачано файлов: **158** в папку [`media_29036565`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565).
+Всего скачано файлов: **169** в папку [`media_29036565`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565).
 
 | № | Файл | Клиент / Название | Телефон | Примечание / Текст сообщения |
 |---|---|---|---|---|
@@ -163,3 +163,14 @@
 | 156 | [156_polyakova_tatyana_79286057512_anketa.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/156_polyakova_tatyana_79286057512_anketa.webp) | **Полякова Татьяна** | +79286057512 | Анкета о здоровье | Эстетический уход |
 | 157 | [157_shelehova_svetlana_79281327465.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/157_shelehova_svetlana_79281327465.webp) | **Шелехова Светлана** | +79281327465 | Скриншот контакта | Чат MAX (25.08.2026 11:51 AM) |
 | 158 | [158_gorodinets_marina_79185075558.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/158_gorodinets_marina_79185075558.webp) | **Городинец Марина** | +79185075558 | Скриншот контакта | Чат MAX (25.08.2026 11:52 AM) |
+| 159 | [159_sveta_kobtseva_79198960877.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/159_sveta_kobtseva_79198960877.webp) | **Света Кобцева** | +79198960877 | Скриншот контакта | Чат MAX (30.08.2026 06:15 AM) |
+| 160 | [160_lyudmila_klient_79289570853.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/160_lyudmila_klient_79289570853.webp) | **Людмила Клиент** | +79289570853 | Скриншот контакта | Чат MAX (30.08.2026 06:15 AM) |
+| 161 | [161_tanyushka_kirpun_79185463656.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/161_tanyushka_kirpun_79185463656.webp) | **Танюшка Кирпун** | +79185463656 | Скриншот контакта | Чат MAX (30.08.2026 06:15 AM) |
+| 162 | [162_irina_novocherkask_79045091703.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/162_irina_novocherkask_79045091703.webp) | **Ирина (Новочеркасск)** | +79045091703 | Скриншот контакта | Доп. телефон: +79281065184 | Чат MAX (30.08.2026 06:15 AM) |
+| 163 | [163_zulfiya_79604576937.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/163_zulfiya_79604576937.webp) | **Зульфия** | +79604576937 | Скриншот контакта | ALLAHIM SEVDİKLERİMİ KORU | Чат MAX (30.08.2026 06:15 AM) |
+| 164 | [164_nastya_manikyur_graciya_79281421556.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/164_nastya_manikyur_graciya_79281421556.webp) | **Настя (Маникюр Грация)** | +79281421556 | Скриншот контакта | Чат MAX (30.08.2026 06:15 AM) |
+| 165 | [165_nataliya_ultr_chistka_79185778876.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/165_nataliya_ultr_chistka_79185778876.webp) | **Наталия (Ультр. чистка)** | +79185778876 | Чистка 1 раз в 21м году | Чат MAX (30.08.2026 06:31 AM) |
+| 166 | [166_svetlana_guseva_79185964718.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/166_svetlana_guseva_79185964718.webp) | **Светлана Гусева** | +79185964718 | Скриншот контакта | Чат MAX (30.08.2026 06:31 AM) |
+| 167 | [167_anya_plohih_79515145761.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/167_anya_plohih_79515145761.webp) | **Аня Плохих** | +79515145761 | Скриншот контакта | Чат MAX (30.08.2026 06:31 AM) |
+| 168 | [168_marina_chistka_79286081448.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/168_marina_chistka_79286081448.webp) | **Марина (Чистка)** | +79286081448 | Скриншот контакта | Чат MAX (30.08.2026 06:32 AM) |
+| 169 | [169_anna_toksin_79185338858.webp](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/media_29036565/169_anna_toksin_79185338858.webp) | **Анна (Токсин)** | +79185338858 | Скриншот контакта | Ботулинотерапия | Чат MAX (30.08.2026 06:32 AM) |

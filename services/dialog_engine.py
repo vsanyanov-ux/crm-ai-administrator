@@ -112,38 +112,70 @@ def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
     return False
 
 
-def build_proactive_schedule_context(agent) -> str:
-    """Формирует блок актуального расписания свободных слотов для инжекции в промпт."""
+def build_proactive_schedule_context(agent, business_type: str = "gladkaya", store = None, user_message: str = "") -> str:
+    """Формирует блок актуального расписания свободных и занятых слотов для инжекции в промпт."""
     if "check_slot" not in agent.features:
         return ""
     try:
+        from services.slots_service import get_local_crm_slots, get_slots_for_date
         today_dt = datetime.now()
         today_str = today_dt.strftime("%Y-%m-%d")
         tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
         
         dates_to_fetch = [today_str, tomorrow_str]
+        
+        # Если клиент в текущем сообщении запросил конкретный день недели / дату
+        if user_message:
+            req_date = resolve_date_from_trial_time(user_message)
+            if req_date and req_date not in dates_to_fetch:
+                dates_to_fetch.append(req_date)
+                
         has_saturday = today_dt.weekday() not in (4, 5)
-        sat_str = None
         if has_saturday:
             sat_str = get_upcoming_saturday_str(today_dt)
-            dates_to_fetch.append(sat_str)
-            
-        slots_map = get_multiple_free_slots(dates_to_fetch)
-        slots_today = slots_map.get(today_str, [])
-        slots_tomorrow = slots_map.get(tomorrow_str, [])
+            if sat_str not in dates_to_fetch:
+                dates_to_fetch.append(sat_str)
+                
+        weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+        months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+
+        lines = []
+        biz = (business_type or "gladkaya").lower().strip()
         
-        lines = [
-            f"- Сегодня ({today_str}): {', '.join(slots_today) if slots_today else 'нет свободных окон'}",
-            f"- Завтра ({tomorrow_str}): {', '.join(slots_tomorrow) if slots_tomorrow else 'нет свободных окон'}"
-        ]
-        if has_saturday and sat_str:
-            slots_sat = slots_map.get(sat_str, [])
-            lines.append(f"- Суббота ({sat_str}): {', '.join(slots_sat) if slots_sat else 'нет свободных окон'}")
-            
+        for d_str in dates_to_fetch:
+            try:
+                dt_obj = datetime.strptime(d_str, "%Y-%m-%d")
+                d_label = f"{dt_obj.day} {months_ru[dt_obj.month]} ({weekdays_ru[dt_obj.weekday()]})"
+            except Exception:
+                d_label = d_str
+                
+            if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
+                free_slots, busy_slots, active_bookings = get_local_crm_slots(store, d_str)
+                free_desc = ", ".join(free_slots) if free_slots else "нет свободных окон"
+                
+                day_line = f"- {d_label}: Свободные окна: {free_desc}"
+                if busy_slots:
+                    busy_details = []
+                    for ab in active_bookings:
+                        busy_details.append(f"{ab['time']} ({ab['client_name']})")
+                    busy_desc = ", ".join(busy_details) if busy_details else ", ".join(busy_slots)
+                    day_line += f" | ЗАНЯТЫЕ ОКНА: {busy_desc}"
+                lines.append(day_line)
+            else:
+                slots_map = get_multiple_free_slots([d_str], business_type=business_type, store=store)
+                slots_d = slots_map.get(d_str, [])
+                free_desc = ", ".join(slots_d) if slots_d else "нет свободных окон"
+                lines.append(f"- {d_label}: {free_desc}")
+
         return (
-            "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ СЛОТОВ]\n"
+            "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ И ЗАНЯТЫХ СЛОТОВ В CRM]\n"
             + "\n".join(lines) +
-            "\n(Примечание: в списке выше показаны лишь ближайшие свободные окна. Если клиент просит записать или перенести на другой день/время (например, во вторник в 16:00), согласовывайте и подтверждайте желаемое клиентом время!)"
+            "\n\n⚠️ КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА РАСПИСАНИЯ:\n"
+            "1. Категорически ЗАПРЕЩЕНО соглашаться, подтверждать запись или выводить тег [ORDER_JSON] на время, которое УЖЕ ЗАНЯТО в расписании (например, если во вторник 18:00 занято)!\n"
+            "2. Если клиент просит записать или перенести на занятый слот (например, «А на вторник на 18:00 можно?»):\n"
+            "   - Вежливо сообщите клиенту, что время 18:00 во вторник уже занято!\n"
+            "   - Сразу предложите альтернативные свободные окна на этот день из списка выше.\n"
+            "   - Ни в коем случае НЕ выводите тег [ORDER_JSON] на занятое время!"
         )
     except Exception as e:
         logger.error(f"[DialogEngine] Ошибка при вычислении проактивного расписания: {e}")
@@ -415,7 +447,7 @@ async def process_dialog_turn(
                 sender_phone = detected_p
 
         context_parts = []
-        schedule_ctx = build_proactive_schedule_context(agent)
+        schedule_ctx = build_proactive_schedule_context(agent, business_type=business_type, store=active_store, user_message=user_message)
         if schedule_ctx:
             context_parts.append(schedule_ctx)
 

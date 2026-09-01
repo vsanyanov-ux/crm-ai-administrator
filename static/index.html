@@ -1279,7 +1279,7 @@
                     
                     bubble.innerHTML = `
                         <span class="chat-bubble-sender">${senderLabel}</span>
-                        ${msg.text}
+                        ${formatChatMessage(msg.text)}
                     `;
                     chatHistoryContainer.appendChild(bubble);
                 });
@@ -1625,6 +1625,34 @@
             } catch (e) {
                 console.error('Error polling campaign status:', e);
             }
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function formatChatMessage(str) {
+            if (!str) return '';
+            let html = escapeHtml(str);
+            // Markdown bold: **text** -> <strong>text</strong>
+            html = html.replace(/\*\*(.+?)\*\*/gs, '<strong>$1</strong>');
+            // WhatsApp / single asterisk bold: *text* -> <strong>text</strong>
+            html = html.replace(/(^|[\s(.,!?:;«"'\n])\*([^\s*][^*]*?[^\s*]|[^\s*])\*(?=[\s).,!?:\n;»"']|$)/g, '$1<strong>$2</strong>');
+            // Italic: _text_ -> <em>text</em>
+            html = html.replace(/(^|[\s(.,!?:;«"'\n])_([^\s_][^_]*?[^\s_]|[^\s_])_(?=[\s).,!?:\n;»"']|$)/g, '$1<em>$2</em>');
+            // Strikethrough: ~text~ -> <del>text</del>
+            html = html.replace(/(^|[\s(.,!?:;«"'\n])~([^\s~][^~]*?[^\s~]|[^\s~])~(?=[\s).,!?:\n;»"']|$)/g, '$1<del>$2</del>');
+            // Inline code: `code` -> <code>code</code>
+            html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+            // Newlines -> <br>
+            html = html.replace(/\r\n|\n|\r/g, '<br>');
+            return html;
         }
 
         setInterval(checkWhatsAppStatus, 5000);

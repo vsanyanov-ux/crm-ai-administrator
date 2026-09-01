@@ -9,6 +9,7 @@ from core.db.repositories.clients import ClientsRepository
 from core.db.repositories.bookings import BookingsRepository
 from core.db.repositories.orders import OrdersRepository
 from core.db.repositories.cosmetics import CosmeticsRepository
+from core.db.repositories.services import ServicesRepository
 from core.db.repositories.sessions import SessionsRepository
 from core.db.repositories.analytics import AnalyticsRepository
 from core.db.repositories.telephony import TelephonyRepository
@@ -25,7 +26,7 @@ REDIS_URL = os.getenv("REDIS_URL", "")
 class SQLiteStore:
     """
     Фасад хранилища SQLite (ADK Bounded Context).
-    Объединяет репозитории клиентов, записей, заказов, косметики, сессий, аналитики, телефонии, фидбека и few-shot.
+    Объединяет репозитории клиентов, записей, заказов, косметики, услуг, сессий, аналитики, телефонии, фидбека и few-shot.
     """
 
     def __init__(self, db_path: str):
@@ -36,6 +37,7 @@ class SQLiteStore:
         self.clients = ClientsRepository(self.db)
         self.bookings = BookingsRepository(self.db)
         self.cosmetics = CosmeticsRepository(self.db)
+        self.services = ServicesRepository(self.db)
         self.orders = OrdersRepository(self.db, self.clients, self.bookings, self.cosmetics)
         self.sessions = SessionsRepository(self.db)
         self.analytics = AnalyticsRepository(self.db)
@@ -116,8 +118,31 @@ class SQLiteStore:
         return OrdersRepository.format_booking_notes(address, descr, service_name)
 
     # --- Делегирование методов Clients ---
-    def add_client(self, name: str, phone: str, balance: str = "0.00", source: str = "direct", tenant_id: int = 1) -> int:
-        return self.clients.add_client(name, phone, balance, source, tenant_id)
+    def add_client(
+        self,
+        name: str,
+        phone: str,
+        balance: str = "0.00",
+        source: str = "direct",
+        skin_profile: str = "",
+        home_care: str = "",
+        birth_date: str = "",
+        notes: str = "",
+        photos_json: str = "[]",
+        tenant_id: int = 1
+    ) -> int:
+        return self.clients.add_client(
+            name=name,
+            phone=phone,
+            balance=balance,
+            source=source,
+            skin_profile=skin_profile,
+            home_care=home_care,
+            birth_date=birth_date,
+            notes=notes,
+            photos_json=photos_json,
+            tenant_id=tenant_id
+        )
 
     def get_client_by_phone(self, phone: str, tenant_id: int = None) -> dict:
         return self.clients.get_client_by_phone(phone, tenant_id)

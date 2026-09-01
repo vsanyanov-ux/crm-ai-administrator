@@ -16,6 +16,7 @@ class DatabaseConnection:
         conn = sqlite3.connect(self.db_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
         try:
+            conn.create_function("lower", 1, lambda s: s.lower() if isinstance(s, str) else s)
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA busy_timeout=5000;")
             conn.execute("PRAGMA synchronous=NORMAL;")
@@ -265,6 +266,51 @@ class DatabaseConnection:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_few_shot_category ON few_shot_examples(category)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_few_shot_verified ON few_shot_examples(is_verified)")
 
+            # 13. Services Catalog (Номенклатура услуг и процедур)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS services (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    business_type TEXT DEFAULT 'gladkaya',
+                    category TEXT DEFAULT 'Услуги',
+                    name TEXT NOT NULL,
+                    price REAL NOT NULL,
+                    duration_min INTEGER DEFAULT 60,
+                    description TEXT DEFAULT '',
+                    indications TEXT DEFAULT '',
+                    contraindications TEXT DEFAULT '',
+                    is_active INTEGER DEFAULT 1,
+                    tenant_id INTEGER DEFAULT 1,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_services_biz ON services(business_type)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_services_category ON services(category)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_services_active ON services(is_active)")
+
+            # 14. Cosmetics Catalog (Витрина косметики и профессиональных средств)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS cosmetics_catalog (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    business_type TEXT DEFAULT 'gladkaya',
+                    brand TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    product_type TEXT DEFAULT 'cream',
+                    volume TEXT DEFAULT '',
+                    price REAL NOT NULL,
+                    skin_types TEXT DEFAULT '',
+                    active_ingredients TEXT DEFAULT '',
+                    description TEXT DEFAULT '',
+                    usage_protocol TEXT DEFAULT '',
+                    lifecycle_days INTEGER DEFAULT 45,
+                    in_stock INTEGER DEFAULT 1,
+                    tenant_id INTEGER DEFAULT 1,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cosmetics_catalog_biz ON cosmetics_catalog(business_type)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cosmetics_catalog_brand ON cosmetics_catalog(brand)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cosmetics_catalog_type ON cosmetics_catalog(product_type)")
+
             # Миграции отсутствующих колонок (если база старой версии)
             for migration in (
                 "ALTER TABLE sessions ADD COLUMN session_state_json TEXT",
@@ -277,8 +323,14 @@ class DatabaseConnection:
                 "ALTER TABLE sessions ADD COLUMN tenant_id INTEGER DEFAULT 1",
                 "ALTER TABLE orders ADD COLUMN tenant_id INTEGER DEFAULT 1",
                 "ALTER TABLE clients ADD COLUMN tenant_id INTEGER DEFAULT 1",
+                "ALTER TABLE clients ADD COLUMN skin_profile TEXT DEFAULT ''",
+                "ALTER TABLE clients ADD COLUMN home_care TEXT DEFAULT ''",
+                "ALTER TABLE clients ADD COLUMN birth_date TEXT DEFAULT ''",
+                "ALTER TABLE clients ADD COLUMN notes TEXT DEFAULT ''",
+                "ALTER TABLE clients ADD COLUMN photos_json TEXT DEFAULT '[]'",
                 "ALTER TABLE bookings ADD COLUMN tenant_id INTEGER DEFAULT 1",
                 "ALTER TABLE cosmetic_purchases ADD COLUMN tenant_id INTEGER DEFAULT 1",
+                "ALTER TABLE cosmetic_purchases ADD COLUMN price REAL DEFAULT 0.0",
                 "ALTER TABLE dialog_feedback ADD COLUMN tenant_id INTEGER DEFAULT 1",
                 "ALTER TABLE few_shot_examples ADD COLUMN tenant_id INTEGER DEFAULT 1"
             ):

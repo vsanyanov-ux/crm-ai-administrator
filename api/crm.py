@@ -1,9 +1,11 @@
-from typing import Optional
+import logging
+from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from database import store, get_store
 from core.security import verify_crm_auth
 
+logger = logging.getLogger("ai_admin")
 router = APIRouter()
 
 
@@ -25,6 +27,10 @@ def resolve_target_store(current_user: dict, business_type: Optional[str] = None
         return get_store("it_school")
     return get_store("gladkaya")
 
+
+# ==========================================================================
+# PYDANTIC SCHEMAS
+# ==========================================================================
 
 class BookingCreateRequest(BaseModel):
     client_name: str
@@ -68,20 +74,97 @@ class ClientCreateRequest(BaseModel):
     phone: str
     balance: str = "0.00"
     source: str = "direct"
+    skin_profile: Optional[str] = ""
+    home_care: Optional[str] = ""
+    birth_date: Optional[str] = ""
+    notes: Optional[str] = ""
+    photos_json: Optional[str] = "[]"
     business_type: Optional[str] = None
 
 
 class ClientUpdateRequest(BaseModel):
-    name: str = None
-    phone: str = None
-    balance: str = None
-    source: str = None
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    balance: Optional[str] = None
+    source: Optional[str] = None
+    skin_profile: Optional[str] = None
+    home_care: Optional[str] = None
+    birth_date: Optional[str] = None
+    notes: Optional[str] = None
+    photos_json: Optional[str] = None
     business_type: Optional[str] = None
 
 
-# --------------------------------------------------------------------------
-# ЭНДПОИНТЫ КЛИЕНТОВ (CLIENTS)
-# --------------------------------------------------------------------------
+class ServiceCreateRequest(BaseModel):
+    name: str
+    price: float
+    category: str = "Услуги"
+    duration_min: int = 60
+    description: str = ""
+    indications: str = ""
+    contraindications: str = ""
+    is_active: int = 1
+    business_type: Optional[str] = None
+
+
+class ServiceUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    price: Optional[float] = None
+    category: Optional[str] = None
+    duration_min: Optional[int] = None
+    description: Optional[str] = None
+    indications: Optional[str] = None
+    contraindications: Optional[str] = None
+    is_active: Optional[int] = None
+    business_type: Optional[str] = None
+
+
+class CosmeticItemCreateRequest(BaseModel):
+    brand: str
+    name: str
+    price: float
+    product_type: str = "cream"
+    volume: str = ""
+    skin_types: str = ""
+    active_ingredients: str = ""
+    description: str = ""
+    usage_protocol: str = ""
+    lifecycle_days: int = 45
+    in_stock: int = 1
+    business_type: Optional[str] = None
+
+
+class CosmeticItemUpdateRequest(BaseModel):
+    brand: Optional[str] = None
+    name: Optional[str] = None
+    price: Optional[float] = None
+    product_type: Optional[str] = None
+    volume: Optional[str] = None
+    skin_types: Optional[str] = None
+    active_ingredients: Optional[str] = None
+    description: Optional[str] = None
+    usage_protocol: Optional[str] = None
+    lifecycle_days: Optional[int] = None
+    in_stock: Optional[int] = None
+    business_type: Optional[str] = None
+
+
+class CosmeticSaleRequest(BaseModel):
+    client_id: Optional[int] = None
+    client_name: str
+    client_phone: str
+    product_name: str
+    product_type: str = "cream"
+    price: float = 0.0
+    purchase_date: Optional[str] = None
+    lifecycle_days: int = 45
+    notes: str = ""
+    business_type: Optional[str] = None
+
+
+# ==========================================================================
+# ЭНДПОИНТЫ КЛИЕНТОВ И КАРТОЧЕК 360° (CLIENTS & 360 CARDS)
+# ==========================================================================
 
 @router.get("/clients")
 async def get_clients_endpoint(
@@ -100,41 +183,88 @@ async def create_client_endpoint(
 ):
     """Создает нового клиента в изолированной базе данных."""
     target_store = resolve_target_store(current_user, req.business_type)
-    client_id = target_store.add_client(
+    client_id = target_store.clients.add_client(
         name=req.name,
         phone=req.phone,
         balance=req.balance,
-        source=req.source
+        source=req.source,
+        skin_profile=req.skin_profile or "",
+        home_care=req.home_care or "",
+        birth_date=req.birth_date or "",
+        notes=req.notes or "",
+        photos_json=req.photos_json or "[]"
     )
     return {"status": "success", "client_id": client_id}
 
 
+@router.get("/clients/{client_id}/card")
+@router.get("/clients/{client_id}")
+async def get_client_card_endpoint(
+    client_id: int,
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Возвращает полное 360° досье клиента (анамнез, историю визитов, косметику и LTV)."""
+    target_store = resolve_target_store(current_user, business_type)
+    card_data = target_store.clients.get_client_360_card(client_id)
+    if not card_data:
+        raise HTTPException(status_code=404, detail="Клиент не найден")
+    return card_data
+
+
 @router.put("/clients/{client_id}")
 @router.patch("/clients/{client_id}")
+@router.put("/clients/{client_id}/card")
 async def update_client_endpoint(
     client_id: int,
     req: ClientUpdateRequest,
     business_type: Optional[str] = Query(None),
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Обновляет данные клиента."""
+    """Обновляет данные клиента и его 360° карточку."""
     target_store = resolve_target_store(current_user, req.business_type or business_type)
-    res = target_store.update_client(client_id, name=req.name, phone=req.phone, balance=req.balance, source=req.source)
+    res = target_store.clients.update_client(
+        client_id=client_id,
+        name=req.name,
+        phone=req.phone,
+        balance=req.balance,
+        source=req.source,
+        skin_profile=req.skin_profile,
+        home_care=req.home_care,
+        birth_date=req.birth_date,
+        notes=req.notes,
+        photos_json=req.photos_json
+    )
     if res:
-        return {"status": "success", "message": "Данные клиента обновлены"}
+        return {"status": "success", "message": "Данные клиента успешно обновлены"}
     raise HTTPException(status_code=400, detail="Ошибка при обновлении данных клиента")
 
 
 @router.get("/clients/search")
 async def search_clients_endpoint(
-    q: str = Query(..., description="Поисковый запрос (имя или телефон)"),
+    q: str = Query(..., description="Поисковый запрос (имя, телефон, тип кожи)"),
     business_type: Optional[str] = Query(None),
     limit: int = Query(50, ge=1, le=200),
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Полнотекстовый поиск клиентов по имени или номеру телефона."""
+    """Полнотекстовый поиск клиентов по имени, телефону или анамнезу кожи."""
     target_store = resolve_target_store(current_user, business_type)
     return target_store.clients.search_clients(query_str=q, limit=limit)
+
+
+@router.post("/clients/sync-kb")
+async def sync_clients_from_kb_endpoint(
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Принудительно синхронизирует и обогащает профили клиентов из оцифрованной базы знаний."""
+    import os
+    target_store = resolve_target_store(current_user, business_type)
+    kb_file = os.path.join(os.path.dirname(__file__), "..", "knowledge_base", "gladkaya", "05_client_cards.txt")
+    if os.path.exists(kb_file):
+        count = target_store.clients.sync_from_knowledge_base(os.path.abspath(kb_file))
+        return {"status": "success", "synced_count": count}
+    raise HTTPException(status_code=404, detail="Файл базы знаний не найден")
 
 
 @router.post("/clients/bulk-import")
@@ -163,9 +293,253 @@ async def delete_client_endpoint(
     raise HTTPException(status_code=400, detail="Ошибка при удалении клиента")
 
 
-# --------------------------------------------------------------------------
+# ==========================================================================
+# ЭНДПОИНТЫ КАТАЛОГА УСЛУГ (SERVICES CATALOG)
+# ==========================================================================
+
+@router.get("/services")
+@router.get("/crm/services")
+async def get_services_endpoint(
+    category: Optional[str] = Query(None, description="Категория услуг"),
+    search: Optional[str] = Query(None, description="Поиск по названию/описанию"),
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Возвращает каталог услуг и процедур."""
+    b_type = business_type or "gladkaya"
+    target_store = resolve_target_store(current_user, b_type)
+    return target_store.services.get_services(
+        business_type=b_type,
+        category=category,
+        search=search
+    )
+
+
+@router.get("/services/categories")
+@router.get("/crm/services/categories")
+async def get_services_categories_endpoint(
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Возвращает список категорий услуг."""
+    b_type = business_type or "gladkaya"
+    target_store = resolve_target_store(current_user, b_type)
+    return target_store.services.get_categories(business_type=b_type)
+
+
+@router.post("/services")
+@router.post("/crm/services")
+async def create_service_endpoint(
+    req: ServiceCreateRequest,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Добавляет новую услугу/процедуру в каталог."""
+    b_type = req.business_type or "gladkaya"
+    target_store = resolve_target_store(current_user, b_type)
+    service_id = target_store.services.add_service(
+        name=req.name,
+        price=req.price,
+        category=req.category,
+        duration_min=req.duration_min,
+        description=req.description,
+        indications=req.indications,
+        contraindications=req.contraindications,
+        business_type=b_type,
+        is_active=req.is_active
+    )
+    return {"status": "success", "service_id": service_id}
+
+
+@router.put("/services/{service_id}")
+@router.patch("/services/{service_id}")
+@router.put("/crm/services/{service_id}")
+async def update_service_endpoint(
+    service_id: int,
+    req: ServiceUpdateRequest,
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Обновляет параметры услуги."""
+    target_store = resolve_target_store(current_user, req.business_type or business_type)
+    update_data = {k: v for k, v in req.dict().items() if v is not None}
+    res = target_store.services.update_service(service_id, **update_data)
+    if res:
+        return {"status": "success", "message": "Услуга обновлена"}
+    raise HTTPException(status_code=400, detail="Ошибка при обновлении услуги")
+
+
+@router.delete("/services/{service_id}")
+@router.delete("/crm/services/{service_id}")
+async def delete_service_endpoint(
+    service_id: int,
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Удаляет услугу из каталога."""
+    target_store = resolve_target_store(current_user, business_type)
+    res = target_store.services.delete_service(service_id)
+    if res:
+        return {"status": "success", "message": "Услуга удалена"}
+    raise HTTPException(status_code=400, detail="Ошибка при удалении услуги")
+
+
+# ==========================================================================
+# ЭНДПОИНТЫ ВИТРИНЫ КОСМЕТИКИ (COSMETICS CATALOG & SALES)
+# ==========================================================================
+
+@router.get("/cosmetics/catalog")
+@router.get("/crm/cosmetics/catalog")
+async def get_cosmetics_catalog_endpoint(
+    brand: Optional[str] = Query(None, description="Бренд косметики"),
+    product_type: Optional[str] = Query(None, description="Тип средства (cream, serum, toner, cleanser)"),
+    skin_type: Optional[str] = Query(None, description="Тип кожи (розацеа, акне, антиэйдж)"),
+    search: Optional[str] = Query(None, description="Поиск по названию или компонентам"),
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Возвращает каталог профессиональной косметики с расширенной фильтрацией."""
+    b_type = business_type or "gladkaya"
+    target_store = resolve_target_store(current_user, b_type)
+    return target_store.cosmetics.get_catalog(
+        business_type=b_type,
+        brand=brand,
+        product_type=product_type,
+        skin_type=skin_type,
+        search=search
+    )
+
+
+@router.get("/cosmetics/brands")
+@router.get("/crm/cosmetics/brands")
+async def get_cosmetics_brands_endpoint(
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Возвращает список брендов косметики."""
+    b_type = business_type or "gladkaya"
+    target_store = resolve_target_store(current_user, b_type)
+    return target_store.cosmetics.get_brands(business_type=b_type)
+
+
+@router.post("/cosmetics/catalog")
+@router.post("/crm/cosmetics/catalog")
+async def create_cosmetics_item_endpoint(
+    req: CosmeticItemCreateRequest,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Добавляет косметическое средство в каталог."""
+    b_type = req.business_type or "gladkaya"
+    target_store = resolve_target_store(current_user, b_type)
+    item_id = target_store.cosmetics.add_catalog_item(
+        brand=req.brand,
+        name=req.name,
+        price=req.price,
+        product_type=req.product_type,
+        volume=req.volume,
+        skin_types=req.skin_types,
+        active_ingredients=req.active_ingredients,
+        description=req.description,
+        usage_protocol=req.usage_protocol,
+        lifecycle_days=req.lifecycle_days,
+        in_stock=req.in_stock,
+        business_type=b_type
+    )
+    return {"status": "success", "item_id": item_id}
+
+
+@router.put("/cosmetics/catalog/{item_id}")
+@router.patch("/cosmetics/catalog/{item_id}")
+@router.put("/crm/cosmetics/catalog/{item_id}")
+async def update_cosmetics_item_endpoint(
+    item_id: int,
+    req: CosmeticItemUpdateRequest,
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Обновляет параметры товара в каталоге косметики."""
+    target_store = resolve_target_store(current_user, req.business_type or business_type)
+    update_data = {k: v for k, v in req.dict().items() if v is not None}
+    res = target_store.cosmetics.update_catalog_item(item_id, **update_data)
+    if res:
+        return {"status": "success", "message": "Товар обновлен"}
+    raise HTTPException(status_code=400, detail="Ошибка при обновлении товара")
+
+
+@router.delete("/cosmetics/catalog/{item_id}")
+@router.delete("/crm/cosmetics/catalog/{item_id}")
+async def delete_cosmetics_item_endpoint(
+    item_id: int,
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Удаляет товар из каталога косметики."""
+    target_store = resolve_target_store(current_user, business_type)
+    res = target_store.cosmetics.delete_catalog_item(item_id)
+    if res:
+        return {"status": "success", "message": "Товар удален из каталога"}
+    raise HTTPException(status_code=400, detail="Ошибка при удалении товара")
+
+
+@router.get("/cosmetics/purchases")
+@router.get("/crm/cosmetics/purchases")
+async def get_cosmetics_purchases_endpoint(
+    client_phone: Optional[str] = Query(None),
+    client_id: Optional[int] = Query(None),
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Возвращает историю покупок косметики и статус расхода средств."""
+    target_store = resolve_target_store(current_user, business_type)
+    return target_store.cosmetics.get_all_cosmetic_purchases(
+        client_phone=client_phone,
+        client_id=client_id
+    )
+
+
+@router.post("/cosmetics/sell")
+@router.post("/crm/cosmetics/sell")
+@router.post("/clients/{client_id}/cosmetics")
+async def record_cosmetics_sale_endpoint(
+    req: CosmeticSaleRequest,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """
+    Оформляет продажу косметического средства клиенту и запускает автоматический
+    трекинг цикла расхода баночки (30-45 дней) для своевременного напоминания.
+    """
+    target_store = resolve_target_store(current_user, req.business_type)
+    purchase_id = target_store.cosmetics.add_cosmetic_purchase(
+        client_id=req.client_id,
+        client_name=req.client_name,
+        client_phone=req.client_phone,
+        product_name=req.product_name,
+        product_type=req.product_type,
+        price=req.price,
+        purchase_date=req.purchase_date,
+        lifecycle_days=req.lifecycle_days,
+        notes=req.notes
+    )
+    return {"status": "success", "purchase_id": purchase_id, "message": "Продажа оформлена, трекер пополнения активирован"}
+
+
+@router.delete("/cosmetics/purchases/{purchase_id}")
+@router.delete("/crm/cosmetics/purchases/{purchase_id}")
+async def delete_cosmetics_purchase_endpoint(
+    purchase_id: int,
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Удаляет запись о покупке косметики."""
+    target_store = resolve_target_store(current_user, business_type)
+    res = target_store.cosmetics.delete_cosmetic_purchase(purchase_id)
+    if res:
+        return {"status": "success", "message": "Запись о покупке удалена"}
+    raise HTTPException(status_code=400, detail="Ошибка при удалении записи о покупке")
+
+
+# ==========================================================================
 # ЭНДПОИНТЫ ЗАПИСЕЙ (BOOKINGS)
-# --------------------------------------------------------------------------
+# ==========================================================================
 
 @router.get("/bookings")
 async def get_bookings_endpoint(
@@ -273,9 +647,7 @@ async def delete_booking_endpoint(
 async def check_booking_reminders_endpoint(
     reminder_type: Optional[str] = Query(None, description="Тип напоминания: '24h', '2h' или 'all'")
 ):
-    """
-    Принудительно запускает сканирование записей и отправку напоминаний (24ч и/или 2ч).
-    """
+    """Принудительно запускает сканирование записей и отправку напоминаний (24ч и/или 2ч)."""
     from services.reminder_service import (
         check_and_send_24h_reminders,
         check_and_send_2h_reminders,
@@ -296,10 +668,9 @@ async def check_booking_reminders_endpoint(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-
-# --------------------------------------------------------------------------
+# ==========================================================================
 # ЭНДПОИНТЫ СКВОЗНОЙ АНАЛИТИКИ И ЮНИТ-ЭКОНОМИКИ ROI
-# --------------------------------------------------------------------------
+# ==========================================================================
 
 @router.get("/analytics/roi")
 async def get_roi_analytics_endpoint(
@@ -323,7 +694,6 @@ async def get_roi_analytics_endpoint(
     net_profit = gross_revenue - total_expenses
     
     roi_percent = round((net_profit / total_expenses * 100.0), 1) if total_expenses > 0 else 0.0
-    
     completed_count = raw_data.get("completed_bookings_count", 0)
     cac = round(total_expenses / completed_count, 2) if completed_count > 0 else 0.0
     
@@ -379,4 +749,3 @@ async def get_journey_analytics_endpoint(
         data = target_store.get_journey_analytics(month=month, business_type=business_type)
         return {"status": "success", "journey": data}
     return {"status": "success", "journey": {}}
-

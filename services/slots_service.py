@@ -16,11 +16,11 @@ _slots_fetching = False
 _slots_fetch_lock = threading.Lock()
 CACHE_TTL_SECONDS = 300  # 5 минут
 
-# Расписание работы школы:
-SLOTS_WEEKDAY = ["09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"]
-SLOTS_WEEKEND = ["10:00", "11:00", "13:00", "14:00", "15:00", "16:00"]
+# Расписание работы:
+SLOTS_WEEKDAY = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"]
+SLOTS_WEEKEND = ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"]
 
-def get_slots_for_date(date_str: str) -> list[str]:
+def get_slots_for_date(date_str: str, business_type: str = "gladkaya") -> list[str]:
     """Возвращает список допустимых временных слотов для указанной даты (YYYY-MM-DD)"""
     try:
         dt = datetime.strptime(date_str, "%Y-%m-%d")
@@ -29,14 +29,73 @@ def get_slots_for_date(date_str: str) -> list[str]:
         else:                  # Сб=5, Вс=6
             return SLOTS_WEEKEND
     except Exception:
-        return SLOTS_WEEKDAY  # фолбек на будни
+        return SLOTS_WEEKDAY
+
+
+def get_local_crm_slots(store, date_str: str, exclude_phone: str = None, exclude_name: str = None) -> tuple[list[str], list[str], list[dict]]:
+    """
+    Анализирует расписание в локальной базе данных SQLite (таблица bookings) на дату date_str.
+    Возвращает (free_slots, busy_slots, active_bookings).
+    """
+    all_slots = get_slots_for_date(date_str)
+    busy_slots = []
+    active_bookings = []
+    
+    if not store:
+        return all_slots, [], []
+
+    try:
+        all_bookings = store.get_all_bookings()
+        for b in all_bookings:
+            b_date = b.get("booking_date", "")
+            if b_date != date_str:
+                continue
+                
+            b_status = str(b.get("status", "")).strip().lower()
+            if b_status in ("cancelled", "отменен", "отменено", "отменена"):
+                continue
+                
+            b_time = str(b.get("booking_time", "")).strip()
+            # Нормализация времени (например: '18:00', '18:00:00', '18.00')
+            time_match = re_search_time(b_time)
+            if time_match:
+                norm_time = time_match
+                busy_slots.append(norm_time)
+                active_bookings.append({
+                    "id": b.get("id"),
+                    "time": norm_time,
+                    "client_name": b.get("client_name", "Клиент"),
+                    "service_name": b.get("service_name", "Процедура"),
+                    "status": b.get("status", "confirmed")
+                })
+    except Exception as e:
+        logger.error(f"[SlotsService] Error querying local CRM bookings for {date_str}: {e}")
+
+    # Дедупликация и сортировка
+    busy_set = set(busy_slots)
+    free_slots = [s for s in all_slots if s not in busy_set]
+    sorted_busy = sorted(list(busy_set))
+    return free_slots, sorted_busy, active_bookings
+
+
+def re_search_time(time_str: str) -> str | None:
+    """Извлекает и нормализует время в формат HH:MM."""
+    import re
+    if not time_str:
+        return None
+    m = re.search(r"(\d{1,2})[:\.](\d{2})", str(time_str))
+    if m:
+        h = int(m.group(1))
+        mins = int(m.group(2))
+        return f"{h:02d}:{mins:02d}"
+    return None
+
 
 def get_busy_and_free_slots(lessons: list, date_str: str = "") -> list[str]:
     """Анализирует список занятий из AlfaCRM за день и возвращает список свободных слотов."""
     slots = get_slots_for_date(date_str) if date_str else SLOTS_WEEKDAY
     free_slots = []
     for slot in slots:
-        # Предполагаем длительность урока 60 минут
         slot_start = slot
         try:
             h, m = map(int, slot.split(":"))
@@ -62,8 +121,36 @@ def get_busy_and_free_slots(lessons: list, date_str: str = "") -> list[str]:
             
     return free_slots
 
+
+def get_slots_for_business(business_type: str, date_str: str, store = None, exclude_phone: str = None) -> tuple[list[str], list[str]]:
+    """
+    Универсальный диспетчер получения свободных и занятых слотов:
+    - Для gladkaya / forma / salon: читает напрямую из локальной базы SQLite (bookings)
+    - Для new_generation / it_school: запрашивает через AlfaCRM
+    Возвращает (free_slots, busy_slots).
+    """
+    biz = (business_type or "gladkaya").lower().strip()
+    if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
+        if not store:
+            from database import get_store
+            store = get_store(biz)
+        free_slots, busy_slots, _ = get_local_crm_slots(store, date_str, exclude_phone=exclude_phone)
+        return free_slots, busy_slots
+
+    # Фолбек на AlfaCRM для IT-школы
+    if date_str in _slots_cache:
+        cached_time, slots = _slots_cache[date_str]
+        all_slots = get_slots_for_date(date_str, biz)
+        busy_slots = [s for s in all_slots if s not in slots]
+        return slots, busy_slots
+
+    start_background_slots_fetch([date_str])
+    all_slots = get_slots_for_date(date_str, biz)
+    return all_slots, []
+
+
 def start_background_slots_fetch(dates: list[str]):
-    """Запускает фоновый поток для обновления кэша слотов"""
+    """Запускает фоновый поток для обновления кэша слотов AlfaCRM"""
     global _slots_fetching
     with _slots_fetch_lock:
         if _slots_fetching:
@@ -74,7 +161,6 @@ def start_background_slots_fetch(dates: list[str]):
         global _slots_fetching
         try:
             logger.info(f"Фоновый поток: Начало обновления слотов для дат {dates}")
-            # Прогреваем токен авторизации
             _get_alfacrm_token(ALFACRM_HOSTNAME, ALFACRM_EMAIL, ALFACRM_API_KEY)
             
             for d in dates:
@@ -98,6 +184,7 @@ def start_background_slots_fetch(dates: list[str]):
     t = threading.Thread(target=worker, daemon=True)
     t.start()
 
+
 def get_free_slots_cached(date_str: str) -> list[str]:
     """Возвращает список свободных слотов для даты YYYY-MM-DD из кэша."""
     now = time.time()
@@ -112,8 +199,20 @@ def get_free_slots_cached(date_str: str) -> list[str]:
         start_background_slots_fetch([date_str])
         return []
 
-def get_multiple_free_slots(dates: list[str]) -> dict[str, list[str]]:
-    """Получает свободные слоты для нескольких дат мгновенно из кэша (stale-while-revalidate)."""
+
+def get_multiple_free_slots(dates: list[str], business_type: str = "gladkaya", store = None) -> dict[str, list[str]]:
+    """Получает свободные слоты для нескольких дат мгновенно."""
+    biz = (business_type or "gladkaya").lower().strip()
+    if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
+        if not store:
+            from database import get_store
+            store = get_store(biz)
+        results = {}
+        for d in dates:
+            free_slots, _, _ = get_local_crm_slots(store, d)
+            results[d] = free_slots
+        return results
+
     now = time.time()
     needs_update = False
     results = {}
@@ -132,6 +231,7 @@ def get_multiple_free_slots(dates: list[str]) -> dict[str, list[str]]:
         start_background_slots_fetch(dates)
         
     return results
+
 
 def get_upcoming_saturday_str(today_dt) -> str:
     """Возвращает строку даты YYYY-MM-DD для ближайшей субботы."""

@@ -599,6 +599,604 @@
             white-space: nowrap;
         }
 
+        /* ==================================================================== */
+        /* CALENDAR MODULE STYLES                                               */
+        /* ==================================================================== */
+        .view-toggle-group {
+            display: flex;
+            background: var(--bg-card);
+            padding: 0.3rem;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            gap: 0.25rem;
+        }
+
+        .view-toggle-btn {
+            padding: 0.5rem 0.9rem;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            transition: all 0.2s ease;
+        }
+
+        .view-toggle-btn:hover {
+            color: white;
+        }
+
+        .view-toggle-btn.active {
+            background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple));
+            color: white;
+            box-shadow: 0 2px 10px rgba(139, 92, 246, 0.3);
+        }
+
+        .calendar-container {
+            width: 100%;
+            max-width: 100%;
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        .cal-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid var(--border-color);
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .cal-nav-group {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .btn-cal-nav {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-size: 0.9rem;
+        }
+
+        .btn-cal-nav:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-purple);
+            color: white;
+        }
+
+        .btn-cal-today {
+            padding: 0 0.9rem;
+            height: 36px;
+            border-radius: 10px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            font-weight: 500;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-cal-today:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-purple);
+            color: white;
+        }
+
+        .cal-period-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: white;
+            margin-left: 0.5rem;
+            text-transform: capitalize;
+        }
+
+        .cal-stats-summary {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+
+        .cal-stat-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.4rem 0.75rem;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+        }
+
+        .cal-stat-chip b {
+            color: white;
+            font-weight: 600;
+        }
+
+        .cal-stat-chip.green { border-color: rgba(16, 185, 129, 0.3); background: rgba(16, 185, 129, 0.1); }
+        .cal-stat-chip.green b { color: var(--accent-green); }
+        .cal-stat-chip.yellow { border-color: rgba(245, 158, 11, 0.3); background: rgba(245, 158, 11, 0.1); }
+        .cal-stat-chip.yellow b { color: var(--accent-yellow); }
+        .cal-stat-chip.purple { border-color: rgba(139, 92, 246, 0.3); background: rgba(139, 92, 246, 0.1); }
+        .cal-stat-chip.purple b { color: var(--accent-purple-light); }
+
+        .cal-view-modes {
+            display: flex;
+            background: var(--bg-card);
+            padding: 0.25rem;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            gap: 0.2rem;
+        }
+
+        .cal-mode-btn {
+            padding: 0.4rem 0.8rem;
+            border-radius: 7px;
+            font-size: 0.82rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .cal-mode-btn.active {
+            background: var(--accent-purple);
+            color: white;
+        }
+
+        /* Calendar Month Grid */
+        .cal-month-header {
+            display: grid;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            gap: 6px;
+            margin-bottom: 6px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .cal-month-th {
+            text-align: center;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            padding: 0.4rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .cal-month-th.weekend {
+            color: #f472b6;
+        }
+
+        .cal-month-days-grid {
+            display: grid;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            gap: 6px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .cal-day-cell {
+            min-height: 110px;
+            min-width: 0;
+            max-width: 100%;
+            width: 100%;
+            background: rgba(21, 28, 40, 0.6);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 0.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+            transition: all 0.2s ease;
+            position: relative;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        .cal-day-cell:hover {
+            border-color: rgba(255, 255, 255, 0.2);
+            background: rgba(30, 41, 59, 0.7);
+        }
+
+        .cal-day-cell.other-month {
+            opacity: 0.35;
+            background: rgba(15, 23, 42, 0.3);
+        }
+
+        .cal-day-cell.today {
+            border-color: var(--accent-purple);
+            box-shadow: 0 0 14px rgba(139, 92, 246, 0.25);
+            background: rgba(139, 92, 246, 0.06);
+        }
+
+        .cal-day-cell.today .cal-day-num {
+            background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple));
+            color: white;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.8rem;
+        }
+
+        .cal-day-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.15rem;
+            width: 100%;
+        }
+
+        .cal-day-num {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-main);
+        }
+
+        .cal-day-cell.weekend .cal-day-num {
+            color: #fda4af;
+        }
+
+        .cal-day-add-btn {
+            opacity: 0;
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            border: none;
+            color: white;
+            font-size: 0.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .cal-day-cell:hover .cal-day-add-btn {
+            opacity: 1;
+        }
+
+        .cal-day-add-btn:hover {
+            background: var(--accent-purple);
+            transform: scale(1.1);
+        }
+
+        .cal-day-events {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            overflow-y: auto;
+            overflow-x: hidden;
+            max-height: 85px;
+            min-width: 0;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .cal-event-chip {
+            padding: 0.2rem 0.4rem;
+            border-radius: 6px;
+            font-size: 0.72rem;
+            line-height: 1.25;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            display: block;
+            min-width: 0;
+            max-width: 100%;
+            width: 100%;
+            border-left: 3px solid transparent;
+            box-sizing: border-box;
+        }
+
+        .cal-event-chip:hover {
+            transform: translateX(2px);
+            filter: brightness(1.15);
+        }
+
+        .cal-event-chip.status-new {
+            background: rgba(245, 158, 11, 0.18);
+            color: #fde68a;
+            border-left-color: var(--accent-yellow);
+        }
+
+        .cal-event-chip.status-confirmed {
+            background: rgba(16, 185, 129, 0.18);
+            color: #a7f3d0;
+            border-left-color: var(--accent-green);
+        }
+
+        .cal-event-chip.status-completed {
+            background: rgba(59, 130, 246, 0.18);
+            color: #bfdbfe;
+            border-left-color: #3b82f6;
+        }
+
+        .cal-event-chip.status-cancelled {
+            background: rgba(239, 68, 68, 0.15);
+            color: #fca5a5;
+            border-left-color: var(--accent-red);
+            text-decoration: line-through;
+            opacity: 0.7;
+        }
+
+        /* Calendar Week View */
+        .cal-week-wrapper {
+            width: 100%;
+            max-width: 100%;
+            overflow-x: auto;
+            box-sizing: border-box;
+        }
+
+        .cal-week-grid {
+            display: grid;
+            grid-template-columns: 55px repeat(7, minmax(100px, 1fr));
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            overflow: hidden;
+            background: rgba(15, 23, 42, 0.4);
+            min-width: 720px;
+            box-sizing: border-box;
+        }
+
+        .cal-week-header-cell {
+            padding: 0.75rem 0.5rem;
+            text-align: center;
+            background: rgba(0, 0, 0, 0.35);
+            border-bottom: 1px solid var(--border-color);
+            border-right: 1px solid var(--border-color);
+            font-size: 0.85rem;
+        }
+
+        .cal-week-header-cell.today {
+            background: rgba(139, 92, 246, 0.18);
+            color: var(--accent-purple-light);
+            font-weight: 700;
+        }
+
+        .cal-time-col-header {
+            border-right: 1px solid var(--border-color);
+            border-bottom: 1px solid var(--border-color);
+            background: rgba(0, 0, 0, 0.5);
+        }
+
+        .cal-time-label {
+            height: 60px;
+            padding: 0.35rem 0.5rem;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-align: right;
+            border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
+            border-right: 1px solid var(--border-color);
+            background: rgba(0, 0, 0, 0.2);
+            box-sizing: border-box;
+        }
+
+        .cal-week-slot {
+            height: 60px;
+            border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
+            border-right: 1px solid rgba(255, 255, 255, 0.05);
+            padding: 3px;
+            position: relative;
+            cursor: pointer;
+            transition: background 0.15s ease;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        .cal-week-slot:hover {
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .cal-week-slot.today {
+            background: rgba(139, 92, 246, 0.03);
+        }
+
+        .cal-week-event-card {
+            background: rgba(21, 28, 40, 0.95);
+            border: 1px solid var(--border-color);
+            border-left: 3px solid transparent;
+            border-radius: 6px;
+            padding: 0.3rem 0.45rem;
+            font-size: 0.75rem;
+            height: calc(100% - 2px);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+
+        .cal-week-event-card:hover {
+            transform: scale(1.02);
+            z-index: 5;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+            filter: brightness(1.15);
+        }
+
+        .cal-week-event-card.status-new {
+            background: rgba(245, 158, 11, 0.18);
+            border-color: rgba(245, 158, 11, 0.4);
+            border-left: 3px solid var(--accent-yellow);
+        }
+        .cal-week-event-card.status-new .cal-week-card-title {
+            color: #fde68a;
+        }
+
+        .cal-week-event-card.status-confirmed {
+            background: rgba(16, 185, 129, 0.18);
+            border-color: rgba(16, 185, 129, 0.4);
+            border-left: 3px solid var(--accent-green);
+        }
+        .cal-week-event-card.status-confirmed .cal-week-card-title {
+            color: #a7f3d0;
+        }
+
+        .cal-week-event-card.status-completed {
+            background: rgba(59, 130, 246, 0.18);
+            border-color: rgba(59, 130, 246, 0.4);
+            border-left: 3px solid #3b82f6;
+        }
+        .cal-week-event-card.status-completed .cal-week-card-title {
+            color: #bfdbfe;
+        }
+
+        .cal-week-event-card.status-cancelled {
+            background: rgba(239, 68, 68, 0.15);
+            border-color: rgba(239, 68, 68, 0.3);
+            border-left: 3px solid var(--accent-red);
+            text-decoration: line-through;
+            opacity: 0.7;
+        }
+        .cal-week-event-card.status-cancelled .cal-week-card-title {
+            color: #fca5a5;
+        }
+
+        /* Calendar Day View */
+        .cal-day-timeline {
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+        }
+
+        .cal-day-hour-row {
+            display: flex;
+            gap: 1.25rem;
+            align-items: flex-start;
+            padding: 0.85rem 1.1rem;
+            background: rgba(21, 28, 40, 0.5);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            transition: background 0.15s;
+        }
+
+        .cal-day-hour-row:hover {
+            background: rgba(30, 41, 59, 0.6);
+        }
+
+        .cal-day-hour-time {
+            width: 65px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--accent-purple-light);
+            padding-top: 0.2rem;
+        }
+
+        .cal-day-hour-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+        }
+
+        .cal-day-booking-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 0.85rem 1rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .cal-day-free-slot {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0.35rem 0.75rem;
+            border-radius: 8px;
+            border: 1px dashed rgba(255, 255, 255, 0.12);
+            cursor: pointer;
+            transition: all 0.15s;
+            width: fit-content;
+        }
+
+        .cal-day-free-slot:hover {
+            border-color: var(--accent-purple);
+            color: white;
+            background: rgba(139, 92, 246, 0.1);
+        }
+
+        /* Booking Details Modal styles */
+        .booking-details-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 0.85rem;
+            margin: 1.25rem 0;
+            background: rgba(0, 0, 0, 0.25);
+            padding: 1rem;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+        }
+
+        .booking-detail-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.9rem;
+        }
+
+        .booking-detail-row .label {
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .booking-detail-row .value {
+            font-weight: 600;
+            color: white;
+            text-align: right;
+        }
+
         /* Alert Banner */
         .paused-alert-banner {
             background: linear-gradient(135deg, rgba(239, 68, 68, 0.2) 0%, rgba(245, 158, 11, 0.2) 100%);
@@ -1271,6 +1869,260 @@
             color: #ef4444;
             border-color: #fca5a5;
         }
+
+        /* 360 CLIENT DOSSIER, SERVICES & COSMETICS CATALOG STYLES */
+        .catalog-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 1.25rem;
+            margin-top: 1rem;
+        }
+        .catalog-card {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            border-radius: 18px;
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+        }
+        .catalog-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(236, 72, 153, 0.35);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+        }
+        .catalog-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 0.75rem;
+            margin-bottom: 0.75rem;
+        }
+        .catalog-card-title {
+            font-size: 1.05rem;
+            font-weight: 600;
+            color: #ffffff;
+            font-family: 'Outfit', sans-serif;
+            line-height: 1.35;
+        }
+        .catalog-card-brand {
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--accent-pink);
+            margin-bottom: 0.25rem;
+        }
+        .catalog-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.25rem 0.6rem;
+            border-radius: 8px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .catalog-badge.pink {
+            background: rgba(236, 72, 153, 0.15);
+            color: #f472b6;
+            border: 1px solid rgba(236, 72, 153, 0.25);
+        }
+        .catalog-badge.purple {
+            background: rgba(139, 92, 246, 0.15);
+            color: #a78bfa;
+            border: 1px solid rgba(139, 92, 246, 0.25);
+        }
+        .catalog-badge.green {
+            background: rgba(16, 185, 129, 0.15);
+            color: #34d399;
+            border: 1px solid rgba(16, 185, 129, 0.25);
+        }
+        .catalog-badge.yellow {
+            background: rgba(245, 158, 11, 0.15);
+            color: #fbbf24;
+            border: 1px solid rgba(245, 158, 11, 0.25);
+        }
+        .catalog-card-body {
+            margin-bottom: 1rem;
+            flex-grow: 1;
+        }
+        .catalog-card-desc {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            line-height: 1.45;
+            margin-bottom: 0.75rem;
+        }
+        .tag-pills-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+            margin-top: 0.5rem;
+        }
+        .tag-pill {
+            font-size: 0.72rem;
+            padding: 0.2rem 0.5rem;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.05);
+            color: #cbd5e1;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .tag-pill.active-ing {
+            background: rgba(139, 92, 246, 0.1);
+            color: #c4b5fd;
+            border-color: rgba(139, 92, 246, 0.2);
+        }
+        .tag-pill.skin-concern {
+            background: rgba(236, 72, 153, 0.1);
+            color: #fbcfe8;
+            border-color: rgba(236, 72, 153, 0.2);
+        }
+        .catalog-card-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-top: 0.85rem;
+            border-top: 1px solid var(--border-color);
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+        .catalog-price {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: #ffffff;
+            font-family: 'Outfit', sans-serif;
+        }
+        .card-360-header {
+            display: flex;
+            align-items: center;
+            gap: 1.25rem;
+            padding-bottom: 1.25rem;
+            border-bottom: 1px solid var(--border-color);
+            margin-bottom: 1.25rem;
+            flex-wrap: wrap;
+        }
+        .card-360-avatar {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+            background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            color: white;
+            box-shadow: 0 4px 16px rgba(236, 72, 153, 0.35);
+        }
+        .card-360-info h2 {
+            font-size: 1.35rem;
+            font-family: 'Outfit', sans-serif;
+            margin: 0 0 0.25rem 0;
+            color: #ffffff;
+        }
+        .card-360-meta {
+            display: flex;
+            gap: 1rem;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            flex-wrap: wrap;
+        }
+        .card-360-tabs-nav {
+            display: flex;
+            gap: 0.5rem;
+            border-bottom: 1px solid var(--border-color);
+            margin-bottom: 1.25rem;
+            overflow-x: auto;
+        }
+        .card-360-tab-btn {
+            padding: 0.65rem 1.1rem;
+            background: transparent;
+            border: none;
+            border-bottom: 2px solid transparent;
+            color: var(--text-muted);
+            font-size: 0.88rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+        .card-360-tab-btn:hover {
+            color: var(--text-main);
+        }
+        .card-360-tab-btn.active {
+            color: var(--accent-pink);
+            border-bottom-color: var(--accent-pink);
+        }
+        .card-360-tab-content {
+            display: none;
+        }
+        .card-360-tab-content.active {
+            display: block;
+            animation: fadeIn 0.25s ease;
+        }
+        .progress-bar-container {
+            width: 100%;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 0.4rem;
+        }
+        .progress-bar-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.3s ease;
+        }
+
+        /* Toast Notifications */
+        .crm-toast-container {
+            position: fixed;
+            top: 24px;
+            right: 24px;
+            z-index: 100000;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            pointer-events: none;
+        }
+        .crm-toast {
+            pointer-events: auto;
+            background: #1e293b;
+            color: #f8fafc;
+            padding: 0.9rem 1.4rem;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.12);
+            font-size: 0.9rem;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            backdrop-filter: blur(12px);
+            animation: crmToastIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            transition: all 0.3s ease;
+            max-width: 420px;
+        }
+        .crm-toast.error {
+            background: #2d151d;
+            border-color: rgba(239, 68, 68, 0.3);
+            color: #fca5a5;
+        }
+        @keyframes crmToastIn {
+            from {
+                opacity: 0;
+                transform: translateY(-16px) scale(0.95);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
     </style>
 </head>
 <body>
@@ -1335,11 +2187,17 @@
             <button id="nav-bookings" class="main-nav-tab active" onclick="switchMainTab('bookings')">
                 <i class="fas fa-calendar-alt"></i> Заявки
             </button>
-            <button id="nav-reactivator" class="main-nav-tab" onclick="switchMainTab('reactivator')">
-                <i class="fas fa-rocket"></i> Рассылки
+            <button id="nav-services" class="main-nav-tab" onclick="switchMainTab('services')">
+                <i class="fas fa-spa"></i> Каталог услуг
+            </button>
+            <button id="nav-cosmetics" class="main-nav-tab" onclick="switchMainTab('cosmetics')">
+                <i class="fas fa-pump-soap"></i> Каталог косметики
             </button>
             <button id="nav-clients" class="main-nav-tab" onclick="switchMainTab('clients')">
-                <i class="fas fa-address-book"></i> Клиенты
+                <i class="fas fa-address-book"></i> База клиентов 360°
+            </button>
+            <button id="nav-reactivator" class="main-nav-tab" onclick="switchMainTab('reactivator')">
+                <i class="fas fa-rocket"></i> Рассылки
             </button>
             <button id="nav-analytics" class="main-nav-tab" onclick="switchMainTab('analytics')">
                 <i class="fas fa-chart-line"></i> Экономика и ROI
@@ -1390,22 +2248,83 @@
 
             <!-- Controls Panel -->
             <div class="controls-panel">
-                <div class="sub-tabs">
-                    <button class="sub-tab active" onclick="switchBookingSubTab('all', this)">Все записи</button>
-                    <button class="sub-tab" onclick="switchBookingSubTab('new', this)">Ожидают</button>
-                    <button class="sub-tab" onclick="switchBookingSubTab('confirmed', this)">Подтвержденные</button>
-                    <button class="sub-tab" onclick="switchBookingSubTab('completed', this)">История</button>
+                <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+                    <!-- View Toggle: List vs Calendar -->
+                    <div class="view-toggle-group">
+                        <button id="viewToggleList" class="view-toggle-btn active" onclick="switchBookingsView('list')">
+                            <i class="fas fa-th-large"></i> Список
+                        </button>
+                        <button id="viewToggleCalendar" class="view-toggle-btn" onclick="switchBookingsView('calendar')">
+                            <i class="fas fa-calendar-alt"></i> Календарь
+                        </button>
+                    </div>
+
+                    <!-- Sub-tabs for List View -->
+                    <div class="sub-tabs" id="bookingsSubTabs">
+                        <button class="sub-tab active" onclick="switchBookingSubTab('all', this)">Все записи</button>
+                        <button class="sub-tab" onclick="switchBookingSubTab('new', this)">Ожидают</button>
+                        <button class="sub-tab" onclick="switchBookingSubTab('confirmed', this)">Подтвержденные</button>
+                        <button class="sub-tab" onclick="switchBookingSubTab('completed', this)">История</button>
+                    </div>
+
+                    <!-- Filter buttons for Calendar View -->
+                    <div class="sub-tabs" id="calendarFilterTabs" style="display: none;">
+                        <button class="sub-tab active" onclick="switchCalendarFilter('all', this)">Все статусы</button>
+                        <button class="sub-tab" onclick="switchCalendarFilter('new', this)">Ожидают</button>
+                        <button class="sub-tab" onclick="switchCalendarFilter('confirmed', this)">Подтвержденные</button>
+                        <button class="sub-tab" onclick="switchCalendarFilter('completed', this)">Проведенные</button>
+                    </div>
                 </div>
 
-                <div class="search-box">
-                    <span class="search-icon"><i class="fas fa-search"></i></span>
-                    <input type="text" id="bookingSearchInput" placeholder="Поиск записи..." oninput="filterBookings()">
+                <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+                    <div class="search-box">
+                        <span class="search-icon"><i class="fas fa-search"></i></span>
+                        <input type="text" id="bookingSearchInput" placeholder="Поиск записи..." oninput="handleBookingSearch()">
+                    </div>
+                    <button class="btn-primary" onclick="openBookingModal()" style="white-space: nowrap;">
+                        <i class="fas fa-plus"></i> Новая запись
+                    </button>
                 </div>
             </div>
 
-            <!-- Bookings Grid -->
+            <!-- Bookings List/Cards Container -->
             <div id="bookingsGrid" class="bookings-grid">
                 <div class="empty-state">Загрузка данных...</div>
+            </div>
+
+            <!-- Bookings Interactive Calendar Container -->
+            <div id="bookingsCalendarContainer" class="calendar-container" style="display: none;">
+                <!-- Calendar Toolbar -->
+                <div class="cal-toolbar">
+                    <div class="cal-nav-group">
+                        <button class="btn-cal-nav" onclick="navigateCalendar(-1)" title="Предыдущий период">
+                            <i class="fas fa-chevron-left"></i>
+                        </button>
+                        <button class="btn-cal-today" onclick="goToTodayCalendar()">Сегодня</button>
+                        <button class="btn-cal-nav" onclick="navigateCalendar(1)" title="Следующий период">
+                            <i class="fas fa-chevron-right"></i>
+                        </button>
+                        <h3 id="calCurrentPeriodTitle" class="cal-period-title">Август 2026</h3>
+                    </div>
+
+                    <div class="cal-stats-summary" id="calStatsSummary">
+                        <span class="cal-stat-chip"><i class="fas fa-calendar-check"></i> Записей: <b id="calPeriodTotal">0</b></span>
+                        <span class="cal-stat-chip green"><i class="fas fa-check-circle"></i> Подтверждено: <b id="calPeriodConfirmed">0</b></span>
+                        <span class="cal-stat-chip yellow"><i class="fas fa-clock"></i> Ожидают: <b id="calPeriodPending">0</b></span>
+                        <span class="cal-stat-chip purple"><i class="fas fa-ruble-sign"></i> Сумма: <b id="calPeriodRevenue">0 ₽</b></span>
+                    </div>
+
+                    <div class="cal-view-modes">
+                        <button id="calModeMonth" class="cal-mode-btn active" onclick="switchCalendarMode('month')">Месяц</button>
+                        <button id="calModeWeek" class="cal-mode-btn" onclick="switchCalendarMode('week')">Неделя</button>
+                        <button id="calModeDay" class="cal-mode-btn" onclick="switchCalendarMode('day')">День</button>
+                    </div>
+                </div>
+
+                <!-- Calendar View Dynamic Area -->
+                <div id="calViewArea" class="cal-view-area">
+                    <!-- Rendered by JS -->
+                </div>
             </div>
         </div>
 
@@ -1636,19 +2555,27 @@
         </div>
 
         <!-- ==================================================================== -->
-        <!-- SECTION 3: CLIENTS DATABASE MODULE                                  -->
+        <!-- SECTION 3: CLIENTS DATABASE & 360 DOSSIER MODULE                    -->
         <!-- ==================================================================== -->
         <div id="section-clients" class="view-section">
-            <div class="controls-panel">
-                <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
-                    <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif; margin: 0;">База всех клиентов</h2>
-                    <button class="btn-primary" onclick="openAddClientModal()" style="padding: 0.5rem 1rem;">
-                        <i class="fas fa-plus"></i> Добавить
-                    </button>
+            <div class="controls-panel" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem;">
+                <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                    <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                        <i class="fas fa-address-book" style="color: var(--accent-pink);"></i> База клиентов & Картотека 360°
+                    </h2>
+                    <span id="clientsCountBadge" class="catalog-badge pink">0 контактов</span>
                 </div>
-                <div class="search-box">
-                    <span class="search-icon"><i class="fas fa-search"></i></span>
-                    <input type="text" id="fullClientsSearchInput" placeholder="Поиск по контактам..." oninput="filterFullClientsTable()">
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+                    <button class="btn-primary" onclick="openAddClientModal()" style="padding: 0.5rem 1rem;">
+                        <i class="fas fa-user-plus"></i> Добавить клиента
+                    </button>
+                    <button class="btn-secondary" onclick="syncClientsFromKnowledgeBase()" title="Синхронизировать анкеты и профили кожи из оцифрованной базы знаний">
+                        <i class="fas fa-sync-alt"></i> Синхронизировать с базой знаний
+                    </button>
+                    <div class="search-box" style="margin: 0; min-width: 250px;">
+                        <span class="search-icon"><i class="fas fa-search"></i></span>
+                        <input type="text" id="fullClientsSearchInput" placeholder="Поиск по имени, телефону, типу кожи..." oninput="filterFullClientsTable()">
+                    </div>
                 </div>
             </div>
 
@@ -1656,15 +2583,15 @@
                 <table>
                     <thead>
                         <tr>
-                            <th>ID</th>
-                            <th>ФИО Клиента</th>
-                            <th>Телефон</th>
-                            <th>Депозит/Баланс</th>
-                            <th>Действия</th>
+                            <th style="width: 60px;">ID</th>
+                            <th style="width: 34%;">Клиент & Профиль кожи</th>
+                            <th style="width: 180px;">Телефон</th>
+                            <th style="width: 130px;">Депозит / Баланс</th>
+                            <th style="text-align: right; width: 280px;">Действия</th>
                         </tr>
                     </thead>
                     <tbody id="fullClientsTbody">
-                        <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Загрузка клиентов...</td></tr>
+                        <tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 2rem;">Загрузка клиентов...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -2198,11 +3125,418 @@
                 </div>
             </div>
         </div>
+
+        <!-- ==================================================================== -->
+        <!-- SECTION 7: SERVICES & PROCEDURES CATALOG MODULE                     -->
+        <!-- ==================================================================== -->
+        <div id="section-services" class="view-section">
+            <div class="controls-panel" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem;">
+                <div>
+                    <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                        <i class="fas fa-spa" style="color: var(--accent-pink);"></i> Каталог услуг и процедур
+                    </h2>
+                    <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">
+                        Прайс-лист, регламенты процедур, показания, противопоказания и быстрая запись клиентов
+                    </p>
+                </div>
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+                    <button class="btn-primary" onclick="openAddServiceModal()">
+                        <i class="fas fa-plus-circle"></i> Добавить услугу
+                    </button>
+                    <div class="search-box" style="margin: 0; min-width: 220px;">
+                        <span class="search-icon"><i class="fas fa-search"></i></span>
+                        <input type="text" id="servicesSearchInput" placeholder="Поиск процедуры..." oninput="filterServices()">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Category Filters -->
+            <div id="servicesCategoryPills" class="sub-tabs" style="flex-wrap: wrap; margin-bottom: 1.25rem;">
+                <button class="sub-tab active" onclick="filterServicesByCategory('all', this)">Все категории</button>
+                <button class="sub-tab" onclick="filterServicesByCategory('Консультации и подбор', this)">Консультации и подбор</button>
+                <button class="sub-tab" onclick="filterServicesByCategory('Пилинги и уходы', this)">Пилинги и уходы</button>
+            </div>
+
+            <!-- Services Grid Container -->
+            <div id="servicesGrid" class="catalog-grid">
+                <div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 3rem;">Загрузка каталога услуг...</div>
+            </div>
+        </div>
+
+        <!-- ==================================================================== -->
+        <!-- SECTION 8: COSMETICS CATALOG & REFILL TRACKER MODULE                -->
+        <!-- ==================================================================== -->
+        <div id="section-cosmetics" class="view-section">
+            <div class="controls-panel" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem;">
+                <div>
+                    <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                        <i class="fas fa-pump-soap" style="color: var(--accent-purple);"></i> Витрина косметики и Контроль пополнений
+                    </h2>
+                    <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">
+                        Каталог профессиональных средств (AIVA, Angiopharm, M.AKLIVE), составы, продажа и авто-трекинг расхода
+                    </p>
+                </div>
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+                    <button class="btn-primary" style="background: linear-gradient(135deg, var(--accent-purple), #6366f1);" onclick="openAddCosmeticModal()">
+                        <i class="fas fa-plus-circle"></i> Добавить средство
+                    </button>
+                    <div class="search-box" style="margin: 0; min-width: 220px;">
+                        <span class="search-icon"><i class="fas fa-search"></i></span>
+                        <input type="text" id="cosmeticsSearchInput" placeholder="Поиск по названию или активу..." oninput="filterCosmetics()">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cosmetics Sub-tabs: Catalog vs Refill Tracker -->
+            <div style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+                <div style="display: flex; gap: 0.5rem; background: rgba(0,0,0,0.25); padding: 4px; border-radius: 10px; border: 1px solid var(--border-color);">
+                    <button id="cosm-tab-showcase" class="filter-chip active" onclick="switchCosmeticsSubTab('showcase')">
+                        <i class="fas fa-store"></i> Каталог косметики
+                    </button>
+                    <button id="cosm-tab-refills" class="filter-chip" onclick="switchCosmeticsSubTab('refills')">
+                        <i class="fas fa-hourglass-half"></i> Контроль расхода у клиентов
+                    </button>
+                </div>
+
+                <div id="cosmeticsBrandFilters" style="display: flex; gap: 0.4rem; flex-wrap: wrap;"></div>
+            </div>
+
+            <!-- VIEW 1: PRODUCT CARDS GRID -->
+            <div id="cosm-view-showcase">
+                <div id="cosmeticsGrid" class="catalog-grid">
+                    <div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 3rem;">Загрузка каталога косметики...</div>
+                </div>
+            </div>
+
+            <!-- VIEW 2: REFILL TRACKER TABLE -->
+            <div id="cosm-view-refills" style="display: none; background: var(--glass-bg); border-radius: 16px; border: 1px solid var(--glass-border); padding: 1.25rem;">
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width: 50px;">#</th>
+                                <th style="width: 22%;">Клиент</th>
+                                <th style="width: 28%;">Купленное средство</th>
+                                <th style="width: 120px;">Дата покупки</th>
+                                <th style="width: 200px;">Прогресс расхода (45 дн.)</th>
+                                <th style="width: 130px; text-align: center;">Статус</th>
+                                <th style="width: 130px; text-align: right;">Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cosmeticsRefillTbody">
+                            <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Загрузка истории покупок...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- ==================================================================== -->
-    <!-- MODALS                                                               -->
+    <!-- 360 CLIENT DOSSIER MODAL                                             -->
     <!-- ==================================================================== -->
+    <div class="modal-overlay" id="clientCard360Modal">
+        <div class="modal" style="max-width: 860px; max-height: 90vh; display: flex; flex-direction: column;">
+            <div class="modal-header" style="border-bottom: none; padding-bottom: 0;">
+                <div class="card-360-header" style="width: 100%; margin-bottom: 0;">
+                    <div class="card-360-avatar">
+                        <i class="fas fa-user"></i>
+                    </div>
+                    <div class="card-360-info" style="flex-grow: 1;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <h2 id="c360_name" style="margin: 0;">ФИО Клиента</h2>
+                            <button class="btn-close" onclick="closeClientCard360Modal()">✕</button>
+                        </div>
+                        <div class="card-360-meta" style="margin-top: 0.35rem;">
+                            <span><i class="fas fa-phone-alt"></i> <code id="c360_phone">—</code></span>
+                            <span id="c360_birth_span"><i class="fas fa-birthday-cake"></i> <span id="c360_birth">—</span></span>
+                            <span><i class="fas fa-wallet"></i> Депозит: <strong id="c360_balance" style="color: var(--accent-green);">0 ₽</strong></span>
+                            <span><i class="fas fa-chart-pie"></i> LTV: <strong id="c360_ltv" style="color: var(--accent-pink);">0 ₽</strong></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 360 Tabs Navigation -->
+            <div class="card-360-tabs-nav" style="padding: 0 1.5rem;">
+                <button class="card-360-tab-btn active" onclick="switchClientCardTab('profile', this)">
+                    <i class="fas fa-stethoscope"></i> Анамнез и Профиль кожи
+                </button>
+                <button class="card-360-tab-btn" onclick="switchClientCardTab('visits', this)">
+                    <i class="fas fa-calendar-check"></i> История визитов (<span id="c360_visits_count">0</span>)
+                </button>
+                <button class="card-360-tab-btn" onclick="switchClientCardTab('cosmetics', this)">
+                    <i class="fas fa-pump-soap"></i> Домашний уход (<span id="c360_cosmetics_count">0</span>)
+                </button>
+            </div>
+
+            <!-- 360 Tabs Content Body -->
+            <div style="padding: 0 1.5rem 1.5rem 1.5rem; overflow-y: auto; flex-grow: 1;">
+                <!-- TAB 1: PROFILE & ANAMNESIS -->
+                <div id="c360_tab_profile" class="card-360-tab-content active">
+                    <form id="c360ProfileForm" onsubmit="handleSaveClient360Profile(event)">
+                        <input type="hidden" id="c360_id">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+                            <div class="form-group">
+                                <label><i class="fas fa-user"></i> ФИО Клиента</label>
+                                <input type="text" id="c360_input_name" required>
+                            </div>
+                            <div class="form-group">
+                                <label><i class="fas fa-phone"></i> Телефон</label>
+                                <input type="text" id="c360_input_phone" required>
+                            </div>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom: 1rem;">
+                            <label><i class="fas fa-heartbeat" style="color: var(--accent-pink);"></i> Профиль кожи / Запрос и состояние</label>
+                            <textarea id="c360_input_skin_profile" rows="2" placeholder="Например: Реактивная, склонность к розацеа, обезвоженная, расширенные поры в Т-зоне" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem; font-family: inherit; resize: vertical;"></textarea>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom: 1rem;">
+                            <label><i class="fas fa-pump-soap" style="color: var(--accent-purple);"></i> Назначенный домашний уход (протокол мастера)</label>
+                            <textarea id="c360_input_home_care" rows="2" placeholder="Например: AIVA Balance Serum Azeloglicina 20% + Angiopharm Lamellar Cream + Bioderma Sensibio" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem; font-family: inherit; resize: vertical;"></textarea>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+                            <div class="form-group">
+                                <label><i class="fas fa-birthday-cake"></i> Дата рождения</label>
+                                <input type="text" id="c360_input_birth_date" placeholder="ДД.ММ.ГГГГ">
+                            </div>
+                            <div class="form-group">
+                                <label><i class="fas fa-wallet"></i> Депозит / Баланс (₽)</label>
+                                <input type="text" id="c360_input_balance">
+                            </div>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom: 1.25rem;">
+                            <label><i class="fas fa-sticky-note"></i> Личные заметки мастера / Логистика</label>
+                            <textarea id="c360_input_notes" rows="2" placeholder="Особенности клиента, предпочтения по времени, аллергии..." style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem; font-family: inherit; resize: vertical;"></textarea>
+                        </div>
+
+                        <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+                            <button type="button" class="btn-secondary" onclick="closeClientCard360Modal()">Отмена</button>
+                            <button type="submit" class="btn-primary"><i class="fas fa-save"></i> Сохранить анкету</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- TAB 2: VISITS HISTORY -->
+                <div id="c360_tab_visits" class="card-360-tab-content">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                        <span style="font-size: 0.88rem; color: var(--text-muted);">Все записи и визиты в салон</span>
+                        <button class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.82rem;" onclick="openBookModalForClient()">
+                            <i class="fas fa-plus"></i> Записать на процедуру
+                        </button>
+                    </div>
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Дата и время</th>
+                                    <th>Процедура</th>
+                                    <th>Сумма</th>
+                                    <th>Статус</th>
+                                </tr>
+                            </thead>
+                            <tbody id="c360_visits_tbody">
+                                <tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Записей пока нет</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- TAB 3: COSMETICS PURCHASES -->
+                <div id="c360_tab_cosmetics" class="card-360-tab-content">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                        <span style="font-size: 0.88rem; color: var(--text-muted);">Купленная косметика и контроль расхода баночек</span>
+                        <button class="btn-primary" style="background: linear-gradient(135deg, var(--accent-purple), #6366f1); padding: 0.4rem 0.8rem; font-size: 0.82rem;" onclick="openSellCosmeticModalForCurrentClient()">
+                            <i class="fas fa-plus"></i> Оформить покупку средства
+                        </button>
+                    </div>
+                    <div id="c360_cosmetics_list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- SERVICE ADD / EDIT MODAL                                             -->
+    <!-- ==================================================================== -->
+    <div class="modal-overlay" id="serviceModal">
+        <div class="modal" style="max-width: 600px;">
+            <div class="modal-header">
+                <h2 id="serviceModalTitle"><i class="fas fa-spa" style="color: var(--accent-pink);"></i> Услуга</h2>
+                <button class="btn-close" onclick="closeServiceModal()">✕</button>
+            </div>
+            <form id="serviceForm" onsubmit="handleSaveService(event)">
+                <input type="hidden" id="srv_id">
+                <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+                    <div class="form-group">
+                        <label>Название процедуры</label>
+                        <input type="text" id="srv_name" required placeholder="Например: Пилинг BioRePeel">
+                    </div>
+                    <div class="form-group">
+                        <label>Категория</label>
+                        <input type="text" id="srv_category" required placeholder="Пилинги и уходы">
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+                    <div class="form-group">
+                        <label>Стоимость (₽)</label>
+                        <input type="number" id="srv_price" required min="0" step="100" placeholder="3500">
+                    </div>
+                    <div class="form-group">
+                        <label>Длительность (минут)</label>
+                        <input type="number" id="srv_duration" required min="15" step="5" value="60">
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Описание процедуры</label>
+                    <textarea id="srv_description" rows="2" placeholder="Краткое описание протокола..." style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem; font-family: inherit; resize: vertical;"></textarea>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Показания к процедуре</label>
+                    <textarea id="srv_indications" rows="2" placeholder="Черные точки, расширенные поры, тусклый цвет лица..." style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem; font-family: inherit; resize: vertical;"></textarea>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1.25rem;">
+                    <label>Противопоказания</label>
+                    <textarea id="srv_contraindications" rows="2" placeholder="Поврежденный барьер, беременность (для ретинола)..." style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem; font-family: inherit; resize: vertical;"></textarea>
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+                    <button type="button" class="btn-secondary" onclick="closeServiceModal()">Отмена</button>
+                    <button type="submit" class="btn-primary"><i class="fas fa-save"></i> Сохранить услугу</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- COSMETIC ITEM ADD / EDIT MODAL                                       -->
+    <!-- ==================================================================== -->
+    <div class="modal-overlay" id="cosmeticItemModal">
+        <div class="modal" style="max-width: 650px;">
+            <div class="modal-header">
+                <h2 id="cosmeticItemModalTitle"><i class="fas fa-pump-soap" style="color: var(--accent-purple);"></i> Косметическое средство</h2>
+                <button class="btn-close" onclick="closeCosmeticItemModal()">✕</button>
+            </div>
+            <form id="cosmeticItemForm" onsubmit="handleSaveCosmeticItem(event)">
+                <input type="hidden" id="ci_id">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+                    <div class="form-group">
+                        <label>Бренд</label>
+                        <input type="text" id="ci_brand" required placeholder="AIVA Cosmetics / Angiopharm / M.AKLIVE">
+                    </div>
+                    <div class="form-group">
+                        <label>Тип средства</label>
+                        <select id="ci_type" style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+                            <option value="cream">Крем</option>
+                            <option value="serum">Сыворотка</option>
+                            <option value="toner">Тонер / Лосьон</option>
+                            <option value="cleanser">Очищение / Пенка</option>
+                            <option value="spf">Солнцезащитный крем (SPF)</option>
+                            <option value="mask">Маска</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Полное коммерческое название</label>
+                    <input type="text" id="ci_name" required placeholder="AIVA Balance Serum Azeloglicina 20%">
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+                    <div class="form-group">
+                        <label>Объем</label>
+                        <input type="text" id="ci_volume" placeholder="30 мл / 50 мл">
+                    </div>
+                    <div class="form-group">
+                        <label>Стоимость (₽)</label>
+                        <input type="number" id="ci_price" required min="0" step="50" placeholder="2890">
+                    </div>
+                    <div class="form-group">
+                        <label>Хватает на (дней)</label>
+                        <input type="number" id="ci_lifecycle" required min="10" max="180" value="45">
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Активные компоненты</label>
+                    <input type="text" id="ci_active_ingredients" placeholder="Азелоглицин 20%, Ниацинамид, Цинк PCA, Церамиды">
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Для каких типов кожи / проблем</label>
+                    <input type="text" id="ci_skin_types" placeholder="Розацеа, Реактивная, Акне, Чувствительная">
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1.25rem;">
+                    <label>Описание и протокол применения</label>
+                    <textarea id="ci_description" rows="2" placeholder="Наносить утром и вечером под базовый крем..." style="width: 100%; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem; font-family: inherit; resize: vertical;"></textarea>
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+                    <button type="button" class="btn-secondary" onclick="closeCosmeticItemModal()">Отмена</button>
+                    <button type="submit" class="btn-primary"><i class="fas fa-save"></i> Сохранить препарат</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- SELL COSMETIC TO CLIENT MODAL                                        -->
+    <!-- ==================================================================== -->
+    <div class="modal-overlay" id="sellCosmeticModal">
+        <div class="modal" style="max-width: 550px;">
+            <div class="modal-header">
+                <h2><i class="fas fa-shopping-bag" style="color: var(--accent-green);"></i> Оформить продажу косметики</h2>
+                <button class="btn-close" onclick="closeSellCosmeticModal()">✕</button>
+            </div>
+            <form id="sellCosmeticForm" onsubmit="handleSellCosmeticSubmit(event)">
+                <input type="hidden" id="sc_client_id">
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Клиент</label>
+                    <input type="text" id="sc_client_name" required placeholder="ФИО клиента" list="sellClientsDatalist" oninput="autoFillSellClientPhone(this.value)">
+                    <datalist id="sellClientsDatalist"></datalist>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Телефон клиента</label>
+                    <input type="text" id="sc_client_phone" required placeholder="+7 (999) 000-00-00">
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Выбранное средство</label>
+                    <input type="text" id="sc_product_name" required placeholder="Название препарата">
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+                    <div class="form-group">
+                        <label>Сумма продажи (₽)</label>
+                        <input type="number" id="sc_price" required min="0" step="50" placeholder="2890">
+                    </div>
+                    <div class="form-group">
+                        <label>Период расхода (дней)</label>
+                        <input type="number" id="sc_lifecycle" required min="10" max="180" value="45">
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1.25rem;">
+                    <label>Дата покупки</label>
+                    <input type="date" id="sc_date" required>
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+                    <button type="button" class="btn-secondary" onclick="closeSellCosmeticModal()">Отмена</button>
+                    <button type="submit" class="btn-primary" style="background: linear-gradient(135deg, #10b981, #059669);"><i class="fas fa-check-circle"></i> Зафиксировать продажу</button>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <!-- Quality Flywheel Few-Shot Modal -->
     <div class="modal-overlay" id="qualityFewShotModal">
@@ -2497,6 +3831,128 @@
         </div>
     </div>
 
+    <!-- Booking Details Modal -->
+    <div class="modal-overlay" id="bookingDetailsModal">
+        <div class="modal" style="max-width: 520px;">
+            <div class="modal-header">
+                <h2>Детали записи #<span id="bd_id"></span></h2>
+                <button class="btn-close" onclick="closeBookingDetailsModal()">✕</button>
+            </div>
+            
+            <div class="booking-details-grid">
+                <div class="booking-detail-row">
+                    <span class="label"><i class="fas fa-user"></i> Клиент:</span>
+                    <span class="value" id="bd_client_name">—</span>
+                </div>
+                <div class="booking-detail-row">
+                    <span class="label"><i class="fas fa-phone"></i> Телефон:</span>
+                    <span class="value" id="bd_client_phone">—</span>
+                </div>
+                <div class="booking-detail-row">
+                    <span class="label"><i class="fas fa-spa"></i> Услуга / Товар:</span>
+                    <span class="value" id="bd_service_name">—</span>
+                </div>
+                <div class="booking-detail-row">
+                    <span class="label"><i class="fas fa-calendar-alt"></i> Дата и время:</span>
+                    <span class="value" id="bd_datetime" style="color: var(--accent-purple-light);">—</span>
+                </div>
+                <div class="booking-detail-row">
+                    <span class="label"><i class="fas fa-ruble-sign"></i> Сумма чека:</span>
+                    <span class="value" id="bd_amount" style="color: var(--accent-green);">—</span>
+                </div>
+                <div class="booking-detail-row">
+                    <span class="label"><i class="fas fa-info-circle"></i> Статус:</span>
+                    <span class="value" id="bd_status_badge">—</span>
+                </div>
+                <div class="booking-detail-row" id="bd_notes_row">
+                    <span class="label"><i class="fas fa-sticky-note"></i> Заметка:</span>
+                    <span class="value" id="bd_notes" style="font-weight: 400; color: var(--text-muted); max-width: 250px; text-align: right;">—</span>
+                </div>
+            </div>
+
+            <!-- Quick Contacts -->
+            <div style="display: flex; gap: 0.5rem; margin-bottom: 1.25rem;">
+                <a id="bd_wa_link" href="#" target="_blank" class="btn-action" style="background: rgba(37, 211, 102, 0.15); color: #25d366; border-color: rgba(37, 211, 102, 0.3); display: flex; align-items: center; justify-content: center; gap: 0.4rem; text-decoration: none;">
+                    <i class="fab fa-whatsapp"></i> Чат WhatsApp
+                </a>
+                <a id="bd_tel_link" href="#" class="btn-action" style="background: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.3); display: flex; align-items: center; justify-content: center; gap: 0.4rem; text-decoration: none;">
+                    <i class="fas fa-phone-alt"></i> Позвонить
+                </a>
+            </div>
+
+            <!-- Action buttons -->
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                <button id="bd_btn_confirm" class="btn-action confirm" onclick="handleDetailsConfirm()">
+                    <i class="fas fa-check"></i> Подтвердить
+                </button>
+                <button id="bd_btn_complete" class="btn-action complete" onclick="handleDetailsComplete()">
+                    <i class="fas fa-check-double"></i> Проведено
+                </button>
+                <button class="btn-action" style="background: var(--bg-card-hover); color: white;" onclick="handleDetailsEdit()">
+                    <i class="fas fa-edit"></i> Изменить
+                </button>
+                <button id="bd_btn_cancel" class="btn-action cancel" onclick="handleDetailsCancel()">
+                    <i class="fas fa-times"></i> Отменить
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Booking Modal -->
+    <div class="modal-overlay" id="editBookingModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>Редактировать запись</h2>
+                <button class="btn-close" onclick="closeEditBookingModal()">✕</button>
+            </div>
+            <form id="editBookingForm" onsubmit="saveBookingEdit(event)">
+                <input type="hidden" id="eb_id">
+                <div class="form-group">
+                    <label>ФИО Клиента</label>
+                    <input type="text" id="eb_name" required placeholder="ФИО клиента">
+                </div>
+                <div class="form-group">
+                    <label>Телефон</label>
+                    <input type="tel" id="eb_phone" required placeholder="79991234567">
+                </div>
+                <div class="form-group">
+                    <label>Услуга / Процедура</label>
+                    <input type="text" id="eb_service" required placeholder="Услуга">
+                </div>
+                <div style="display: flex; gap: 0.75rem;">
+                    <div class="form-group" style="flex: 1;">
+                        <label>Дата</label>
+                        <input type="date" id="eb_date" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label>Время</label>
+                        <input type="time" id="eb_time" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Статус записи</label>
+                    <select id="eb_status" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem; color: white; outline: none;">
+                        <option value="new">⏳ Ожидает подтверждения</option>
+                        <option value="confirmed">✅ Подтверждена</option>
+                        <option value="completed">💼 Проведено</option>
+                        <option value="cancelled">❌ Отменено</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Сумма чека (₽)</label>
+                    <input type="number" id="eb_amount" placeholder="0" min="0" step="100">
+                </div>
+                <div class="form-group">
+                    <label>Примечание / Заметка</label>
+                    <textarea id="eb_notes" rows="2" placeholder="Доп. информация..."></textarea>
+                </div>
+                <button type="submit" class="btn-primary" style="width: 100%; justify-content: center; margin-top: 0.5rem;">
+                    Сохранить изменения
+                </button>
+            </form>
+        </div>
+    </div>
+
     <!-- ==================================================================== -->
     <!-- JAVASCRIPT LOGIC                                                     -->
     <!-- ==================================================================== -->
@@ -2519,13 +3975,54 @@
         let whatsAppStatusIntervalId = null;
         let isAiPaused = false;
 
+        // Calendar Specific States
+        let activeBookingsViewMode = 'list'; // 'list' or 'calendar'
+        let currentCalView = 'month'; // 'month', 'week', 'day'
+        let currentCalDate = new Date();
+        let currentCalFilter = 'all'; // 'all', 'new', 'confirmed', 'completed'
+        let selectedDetailsBookingId = null;
+
         const RU_MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+        const RU_MONTHS_NAMES = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+        const RU_WEEKDAYS = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+        const RU_WEEKDAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
         function stopAllPolling() {
             if (chatPollIntervalId) { clearInterval(chatPollIntervalId); chatPollIntervalId = null; }
             if (campaignPollIntervalId) { clearInterval(campaignPollIntervalId); campaignPollIntervalId = null; }
             if (reactivatorTabPollIntervalId) { clearInterval(reactivatorTabPollIntervalId); reactivatorTabPollIntervalId = null; }
             if (whatsAppStatusIntervalId) { clearInterval(whatsAppStatusIntervalId); whatsAppStatusIntervalId = null; }
+        }
+
+        // Global Toast Notification Helper
+        function showToast(message, type = 'info') {
+            let container = document.getElementById('crm-toast-container');
+            if (!container) {
+                container = document.createElement('div');
+                container.id = 'crm-toast-container';
+                container.className = 'crm-toast-container';
+                document.body.appendChild(container);
+            }
+            const toast = document.createElement('div');
+            toast.className = `crm-toast alert-toast ${type === 'error' ? 'error' : ''}`;
+            
+            let icon = '';
+            if (!message.includes('✨') && !message.includes('🌟') && !message.includes('✅') && !message.includes('🗑️') && !message.includes('🛍️') && !message.includes('📥')) {
+                icon = type === 'error' ? '<i class="fa-solid fa-circle-exclamation" style="color: #ef4444;"></i> ' : '<i class="fa-solid fa-circle-check" style="color: #10b981;"></i> ';
+            }
+            toast.innerHTML = `${icon}<span>${message}</span>`;
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-10px)';
+                setTimeout(() => {
+                    toast.remove();
+                    if (container.children.length === 0) {
+                        container.remove();
+                    }
+                }, 300);
+            }, 3000);
         }
 
         // Global Fetch Interceptor for Auth 401
@@ -2641,6 +4138,7 @@
 
         document.addEventListener('DOMContentLoaded', () => {
             flatpickr("#m_date", { locale: "ru", dateFormat: "Y-m-d", minDate: "today" });
+            flatpickr("#eb_date", { locale: "ru", dateFormat: "Y-m-d" });
             
             checkAuthAndInit();
         });
@@ -2714,6 +4212,11 @@
             }
 
             if (tabName === 'bookings') fetchBookings();
+            if (tabName === 'services') fetchServices();
+            if (tabName === 'cosmetics') {
+                fetchCosmeticsCatalog();
+                fetchCosmeticsPurchases();
+            }
             if (tabName === 'reactivator') {
                 fetchReactivationStats();
                 fetchReactivationClients();
@@ -2726,7 +4229,7 @@
         }
 
         // ====================================================================
-        // BOOKINGS LOGIC
+        // BOOKINGS & CALENDAR LOGIC
         // ====================================================================
         async function fetchBookings() {
             try {
@@ -2735,6 +4238,7 @@
                 allBookings = await res.json();
                 updateBookingsStats();
                 filterBookings();
+                renderCalendar();
             } catch (err) {
                 console.error(err);
                 document.getElementById('bookingsGrid').innerHTML = '<div class="empty-state">Ошибка загрузки записей</div>';
@@ -2754,9 +4258,45 @@
             }
         }
 
+        // View Mode Switcher (List vs Calendar)
+        function switchBookingsView(viewMode) {
+            activeBookingsViewMode = viewMode;
+            const btnList = document.getElementById('viewToggleList');
+            const btnCal = document.getElementById('viewToggleCalendar');
+            const listSubTabs = document.getElementById('bookingsSubTabs');
+            const calFilterTabs = document.getElementById('calendarFilterTabs');
+            const gridContainer = document.getElementById('bookingsGrid');
+            const calContainer = document.getElementById('bookingsCalendarContainer');
+
+            if (viewMode === 'calendar') {
+                if (btnList) btnList.classList.remove('active');
+                if (btnCal) btnCal.classList.add('active');
+                if (listSubTabs) listSubTabs.style.display = 'none';
+                if (calFilterTabs) calFilterTabs.style.display = 'flex';
+                if (gridContainer) gridContainer.style.display = 'none';
+                if (calContainer) calContainer.style.display = 'flex';
+                renderCalendar();
+            } else {
+                if (btnCal) btnCal.classList.remove('active');
+                if (btnList) btnList.classList.add('active');
+                if (calFilterTabs) calFilterTabs.style.display = 'none';
+                if (listSubTabs) listSubTabs.style.display = 'flex';
+                if (calContainer) calContainer.style.display = 'none';
+                if (gridContainer) gridContainer.style.display = 'grid';
+                filterBookings();
+            }
+        }
+
+        function handleBookingSearch() {
+            filterBookings();
+            if (activeBookingsViewMode === 'calendar') {
+                renderCalendar();
+            }
+        }
+
         function switchBookingSubTab(status, clickedElement = null) {
             activeBookingTab = status;
-            document.querySelectorAll('#section-bookings .sub-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('#bookingsSubTabs .sub-tab').forEach(t => t.classList.remove('active'));
             if (clickedElement) {
                 clickedElement.classList.add('active');
             } else if (window.event && window.event.target) {
@@ -2766,6 +4306,450 @@
             filterBookings();
         }
 
+        function switchCalendarFilter(status, clickedElement = null) {
+            currentCalFilter = status;
+            document.querySelectorAll('#calendarFilterTabs .sub-tab').forEach(t => t.classList.remove('active'));
+            if (clickedElement) {
+                clickedElement.classList.add('active');
+            } else if (window.event && window.event.target) {
+                const btn = window.event.target.closest('.sub-tab');
+                if (btn) btn.classList.add('active');
+            }
+            renderCalendar();
+        }
+
+        function switchCalendarMode(mode) {
+            currentCalView = mode;
+            ['month', 'week', 'day'].forEach(m => {
+                const b = document.getElementById(`calMode${m.charAt(0).toUpperCase() + m.slice(1)}`);
+                if (b) b.classList.toggle('active', m === mode);
+            });
+            renderCalendar();
+        }
+
+        function navigateCalendar(delta) {
+            if (currentCalView === 'month') {
+                currentCalDate = new Date(currentCalDate.getFullYear(), currentCalDate.getMonth() + delta, 1);
+            } else if (currentCalView === 'week') {
+                currentCalDate = new Date(currentCalDate.getTime() + delta * 7 * 86400000);
+            } else if (currentCalView === 'day') {
+                currentCalDate = new Date(currentCalDate.getTime() + delta * 86400000);
+            }
+            renderCalendar();
+        }
+
+        function goToTodayCalendar() {
+            currentCalDate = new Date();
+            renderCalendar();
+        }
+
+        function formatDateISO(d) {
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        // ====================================================================
+        // CALENDAR RENDERING ENGINE
+        // ====================================================================
+        function renderCalendar() {
+            const container = document.getElementById('calViewArea');
+            if (!container) return;
+
+            if (currentCalView === 'month') {
+                renderMonthCalendar(container);
+            } else if (currentCalView === 'week') {
+                renderWeekCalendar(container);
+            } else if (currentCalView === 'day') {
+                renderDayCalendar(container);
+            }
+        }
+
+        function getFilteredCalendarBookings() {
+            const query = (document.getElementById('bookingSearchInput')?.value || '').toLowerCase().trim();
+            let filtered = allBookings;
+
+            if (currentCalFilter !== 'all') {
+                if (currentCalFilter === 'completed') {
+                    filtered = filtered.filter(b => b.status === 'completed' || b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено');
+                } else {
+                    filtered = filtered.filter(b => b.status === currentCalFilter);
+                }
+            }
+
+            if (query) {
+                filtered = filtered.filter(b =>
+                    (b.client_name && b.client_name.toLowerCase().includes(query)) ||
+                    (b.client_phone && b.client_phone.includes(query)) ||
+                    (b.service_name && b.service_name.toLowerCase().includes(query))
+                );
+            }
+
+            return filtered;
+        }
+
+        function updateCalendarStatsSummary(bookingsInPeriod) {
+            const total = bookingsInPeriod.length;
+            const confirmed = bookingsInPeriod.filter(b => b.status === 'confirmed').length;
+            const pending = bookingsInPeriod.filter(b => b.status === 'new').length;
+            const rev = bookingsInPeriod.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
+
+            const elTotal = document.getElementById('calPeriodTotal');
+            const elConf = document.getElementById('calPeriodConfirmed');
+            const elPend = document.getElementById('calPeriodPending');
+            const elRev = document.getElementById('calPeriodRevenue');
+
+            if (elTotal) elTotal.textContent = total;
+            if (elConf) elConf.textContent = confirmed;
+            if (elPend) elPend.textContent = pending;
+            if (elRev) elRev.textContent = `${Math.round(rev).toLocaleString('ru-RU')} ₽`;
+        }
+
+        // --- MONTH VIEW ---
+        function renderMonthCalendar(container) {
+            const year = currentCalDate.getFullYear();
+            const month = currentCalDate.getMonth();
+            const todayStr = formatDateISO(new Date());
+
+            const titleEl = document.getElementById('calCurrentPeriodTitle');
+            if (titleEl) titleEl.textContent = `${RU_MONTHS_NAMES[month]} ${year}`;
+
+            const filteredBookings = getFilteredCalendarBookings();
+
+            // First day of month (0 = Sun, 1 = Mon ... -> convert Mon = 0 .. Sun = 6)
+            const firstDayOfMonth = new Date(year, month, 1);
+            let startDayOfWeek = firstDayOfMonth.getDay() - 1;
+            if (startDayOfWeek === -1) startDayOfWeek = 6;
+
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const daysInPrevMonth = new Date(year, month, 0).getDate();
+
+            let html = `
+                <div class="cal-month-header">
+                    <div class="cal-month-th">Пн</div>
+                    <div class="cal-month-th">Вт</div>
+                    <div class="cal-month-th">Ср</div>
+                    <div class="cal-month-th">Чт</div>
+                    <div class="cal-month-th">Пт</div>
+                    <div class="cal-month-th weekend">Сб</div>
+                    <div class="cal-month-th weekend">Вс</div>
+                </div>
+                <div class="cal-month-days-grid">
+            `;
+
+            let visibleBookings = [];
+
+            // Prev month filler days
+            for (let i = startDayOfWeek - 1; i >= 0; i--) {
+                const dNum = daysInPrevMonth - i;
+                const prevDate = new Date(year, month - 1, dNum);
+                const prevDateStr = formatDateISO(prevDate);
+                const cellBookings = filteredBookings.filter(b => b.booking_date === prevDateStr);
+                visibleBookings.push(...cellBookings);
+
+                html += `
+                    <div class="cal-day-cell other-month" onclick="openBookingForDate('${prevDateStr}')">
+                        <div class="cal-day-header">
+                            <span class="cal-day-num">${dNum}</span>
+                        </div>
+                        <div class="cal-day-events">
+                            ${renderDayEventChips(cellBookings)}
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Current month days
+            for (let d = 1; d <= daysInMonth; d++) {
+                const dateObj = new Date(year, month, d);
+                const dateStr = formatDateISO(dateObj);
+                const isToday = dateStr === todayStr;
+                const dayOfWeek = (startDayOfWeek + d - 1) % 7;
+                const isWeekend = dayOfWeek === 5 || dayOfWeek === 6;
+
+                const cellBookings = filteredBookings.filter(b => b.booking_date === dateStr);
+                visibleBookings.push(...cellBookings);
+
+                html += `
+                    <div class="cal-day-cell ${isToday ? 'today' : ''} ${isWeekend ? 'weekend' : ''}">
+                        <div class="cal-day-header">
+                            <span class="cal-day-num">${d}</span>
+                            <button class="cal-day-add-btn" onclick="openBookingForDate('${dateStr}'); event.stopPropagation();" title="Добавить запись на ${d} ${RU_MONTHS[month]}">
+                                <i class="fas fa-plus"></i>
+                            </button>
+                        </div>
+                        <div class="cal-day-events" onclick="openBookingForDate('${dateStr}')">
+                            ${renderDayEventChips(cellBookings)}
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Next month filler days (fill up to 35 or 42 cells)
+            const totalCellsSoFar = startDayOfWeek + daysInMonth;
+            const nextMonthCells = totalCellsSoFar <= 35 ? (35 - totalCellsSoFar) : (42 - totalCellsSoFar);
+            for (let d = 1; d <= nextMonthCells; d++) {
+                const nextDate = new Date(year, month + 1, d);
+                const nextDateStr = formatDateISO(nextDate);
+                const cellBookings = filteredBookings.filter(b => b.booking_date === nextDateStr);
+                visibleBookings.push(...cellBookings);
+
+                html += `
+                    <div class="cal-day-cell other-month" onclick="openBookingForDate('${nextDateStr}')">
+                        <div class="cal-day-header">
+                            <span class="cal-day-num">${d}</span>
+                        </div>
+                        <div class="cal-day-events">
+                            ${renderDayEventChips(cellBookings)}
+                        </div>
+                    </div>
+                `;
+            }
+
+            html += `</div>`;
+            container.innerHTML = html;
+
+            updateCalendarStatsSummary(visibleBookings);
+        }
+
+        function renderDayEventChips(cellBookings) {
+            if (!cellBookings || cellBookings.length === 0) return '';
+            const sorted = [...cellBookings].sort((a, b) => (a.booking_time || '').localeCompare(b.booking_time || ''));
+
+            return sorted.map(b => {
+                const statusCls = `status-${b.status || 'new'}`;
+                const itemInfo = getItemTypeInfo(b.service_name);
+                let clientDisplayName = (b.client_name || 'Клиент').trim();
+                if (clientDisplayName.length > 20) {
+                    clientDisplayName = clientDisplayName.split(/[\/\n\r:,]/)[0].trim().slice(0, 18);
+                } else {
+                    clientDisplayName = clientDisplayName.split(' ')[0];
+                }
+                let cleanServiceName = (itemInfo.cleanName || b.service_name || '').trim();
+                if (cleanServiceName.length > 25) {
+                    cleanServiceName = cleanServiceName.split(/[\/\n\r:,]/)[0].trim().slice(0, 22);
+                }
+                const timeStr = escapeHtml(b.booking_time ? b.booking_time.slice(0, 5) : '—');
+                const fullClientName = escapeHtml(b.client_name || 'Клиент');
+                const fullServiceName = escapeHtml(itemInfo.cleanName || b.service_name || '');
+
+                return `
+                    <div class="cal-event-chip ${statusCls}" onclick="showBookingDetailsModal(${b.id}, event)" title="${timeStr} — ${fullClientName} (${fullServiceName})">
+                        <b>${timeStr}</b> ${escapeHtml(clientDisplayName)}: ${escapeHtml(cleanServiceName)}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // --- WEEK VIEW ---
+        function renderWeekCalendar(container) {
+            const todayStr = formatDateISO(new Date());
+            const filteredBookings = getFilteredCalendarBookings();
+
+            // Find Monday of the current week
+            const curr = new Date(currentCalDate);
+            const day = curr.getDay();
+            const diff = curr.getDate() - (day === 0 ? 6 : day - 1);
+            const monday = new Date(curr.setDate(diff));
+
+            const weekDays = [];
+            for (let i = 0; i < 7; i++) {
+                const d = new Date(monday);
+                d.setDate(monday.getDate() + i);
+                weekDays.push(d);
+            }
+
+            const startMonth = RU_MONTHS[weekDays[0].getMonth()];
+            const endMonth = RU_MONTHS[weekDays[6].getMonth()];
+            const titleEl = document.getElementById('calCurrentPeriodTitle');
+            if (titleEl) {
+                if (weekDays[0].getMonth() === weekDays[6].getMonth()) {
+                    titleEl.textContent = `${weekDays[0].getDate()} – ${weekDays[6].getDate()} ${startMonth} ${weekDays[6].getFullYear()}`;
+                } else {
+                    titleEl.textContent = `${weekDays[0].getDate()} ${startMonth} – ${weekDays[6].getDate()} ${endMonth} ${weekDays[6].getFullYear()}`;
+                }
+            }
+
+            const hours = [];
+            for (let h = 8; h <= 21; h++) {
+                hours.push(String(h).padStart(2, '0') + ':00');
+            }
+
+            let html = `
+                <div class="cal-week-wrapper">
+                    <div class="cal-week-grid">
+                        <div class="cal-time-col-header"></div>
+            `;
+
+            // Weekday Headers
+            weekDays.forEach((d, idx) => {
+                const dStr = formatDateISO(d);
+                const isToday = dStr === todayStr;
+                html += `
+                    <div class="cal-week-header-cell ${isToday ? 'today' : ''}">
+                        <div style="font-weight: 600; color: ${idx >= 5 ? '#f472b6' : 'var(--text-main)'};">${RU_WEEKDAYS_SHORT[idx]}</div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted);">${d.getDate()} ${RU_MONTHS[d.getMonth()].slice(0, 3)}</div>
+                    </div>
+                `;
+            });
+
+            const visibleBookings = [];
+
+            // Hours & Slots
+            hours.forEach(hourStr => {
+                const hourNum = parseInt(hourStr.split(':')[0]);
+                html += `<div class="cal-time-label">${hourStr}</div>`;
+
+                weekDays.forEach(d => {
+                    const dateStr = formatDateISO(d);
+                    const isToday = dateStr === todayStr;
+
+                    const slotBookings = filteredBookings.filter(b => {
+                        if (b.booking_date !== dateStr) return false;
+                        if (!b.booking_time) return false;
+                        const bHour = parseInt(b.booking_time.split(':')[0]);
+                        return bHour === hourNum;
+                    });
+                    visibleBookings.push(...slotBookings);
+
+                    html += `
+                        <div class="cal-week-slot ${isToday ? 'today' : ''}" onclick="openBookingForDate('${dateStr}', '${hourStr}')">
+                            ${slotBookings.map(b => {
+                                const statusCls = `status-${b.status || 'new'}`;
+                                const itemInfo = getItemTypeInfo(b.service_name);
+                                let clientDisplayName = (b.client_name || 'Клиент').trim();
+                                if (clientDisplayName.length > 18) {
+                                    clientDisplayName = clientDisplayName.split(/[\/\n\r:,]/)[0].trim().slice(0, 16);
+                                }
+                                let cleanServiceName = (itemInfo.cleanName || b.service_name || '').trim();
+                                if (cleanServiceName.length > 22) {
+                                    cleanServiceName = cleanServiceName.split(/[\/\n\r:,]/)[0].trim().slice(0, 20);
+                                }
+                                const timeStr = escapeHtml(b.booking_time || '—');
+                                const fullClientName = escapeHtml(b.client_name || 'Клиент');
+                                const fullServiceName = escapeHtml(itemInfo.cleanName || b.service_name || '');
+
+                                return `
+                                    <div class="cal-week-event-card ${statusCls}" onclick="showBookingDetailsModal(${b.id}, event)" title="${timeStr} — ${fullClientName} (${fullServiceName})">
+                                        <div class="cal-week-card-title" style="font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                                            <i class="fas fa-clock" style="font-size: 0.7rem; opacity: 0.85;"></i> ${timeStr} ${escapeHtml(clientDisplayName)}
+                                        </div>
+                                        <div style="font-size: 0.72rem; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                                            ${escapeHtml(cleanServiceName)}
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    `;
+                });
+            });
+
+            html += `
+                    </div>
+                </div>
+            `;
+            container.innerHTML = html;
+
+            updateCalendarStatsSummary(visibleBookings);
+        }
+
+        // --- DAY VIEW ---
+        function renderDayCalendar(container) {
+            const todayStr = formatDateISO(new Date());
+            const dateStr = formatDateISO(currentCalDate);
+            const isToday = dateStr === todayStr;
+
+            const dayOfWeekIdx = currentCalDate.getDay() === 0 ? 6 : currentCalDate.getDay() - 1;
+            const titleEl = document.getElementById('calCurrentPeriodTitle');
+            if (titleEl) {
+                titleEl.textContent = `${RU_WEEKDAYS[dayOfWeekIdx]}, ${currentCalDate.getDate()} ${RU_MONTHS[currentCalDate.getMonth()]} ${currentCalDate.getFullYear()}`;
+            }
+
+            const filteredBookings = getFilteredCalendarBookings();
+            const dayBookings = filteredBookings.filter(b => b.booking_date === dateStr);
+
+            const hours = [];
+            for (let h = 8; h <= 21; h++) {
+                hours.push(String(h).padStart(2, '0') + ':00');
+            }
+
+            let html = `
+                <div class="cal-day-timeline">
+            `;
+
+            hours.forEach(hourStr => {
+                const hourNum = parseInt(hourStr.split(':')[0]);
+                const slotBookings = dayBookings.filter(b => {
+                    if (!b.booking_time) return false;
+                    const bHour = parseInt(b.booking_time.split(':')[0]);
+                    return bHour === hourNum;
+                });
+
+                html += `
+                    <div class="cal-day-hour-row">
+                        <div class="cal-day-hour-time">${hourStr}</div>
+                        <div class="cal-day-hour-content">
+                `;
+
+                if (slotBookings.length > 0) {
+                    slotBookings.forEach(b => {
+                        const itemInfo = getItemTypeInfo(b.service_name);
+                        let statusBadge = '';
+                        if (b.status === 'new') statusBadge = '<span class="status-badge status-new">Ожидает</span>';
+                        else if (b.status === 'confirmed') statusBadge = '<span class="status-badge status-confirmed">Подтверждена</span>';
+                        else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
+                        else statusBadge = '<span class="status-badge status-cancelled">Отменено</span>';
+
+                        html += `
+                            <div class="cal-day-booking-card" onclick="showBookingDetailsModal(${b.id}, event)" style="cursor: pointer;">
+                                <div style="display: flex; gap: 1rem; align-items: center; flex: 1; min-width: 240px;">
+                                    <div style="font-size: 1.1rem; font-weight: 700; color: var(--accent-purple-light); white-space: nowrap;">
+                                        <i class="fas fa-clock"></i> ${escapeHtml(b.booking_time)}
+                                    </div>
+                                    <div>
+                                        <div style="font-weight: 600; font-size: 1rem; color: white;">${escapeHtml(b.client_name)}</div>
+                                        <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 2px;">
+                                            <span style="color: var(--accent-pink);">${itemInfo.label}</span> ${escapeHtml(itemInfo.cleanName || b.service_name)}
+                                            ${b.amount ? ` · <b style="color: var(--accent-green);">${Number(b.amount).toLocaleString('ru-RU')} ₽</b>` : ''}
+                                        </div>
+                                        ${b.notes ? `<div style="font-size: 0.8rem; color: var(--accent-yellow); margin-top: 3px;"><i class="fas fa-comment-alt"></i> ${escapeHtml(b.notes)}</div>` : ''}
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+                                    ${statusBadge}
+                                    <button class="btn-action" style="padding: 0.35rem 0.65rem; font-size: 0.8rem;" onclick="showBookingDetailsModal(${b.id}, event); event.stopPropagation();">
+                                        <i class="fas fa-eye"></i> Детали
+                                    </button>
+                                </div>
+                            </div>
+                        `;
+                    });
+                } else {
+                    html += `
+                        <div class="cal-day-free-slot" onclick="openBookingForDate('${dateStr}', '${hourStr}')">
+                            <i class="fas fa-plus-circle"></i> Свободное время — Нажмите, чтобы записать клиента
+                        </div>
+                    `;
+                }
+
+                html += `
+                        </div>
+                    </div>
+                `;
+            });
+
+            html += `</div>`;
+            container.innerHTML = html;
+
+            updateCalendarStatsSummary(dayBookings);
+        }
+
+        // ====================================================================
+        // BOOKINGS GRID & LIST LOGIC
+        // ====================================================================
         function filterBookings() {
             const query = document.getElementById('bookingSearchInput').value.toLowerCase().trim();
             let filtered = allBookings;
@@ -2791,6 +4775,7 @@
 
         function renderBookingsGrid(list) {
             const grid = document.getElementById('bookingsGrid');
+            if (!grid) return;
             grid.innerHTML = '';
 
             if (list.length === 0) {
@@ -2928,7 +4913,7 @@
                             </div>
                             ${statusBadge}
                         </div>
-                        <div class="card-body">
+                        <div class="card-body" onclick="showBookingDetailsModal(${b.id})" style="cursor: pointer;">
                             <div class="detail-item">
                                 <span class="detail-label">${itemInfo.label}</span>
                                 <span class="detail-value">${escapeHtml(itemInfo.cleanName || b.service_name)}</span>
@@ -2967,7 +4952,9 @@
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({status: newStatus})
                 });
-                if (res.ok) fetchBookings();
+                if (res.ok) {
+                    fetchBookings();
+                }
             } catch (e) { console.error(e); }
         }
 
@@ -2979,11 +4966,27 @@
             if (document.getElementById('m_amount')) {
                 document.getElementById('m_amount').value = prefilled.amount || '';
             }
+            if (prefilled.date && document.getElementById('m_date')) {
+                document.getElementById('m_date').value = prefilled.date;
+                if (document.getElementById('m_date')._flatpickr) {
+                    document.getElementById('m_date')._flatpickr.setDate(prefilled.date);
+                }
+            }
+            if (prefilled.time && document.getElementById('m_time')) {
+                document.getElementById('m_time').value = prefilled.time;
+            }
             document.getElementById('bookingModal').classList.add('active');
         }
 
         function closeBookingModal() {
             document.getElementById('bookingModal').classList.remove('active');
+        }
+
+        function openBookingForDate(dateStr, timeStr = '10:00') {
+            openBookingModal({
+                date: dateStr,
+                time: timeStr
+            });
         }
 
         async function saveBooking(e) {
@@ -3031,6 +5034,170 @@
                 await updateBookingStatus(bookingToDeleteId, 'cancelled');
                 closeConfirmModal();
             } catch (e) { console.error(e); }
+        }
+
+        // ====================================================================
+        // BOOKING DETAILS & EDIT MODALS
+        // ====================================================================
+        function showBookingDetailsModal(id, event) {
+            if (event) event.stopPropagation();
+            selectedDetailsBookingId = id;
+
+            const b = allBookings.find(x => x.id === id);
+            if (!b) return;
+
+            document.getElementById('bd_id').textContent = b.id;
+            document.getElementById('bd_client_name').textContent = b.client_name || '—';
+            document.getElementById('bd_client_phone').textContent = b.client_phone || '—';
+
+            const itemInfo = getItemTypeInfo(b.service_name);
+            document.getElementById('bd_service_name').textContent = itemInfo.cleanName || b.service_name || '—';
+
+            let dateFormatted = b.booking_date || '—';
+            if (b.booking_date) {
+                const parts = b.booking_date.split('-');
+                if (parts.length === 3) dateFormatted = `${parseInt(parts[2])} ${RU_MONTHS[parseInt(parts[1])-1]} ${parts[0]}`;
+            }
+            document.getElementById('bd_datetime').textContent = `${dateFormatted} в ${b.booking_time || '—'}`;
+
+            document.getElementById('bd_amount').textContent = b.amount ? `${Number(b.amount).toLocaleString('ru-RU')} ₽` : 'Не указана (0 ₽)';
+
+            let statusBadge = '';
+            if (b.status === 'new') statusBadge = '<span class="status-badge status-new">Ожидает</span>';
+            else if (b.status === 'confirmed') statusBadge = '<span class="status-badge status-confirmed">Подтверждена</span>';
+            else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
+            else statusBadge = '<span class="status-badge status-cancelled">Отменено</span>';
+            document.getElementById('bd_status_badge').innerHTML = statusBadge;
+
+            const notesRow = document.getElementById('bd_notes_row');
+            if (notesRow) {
+                if (b.notes) {
+                    notesRow.style.display = 'flex';
+                    document.getElementById('bd_notes').textContent = b.notes;
+                } else {
+                    notesRow.style.display = 'none';
+                }
+            }
+
+            // Quick contact links
+            const cleanPhone = (b.client_phone || '').replace(/\D/g, '');
+            const waLink = document.getElementById('bd_wa_link');
+            if (waLink) waLink.href = cleanPhone ? `https://wa.me/${cleanPhone}` : '#';
+
+            const telLink = document.getElementById('bd_tel_link');
+            if (telLink) telLink.href = cleanPhone ? `tel:+${cleanPhone}` : '#';
+
+            // Button states
+            const isCancelled = b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено';
+            const btnConfirm = document.getElementById('bd_btn_confirm');
+            const btnComplete = document.getElementById('bd_btn_complete');
+            const btnCancel = document.getElementById('bd_btn_cancel');
+
+            if (btnConfirm) btnConfirm.style.display = (b.status !== 'confirmed' && b.status !== 'completed' && !isCancelled) ? 'inline-flex' : 'none';
+            if (btnComplete) btnComplete.style.display = (b.status !== 'completed' && !isCancelled) ? 'inline-flex' : 'none';
+            if (btnCancel) btnCancel.style.display = (!isCancelled) ? 'inline-flex' : 'none';
+
+            document.getElementById('bookingDetailsModal').classList.add('active');
+        }
+
+        function closeBookingDetailsModal() {
+            document.getElementById('bookingDetailsModal').classList.remove('active');
+        }
+
+        async function handleDetailsConfirm() {
+            if (!selectedDetailsBookingId) return;
+            await updateBookingStatus(selectedDetailsBookingId, 'confirmed');
+            closeBookingDetailsModal();
+        }
+
+        async function handleDetailsComplete() {
+            if (!selectedDetailsBookingId) return;
+            const b = allBookings.find(x => x.id === selectedDetailsBookingId);
+            let enteredAmount = b ? b.amount : 0;
+            const promptVal = prompt('Укажите итоговую сумму чека (₽):', enteredAmount || 0);
+            if (promptVal !== null) {
+                const finalAmount = parseFloat(promptVal) || 0;
+                try {
+                    await fetch(`/api/bookings/${selectedDetailsBookingId}/status`, {
+                        method: 'PATCH',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({status: 'completed', amount: finalAmount})
+                    });
+                    fetchBookings();
+                } catch (e) { console.error(e); }
+            } else {
+                await updateBookingStatus(selectedDetailsBookingId, 'completed');
+            }
+            closeBookingDetailsModal();
+        }
+
+        async function handleDetailsCancel() {
+            if (!selectedDetailsBookingId) return;
+            const id = selectedDetailsBookingId;
+            closeBookingDetailsModal();
+            openConfirmModal(id);
+        }
+
+        function handleDetailsEdit() {
+            if (!selectedDetailsBookingId) return;
+            const b = allBookings.find(x => x.id === selectedDetailsBookingId);
+            if (!b) return;
+            closeBookingDetailsModal();
+            openEditBookingModal(b);
+        }
+
+        function openEditBookingModal(b) {
+            document.getElementById('eb_id').value = b.id;
+            document.getElementById('eb_name').value = b.client_name || '';
+            document.getElementById('eb_phone').value = b.client_phone || '';
+            document.getElementById('eb_service').value = b.service_name || '';
+            document.getElementById('eb_date').value = b.booking_date || '';
+            if (document.getElementById('eb_date')._flatpickr) {
+                document.getElementById('eb_date')._flatpickr.setDate(b.booking_date || '');
+            }
+            document.getElementById('eb_time').value = b.booking_time || '';
+            document.getElementById('eb_status').value = b.status || 'new';
+            document.getElementById('eb_amount').value = b.amount || '';
+            document.getElementById('eb_notes').value = b.notes || '';
+
+            document.getElementById('editBookingModal').classList.add('active');
+        }
+
+        function closeEditBookingModal() {
+            document.getElementById('editBookingModal').classList.remove('active');
+        }
+
+        async function saveBookingEdit(e) {
+            e.preventDefault();
+            const id = document.getElementById('eb_id').value;
+            const data = {
+                client_name: document.getElementById('eb_name').value,
+                client_phone: document.getElementById('eb_phone').value,
+                service_name: document.getElementById('eb_service').value,
+                booking_date: document.getElementById('eb_date').value,
+                booking_time: document.getElementById('eb_time').value,
+                status: document.getElementById('eb_status').value,
+                amount: parseFloat(document.getElementById('eb_amount').value || 0),
+                notes: document.getElementById('eb_notes').value
+            };
+
+            try {
+                const res = await fetch(`/api/bookings/${id}`, {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(data)
+                });
+                if (res.ok) {
+                    closeEditBookingModal();
+                    fetchBookings();
+                    fetchFullClients();
+                } else {
+                    alert('Ошибка при сохранении изменений записи');
+                }
+            } catch (err) {
+                console.error(err);
+                alert('Ошибка соединения с сервером');
+            }
         }
 
 
@@ -3358,7 +5525,7 @@
                         lastUserQuery = m.text || '';
                         bubble.innerHTML = `
                             <span class="chat-bubble-sender">Клиент</span>
-                            ${escapeHtml(m.text)}
+                            <div class="chat-bubble-content">${formatChatMessage(m.text)}</div>
                         `;
                     } else {
                         const messageText = m.text || '';
@@ -3366,7 +5533,7 @@
                         
                         bubble.innerHTML = `
                             <span class="chat-bubble-sender">Ассистент</span>
-                            <div class="chat-bubble-content">${escapeHtml(messageText)}</div>
+                            <div class="chat-bubble-content">${formatChatMessage(messageText)}</div>
                             <div class="chat-bubble-actions" id="fb-actions-${idx}">
                                 <span style="font-size:0.65rem; color:rgba(255,255,255,0.4); margin-right:auto;">Quality Flywheel:</span>
                                 <button class="chat-fb-btn" title="Отличный ответ (добавить в Few-Shot)" onclick="submitMessageFeedback(this, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(messageText)}', 'positive', '${escapeJs(currentBiz)}')">
@@ -3856,8 +6023,15 @@
                 filtered = filtered.filter(c => {
                     const name = (c.name || '').toLowerCase();
                     const phone = (c.phone || '').toLowerCase();
-                    return name.includes(query) || phone.includes(query);
+                    const skin = (c.skin_profile || '').toLowerCase();
+                    const home = (c.home_care || '').toLowerCase();
+                    const notes = (c.notes || '').toLowerCase();
+                    return name.includes(query) || phone.includes(query) || skin.includes(query) || home.includes(query) || notes.includes(query);
                 });
+            }
+            const countBadge = document.getElementById('clientsCountBadge');
+            if (countBadge) {
+                countBadge.textContent = `${filtered.length} контактов`;
             }
             renderFullClientsTable(filtered);
         }
@@ -3868,7 +6042,7 @@
             tbody.innerHTML = '';
 
             if (!list || list.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">База клиентов пуста</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 2rem;">База клиентов пуста</td></tr>';
                 return;
             }
 
@@ -3877,6 +6051,7 @@
                 const safeName = escapeHtml(c.name || 'Без имени');
                 const safePhone = escapeHtml(c.phone || '—');
                 const safeBalance = escapeHtml(c.balance || '0.00');
+                const skinProfile = c.skin_profile || '';
                 const cId = c.id;
                 const cNameRaw = c.name || '';
                 const cPhoneRaw = c.phone || '';
@@ -3884,15 +6059,21 @@
 
                 tr.innerHTML = `
                     <td>#${cId}</td>
-                    <td><strong>${safeName}</strong></td>
-                    <td><code>${safePhone}</code></td>
-                    <td>${safeBalance} ₽</td>
                     <td>
-                        <button class="btn-action edit-btn" style="padding: 0.35rem 0.65rem;">
-                            <i class="fas fa-edit"></i> Изменить
+                        <div style="font-weight: 600; color: #ffffff; cursor: pointer;" onclick="openClientCard360Modal(${cId})">${safeName}</div>
+                        ${skinProfile ? `<div style="margin-top: 0.25rem;"><span class="tag-pill skin-concern"><i class="fas fa-heartbeat"></i> ${escapeHtml(skinProfile.substring(0, 48))}${skinProfile.length > 48 ? '...' : ''}</span></div>` : ''}
+                    </td>
+                    <td><code>${safePhone}</code></td>
+                    <td><strong style="color: var(--accent-green);">${safeBalance} ₽</strong></td>
+                    <td style="text-align: right;">
+                        <button class="btn-action" style="background: rgba(236, 72, 153, 0.15); color: #f472b6; border-color: rgba(236, 72, 153, 0.3); padding: 0.35rem 0.65rem;" onclick="openClientCard360Modal(${cId})" title="Открыть 360° досье клиента">
+                            <i class="fas fa-id-card"></i> Досье
                         </button>
-                        <button class="btn-action cancel delete-btn" style="padding: 0.35rem 0.65rem; margin-left: 0.35rem;">
-                            <i class="fas fa-trash-alt"></i> Удалить
+                        <button class="btn-action edit-btn" style="padding: 0.35rem 0.65rem; margin-left: 0.25rem;" title="Редактировать">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button class="btn-action cancel delete-btn" style="padding: 0.35rem 0.65rem; margin-left: 0.25rem;" title="Удалить">
+                            <i class="fas fa-trash-alt"></i>
                         </button>
                     </td>
                 `;
@@ -4797,16 +6978,16 @@ ${clientsList}
                         <td>${typeBadge}${promotedBadge}</td>
                         <td style="font-size:0.85rem; color:var(--text-main); line-height:1.4;">
                             <div style="background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:8px; border-left:3px solid #3b82f6;">
-                                ${escapeHtml(item.user_query || '—')}
+                                ${formatChatMessage(item.user_query || '—')}
                             </div>
                         </td>
                         <td style="font-size:0.85rem; line-height:1.4;">
                             <div style="color:rgba(255,255,255,0.85); margin-bottom:4px;">
-                                ${escapeHtml(item.bot_response || '—')}
+                                ${formatChatMessage(item.bot_response || '—')}
                             </div>
                             ${item.correction_text ? `
                                 <div style="margin-top:6px; padding:6px 10px; border-radius:6px; background:rgba(167,139,250,0.1); border:1px dashed #a78bfa; color:#e9d5ff; font-size:0.8rem;">
-                                    <b>🌟 Эталон оператора:</b> ${escapeHtml(item.correction_text)}
+                                    <b>🌟 Эталон оператора:</b> ${formatChatMessage(item.correction_text)}
                                 </div>
                             ` : ''}
                         </td>
@@ -4845,12 +7026,12 @@ ${clientsList}
                         <td>${categoryBadge}</td>
                         <td style="font-size:0.85rem;">
                             <div style="background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:8px; border-left:3px solid #fbbf24; color:var(--text-main);">
-                                ${escapeHtml(item.user_query || '—')}
+                                ${formatChatMessage(item.user_query || '—')}
                             </div>
                         </td>
                         <td style="font-size:0.85rem; color:#e9d5ff; line-height:1.4;">
                             <div style="background:rgba(167,139,250,0.08); padding:8px 12px; border-radius:8px; border:1px solid rgba(167,139,250,0.2);">
-                                ${escapeHtml(item.ideal_response || '—')}
+                                ${formatChatMessage(item.ideal_response || '—')}
                             </div>
                         </td>
                         <td style="text-align:center;">
@@ -4996,6 +7177,755 @@ ${clientsList}
             }
         }
 
+        // ====================================================================
+        // SERVICES & PROCEDURES CATALOG LOGIC
+        // ====================================================================
+        let allServices = [];
+        let activeServiceCategory = 'all';
+
+        async function fetchServices() {
+            try {
+                const res = await fetch('/api/services');
+                if (!res.ok) throw new Error('Ошибка сети при загрузке услуг');
+                allServices = await res.json();
+                renderServiceCategories();
+                filterServices();
+            } catch (err) {
+                console.error(err);
+                const grid = document.getElementById('servicesGrid');
+                if (grid) grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--accent-red); padding: 2.5rem;">Ошибка загрузки каталога услуг</div>';
+            }
+        }
+
+        function renderServiceCategories() {
+            const container = document.getElementById('servicesCategoryPills');
+            if (!container) return;
+            const categories = Array.from(new Set(allServices.map(s => s.category).filter(Boolean)));
+            let html = `<button class="sub-tab ${activeServiceCategory === 'all' ? 'active' : ''}" onclick="filterServicesByCategory('all', this)">Все категории (${allServices.length})</button>`;
+            categories.forEach(cat => {
+                const count = allServices.filter(s => s.category === cat).length;
+                html += `<button class="sub-tab ${activeServiceCategory === cat ? 'active' : ''}" onclick="filterServicesByCategory('${escapeJs(cat)}', this)">${escapeHtml(cat)} (${count})</button>`;
+            });
+            container.innerHTML = html;
+        }
+
+        function filterServicesByCategory(category, btn) {
+            activeServiceCategory = category;
+            document.querySelectorAll('#servicesCategoryPills .sub-tab').forEach(b => b.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            filterServices();
+        }
+
+        function filterServices() {
+            const query = (document.getElementById('servicesSearchInput')?.value || '').toLowerCase().trim();
+            let filtered = allServices || [];
+
+            if (activeServiceCategory !== 'all') {
+                filtered = filtered.filter(s => s.category === activeServiceCategory);
+            }
+
+            if (query) {
+                filtered = filtered.filter(s => {
+                    const name = (s.name || '').toLowerCase();
+                    const desc = (s.description || '').toLowerCase();
+                    const ind = (s.indications || '').toLowerCase();
+                    const cat = (s.category || '').toLowerCase();
+                    return name.includes(query) || desc.includes(query) || ind.includes(query) || cat.includes(query);
+                });
+            }
+
+            renderServices(filtered);
+        }
+
+        function renderServices(list) {
+            const grid = document.getElementById('servicesGrid');
+            if (!grid) return;
+            grid.innerHTML = '';
+
+            if (!list || list.length === 0) {
+                grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 3rem;">Услуги не найдены</div>';
+                return;
+            }
+
+            list.forEach(s => {
+                const card = document.createElement('div');
+                card.className = 'catalog-card';
+                const safeName = escapeHtml(s.name || 'Услуга');
+                const safeCat = escapeHtml(s.category || 'Услуги');
+                const safeDesc = escapeHtml(s.description || '');
+                const safeInd = escapeHtml(s.indications || '');
+                const safeContra = escapeHtml(s.contraindications || '');
+                const price = Number(s.price || 0).toLocaleString('ru-RU');
+                const duration = s.duration_min || 60;
+                const sId = s.id;
+
+                card.innerHTML = `
+                    <div>
+                        <div class="catalog-card-header">
+                            <div>
+                                <span class="catalog-badge pink">${safeCat}</span>
+                                <h3 class="catalog-card-title" style="margin-top: 0.4rem;">${safeName}</h3>
+                            </div>
+                            <span class="catalog-badge purple" style="font-size: 0.8rem;"><i class="far fa-clock"></i> ${duration} мин</span>
+                        </div>
+                        <div class="catalog-card-body">
+                            ${safeDesc ? `<p class="catalog-card-desc">${safeDesc}</p>` : ''}
+                            ${safeInd ? `<div style="font-size: 0.78rem; color: #cbd5e1; margin-bottom: 0.4rem;"><strong style="color: var(--accent-pink);">🎯 Показания:</strong> ${safeInd}</div>` : ''}
+                            ${safeContra ? `<div style="font-size: 0.78rem; color: #fca5a5;"><strong style="color: #f87171;">⚠️ Противопоказания:</strong> ${safeContra}</div>` : ''}
+                        </div>
+                    </div>
+                    <div class="catalog-card-footer">
+                        <div class="catalog-price">${price} ₽</div>
+                        <div style="display: flex; gap: 0.4rem; align-items: center;">
+                            <button class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.82rem;" onclick="quickBookService('${escapeJs(s.name)}', ${s.price})">
+                                <i class="fas fa-calendar-plus"></i> Записать
+                            </button>
+                            <button class="btn-action edit-srv-btn" style="padding: 0.4rem 0.6rem;" title="Редактировать">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button class="btn-action cancel delete-srv-btn" style="padding: 0.4rem 0.6rem;" title="Удалить">
+                                <i class="fas fa-trash-alt"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+
+                card.querySelector('.edit-srv-btn')?.addEventListener('click', () => openEditServiceModal(sId));
+                card.querySelector('.delete-srv-btn')?.addEventListener('click', () => deleteService(sId, s.name));
+                grid.appendChild(card);
+            });
+        }
+
+        function quickBookService(serviceName, price) {
+            openBookingModal({
+                service: serviceName,
+                amount: price
+            });
+        }
+
+        function openAddServiceModal() {
+            document.getElementById('serviceModalTitle').innerHTML = '<i class="fas fa-plus-circle" style="color: var(--accent-pink);"></i> Новая процедура';
+            document.getElementById('serviceForm').reset();
+            document.getElementById('srv_id').value = '';
+            document.getElementById('srv_duration').value = '60';
+            document.getElementById('serviceModal').classList.add('active');
+        }
+
+        function openEditServiceModal(serviceId) {
+            const s = allServices.find(item => item.id === serviceId);
+            if (!s) return;
+            document.getElementById('serviceModalTitle').innerHTML = '<i class="fas fa-edit" style="color: var(--accent-pink);"></i> Редактировать процедуру';
+            document.getElementById('srv_id').value = s.id;
+            document.getElementById('srv_name').value = s.name || '';
+            document.getElementById('srv_category').value = s.category || '';
+            document.getElementById('srv_price').value = s.price || 0;
+            document.getElementById('srv_duration').value = s.duration_min || 60;
+            document.getElementById('srv_description').value = s.description || '';
+            document.getElementById('srv_indications').value = s.indications || '';
+            document.getElementById('srv_contraindications').value = s.contraindications || '';
+            document.getElementById('serviceModal').classList.add('active');
+        }
+
+        function closeServiceModal() {
+            document.getElementById('serviceModal').classList.remove('active');
+        }
+
+        async function handleSaveService(e) {
+            e.preventDefault();
+            const sId = document.getElementById('srv_id').value;
+            const payload = {
+                name: document.getElementById('srv_name').value.trim(),
+                category: document.getElementById('srv_category').value.trim(),
+                price: parseFloat(document.getElementById('srv_price').value) || 0,
+                duration_min: parseInt(document.getElementById('srv_duration').value) || 60,
+                description: document.getElementById('srv_description').value.trim(),
+                indications: document.getElementById('srv_indications').value.trim(),
+                contraindications: document.getElementById('srv_contraindications').value.trim()
+            };
+
+            try {
+                let res;
+                if (sId) {
+                    res = await fetch(`/api/services/${sId}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                } else {
+                    res = await fetch('/api/services', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                }
+                if (!res.ok) throw new Error('Ошибка при сохранении услуги');
+                closeServiceModal();
+                showToast('✅ Процедура успешно сохранена в каталоге!');
+                await fetchServices();
+            } catch (err) {
+                console.error(err);
+                alert('Не удалось сохранить услугу: ' + err.message);
+            }
+        }
+
+        async function deleteService(serviceId, serviceName) {
+            if (!confirm(`Вы действительно хотите удалить процедуру "${serviceName}" из каталога?`)) return;
+            try {
+                const res = await fetch(`/api/services/${serviceId}`, { method: 'DELETE' });
+                if (!res.ok) throw new Error('Ошибка при удалении услуги');
+                showToast('🗑️ Процедура удалена');
+                await fetchServices();
+            } catch (err) {
+                console.error(err);
+                alert('Ошибка при удалении: ' + err.message);
+            }
+        }
+
+
+        // ====================================================================
+        // COSMETICS SHOWCASE & REFILL TRACKER LOGIC
+        // ====================================================================
+        let allCosmeticsCatalog = [];
+        let activeCosmeticBrand = 'all';
+        let allCosmeticsPurchases = [];
+
+        async function fetchCosmeticsCatalog() {
+            try {
+                const res = await fetch('/api/cosmetics/catalog');
+                if (!res.ok) throw new Error('Ошибка при загрузке каталога косметики');
+                allCosmeticsCatalog = await res.json();
+                renderCosmeticsBrandFilters();
+                filterCosmetics();
+            } catch (err) {
+                console.error(err);
+                const grid = document.getElementById('cosmeticsGrid');
+                if (grid) grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--accent-red); padding: 2.5rem;">Ошибка загрузки каталога косметики</div>';
+            }
+        }
+
+        function renderCosmeticsBrandFilters() {
+            const container = document.getElementById('cosmeticsBrandFilters');
+            if (!container) return;
+            const brands = Array.from(new Set(allCosmeticsCatalog.map(c => c.brand).filter(Boolean)));
+            let html = `<button class="filter-chip ${activeCosmeticBrand === 'all' ? 'active' : ''}" onclick="filterCosmeticsByBrand('all', this)">Все бренды</button>`;
+            brands.forEach(b => {
+                html += `<button class="filter-chip ${activeCosmeticBrand === b ? 'active' : ''}" onclick="filterCosmeticsByBrand('${escapeJs(b)}', this)">${escapeHtml(b)}</button>`;
+            });
+            container.innerHTML = html;
+        }
+
+        function filterCosmeticsByBrand(brand, btn) {
+            activeCosmeticBrand = brand;
+            document.querySelectorAll('#cosmeticsBrandFilters .filter-chip').forEach(b => b.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            filterCosmetics();
+        }
+
+        function filterCosmetics() {
+            const query = (document.getElementById('cosmeticsSearchInput')?.value || '').toLowerCase().trim();
+            let filtered = allCosmeticsCatalog || [];
+
+            if (activeCosmeticBrand !== 'all') {
+                filtered = filtered.filter(c => c.brand === activeCosmeticBrand);
+            }
+
+            if (query) {
+                filtered = filtered.filter(c => {
+                    const name = (c.name || '').toLowerCase();
+                    const brand = (c.brand || '').toLowerCase();
+                    const actives = (c.active_ingredients || '').toLowerCase();
+                    const skins = (c.skin_types || '').toLowerCase();
+                    const desc = (c.description || '').toLowerCase();
+                    return name.includes(query) || brand.includes(query) || actives.includes(query) || skins.includes(query) || desc.includes(query);
+                });
+            }
+
+            renderCosmeticsCatalog(filtered);
+        }
+
+        function renderCosmeticsCatalog(list) {
+            const grid = document.getElementById('cosmeticsGrid');
+            if (!grid) return;
+            grid.innerHTML = '';
+
+            if (!list || list.length === 0) {
+                grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 3rem;">Косметика не найдена</div>';
+                return;
+            }
+
+            list.forEach(item => {
+                const card = document.createElement('div');
+                card.className = 'catalog-card';
+                const safeBrand = escapeHtml(item.brand || 'Бренд');
+                const safeName = escapeHtml(item.name || 'Препарат');
+                const safeType = item.product_type === 'serum' ? 'Сыворотка' : item.product_type === 'cleanser' ? 'Очищение' : item.product_type === 'toner' ? 'Тонер' : item.product_type === 'spf' ? 'SPF' : 'Крем';
+                const safeVol = escapeHtml(item.volume || '');
+                const safeActives = item.active_ingredients ? item.active_ingredients.split(',').map(a => a.trim()).filter(Boolean) : [];
+                const safeSkins = item.skin_types ? item.skin_types.split(',').map(s => s.trim()).filter(Boolean) : [];
+                const safeDesc = escapeHtml(item.description || '');
+                const price = Number(item.price || 0).toLocaleString('ru-RU');
+                const lifecycle = item.lifecycle_days || 45;
+                const itemId = item.id;
+
+                card.innerHTML = `
+                    <div>
+                        <div class="catalog-card-header">
+                            <div>
+                                <div class="catalog-card-brand">${safeBrand} ${safeVol ? `· ${safeVol}` : ''}</div>
+                                <h3 class="catalog-card-title">${safeName}</h3>
+                            </div>
+                            <span class="catalog-badge purple">${safeType}</span>
+                        </div>
+                        <div class="catalog-card-body">
+                            ${safeDesc ? `<p class="catalog-card-desc">${safeDesc}</p>` : ''}
+                            ${safeActives.length > 0 ? `
+                                <div class="tag-pills-row">
+                                    ${safeActives.map(a => `<span class="tag-pill active-ing"><i class="fas fa-atom"></i> ${escapeHtml(a)}</span>`).join('')}
+                                </div>
+                            ` : ''}
+                            ${safeSkins.length > 0 ? `
+                                <div class="tag-pills-row" style="margin-top: 0.35rem;">
+                                    ${safeSkins.map(s => `<span class="tag-pill skin-concern"><i class="fas fa-check"></i> ${escapeHtml(s)}</span>`).join('')}
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                    <div class="catalog-card-footer">
+                        <div>
+                            <div class="catalog-price">${price} ₽</div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);"><i class="fas fa-hourglass-half"></i> Ресурс: ~${lifecycle} дн.</div>
+                        </div>
+                        <div style="display: flex; gap: 0.4rem; align-items: center;">
+                            <button class="btn-primary" style="background: linear-gradient(135deg, var(--accent-purple), #6366f1); padding: 0.4rem 0.8rem; font-size: 0.82rem;" onclick="openSellCosmeticModal('${escapeJs(item.name)}', ${item.price}, '${escapeJs(item.product_type || 'cream')}', ${lifecycle})">
+                                <i class="fas fa-shopping-bag"></i> Продать
+                            </button>
+                            <button class="btn-action edit-ci-btn" style="padding: 0.4rem 0.6rem;" title="Редактировать">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button class="btn-action cancel delete-ci-btn" style="padding: 0.4rem 0.6rem;" title="Удалить">
+                                <i class="fas fa-trash-alt"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+
+                card.querySelector('.edit-ci-btn')?.addEventListener('click', () => openEditCosmeticModal(itemId));
+                card.querySelector('.delete-ci-btn')?.addEventListener('click', () => deleteCosmeticItem(itemId, item.name));
+                grid.appendChild(card);
+            });
+        }
+
+        function switchCosmeticsSubTab(tab) {
+            document.getElementById('cosm-tab-showcase').classList.toggle('active', tab === 'showcase');
+            document.getElementById('cosm-tab-refills').classList.toggle('active', tab === 'refills');
+            document.getElementById('cosm-view-showcase').style.display = tab === 'showcase' ? 'block' : 'none';
+            document.getElementById('cosm-view-refills').style.display = tab === 'refills' ? 'block' : 'none';
+            if (tab === 'refills') fetchCosmeticsPurchases();
+        }
+
+        async function fetchCosmeticsPurchases() {
+            try {
+                const res = await fetch('/api/cosmetics/purchases');
+                if (!res.ok) throw new Error('Ошибка загрузки покупок');
+                allCosmeticsPurchases = await res.json();
+                renderCosmeticsRefills();
+            } catch (err) {
+                console.error(err);
+                const tbody = document.getElementById('cosmeticsRefillTbody');
+                if (tbody) tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--accent-red); padding: 2rem;">Ошибка загрузки журнала расхода</td></tr>';
+            }
+        }
+
+        function renderCosmeticsRefills() {
+            const tbody = document.getElementById('cosmeticsRefillTbody');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+
+            if (!allCosmeticsPurchases || allCosmeticsPurchases.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Покупок косметики пока не зафиксировано</td></tr>';
+                return;
+            }
+
+            allCosmeticsPurchases.forEach((p, idx) => {
+                const tr = document.createElement('tr');
+                const percent = Math.min(100, Math.max(0, p.percent_used || 0));
+                const daysLeft = p.days_left !== undefined ? p.days_left : 0;
+                const daysPassed = p.days_passed !== undefined ? p.days_passed : 0;
+                const lifecycle = p.lifecycle_days || 45;
+                const isDue = p.is_due;
+                const barColor = percent >= 90 ? 'var(--accent-red)' : percent >= 70 ? 'var(--accent-yellow)' : 'var(--accent-green)';
+                const statusBadge = isDue 
+                    ? '<span class="catalog-badge pink"><i class="fas fa-bell"></i> Пора пополнить!</span>' 
+                    : percent >= 70 
+                    ? '<span class="catalog-badge yellow"><i class="fas fa-hourglass-half"></i> Заканчивается</span>' 
+                    : '<span class="catalog-badge green"><i class="fas fa-check"></i> Используется</span>';
+
+                tr.innerHTML = `
+                    <td>#${p.id}</td>
+                    <td>
+                        <div style="font-weight: 600; color: #ffffff;">${escapeHtml(p.client_name || 'Клиент')}</div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted);"><code>${escapeHtml(p.client_phone || '—')}</code></div>
+                    </td>
+                    <td>
+                        <div style="font-weight: 500; color: #f8fafc;">${escapeHtml(p.product_name || 'Препарат')}</div>
+                        <div style="font-size: 0.78rem; color: var(--text-muted);">${Number(p.price || 0).toLocaleString('ru-RU')} ₽</div>
+                    </td>
+                    <td>${escapeHtml(p.purchase_date || '—')}</td>
+                    <td>
+                        <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-muted);">
+                            <span>${daysPassed} из ${lifecycle} дн.</span>
+                            <span style="font-weight: 600; color: ${barColor};">${daysLeft > 0 ? `Осталось ${daysLeft} дн.` : 'Закончился'}</span>
+                        </div>
+                        <div class="progress-bar-container">
+                            <div class="progress-bar-fill" style="width: ${percent}%; background: ${barColor};"></div>
+                        </div>
+                    </td>
+                    <td style="text-align: center;">${statusBadge}</td>
+                    <td style="text-align: right;">
+                        <button class="btn-action cancel" style="padding: 0.35rem 0.65rem;" onclick="deleteCosmeticsPurchase(${p.id})">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function openAddCosmeticModal() {
+            document.getElementById('cosmeticItemModalTitle').innerHTML = '<i class="fas fa-plus-circle" style="color: var(--accent-purple);"></i> Новое косметическое средство';
+            document.getElementById('cosmeticItemForm').reset();
+            document.getElementById('ci_id').value = '';
+            document.getElementById('ci_lifecycle').value = '45';
+            document.getElementById('cosmeticItemModal').classList.add('active');
+        }
+
+        function openEditCosmeticModal(itemId) {
+            const item = allCosmeticsCatalog.find(c => c.id === itemId);
+            if (!item) return;
+            document.getElementById('cosmeticItemModalTitle').innerHTML = '<i class="fas fa-edit" style="color: var(--accent-purple);"></i> Редактировать средство';
+            document.getElementById('ci_id').value = item.id;
+            document.getElementById('ci_brand').value = item.brand || '';
+            document.getElementById('ci_type').value = item.product_type || 'cream';
+            document.getElementById('ci_name').value = item.name || '';
+            document.getElementById('ci_volume').value = item.volume || '';
+            document.getElementById('ci_price').value = item.price || 0;
+            document.getElementById('ci_lifecycle').value = item.lifecycle_days || 45;
+            document.getElementById('ci_active_ingredients').value = item.active_ingredients || '';
+            document.getElementById('ci_skin_types').value = item.skin_types || '';
+            document.getElementById('ci_description').value = item.description || '';
+            document.getElementById('cosmeticItemModal').classList.add('active');
+        }
+
+        function closeCosmeticItemModal() {
+            document.getElementById('cosmeticItemModal').classList.remove('active');
+        }
+
+        async function handleSaveCosmeticItem(e) {
+            e.preventDefault();
+            const itemId = document.getElementById('ci_id').value;
+            const payload = {
+                brand: document.getElementById('ci_brand').value.trim(),
+                product_type: document.getElementById('ci_type').value,
+                name: document.getElementById('ci_name').value.trim(),
+                volume: document.getElementById('ci_volume').value.trim(),
+                price: parseFloat(document.getElementById('ci_price').value) || 0,
+                lifecycle_days: parseInt(document.getElementById('ci_lifecycle').value) || 45,
+                active_ingredients: document.getElementById('ci_active_ingredients').value.trim(),
+                skin_types: document.getElementById('ci_skin_types').value.trim(),
+                description: document.getElementById('ci_description').value.trim()
+            };
+
+            try {
+                let res;
+                if (itemId) {
+                    res = await fetch(`/api/cosmetics/catalog/${itemId}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                } else {
+                    res = await fetch('/api/cosmetics/catalog', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                }
+                if (!res.ok) throw new Error('Ошибка при сохранении средства');
+                closeCosmeticItemModal();
+                showToast('✅ Средство успешно сохранено в каталоге!');
+                await fetchCosmeticsCatalog();
+            } catch (err) {
+                console.error(err);
+                alert('Не удалось сохранить средство: ' + err.message);
+            }
+        }
+
+        async function deleteCosmeticItem(itemId, itemName) {
+            if (!confirm(`Вы действительно хотите удалить препарат "${itemName}" из каталога?`)) return;
+            try {
+                const res = await fetch(`/api/cosmetics/catalog/${itemId}`, { method: 'DELETE' });
+                if (!res.ok) throw new Error('Ошибка при удалении товара');
+                showToast('🗑️ Препарат удален из каталога');
+                await fetchCosmeticsCatalog();
+            } catch (err) {
+                console.error(err);
+                alert('Ошибка при удалении: ' + err.message);
+            }
+        }
+
+        function openSellCosmeticModal(prodName, prodPrice, prodType, lifecycle) {
+            document.getElementById('sellCosmeticForm').reset();
+            document.getElementById('sc_client_id').value = '';
+            document.getElementById('sc_product_name').value = prodName || '';
+            document.getElementById('sc_price').value = prodPrice || '';
+            document.getElementById('sc_lifecycle').value = lifecycle || 45;
+            document.getElementById('sc_date').value = new Date().toISOString().split('T')[0];
+
+            // Fill datalist
+            const datalist = document.getElementById('sellClientsDatalist');
+            if (datalist && allFullClients) {
+                datalist.innerHTML = allFullClients.map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.phone || '')}</option>`).join('');
+            }
+            document.getElementById('sellCosmeticModal').classList.add('active');
+        }
+
+        function autoFillSellClientPhone(clientName) {
+            if (!allFullClients || !clientName) return;
+            const match = allFullClients.find(c => (c.name || '').toLowerCase() === clientName.toLowerCase().trim());
+            if (match) {
+                document.getElementById('sc_client_phone').value = match.phone || '';
+                document.getElementById('sc_client_id').value = match.id || '';
+            }
+        }
+
+        function closeSellCosmeticModal() {
+            document.getElementById('sellCosmeticModal').classList.remove('active');
+        }
+
+        async function handleSellCosmeticSubmit(e) {
+            e.preventDefault();
+            const payload = {
+                client_id: parseInt(document.getElementById('sc_client_id').value) || null,
+                client_name: document.getElementById('sc_client_name').value.trim(),
+                client_phone: document.getElementById('sc_client_phone').value.trim(),
+                product_name: document.getElementById('sc_product_name').value.trim(),
+                price: parseFloat(document.getElementById('sc_price').value) || 0,
+                lifecycle_days: parseInt(document.getElementById('sc_lifecycle').value) || 45,
+                purchase_date: document.getElementById('sc_date').value
+            };
+
+            try {
+                const res = await fetch('/api/cosmetics/sell', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!res.ok) throw new Error('Ошибка при оформлении продажи');
+                closeSellCosmeticModal();
+                showToast('🛍️ Продажа зафиксирована, таймер расхода запущен!');
+                await fetchCosmeticsPurchases();
+                if (current360ClientCardData && current360ClientCardData.client && current360ClientCardData.client.id === payload.client_id) {
+                    openClientCard360Modal(payload.client_id);
+                }
+            } catch (err) {
+                console.error(err);
+                alert('Не удалось оформить продажу: ' + err.message);
+            }
+        }
+
+        async function deleteCosmeticsPurchase(purchaseId) {
+            if (!confirm('Удалить эту запись о покупке?')) return;
+            try {
+                const res = await fetch(`/api/cosmetics/purchases/${purchaseId}`, { method: 'DELETE' });
+                if (!res.ok) throw new Error('Ошибка при удалении');
+                showToast('🗑️ Запись о покупке удалена');
+                await fetchCosmeticsPurchases();
+                if (current360ClientCardData && current360ClientCardData.client) {
+                    openClientCard360Modal(current360ClientCardData.client.id);
+                }
+            } catch (err) {
+                console.error(err);
+                alert('Ошибка при удалении: ' + err.message);
+            }
+        }
+
+
+        // ====================================================================
+        // 360 CLIENT DOSSIER LOGIC
+        // ====================================================================
+        let current360ClientCardData = null;
+
+        async function openClientCard360Modal(clientId) {
+            try {
+                const res = await fetch(`/api/clients/${clientId}/card`);
+                if (!res.ok) throw new Error('Ошибка загрузки карточки клиента');
+                current360ClientCardData = await res.json();
+                const client = current360ClientCardData.client || {};
+                const stats = current360ClientCardData.stats || {};
+                const bookings = current360ClientCardData.bookings || [];
+                const cosmetics = current360ClientCardData.cosmetics || [];
+
+                // Header Info
+                document.getElementById('c360_name').textContent = client.name || 'Без имени';
+                document.getElementById('c360_phone').textContent = client.phone || '—';
+                document.getElementById('c360_birth').textContent = client.birth_date || '—';
+                document.getElementById('c360_balance').textContent = `${client.balance || '0.00'} ₽`;
+                document.getElementById('c360_ltv').textContent = `${Number(stats.total_ltv || 0).toLocaleString('ru-RU')} ₽`;
+                document.getElementById('c360_visits_count').textContent = bookings.length;
+                document.getElementById('c360_cosmetics_count').textContent = cosmetics.length;
+
+                // Tab 1 Form Fields
+                document.getElementById('c360_id').value = client.id;
+                document.getElementById('c360_input_name').value = client.name || '';
+                document.getElementById('c360_input_phone').value = client.phone || '';
+                document.getElementById('c360_input_skin_profile').value = client.skin_profile || '';
+                document.getElementById('c360_input_home_care').value = client.home_care || '';
+                document.getElementById('c360_input_birth_date').value = client.birth_date || '';
+                document.getElementById('c360_input_balance').value = client.balance || '0.00';
+                document.getElementById('c360_input_notes').value = client.notes || '';
+
+                // Tab 2 Bookings Table
+                const vTbody = document.getElementById('c360_visits_tbody');
+                if (vTbody) {
+                    if (bookings.length === 0) {
+                        vTbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Записей пока нет</td></tr>';
+                    } else {
+                        vTbody.innerHTML = bookings.map(b => {
+                            const statusColor = b.status === 'completed' ? 'var(--accent-green)' : b.status === 'confirmed' ? '#60a5fa' : 'var(--accent-yellow)';
+                            const statusText = b.status === 'completed' ? 'Проведен' : b.status === 'confirmed' ? 'Подтвержден' : 'Ожидает';
+                            return `
+                                <tr>
+                                    <td><strong>${escapeHtml(b.booking_date || '')}</strong> <span style="color: var(--text-muted);">${escapeHtml(b.booking_time || '')}</span></td>
+                                    <td>${escapeHtml(b.service_name || 'Услуга')}</td>
+                                    <td><strong style="color: var(--accent-green);">${Number(b.amount || 0).toLocaleString('ru-RU')} ₽</strong></td>
+                                    <td><span style="color: ${statusColor}; font-weight: 600;">● ${statusText}</span></td>
+                                </tr>
+                            `;
+                        }).join('');
+                    }
+                }
+
+                // Tab 3 Cosmetics List
+                const cList = document.getElementById('c360_cosmetics_list');
+                if (cList) {
+                    if (cosmetics.length === 0) {
+                        cList.innerHTML = '<div style="text-align: center; color: var(--text-muted); padding: 2rem;">Назначенных или купленных препаратов пока нет</div>';
+                    } else {
+                        cList.innerHTML = cosmetics.map(p => {
+                            const percent = Math.min(100, Math.max(0, p.percent_used || 0));
+                            const daysLeft = p.days_left !== undefined ? p.days_left : 0;
+                            const lifecycle = p.lifecycle_days || 45;
+                            const barColor = percent >= 90 ? 'var(--accent-red)' : percent >= 70 ? 'var(--accent-yellow)' : 'var(--accent-green)';
+                            return `
+                                <div style="background: rgba(0,0,0,0.25); border: 1px solid var(--border-color); border-radius: 12px; padding: 1rem; margin-bottom: 0.75rem;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+                                        <h4 style="margin: 0; font-size: 0.95rem; color: #ffffff;">${escapeHtml(p.product_name || 'Препарат')}</h4>
+                                        <strong style="color: var(--accent-green);">${Number(p.price || 0).toLocaleString('ru-RU')} ₽</strong>
+                                    </div>
+                                    <div style="display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;">
+                                        <span>Куплен: ${escapeHtml(p.purchase_date || '—')}</span>
+                                        <span style="color: ${barColor}; font-weight: 600;">${daysLeft > 0 ? `Осталось ${daysLeft} из ${lifecycle} дн.` : 'Закончился'}</span>
+                                    </div>
+                                    <div class="progress-bar-container">
+                                        <div class="progress-bar-fill" style="width: ${percent}%; background: ${barColor};"></div>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('');
+                    }
+                }
+
+                switchClientCardTab('profile');
+                document.getElementById('clientCard360Modal').classList.add('active');
+            } catch (err) {
+                console.error(err);
+                alert('Не удалось открыть карточку клиента: ' + err.message);
+            }
+        }
+
+        function closeClientCard360Modal() {
+            document.getElementById('clientCard360Modal').classList.remove('active');
+        }
+
+        function switchClientCardTab(tabName, btn) {
+            document.querySelectorAll('.card-360-tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.card-360-tab-content').forEach(c => c.classList.remove('active'));
+
+            const targetTab = document.getElementById(`c360_tab_${tabName}`);
+            if (targetTab) targetTab.classList.add('active');
+
+            if (btn) {
+                btn.classList.add('active');
+            } else {
+                const defaultBtn = document.querySelector(`.card-360-tab-btn[onclick*="${tabName}"]`);
+                if (defaultBtn) defaultBtn.classList.add('active');
+            }
+        }
+
+        async function handleSaveClient360Profile(e) {
+            e.preventDefault();
+            const cId = document.getElementById('c360_id').value;
+            if (!cId) return;
+
+            const payload = {
+                name: document.getElementById('c360_input_name').value.trim(),
+                phone: document.getElementById('c360_input_phone').value.trim(),
+                skin_profile: document.getElementById('c360_input_skin_profile').value.trim(),
+                home_care: document.getElementById('c360_input_home_care').value.trim(),
+                birth_date: document.getElementById('c360_input_birth_date').value.trim(),
+                balance: document.getElementById('c360_input_balance').value.trim(),
+                notes: document.getElementById('c360_input_notes').value.trim()
+            };
+
+            try {
+                const res = await fetch(`/api/clients/${cId}/card`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!res.ok) throw new Error('Ошибка сохранения анкеты клиента');
+                showToast('✅ Анкета и профиль кожи клиента сохранены!');
+                await fetchFullClients();
+                await openClientCard360Modal(cId);
+            } catch (err) {
+                console.error(err);
+                alert('Ошибка при сохранении анкеты: ' + err.message);
+            }
+        }
+
+        function openBookModalForClient() {
+            if (!current360ClientCardData || !current360ClientCardData.client) return;
+            const client = current360ClientCardData.client;
+            closeClientCard360Modal();
+            openBookingModal({
+                name: client.name || '',
+                phone: client.phone || ''
+            });
+        }
+
+        function openSellCosmeticModalForCurrentClient() {
+            if (!current360ClientCardData || !current360ClientCardData.client) return;
+            const client = current360ClientCardData.client;
+            openSellCosmeticModal('', '', 'cream', 45);
+            document.getElementById('sc_client_id').value = client.id;
+            document.getElementById('sc_client_name').value = client.name || '';
+            document.getElementById('sc_client_phone').value = client.phone || '';
+        }
+
+        async function syncClientsFromKnowledgeBase() {
+            if (!confirm('Синхронизировать анкеты, профили кожи и назначения из оцифрованной базы знаний?')) return;
+            try {
+                const res = await fetch('/api/clients/sync-kb', { method: 'POST' });
+                if (!res.ok) throw new Error('Ошибка синхронизации');
+                const data = await res.json();
+                showToast(`📥 Успешно синхронизировано ${data.synced_count || 0} карточек клиентов!`);
+                await fetchFullClients();
+            } catch (err) {
+                console.error(err);
+                alert('Не удалось синхронизировать карточки: ' + err.message);
+            }
+        }
+
         // Helper
         function escapeHtml(str) {
             if (!str) return '';
@@ -5005,6 +7935,24 @@ ${clientsList}
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;')
                 .replace(/'/g, '&#039;');
+        }
+
+        function formatChatMessage(str) {
+            if (!str) return '';
+            let html = escapeHtml(str);
+            // Markdown bold: **text** -> <strong>text</strong>
+            html = html.replace(/\*\*(.+?)\*\*/gs, '<strong>$1</strong>');
+            // WhatsApp / single asterisk bold: *text* -> <strong>text</strong>
+            html = html.replace(/(^|[\s(.,!?:;«"'\n])\*([^\s*][^*]*?[^\s*]|[^\s*])\*(?=[\s).,!?:\n;»"']|$)/g, '$1<strong>$2</strong>');
+            // Italic: _text_ -> <em>text</em>
+            html = html.replace(/(^|[\s(.,!?:;«"'\n])_([^\s_][^_]*?[^\s_]|[^\s_])_(?=[\s).,!?:\n;»"']|$)/g, '$1<em>$2</em>');
+            // Strikethrough: ~text~ -> <del>text</del>
+            html = html.replace(/(^|[\s(.,!?:;«"'\n])~([^\s~][^~]*?[^\s~]|[^\s~])~(?=[\s).,!?:\n;»"']|$)/g, '$1<del>$2</del>');
+            // Inline code: `code` -> <code>code</code>
+            html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+            // Newlines -> <br>
+            html = html.replace(/\r\n|\n|\r/g, '<br>');
+            return html;
         }
 
         function escapeJs(str) {
