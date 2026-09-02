@@ -529,13 +529,10 @@ def cancel_booking_by_ai(
         except Exception as se_err:
             logger.error(f"[CancelBooking] Ошибка очистки session_state при отмене: {se_err}")
     
-    # 3. Отправка уведомления об отмене в Telegram мастеру/администратору
-    import os
-    admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-    if admin_chat_id and (total_cancelled > 0 or cancel_data):
+    # 3. Отправка уведомления об отмене в Telegram мастеру/администраторам
+    if total_cancelled > 0 or cancel_data:
         try:
-            from services.telegram_service import send_telegram_message
-            target_chat = int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id
+            from services.telegram_service import notify_admins_telegram
             
             display_name = client_name or "Клиент"
             display_phone = real_phone or (cancel_data.get("phone") if cancel_data else "Не указан")
@@ -548,8 +545,8 @@ def cancel_booking_by_ai(
                 f"⏰ <b>Отменённый визит:</b> {booking_time}\n\n"
                 f"ℹ️ <i>Статус записи в личных кабинетах (AlfaCRM/Bitrix24/Dashboard) и локальной БД переведён в «Отменено».</i>"
             )
-            send_telegram_message(chat_id=target_chat, text=msg, business_type=business_type or "salon")
-            logger.info(f"[CancelBooking] Telegram уведомление об отмене отправлено в чат {admin_chat_id}")
+            notify_admins_telegram(text=msg, business_type=business_type or "salon")
+            logger.info(f"[CancelBooking] Telegram уведомление об отмене отправлено администраторам")
         except Exception as tg_err:
             logger.error(f"[CancelBooking] Ошибка отправки Telegram уведомления об отмене: {tg_err}")
 

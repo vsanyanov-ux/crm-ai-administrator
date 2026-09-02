@@ -286,8 +286,8 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
     prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["salon"])
     
     # Динамически подставляем текущую дату с указанием дня недели
-    from datetime import datetime
-    now_dt = datetime.now()
+    from core.utils import get_msk_now
+    now_dt = get_msk_now()
     weekdays_ru = {
         0: "понедельник",
         1: "вторник",
@@ -496,8 +496,8 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
 
 def call_deepseek(api_key: str, history: list, business_type: str = "salon", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
     prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["salon"])
-    from datetime import datetime
-    now_dt = datetime.now()
+    from core.utils import get_msk_now
+    now_dt = get_msk_now()
     weekdays_ru = {
         0: "понедельник",
         1: "вторник",

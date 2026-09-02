@@ -1,7 +1,20 @@
 import logging
 import socket
+from datetime import datetime, timedelta
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    from backports.zoneinfo import ZoneInfo
 
 logger = logging.getLogger("ai_admin")
+MSK_TZ = ZoneInfo("Europe/Moscow")
+
+def get_msk_now() -> datetime:
+    """
+    Возвращает текущее местное время салона в часовом поясе Москвы (UTC+3, Europe/Moscow)
+    в виде наивного datetime (для полной совместимости с SQLite и строковыми датами).
+    """
+    return datetime.now(MSK_TZ).replace(tzinfo=None)
 
 def sanitize_user_input(text: str) -> str:
     """
@@ -15,7 +28,6 @@ def sanitize_user_input(text: str) -> str:
 
 def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> str | None:
     import re
-    from datetime import datetime, timedelta
     
     if not trial_time:
         return checked_date
@@ -27,18 +39,18 @@ def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> s
     if m_iso:
         return m_iso.group(1)
 
+    now = get_msk_now()
+
     # 2. DD.MM.YYYY or DD.MM / DD/MM
     m_dot = re.search(r"(\d{1,2})[\.\/](\d{1,2})(?:[\.\/](\d{4}))?", trial_lower)
     if m_dot:
         day = int(m_dot.group(1))
         month = int(m_dot.group(2))
-        year = int(m_dot.group(3)) if m_dot.group(3) else datetime.now().year
+        year = int(m_dot.group(3)) if m_dot.group(3) else now.year
         try:
             return datetime(year, month, day).strftime("%Y-%m-%d")
         except ValueError:
             pass
-
-    now = datetime.now()
 
     # 3. Относительные даты ("сегодня", "завтра", "послезавтра")
     if "завтра" in trial_lower:
@@ -127,7 +139,7 @@ def validate_booking_date_range(trial_time: str, max_days_ahead: int = 45) -> tu
         
     try:
         dt = datetime.strptime(resolved_date, "%Y-%m-%d").date()
-        today = datetime.now().date()
+        today = get_msk_now().date()
         
         if dt < today:
             months_ru = {
@@ -154,13 +166,12 @@ def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int = 45) -> 
     Возвращает (is_invalid, reason, matched_phrase), где reason: 'past' | 'far_future'.
     """
     import re
-    from datetime import datetime, timedelta
     
     if not text:
         return False, None, None
         
     text_lower = text.lower()
-    now = datetime.now()
+    now = get_msk_now()
     today = now.date()
     
     months_map = {

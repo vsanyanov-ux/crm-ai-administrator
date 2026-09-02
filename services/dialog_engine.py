@@ -42,7 +42,7 @@ from services.order_service import (
     extract_delivery_info_from_dialog
 )
 from services.crm_service import get_crm_connector
-from services.telegram_service import send_telegram_message
+from services.telegram_service import send_telegram_message, notify_admins_telegram
 from services.journey_service import track_journey_event
 
 logger = logging.getLogger("ai_admin")
@@ -196,82 +196,125 @@ def build_kb_context(query: str, business_type: str, agent) -> str:
 
 def build_client_crm_context(store, sender_phone: str = "", client_name: str = "", business_type: str = "gladkaya") -> str:
     """
-    Формирует структурированный контекст из базы данных CRM об актуальных записях и истории процедур клиента.
-    Четко разделяет:
-    - Активные предстоящие записи (подлежат переносу/отмене/обслуживанию)
-    - Проведенные/завершенные процедуры (уже состоялись в прошлом, категорически запрещено переносить/отменять)
+    Формирует структурированный контекст из базы данных CRM об актуальных записях,
+    анамнезе кожи, назначенном домашнем уходе и купленной косметике клиента.
+    Все изменения, внесенные мастером в карточку, моментально становятся видны боту при следующем сообщении!
     """
     if not store or (not sender_phone and not client_name):
         return ""
 
     try:
-        if not hasattr(store, "get_client_bookings_summary"):
+        lines = []
+        has_data = False
+
+        # 1. Досье клиента 360° (Анамнез, Профиль кожи, Домашний уход, Заметки мастера)
+        client_obj = None
+        if hasattr(store, "get_client_by_phone") and sender_phone:
+            client_obj = store.get_client_by_phone(sender_phone)
+        elif hasattr(store, "clients") and sender_phone:
+            client_obj = store.clients.get_client_by_phone(sender_phone)
+
+        if client_obj:
+            has_data = True
+            c_name = client_obj.get("name") or client_name or "Клиент"
+            skin_prof = (client_obj.get("skin_profile") or "").strip()
+            home_care = (client_obj.get("home_care") or "").strip()
+            c_notes = (client_obj.get("notes") or "").strip()
+
+            dossier_parts = []
+            if skin_prof:
+                dossier_parts.append(f"• Профиль кожи / Анамнез: {skin_prof}")
+            if home_care:
+                dossier_parts.append(f"• Назначенный домашний уход (протокол мастера): {home_care}")
+            if c_notes:
+                dossier_parts.append(f"• Заметки и особенности мастера: {c_notes}")
+
+            if dossier_parts:
+                lines.append(f"👤 ДОСЬЕ КЛИЕНТА В CRM ({c_name}):")
+                lines.extend(dossier_parts)
+
+            # 2. История купленной косметики и контроль расхода баночек
+            if hasattr(store, "cosmetics") and client_obj.get("id"):
+                try:
+                    purchases = store.cosmetics.get_all_cosmetic_purchases(client_id=client_obj["id"])
+                    if purchases:
+                        cosm_lines = []
+                        for p in purchases:
+                            p_name = p.get("product_name", "")
+                            days_passed = p.get("days_passed", 0)
+                            days_left = p.get("days_left", 0)
+                            is_due = p.get("is_due", False)
+                            status_text = "ПОРА ПОПОЛНИТЬ!" if is_due else f"осталось ~{days_left} дн."
+                            cosm_lines.append(f"- {p_name} (куплен {p.get('purchase_date', '—')}, прошло {days_passed} дн., статус: {status_text})")
+                        if cosm_lines:
+                            lines.append("\n🧴 КУПЛЕННАЯ КОСМЕТИКА И ТРЕКИНГ РАСХОДА:")
+                            lines.extend(cosm_lines)
+                except Exception as ce:
+                    logger.debug(f"[DialogEngine] Ошибка загрузки покупок косметики клиента: {ce}")
+
+        # 3. Актуальные записи и архив визитов
+        if hasattr(store, "get_client_bookings_summary"):
+            summary = store.get_client_bookings_summary(phone=sender_phone, name=client_name)
+            active_list = summary.get("active", [])
+            completed_list = summary.get("completed", [])
+
+            if active_list or completed_list:
+                has_data = True
+                if active_list:
+                    lines.append("\n📅 АКТИВНЫЕ (ПРЕДСТОЯЩИЕ) ЗАПИСИ КЛИЕНТА В CRM:")
+                    for b in active_list:
+                        b_date = b.get("booking_date", "")
+                        b_time = b.get("booking_time", "")
+                        b_srv = b.get("service_name", "")
+                        b_status = b.get("status", "Подтверждена")
+                        b_notes = b.get("notes", "")
+
+                        date_label = b_date
+                        if b_date:
+                            try:
+                                dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
+                                weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+                                months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+                                date_label = f"{dt_obj.day} {months_ru[dt_obj.month]} ({weekdays_ru[dt_obj.weekday()]})"
+                            except Exception:
+                                pass
+
+                        status_label = "ПОДТВЕРЖДЕНА (АКТИВНА)" if b_status in ("confirmed", "подтверждена") else "ОЖИДАЕТ ПОДТВЕРЖДЕНИЯ"
+                        line = f"- Запись #{b.get('id')}: {date_label} в {b_time} — {b_srv} [Статус: {status_label}]"
+                        if b_notes:
+                            line += f" | {b_notes}"
+                        lines.append(line)
+                else:
+                    lines.append("\n📅 АКТИВНЫЕ ЗАПИСИ: Нет действующих предстоящих записей.")
+
+                if completed_list:
+                    lines.append("\n📜 АРХИВ ЗАВЕРШЕННЫХ ПРОЦЕДУР (УЖЕ ПРОВЕДЕНЫ / СОСТОЯЛИСЬ):")
+                    for b in completed_list:
+                        b_srv = b.get("service_name", "")
+                        b_date = b.get("booking_date", "")
+                        date_str = ""
+                        if b_date:
+                            try:
+                                dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
+                                months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+                                date_str = f" (была запланирована на {dt_obj.day} {months_ru[dt_obj.month]})"
+                            except Exception:
+                                pass
+                        lines.append(f"- Процедура «{b_srv}»{date_str} — УЖЕ ПРОВЕДЕНА (визит завершен, в CRM закрыта).")
+
+                lines.append("\n⚠️ КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА РАБОТЫ С ЗАПИСЯМИ:")
+                lines.append("1. Процедуры со статусом «УЖЕ ПРОВЕДЕНА» — это архив! На них клиент сейчас НЕ записан, эти даты/слоты полностью свободны, и их КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО упоминать как действующие записи, переносить или отменять!")
+                lines.append("2. Список действующих записей выше содержит ВСЕ актуальные записи клиента. Если какой-то даты/времени в этом списке нет, значит у клиента на это время НЕТ никакой записи!")
+                lines.append("3. Когда клиент просит перенести свою запись на новую дату/время:")
+                lines.append("   - Переносите его действующую АКТИВНУЮ запись на запрошенные клиентом новые дату и время.")
+                lines.append("   - Подтвердите клиенту успешный перенос его активной записи.")
+                lines.append("   - ОБЯЗАТЕЛЬНО выведите в самом конце ответа тег [ORDER_JSON] с новыми согласованными датой и временем!")
+
+        if not has_data or not lines:
             return ""
 
-        summary = store.get_client_bookings_summary(phone=sender_phone, name=client_name)
-        active_list = summary.get("active", [])
-        completed_list = summary.get("completed", [])
-
-        # Если записей вообще нет в CRM, ничего не инжектируем
-        if not active_list and not completed_list:
-            return ""
-
-        lines = ["### [ДАННЫЕ КЛИЕНТА И ИСТОРИЯ ЗАПИСЕЙ В CRM]"]
-
-        # 1. Активные предстоящие записи
-        if active_list:
-            lines.append("📅 АКТИВНЫЕ (ПРЕДСТОЯЩИЕ) ЗАПИСИ КЛИЕНТА В CRM:")
-            for b in active_list:
-                b_date = b.get("booking_date", "")
-                b_time = b.get("booking_time", "")
-                b_srv = b.get("service_name", "")
-                b_status = b.get("status", "Подтверждена")
-                b_notes = b.get("notes", "")
-
-                date_label = b_date
-                if b_date:
-                    try:
-                        dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
-                        weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
-                        months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
-                        date_label = f"{dt_obj.day} {months_ru[dt_obj.month]} ({weekdays_ru[dt_obj.weekday()]})"
-                    except Exception:
-                        pass
-
-                status_label = "ПОДТВЕРЖДЕНА (АКТИВНА)" if b_status in ("confirmed", "подтверждена") else "ОЖИДАЕТ ПОДТВЕРЖДЕНИЯ"
-                line = f"- Запись #{b.get('id')}: {date_label} в {b_time} — {b_srv} [Статус: {status_label}]"
-                if b_notes:
-                    line += f" | {b_notes}"
-                lines.append(line)
-        else:
-            lines.append("📅 АКТИВНЫЕ ЗАПИСИ: Нет действующих предстоящих записей.")
-
-        # 2. Проведенные / завершенные процедуры
-        if completed_list:
-            lines.append("\n📜 АРХИВ ЗАВЕРШЕННЫХ ПРОЦЕДУР (УЖЕ ПРОВЕДЕНЫ / СОСТОЯЛИСЬ):")
-            for b in completed_list:
-                b_srv = b.get("service_name", "")
-                b_date = b.get("booking_date", "")
-                date_str = ""
-                if b_date:
-                    try:
-                        dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
-                        months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
-                        date_str = f" (была запланирована на {dt_obj.day} {months_ru[dt_obj.month]})"
-                    except Exception:
-                        pass
-                lines.append(f"- Процедура «{b_srv}»{date_str} — УЖЕ ПРОВЕДЕНА (визит завершен, в CRM закрыта).")
-
-        # 3. Четкие правила обработки
-        lines.append("\n⚠️ КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА РАБОТЫ С ЗАПИСЯМИ:")
-        lines.append("1. Процедуры со статусом «УЖЕ ПРОВЕДЕНА» — это архив! На них клиент сейчас НЕ записан, эти даты/слоты полностью свободны, и их КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО упоминать как действующие записи, переносить или отменять!")
-        lines.append("2. Список действующих записей выше содержит ВСЕ актуальные записи клиента. Если какой-то даты/времени в этом списке нет, значит у клиента на это время НЕТ никакой записи!")
-        lines.append("3. Когда клиент просит перенести свою запись на новую дату/время:")
-        lines.append("   - Переносите его действующую АКТИВНУЮ запись на запрошенные клиентом новые дату и время.")
-        lines.append("   - Подтвердите клиенту успешный перенос его активной записи.")
-        lines.append("   - ОБЯЗАТЕЛЬНО выведите в самом конце ответа тег [ORDER_JSON] с новыми согласованными датой и временем!")
-
-        return "<system_feedback>\n" + "\n".join(lines) + "\n</system_feedback>"
+        header = "### [АКТУАЛЬНЫЕ ДАННЫЕ КЛИЕНТА ИЗ БАЗЫ ДАННЫХ CRM]"
+        return "<system_feedback>\n" + header + "\n" + "\n".join(lines) + "\n</system_feedback>"
     except Exception as e:
         logger.error(f"[DialogEngine] Ошибка при формировании CRM-контекста клиента: {e}")
         return ""
@@ -371,34 +414,31 @@ async def process_dialog_turn(
             session_state["last_paused_notify_time"] = time.time()
             active_store.save_session_state(session_id, session_state)
 
-            # Уведомление в Telegram админу
-            admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-            if admin_chat_id:
-                disp_phone = format_display_phone(sender_phone, chat_id)
-                disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
-                cb_data = get_unpause_callback_data(channel, chat_id)
-                
-                notify_text = (
-                    f"🔔 <b>ВНИМАНИЕ! Клиент запросил человека ({channel.upper()})!</b>\n\n"
-                    f"👤 <b>Клиент:</b> {disp_name}\n"
-                    f"📞 <b>Контакты:</b> {disp_phone}\n"
-                    f"💬 <b>Сообщение:</b> \"{user_message}\"\n\n"
-                    f"ℹ️ <i>ИИ приостановил автоответы. Ответьте клиенту вручную.</i>"
+            # Уведомление в Telegram администраторам
+            disp_phone = format_display_phone(sender_phone, chat_id)
+            disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
+            cb_data = get_unpause_callback_data(channel, chat_id)
+            
+            notify_text = (
+                f"🔔 <b>ВНИМАНИЕ! Клиент запросил человека ({channel.upper()})!</b>\n\n"
+                f"👤 <b>Клиент:</b> {disp_name}\n"
+                f"📞 <b>Контакты:</b> {disp_phone}\n"
+                f"💬 <b>Сообщение:</b> \"{user_message}\"\n\n"
+                f"ℹ️ <i>ИИ приостановил автоответы. Ответьте клиенту вручную.</i>"
+            )
+            reply_markup = {
+                "inline_keyboard": [
+                    [{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]
+                ]
+            }
+            try:
+                notify_admins_telegram(
+                    text=notify_text,
+                    business_type=business_type,
+                    reply_markup=reply_markup
                 )
-                reply_markup = {
-                    "inline_keyboard": [
-                        [{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]
-                    ]
-                }
-                try:
-                    send_telegram_message(
-                        chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
-                        text=notify_text,
-                        business_type=business_type,
-                        reply_markup=reply_markup
-                    )
-                except Exception as tg_err:
-                    logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
+            except Exception as tg_err:
+                logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
 
             # Трекинг эскалации в Customer Journey
             track_journey_event(
@@ -789,46 +829,43 @@ async def process_dialog_turn(
             session_state["last_paused_notify_time"] = time.time()
             active_store.save_session_state(session_id, session_state)
 
-            admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-            if admin_chat_id:
-                disp_phone = format_display_phone(sender_phone, chat_id)
-                disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
-                cb_data = get_unpause_callback_data(channel, chat_id)
+            disp_phone = format_display_phone(sender_phone, chat_id)
+            disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
+            cb_data = get_unpause_callback_data(channel, chat_id)
 
-                if is_price_clarification:
-                    notify_text = (
-                        f"🔔 <b>ВНИМАНИЕ! Требуется связаться с клиентом для уточнения цены / наличия товара ({channel.upper()})!</b>\n\n"
-                        f"👤 <b>Клиент:</b> {disp_name}\n"
-                        f"📞 <b>Контакты:</b> {disp_phone}\n"
-                        f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
-                        f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n"
-                        f"📝 <b>Задача мастеру:</b> Связаться с клиентом для уточнения точной цены/наличия товара к визиту.\n\n"
-                        f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
-                    )
-                else:
-                    notify_text = (
-                        f"🔔 <b>ВНИМАНИЕ! ИИ передал диалог администратору ({channel.upper()})!</b>\n\n"
-                        f"👤 <b>Клиент:</b> {disp_name}\n"
-                        f"📞 <b>Контакты:</b> {disp_phone}\n"
-                        f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
-                        f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
-                        f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
-                    )
+            if is_price_clarification:
+                notify_text = (
+                    f"🔔 <b>ВНИМАНИЕ! Требуется связаться с клиентом для уточнения цены / наличия товара ({channel.upper()})!</b>\n\n"
+                    f"👤 <b>Клиент:</b> {disp_name}\n"
+                    f"📞 <b>Контакты:</b> {disp_phone}\n"
+                    f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
+                    f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n"
+                    f"📝 <b>Задача мастеру:</b> Связаться с клиентом для уточнения точной цены/наличия товара к визиту.\n\n"
+                    f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
+                )
+            else:
+                notify_text = (
+                    f"🔔 <b>ВНИМАНИЕ! ИИ передал диалог администратору ({channel.upper()})!</b>\n\n"
+                    f"👤 <b>Клиент:</b> {disp_name}\n"
+                    f"📞 <b>Контакты:</b> {disp_phone}\n"
+                    f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
+                    f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
+                    f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
+                )
 
-                reply_markup = {
-                    "inline_keyboard": [
-                        [{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]
-                    ]
-                }
-                try:
-                    send_telegram_message(
-                        chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
-                        text=notify_text,
-                        business_type=business_type,
-                        reply_markup=reply_markup
-                    )
-                except Exception as tg_err:
-                    logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
+            reply_markup = {
+                "inline_keyboard": [
+                    [{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]
+                ]
+            }
+            try:
+                notify_admins_telegram(
+                    text=notify_text,
+                    business_type=business_type,
+                    reply_markup=reply_markup
+                )
+            except Exception as tg_err:
+                logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
 
         # 9. Проверка отмены записи (через ADK Tool Pipeline)
         cancel_data = extract_cancel_json(ai_raw_reply)

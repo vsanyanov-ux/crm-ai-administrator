@@ -116,6 +116,7 @@ class DatabaseConnection:
                     source TEXT DEFAULT 'ai_assistant',
                     reminder_sent_24h INTEGER DEFAULT 0,
                     reminder_sent_2h INTEGER DEFAULT 0,
+                    reminder_sent_noshow INTEGER DEFAULT 0,
                     tenant_id INTEGER DEFAULT 1,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
@@ -316,6 +317,7 @@ class DatabaseConnection:
                 "ALTER TABLE sessions ADD COLUMN session_state_json TEXT",
                 "ALTER TABLE bookings ADD COLUMN reminder_sent_24h INTEGER DEFAULT 0",
                 "ALTER TABLE bookings ADD COLUMN reminder_sent_2h INTEGER DEFAULT 0",
+                "ALTER TABLE bookings ADD COLUMN reminder_sent_noshow INTEGER DEFAULT 0",
                 "ALTER TABLE bookings ADD COLUMN amount REAL DEFAULT 0.0",
                 "ALTER TABLE bookings ADD COLUMN source TEXT DEFAULT 'ai_assistant'",
                 "ALTER TABLE orders ADD COLUMN amount REAL DEFAULT 0.0",

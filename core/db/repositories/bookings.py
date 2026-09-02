@@ -182,10 +182,24 @@ class BookingsRepository:
             logger.error(f"[BookingsRepository] mark_reminder_sent_2h failed: {e}")
             return False
 
+    def mark_reminder_sent_noshow(self, booking_id: int) -> bool:
+        """Отмечает отправку фоллоу-апа заботы при неявке (No-Show)."""
+        try:
+            with self.db.connect() as conn:
+                conn.execute("UPDATE bookings SET reminder_sent_noshow = 1 WHERE id = ?", (booking_id,))
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"[BookingsRepository] mark_reminder_sent_noshow failed: {e}")
+            return False
+
     def mark_booking_reminder_sent(self, booking_id: int, reminder_type: str = "24h") -> bool:
-        """Алиас для отметки отправленного напоминания о записи (24h или 2h)."""
-        if str(reminder_type).lower() in ("2h", "2_hours", "2hours", "2 часа"):
+        """Алиас для отметки отправленного напоминания о записи (24h, 2h или noshow)."""
+        r_type = str(reminder_type).lower().strip()
+        if r_type in ("2h", "2_hours", "2hours", "2 часа"):
             return self.mark_reminder_sent_2h(booking_id)
+        elif r_type in ("noshow", "no_show", "no-show", "неявка", "пропуск"):
+            return self.mark_reminder_sent_noshow(booking_id)
         return self.mark_reminder_sent_24h(booking_id)
 
     def delete_booking(self, booking_id: int) -> bool:

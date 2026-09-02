@@ -8,6 +8,7 @@ import threading
 import requests
 
 from fastapi import APIRouter, BackgroundTasks, Request
+from fastapi.responses import HTMLResponse
 from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
 from core.utils import sanitize_user_input, is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
 from database import store
@@ -334,7 +335,7 @@ def process_whatsapp_outgoing_bg(update: dict):
             store.save_session_state(alt_sid, alt_state)
         store.save_session_state(session_id, session_state)
 
-    if admin_chat_id and (now_ts - last_notify_time > 60.0):
+    if now_ts - last_notify_time > 60.0:
         display_phone = format_display_phone(real_phone, chat_id)
         
         notify_text = (
@@ -353,15 +354,16 @@ def process_whatsapp_outgoing_bg(update: dict):
         }
         
         try:
-            send_telegram_message(
-                chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
+            from services.telegram_service import notify_admins_telegram
+            sent = notify_admins_telegram(
                 text=notify_text,
                 business_type="salon",
                 reply_markup=reply_markup
             )
-            session_state["last_paused_notify_time"] = now_ts
-            store.save_session_state(session_id, session_state)
-            logger.info(f"Сессия {session_id}. Отправлено Telegram-уведомление о паузе ИИ оператором.")
+            if sent:
+                session_state["last_paused_notify_time"] = now_ts
+                store.save_session_state(session_id, session_state)
+                logger.info(f"Сессия {session_id}. Отправлено Telegram-уведомление о паузе ИИ оператором.")
         except Exception as tg_err:
             logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
     else:
@@ -605,6 +607,14 @@ async def whatsapp_webhook(update: dict, request: Request):
     type_webhook = update.get("typeWebhook")
     id_message = update.get("idMessage")
     
+    # ── ОБРАБОТКА СТАТУСА СЕССИИ И АВТОМАТИЧЕСКИХ АЛЕРТОВ ──────────────────
+    if type_webhook in ("sessionStatusChanged", "bridgeStatus"):
+        status = update.get("status")
+        from services.whatsapp_service import handle_whatsapp_session_status_change
+        handle_whatsapp_session_status_change(status, update)
+        logger.info(f"WhatsApp webhook: Обработано событие статуса сессии: {status}")
+        return {"status": "ok", "session_status": status}
+    
     # ── БЛОКИРОВКА СТОРИСОВ / СТАТУСОВ WHATSAPP ────────────────────────────
     sender_data = update.get("senderData", {}) or {}
     raw_chat_id = str(sender_data.get("chatId") or update.get("chatId") or "")
@@ -696,3 +706,337 @@ async def whatsapp_webhook(update: dict, request: Request):
         
     threading.Thread(target=process_whatsapp_incoming_bg, args=(update,)).start()
     return {"status": "ok"}
+
+# ── СТРАНИЦА СКАНИРОВАНИЯ QR-КОДА WHATSAPP ──────────────────────────────────
+@router.get("/whatsapp/qr", response_class=HTMLResponse)
+@router.get("/api/whatsapp/qr-view", response_class=HTMLResponse)
+async def whatsapp_qr_page():
+    """
+    Мобильная веб-страница сканирования QR-кода WhatsApp с автообновлением в реальном времени.
+    """
+    from services.whatsapp_service import get_whatsapp_bridge_status
+    status_data = get_whatsapp_bridge_status()
+    
+    html = """<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>WhatsApp Подключение | AI Administrator</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --card-bg: #161b22;
+            --border-color: #30363d;
+            --accent-green: #2ea043;
+            --accent-green-hover: #3fb950;
+            --accent-amber: #d29922;
+            --accent-red: #f85149;
+            --text-primary: #f0f6fc;
+            --text-secondary: #8b949e;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            background-color: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 28px;
+            max-width: 440px;
+            width: 100%;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+            text-align: center;
+        }
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .header i.fa-whatsapp {
+            font-size: 32px;
+            color: #25D366;
+        }
+        h1 {
+            font-size: 20px;
+            font-weight: 700;
+        }
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            background: rgba(210, 153, 34, 0.15);
+            color: var(--accent-amber);
+            border: 1px solid rgba(210, 153, 34, 0.3);
+        }
+        .status-badge.connected {
+            background: rgba(46, 160, 67, 0.15);
+            color: var(--accent-green);
+            border-color: rgba(46, 160, 67, 0.3);
+        }
+        .status-badge.disconnected {
+            background: rgba(248, 81, 73, 0.15);
+            color: var(--accent-red);
+            border-color: rgba(248, 81, 73, 0.3);
+        }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: currentColor;
+            display: inline-block;
+        }
+        .qr-wrapper {
+            background: #ffffff;
+            border-radius: 12px;
+            padding: 16px;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            min-width: 240px;
+            min-height: 240px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            position: relative;
+        }
+        .qr-wrapper img {
+            width: 220px;
+            height: 220px;
+            display: block;
+            border-radius: 6px;
+        }
+        .instructions {
+            text-align: left;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 14px 16px;
+            font-size: 13px;
+            line-height: 1.5;
+            color: var(--text-secondary);
+            margin-bottom: 20px;
+        }
+        .instructions ol {
+            padding-left: 18px;
+        }
+        .instructions li {
+            margin-bottom: 6px;
+        }
+        .instructions li:last-child {
+            margin-bottom: 0;
+        }
+        .instructions strong {
+            color: var(--text-primary);
+        }
+        .actions {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            text-decoration: none;
+            transition: background 0.2s, transform 0.1s;
+        }
+        .btn-primary {
+            background-color: var(--accent-green);
+            color: white;
+        }
+        .btn-primary:hover {
+            background-color: var(--accent-green-hover);
+        }
+        .btn-secondary {
+            background-color: rgba(255,255,255,0.08);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+        .btn-secondary:hover {
+            background-color: rgba(255,255,255,0.12);
+        }
+        .btn:active {
+            transform: scale(0.98);
+        }
+        .footer-link {
+            margin-top: 16px;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+        .footer-link a {
+            color: #58a6ff;
+            text-decoration: none;
+        }
+        .footer-link a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <i class="fab fa-whatsapp"></i>
+            <h1>WhatsApp Bridge</h1>
+        </div>
+
+        <div id="statusBadge" class="status-badge">
+            <span class="status-dot"></span>
+            <span id="statusText">Загрузка статуса...</span>
+        </div>
+
+        <div class="qr-wrapper" id="qrWrapper">
+            <div id="qrLoading" style="color: #666; font-size: 14px;">
+                <i class="fas fa-spinner fa-spin" style="font-size: 28px; margin-bottom: 10px; display: block;"></i>
+                Получение QR-кода...
+            </div>
+            <img id="qrImage" src="" alt="WhatsApp QR" style="display: none;" />
+        </div>
+
+        <div class="instructions" id="instructionsBox">
+            <ol>
+                <li>Откройте <strong>WhatsApp</strong> на телефоне</li>
+                <li>Нажмите <strong>Меню (⋮)</strong> или <strong>Настройки</strong></li>
+                <li>Выберите <strong>Связанные устройства</strong></li>
+                <li>Нажмите <strong>Привязать устройство</strong> и наведите камеру на QR-код</li>
+            </ol>
+        </div>
+
+        <div class="actions">
+            <button class="btn btn-secondary" onclick="restartBridge()" id="restartBtn">
+                <i class="fas fa-redo"></i> Перезапустить мост
+            </button>
+            <a href="/crm" class="btn btn-secondary">
+                <i class="fas fa-columns"></i> Панель CRM
+            </a>
+        </div>
+
+        <div class="footer-link">
+            Автоматическое обновление статуса каждые 2 сек.
+        </div>
+    </div>
+
+    <script>
+        let isChecking = false;
+
+        async function updateStatus() {
+            if (isChecking) return;
+            isChecking = true;
+            try {
+                const res = await fetch('/api/whatsapp/status');
+                if (!res.ok) throw new Error('Status fetch failed');
+                const data = await res.json();
+                
+                const badge = document.getElementById('statusBadge');
+                const statusText = document.getElementById('statusText');
+                const qrWrapper = document.getElementById('qrWrapper');
+                const qrImage = document.getElementById('qrImage');
+                const qrLoading = document.getElementById('qrLoading');
+                const instructions = document.getElementById('instructionsBox');
+
+                if (data.status === 'READY' || data.status === 'AUTHENTICATED' || data.authenticated) {
+                    badge.className = 'status-badge connected';
+                    statusText.textContent = data.phone ? `Подключен (+${data.phone})` : 'Подключен (Сессия активна)';
+                    qrLoading.style.display = 'block';
+                    qrLoading.innerHTML = '<i class="fas fa-check-circle" style="font-size: 48px; color: #2ea043; margin-bottom: 12px; display: block;"></i><span style="color: #24292f; font-weight: 600;">Сессия авторизована!</span>';
+                    qrImage.style.display = 'none';
+                    instructions.innerHTML = '<p style="color: var(--accent-green); text-align: center; font-weight: 600;"><i class="fas fa-shield-alt"></i> WhatsApp готов к приему и отправке сообщений клиентам.</p>';
+                } else if (data.status === 'QR_READY' && data.qr) {
+                    badge.className = 'status-badge';
+                    statusText.textContent = 'Ожидание сканирования QR';
+                    qrImage.src = data.qr;
+                    qrImage.style.display = 'block';
+                    qrLoading.style.display = 'none';
+                } else if (data.status === 'INITIALIZING') {
+                    badge.className = 'status-badge';
+                    statusText.textContent = 'Инициализация WhatsApp...';
+                    qrLoading.style.display = 'block';
+                    qrLoading.innerHTML = '<i class="fas fa-circle-notch fa-spin" style="font-size: 32px; color: #d29922; margin-bottom: 10px; display: block;"></i>Запуск Chromium...';
+                    qrImage.style.display = 'none';
+                } else {
+                    badge.className = 'status-badge disconnected';
+                    statusText.textContent = data.status || 'Отключен';
+                    qrLoading.style.display = 'block';
+                    qrLoading.innerHTML = '<i class="fas fa-exclamation-triangle" style="font-size: 32px; color: #f85149; margin-bottom: 10px; display: block;"></i>' + (data.message || 'Мост отключен');
+                    qrImage.style.display = 'none';
+                }
+            } catch (err) {
+                console.error(err);
+            } finally {
+                isChecking = false;
+            }
+        }
+
+        async function restartBridge() {
+            const btn = document.getElementById('restartBtn');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Перезапуск...';
+            try {
+                await fetch('/api/whatsapp/restart-bridge', { method: 'POST' });
+                setTimeout(updateStatus, 2000);
+            } catch (e) {
+                console.error(e);
+            } finally {
+                setTimeout(() => {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fas fa-redo"></i> Перезапустить мост';
+                }, 4000);
+            }
+        }
+
+        updateStatus();
+        setInterval(updateStatus, 2500);
+    </script>
+</body>
+</html>"""
+    return HTMLResponse(content=html)
+
+
+@router.get("/whatsapp/status")
+@router.get("/api/whatsapp/status")
+async def get_whatsapp_status_route():
+    """
+    Возвращает статус подключения WhatsApp и активный QR-код.
+    """
+    from services.whatsapp_service import get_whatsapp_bridge_status
+    return get_whatsapp_bridge_status()
+
+
+@router.post("/whatsapp/restart-bridge")
+@router.post("/api/whatsapp/restart-bridge")
+async def restart_whatsapp_bridge_route():
+    """
+    Запрашивает перезапуск сессии WhatsApp Bridge.
+    """
+    from services.whatsapp_service import BRIDGE_URL
+    try:
+        res = requests.post(f"{BRIDGE_URL}/restart", json={"reason": "Manual web restart"}, timeout=2.0)
+        if res.status_code == 200:
+            return {"status": "ok", "message": "Перезапуск моста инициирован"}
+    except Exception as e:
+        logger.warning(f"Не удалось отправить команду перезапуска в мост: {e}")
+    return {"status": "error", "message": "Мост WhatsApp недоступен"}

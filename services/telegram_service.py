@@ -156,3 +156,108 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
             time.sleep(0.2 * (2 ** (attempt - 1)))
 
 
+def broadcast_telegram_alert(text: str, reply_markup: dict = None, business_type: str = "salon") -> list:
+    """
+    Рассылает экстренное системное уведомление / алерт всем администраторам и разработчикам
+    (из get_alert_telegram_chat_ids()).
+    """
+    from core.config import get_alert_telegram_chat_ids
+    chat_ids = get_alert_telegram_chat_ids()
+    if not chat_ids:
+        logger.warning(f"[Alert] Нет заданных TELEGRAM_ADMIN_CHAT_ID / TELEGRAM_DEV_CHAT_ID для рассылки алерта: {text[:80]}")
+        return []
+
+    sent = []
+    for cid in chat_ids:
+        try:
+            send_telegram_message(
+                chat_id=cid,
+                text=text,
+                business_type=business_type,
+                reply_markup=reply_markup
+            )
+            sent.append(cid)
+        except Exception as e:
+            logger.error(f"[Alert] Ошибка отправки алерта в Telegram chat_id {cid}: {e}")
+    return sent
+
+
+async def async_broadcast_telegram_alert(text: str, reply_markup: dict = None, business_type: str = "salon") -> list:
+    """
+    Асинхронно рассылает экстренное системное уведомление / алерт всем администраторам и разработчикам.
+    """
+    from core.config import get_alert_telegram_chat_ids
+    chat_ids = get_alert_telegram_chat_ids()
+    if not chat_ids:
+        logger.warning(f"[Alert] Нет заданных TELEGRAM_ADMIN_CHAT_ID / TELEGRAM_DEV_CHAT_ID для рассылки алерта: {text[:80]}")
+        return []
+
+    sent = []
+    for cid in chat_ids:
+        try:
+            success = await async_send_telegram_message(
+                chat_id=cid,
+                text=text,
+                business_type=business_type,
+                reply_markup=reply_markup
+            )
+            if success:
+                sent.append(cid)
+        except Exception as e:
+            logger.error(f"[Alert] Ошибка асинхронной отправки алерта в Telegram chat_id {cid}: {e}")
+    return sent
+
+
+def notify_admins_telegram(text: str, reply_markup: dict = None, business_type: str = "salon") -> list:
+    """
+    Рассылает операционное уведомление (новый заказ, запись, запрос человека [TRANSFER_TO_HUMAN], отмена, пауза ИИ)
+    всем настроенным администраторам и мастерам (из get_admin_telegram_chat_ids() или get_alert_telegram_chat_ids()).
+    """
+    from core.config import get_admin_telegram_chat_ids, get_alert_telegram_chat_ids
+    chat_ids = get_admin_telegram_chat_ids() or get_alert_telegram_chat_ids()
+    if not chat_ids:
+        logger.warning(f"[NotifyAdmins] Нет заданных TELEGRAM_ADMIN_CHAT_ID для рассылки уведомления: {text[:80]}")
+        return []
+
+    sent = []
+    for cid in chat_ids:
+        try:
+            send_telegram_message(
+                chat_id=cid,
+                text=text,
+                business_type=business_type,
+                reply_markup=reply_markup
+            )
+            sent.append(cid)
+        except Exception as e:
+            logger.error(f"[NotifyAdmins] Ошибка отправки уведомления в Telegram chat_id {cid}: {e}")
+    return sent
+
+
+async def async_notify_admins_telegram(text: str, reply_markup: dict = None, business_type: str = "salon") -> list:
+    """
+    Асинхронно рассылает операционное уведомление всем администраторам и мастерам.
+    """
+    from core.config import get_admin_telegram_chat_ids, get_alert_telegram_chat_ids
+    chat_ids = get_admin_telegram_chat_ids() or get_alert_telegram_chat_ids()
+    if not chat_ids:
+        logger.warning(f"[NotifyAdmins] Нет заданных TELEGRAM_ADMIN_CHAT_ID для асинхронной рассылки: {text[:80]}")
+        return []
+
+    sent = []
+    for cid in chat_ids:
+        try:
+            success = await async_send_telegram_message(
+                chat_id=cid,
+                text=text,
+                business_type=business_type,
+                reply_markup=reply_markup
+            )
+            if success:
+                sent.append(cid)
+        except Exception as e:
+            logger.error(f"[NotifyAdmins] Ошибка асинхронной отправки уведомления в Telegram chat_id {cid}: {e}")
+    return sent
+
+
+

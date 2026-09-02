@@ -306,6 +306,23 @@ class ClientsRepository:
             }
         }
 
+    def bulk_import(self, clients_list: list) -> int:
+        """
+        Массовый импорт клиентов из списка словарей.
+        """
+        count = 0
+        for c in clients_list:
+            res = self.add_client(
+                name=c.get("name", ""),
+                phone=c.get("phone", ""),
+                balance=c.get("balance", "0.00"),
+                source=c.get("source", "import"),
+                tenant_id=c.get("tenant_id")
+            )
+            if res:
+                count += 1
+        return count
+
     def sync_from_knowledge_base(self, kb_file_path: str) -> int:
         """
         Парсит текстовый файл карточек клиентов (05_client_cards.txt) и обогащает базу данных.

@@ -48,6 +48,43 @@ function removeLockFiles(dirPath) {
     }
 }
 
+function sendBridgeEvent(typeWebhook, data = {}) {
+    try {
+        const payload = {
+            typeWebhook: typeWebhook,
+            source: 'whatsapp-web',
+            timestamp: Date.now(),
+            ...data
+        };
+        const postData = JSON.stringify(payload);
+        const url = new URL(FASTAPI_WEBHOOK_URL);
+
+        const options = {
+            hostname: url.hostname,
+            port: url.port || (url.protocol === 'https:' ? 443 : 80),
+            path: url.pathname,
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(postData)
+            }
+        };
+
+        const req = http.request(options, (res) => {
+            res.on('data', () => {});
+        });
+
+        req.on('error', (e) => {
+            console.warn(`[WhatsApp Bridge] Webhook event (${typeWebhook}) forward error: ${e.message}`);
+        });
+
+        req.write(postData);
+        req.end();
+    } catch (err) {
+        console.warn(`[WhatsApp Bridge] Failed to send bridge event ${typeWebhook}:`, err.message);
+    }
+}
+
 function createClient() {
     removeLockFiles('./.wwebjs_auth');
 
@@ -86,6 +123,13 @@ function createClient() {
         } catch (err) {
             console.error('[WhatsApp Bridge] Error generating QR DataURL:', err);
         }
+
+        sendBridgeEvent('sessionStatusChanged', {
+            status: 'QR_READY',
+            qr: currentQrDataUrl,
+            rawQr: currentQrRaw,
+            message: 'Требуется сканирование QR-кода (сессия сброшена или не авторизована)'
+        });
     });
 
     newClient.on('authenticated', () => {
@@ -95,11 +139,19 @@ function createClient() {
         currentQrRaw = null;
         lastHealthyTimestamp = Date.now();
         consecutiveHealthFailures = 0;
+        sendBridgeEvent('sessionStatusChanged', {
+            status: 'AUTHENTICATED',
+            message: 'WhatsApp успешно аутентифицирован'
+        });
     });
 
     newClient.on('auth_failure', (msg) => {
         console.error('[WhatsApp Bridge] Authentication failure:', msg);
         clientStatus = 'DISCONNECTED';
+        sendBridgeEvent('sessionStatusChanged', {
+            status: 'AUTH_FAILURE',
+            message: String(msg)
+        });
     });
 
     newClient.on('ready', () => {
@@ -109,6 +161,12 @@ function createClient() {
         currentQrRaw = null;
         lastHealthyTimestamp = Date.now();
         consecutiveHealthFailures = 0;
+        const phone = newClient.info && newClient.info.wid ? newClient.info.wid.user : null;
+        sendBridgeEvent('sessionStatusChanged', {
+            status: 'READY',
+            phone: phone,
+            message: 'WhatsApp клиент подключен и готов к отправке и приему сообщений'
+        });
     });
 
     newClient.on('disconnected', (reason) => {
@@ -116,6 +174,11 @@ function createClient() {
         clientStatus = 'DISCONNECTED';
         currentQrDataUrl = null;
         currentQrRaw = null;
+        sendBridgeEvent('sessionStatusChanged', {
+            status: 'DISCONNECTED',
+            reason: String(reason),
+            message: `Сессия WhatsApp отключена: ${reason}`
+        });
         if (!isRestarting) {
             console.log('[WhatsApp Bridge] Scheduling auto-reconnection in 5 seconds...');
             setTimeout(() => restartClient(`Disconnected: ${reason}`), 5000);
@@ -448,6 +511,10 @@ setInterval(async () => {
         if (!health.ok && consecutiveHealthFailures >= 2) {
             console.error(`[Watchdog] 🚨 WhatsApp Web browser is frozen or unresponsive (${consecutiveHealthFailures} consecutive timeouts). Auto-recovering...`);
             consecutiveHealthFailures = 0;
+            sendBridgeEvent('sessionStatusChanged', {
+                status: 'FROZEN',
+                message: 'Браузер WhatsApp Web не отвечает (завис event loop), инициирован перезапуск'
+            });
             restartClient('Watchdog freeze recovery (2 consecutive timeouts)');
         }
     }

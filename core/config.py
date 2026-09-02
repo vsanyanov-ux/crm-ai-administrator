@@ -79,3 +79,67 @@ MAX_CONCURRENT_LESSONS = int(os.getenv("MAX_CONCURRENT_LESSONS", "1") or "1")
 # Настройки Bitrix24
 BITRIX24_WEBHOOK_URL = os.getenv("BITRIX24_WEBHOOK_URL", "")
 
+# Публичный URL приложения для внешних ссылок и вебхуков (сканирование QR, CRM)
+APP_PUBLIC_URL = os.getenv(
+    "APP_PUBLIC_URL", 
+    os.getenv("CRM_PUBLIC_URL", os.getenv("PUBLIC_URL", "https://156-67-63-13.nip.io"))
+).rstrip("/")
+
+# Получатели алертов и критических уведомлений (администраторы и разработчики)
+def get_alert_telegram_chat_ids() -> list:
+    """
+    Возвращает список уникальных chat_id (int/str) для рассылки системных алертов:
+    отвал сессии WhatsApp, критические ошибки, уведомления админу.
+    Поддерживает несколько ID через запятую/пробел в TELEGRAM_ADMIN_CHAT_ID, TELEGRAM_DEV_CHAT_ID и TELEGRAM_ALERT_CHAT_IDS.
+    """
+    raw_sources = [
+        os.getenv("TELEGRAM_ADMIN_CHAT_ID", ""),
+        os.getenv("TELEGRAM_DEV_CHAT_ID", ""),
+        os.getenv("TELEGRAM_DEVELOPER_CHAT_ID", ""),
+        os.getenv("TELEGRAM_ALERT_CHAT_IDS", ""),
+    ]
+    chat_ids = []
+    for raw in raw_sources:
+        if not raw:
+            continue
+        # Разделяем по запятой, точке с запятой или пробелу
+        parts = [p.strip() for p in raw.replace(";", ",").split(",") if p.strip()]
+        for part in parts:
+            if not part:
+                continue
+            if part.lstrip("-").isdigit():
+                val = int(part)
+            else:
+                val = part
+            if val not in chat_ids:
+                chat_ids.append(val)
+    return chat_ids
+
+
+def get_admin_telegram_chat_ids() -> list:
+    """
+    Возвращает список уникальных chat_id (int/str) для рассылки операционных уведомлений администраторам/мастерам:
+    новые заказы, записи в салон, запросы связи с человеком [TRANSFER_TO_HUMAN], отмены записей, переводы в паузу.
+    Поддерживает несколько ID через запятую, точку с запятой в TELEGRAM_ADMIN_CHAT_ID и TELEGRAM_ALERT_CHAT_IDS.
+    """
+    raw_sources = [
+        os.getenv("TELEGRAM_ADMIN_CHAT_ID", ""),
+        os.getenv("TELEGRAM_ALERT_CHAT_IDS", ""),
+    ]
+    chat_ids = []
+    for raw in raw_sources:
+        if not raw:
+            continue
+        parts = [p.strip() for p in raw.replace(";", ",").split(",") if p.strip()]
+        for part in parts:
+            if not part:
+                continue
+            if part.lstrip("-").isdigit():
+                val = int(part)
+            else:
+                val = part
+            if val not in chat_ids:
+                chat_ids.append(val)
+    return chat_ids
+
+

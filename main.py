@@ -24,6 +24,7 @@ logger.info("Arize Phoenix трейсер инициализирован при 
 import asyncio
 from services.reminder_service import reminder_loop
 from services.cosmetic_reminder_service import cosmetic_reminder_loop
+from services.whatsapp_service import whatsapp_session_monitor_loop
 
 app = FastAPI(title="Reactivator")
 
@@ -33,6 +34,8 @@ async def start_reminder_service():
     logger.info("Фоновый сервис автоматических напоминаний за 24 часа запущен.")
     asyncio.create_task(cosmetic_reminder_loop(interval_seconds=3600))
     logger.info("Фоновый сервис автоматических напоминаний о пополнении косметики запущен.")
+    asyncio.create_task(whatsapp_session_monitor_loop(interval_seconds=30))
+    logger.info("Фоновый сервис мониторинга сессии WhatsApp запущен.")
 
 from api import admin, orders, chat, telegram, maxbot, whatsapp, auth, telephony, feedback
 
@@ -77,6 +80,11 @@ async def root():
             }
         )
     return {"message": "Reactivator: API работает, но фронтенд не найден в /static/"}
+
+@app.get("/whatsapp/qr")
+async def root_whatsapp_qr():
+    from api.whatsapp import whatsapp_qr_page
+    return await whatsapp_qr_page()
 
 @app.get("/crm")
 @app.get("/dashboard")

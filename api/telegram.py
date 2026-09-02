@@ -229,6 +229,27 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         except Exception as e:
             logger.error(f"Ошибка при запуске фонового автоответа WhatsApp: {e}")
             
+    elif data == "wa_check_status":
+        from services.whatsapp_service import get_whatsapp_bridge_status
+        status_info = get_whatsapp_bridge_status()
+        status_name = status_info.get("status", "UNKNOWN")
+        is_ready = status_name in ("READY", "AUTHENTICATED")
+        phone = status_info.get("phone")
+        phone_text = f" (+{phone})" if phone else ""
+        
+        if is_ready:
+            alert_msg = f"🟢 WhatsApp активен и готов к работе!{phone_text}"
+        elif status_name == "QR_READY":
+            alert_msg = "🟡 Требуется сканирование QR-кода! Перейдите по ссылке в сообщении."
+        else:
+            alert_msg = f"🔴 Статус WhatsApp: {status_name}"
+            
+        ans_url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
+        try:
+            requests.post(ans_url, json={"callback_query_id": query_id, "text": alert_msg, "show_alert": True}, timeout=5)
+        except Exception as e:
+            logger.error(f"Ошибка ответа на wa_check_status callback: {e}")
+
     elif data.startswith("unpause_tg_") or data.startswith("unpause_te_"):
         tg_chat_id = data.replace("unpause_tg_", "").replace("unpause_te_", "")
         session_id = f"tg_{business_type}_{tg_chat_id}"

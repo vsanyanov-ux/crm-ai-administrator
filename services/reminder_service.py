@@ -5,6 +5,7 @@ from database import store
 from services.whatsapp_service import send_whatsapp_message
 from services.telegram_service import send_telegram_message
 from core.phone_utils import normalize_phone, is_valid_phone
+from core.utils import get_msk_now
 
 logger = logging.getLogger("ai_admin")
 
@@ -133,10 +134,10 @@ def _send_booking_message(booking: dict, message_text: str, reminder_tag: str) -
 def check_and_send_24h_reminders() -> int:
     """
     Проверяет все записи клиентов в БД и отправляет напоминание за 24 часа
-    (для записей, до которых осталось от 18 до 28 часов), если напоминание ещё не отправлялось.
+    (для записей, до которых осталось от 18 до 28 часов по местному времени МСК), если напоминание ещё не отправлялось.
     Возвращает количество отправленных напоминаний.
     """
-    now = datetime.now()
+    now = get_msk_now()
     sent_count = 0
 
     try:
@@ -159,6 +160,10 @@ def check_and_send_24h_reminders() -> int:
                 continue
 
             time_diff = booking_dt - now
+
+            # Защита: не отправлять напоминания для уже наступивших/прошедших записей
+            if time_diff.total_seconds() <= 0:
+                continue
 
             # Окно отправки: от 18 до 28 часов до приёма
             if timedelta(hours=18) <= time_diff <= timedelta(hours=28):
@@ -192,10 +197,10 @@ def check_and_send_24h_reminders() -> int:
 def check_and_send_2h_reminders() -> int:
     """
     Проверяет все записи клиентов в БД и отправляет экспресс-напоминание за 2 часа до визита
-    (для записей, до которых осталось от 30 минут до 2.5 часов) с указанием адреса кабинета/салона.
+    (для записей, до которых осталось от 30 минут до 2.5 часов по местному времени МСК) с указанием адреса кабинета/салона.
     Возвращает количество отправленных напоминаний.
     """
-    now = datetime.now()
+    now = get_msk_now()
     sent_count = 0
 
     try:
@@ -218,6 +223,10 @@ def check_and_send_2h_reminders() -> int:
                 continue
 
             time_diff = booking_dt - now
+
+            # Защита: ни в коем случае не отправлять 2-часовое напоминание для уже наступивших/прошедших записей
+            if time_diff.total_seconds() <= 0:
+                continue
 
             # Окно отправки: от 30 минут до 2 часов 30 минут до приёма
             if timedelta(minutes=30) <= time_diff <= timedelta(hours=2, minutes=30):
@@ -248,32 +257,95 @@ def check_and_send_2h_reminders() -> int:
     return sent_count
 
 
+def check_and_send_noshow_followups() -> int:
+    """
+    Проверяет записи, время которых уже прошло (от 1 часа до 6 часов назад),
+    но клиент не пришел (статус не 'completed'/'выполнен'/'отменен'),
+    и отправляет мягкое заботливое сообщение с предложением перенести визит.
+    """
+    now = datetime.now()
+    sent_count = 0
+
+    try:
+        bookings = store.get_all_bookings()
+    except Exception as e:
+        logger.error(f"[AutoReminder] Ошибка при получении списка записей из БД для No-Show: {e}")
+        return 0
+
+    for booking in bookings:
+        try:
+            status = str(booking.get("status", "")).strip().lower()
+            if status in ("completed", "выполнен", "выполнено", "проведено", "завершен", "оплачено", "cancelled", "отменен", "отменено", "отменена"):
+                continue
+
+            if booking.get("reminder_sent_noshow"):
+                continue
+
+            booking_dt = parse_booking_datetime(booking)
+            if not booking_dt:
+                continue
+
+            # Окно отправки: прошло от 1 часа до 6 часов после запланированного времени визита
+            time_passed = now - booking_dt
+            if timedelta(hours=1) <= time_passed <= timedelta(hours=6):
+                client_name = booking.get("client_name") or "уважаемый клиент"
+                service_name = booking.get("service_name") or "приём"
+                place_text = get_booking_place_name(booking)
+
+                message_text = (
+                    f"Здравствуйте, {client_name}! 👋\n\n"
+                    f"Мы ждали вас сегодня {place_text} на процедуру {service_name}, но вы не смогли подойти.\n"
+                    f"Очень надеемся, что у вас всё в порядке! ❤️\n\n"
+                    f"Подскажите, пожалуйста, перенести вашу запись на другой удобный день на этой или следующей неделе? "
+                    f"Я с удовольствием помогу подобрать удобное свободное окошко!"
+                )
+
+                if _send_booking_message(booking, message_text, reminder_tag="noshow"):
+                    booking_id = booking.get("id")
+                    if booking_id:
+                        store.mark_booking_reminder_sent(booking_id, reminder_type="noshow")
+                        # Мягко обновляем статус записи на no_show, если он еще стоял как new/pending/confirmed
+                        if status in ("new", "pending", "confirmed", "ожидает", "подтверждена"):
+                            try:
+                                store.update_booking_status(booking_id, "no_show")
+                            except Exception:
+                                pass
+                    sent_count += 1
+
+        except Exception as item_err:
+            logger.error(f"[AutoReminder] Ошибка при обработке записи ID {booking.get('id')} (noshow): {item_err}")
+
+    return sent_count
+
+
 def check_and_send_all_booking_reminders() -> dict:
     """
-    Запускает комплексную проверку всех типов напоминаний о визитах (за 24 часа и за 2 часа).
+    Запускает комплексную проверку всех типов напоминаний о визитах (за 24 часа, за 2 часа и No-Show фоллоу-апы).
     Возвращает статистику отправки.
     """
     sent_24h = check_and_send_24h_reminders()
     sent_2h = check_and_send_2h_reminders()
+    sent_noshow = check_and_send_noshow_followups()
     return {
         "sent_24h": sent_24h,
         "sent_2h": sent_2h,
-        "total": sent_24h + sent_2h
+        "sent_noshow": sent_noshow,
+        "total": sent_24h + sent_2h + sent_noshow
     }
 
 
 async def reminder_loop(interval_seconds: int = 900):
     """
-    Фоновый бесконечный цикл проверки и отправки напоминаний о визитах (24h и 2h).
+    Фоновый бесконечный цикл проверки и отправки напоминаний о визитах (24h, 2h и No-Show).
     По умолчанию запускается каждые 15 минут (900 сек).
     """
-    logger.info("[AutoReminder] Фоновый сервис автонапоминаний о записях (24ч и 2ч) запущен.")
+    logger.info("[AutoReminder] Фоновый сервис автонапоминаний о записях (24ч, 2ч и No-Show) запущен.")
     while True:
         try:
             loop = asyncio.get_event_loop()
             res = await loop.run_in_executor(None, check_and_send_all_booking_reminders)
             if res.get("total", 0) > 0:
-                logger.info(f"[AutoReminder] Успешно отправлено напоминаний: 24h={res.get('sent_24h')}, 2h={res.get('sent_2h')}")
+                logger.info(f"[AutoReminder] Успешно отправлено уведомлений: 24h={res.get('sent_24h')}, 2h={res.get('sent_2h')}, noshow={res.get('sent_noshow')}")
         except Exception as e:
             logger.error(f"[AutoReminder] Исключение в фоновом цикле автонапоминаний: {e}")
         
