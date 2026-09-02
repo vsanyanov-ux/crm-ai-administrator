@@ -133,3 +133,33 @@ class TestWhatsAppSessionDetector:
         assert "Не удалось отправить сообщение клиенту в WhatsApp" in captured[0]
         assert "79001234567" in captured[0]
         assert "Здравствуйте, ваша запись подтверждена!" in captured[0]
+
+    def test_notify_admins_multiple_recipients(self, monkeypatch):
+        """Проверяет, что notify_admins_telegram рассылает уведомления всем администраторам из списка."""
+        from services.telegram_service import notify_admins_telegram
+        from core.config import get_admin_telegram_chat_ids
+        
+        monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID", "504826449, 987654321")
+        
+        admin_ids = get_admin_telegram_chat_ids()
+        assert 504826449 in admin_ids
+        assert 987654321 in admin_ids
+        
+        sent_messages = []
+        def mock_send(chat_id, text, max_retries=3, business_type="salon", reply_markup=None):
+            sent_messages.append({"chat_id": chat_id, "text": text})
+            return True
+
+        with patch("services.telegram_service.send_telegram_message", side_effect=mock_send):
+            sent = notify_admins_telegram(
+                text="🛍 Новый заказ #100",
+                business_type="gladkaya"
+            )
+
+        assert len(sent) == 2
+        assert 504826449 in sent
+        assert 987654321 in sent
+        assert len(sent_messages) == 2
+        assert sent_messages[0]["chat_id"] == 504826449
+        assert sent_messages[1]["chat_id"] == 987654321
+

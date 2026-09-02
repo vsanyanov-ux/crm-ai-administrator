@@ -62,8 +62,44 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
         with propagate_attributes(session_id=session_id, metadata={"business_type": business_type}):
 
             if voice:
-                send_telegram_message(chat_id, "❌ Извините, голосовые сообщения временно отключены. Пожалуйста, отправьте текстовое сообщение.", business_type=business_type)
-                return {"status": "ignored"}
+                token = get_telegram_token(business_type)
+                file_id = voice.get("file_id")
+                audio_bytes = None
+                if token and file_id:
+                    try:
+                        file_info_url = f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}"
+                        res = requests.get(file_info_url, timeout=10)
+                        if res.status_code == 200:
+                            file_path = res.json().get("result", {}).get("file_path")
+                            if file_path:
+                                download_url = f"https://api.telegram.org/file/bot{token}/{file_path}"
+                                dl_res = requests.get(download_url, timeout=15)
+                                if dl_res.status_code == 200:
+                                    audio_bytes = dl_res.content
+                    except Exception as tg_err:
+                        logger.error(f"[Telegram STT] Ошибка загрузки голосового сообщения: {tg_err}")
+
+                if audio_bytes:
+                    from services.stt_service import transcribe_audio
+                    logger.info(f"[Telegram STT] Распознавание голосового сообщения для chat_id={chat_id} (размер: {len(audio_bytes)} байт)...")
+                    transcribed = transcribe_audio(audio_bytes, mime_type=voice.get("mime_type", "audio/ogg"))
+                    if transcribed and transcribed.strip():
+                        text = transcribed.strip()
+                        logger.info(f"🎤 [Telegram STT] Успешно распознано голосовое от {chat_id}: '{text}'")
+                    else:
+                        send_telegram_message(
+                            chat_id,
+                            "🎤 К сожалению, не удалось разобрать голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом, и я с радостью отвечу!",
+                            business_type=business_type
+                        )
+                        return {"status": "ok", "reason": "unrecognized_voice_notified"}
+                else:
+                    send_telegram_message(
+                        chat_id,
+                        "🎤 К сожалению, не удалось загрузить голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом!",
+                        business_type=business_type
+                    )
+                    return {"status": "ok", "reason": "download_failed"}
 
             agent = agent_manager.get_agent(business_type)
 
@@ -503,24 +539,22 @@ async def unpause_ai_for_telegram_client(business_type: str, chat_id: str):
             
         logger.info(f"Сессия Telegram {session_id} ручное снятие с паузы (unpause endpoint).")
         
-        admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-        if admin_chat_id:
-            client_state = store.get_session_state(session_id)
-            client_name = client_state.get("client_name") or client_state.get("name") or "Клиент"
-            notify_text = (
-                f"🟢 <b>ИИ включен обратно для клиента в Telegram!</b>\n\n"
-                f"👤 <b>Клиент:</b> {client_name}\n"
-                f"🆔 <b>Telegram ID:</b> {chat_id}\n\n"
-                f"ℹ️ <i>ИИ-ассистент возобновил автоответы.</i>"
+        from services.telegram_service import notify_admins_telegram
+        client_state = store.get_session_state(session_id)
+        client_name = client_state.get("client_name") or client_state.get("name") or "Клиент"
+        notify_text = (
+            f"🟢 <b>ИИ включен обратно для клиента в Telegram!</b>\n\n"
+            f"👤 <b>Клиент:</b> {client_name}\n"
+            f"🆔 <b>Telegram ID:</b> {chat_id}\n\n"
+            f"ℹ️ <i>ИИ-ассистент возобновил автоответы.</i>"
+        )
+        try:
+            notify_admins_telegram(
+                text=notify_text,
+                business_type=business_type
             )
-            try:
-                send_telegram_message(
-                    chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
-                    text=notify_text,
-                    business_type=business_type
-                )
-            except Exception as tg_err:
-                logger.error(f"Не удалось отправить уведомление о снятии с паузы в Telegram: {tg_err}")
+        except Exception as tg_err:
+            logger.error(f"Не удалось отправить уведомление о снятии с паузы в Telegram: {tg_err}")
 
         await trigger_telegram_reply(chat_id, business_type)
             
@@ -552,32 +586,30 @@ def pause_ai_for_telegram_client(business_type: str, chat_id: str):
             
         logger.info(f"Сессия Telegram {session_id} ручной перевод в паузу (pause endpoint).")
         
-        admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-        if admin_chat_id:
-            client_state = store.get_session_state(session_id)
-            client_name = client_state.get("client_name") or client_state.get("name") or "Клиент"
-            notify_text = (
-                f"⚠️ <b>ИИ отключен для клиента в Telegram!</b>\n\n"
-                f"👤 <b>Клиент:</b> {client_name}\n"
-                f"🆔 <b>Telegram ID:</b> {chat_id}\n\n"
-                f"ℹ️ <i>ИИ-ассистент переведен на паузу вручную.</i>"
-            )
-            reply_markup = {
-                "inline_keyboard": [
-                    [
-                        {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_tg_{chat_id}"}
-                    ]
+        from services.telegram_service import notify_admins_telegram
+        client_state = store.get_session_state(session_id)
+        client_name = client_state.get("client_name") or client_state.get("name") or "Клиент"
+        notify_text = (
+            f"⚠️ <b>ИИ отключен для клиента в Telegram!</b>\n\n"
+            f"👤 <b>Клиент:</b> {client_name}\n"
+            f"🆔 <b>Telegram ID:</b> {chat_id}\n\n"
+            f"ℹ️ <i>ИИ-ассистент переведен на паузу вручную.</i>"
+        )
+        reply_markup = {
+            "inline_keyboard": [
+                [
+                    {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_tg_{chat_id}"}
                 ]
-            }
-            try:
-                send_telegram_message(
-                    chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
-                    text=notify_text,
-                    business_type=business_type,
-                    reply_markup=reply_markup
-                )
-            except Exception as tg_err:
-                logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
+            ]
+        }
+        try:
+            notify_admins_telegram(
+                text=notify_text,
+                business_type=business_type,
+                reply_markup=reply_markup
+            )
+        except Exception as tg_err:
+            logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
 
         return {"status": "ok", "message": f"ИИ отключен для Telegram {chat_id}"}
     except Exception as e:

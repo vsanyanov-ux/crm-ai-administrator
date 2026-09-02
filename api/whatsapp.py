@@ -85,19 +85,68 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
     message_data = update.get("messageData", {})
     type_message = message_data.get("typeMessage")
     
+    is_audio_msg = (
+        type_message in ("audioMessage", "voiceMessage", "ptt", "audio") or
+        bool(message_data.get("audioMessageData")) or
+        (type_message == "fileMessage" and "audio" in str(message_data.get("fileMessageData", {}).get("mimeType", "")).lower())
+    )
+
+    business_type = os.getenv("WHATSAPP_BUSINESS_TYPE", "gladkaya")
+    session_id = f"whatsapp_{chat_id}"
+    trace_id = uuid.uuid4().hex
+    
     text = ""
     if type_message == "textMessage":
         text = message_data.get("textMessageData", {}).get("textMessage", "").strip()
     elif type_message == "extendedTextMessage":
         text = message_data.get("extendedTextMessageData", {}).get("text", "").strip()
+    elif is_audio_msg:
+        # Извлекаем аудиофайл (base64 или downloadUrl)
+        audio_container = message_data.get("audioMessageData") or message_data.get("fileMessageData") or {}
+        base64_data = audio_container.get("base64Data") or message_data.get("base64Data")
+        download_url = audio_container.get("downloadUrl") or message_data.get("downloadUrl")
+        mime_type = audio_container.get("mimeType") or audio_container.get("mimetype") or "audio/ogg; codecs=opus"
+        
+        audio_bytes = None
+        if base64_data:
+            try:
+                import base64
+                audio_bytes = base64.b64decode(base64_data)
+            except Exception as b64_err:
+                logger.error(f"[WhatsApp STT] Ошибка декодирования base64 аудио: {b64_err}")
+        elif download_url:
+            try:
+                r = requests.get(download_url, timeout=15)
+                if r.status_code == 200:
+                    audio_bytes = r.content
+            except Exception as dl_err:
+                logger.error(f"[WhatsApp STT] Ошибка скачивания аудио по URL {download_url}: {dl_err}")
+                
+        if audio_bytes:
+            from services.stt_service import transcribe_audio
+            logger.info(f"[WhatsApp STT] Распознавание голосового сообщения для {chat_id} (размер: {len(audio_bytes)} байт)...")
+            transcribed = transcribe_audio(audio_bytes, mime_type=mime_type)
+            if transcribed and transcribed.strip():
+                text = transcribed.strip()
+                logger.info(f"🎤 [WhatsApp STT] Успешно распознано голосовое от {chat_id}: '{text}'")
+            else:
+                logger.warning(f"[WhatsApp STT] Не удалось распознать голосовое от {chat_id} (тишина или ошибка STT).")
+                fallback_reply = "🎤 К сожалению, не удалось разобрать голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом, и я с радостью помогу вам!"
+                send_whatsapp_message(chat_id, fallback_reply)
+                session_messages = store.get_session_messages(session_id)
+                session_messages.append({"role": "user", "text": "[Неразборчивое голосовое сообщение]"})
+                session_messages.append({"role": "assistant", "text": fallback_reply})
+                store.save_session_messages(session_id, session_messages)
+                return {"status": "ok", "reason": "unrecognized_voice_notified"}
+        else:
+            logger.warning(f"[WhatsApp STT] Аудиоданные отсутствуют в сообщении от {chat_id}.")
+            fallback_reply = "🎤 К сожалению, не удалось загрузить голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом!"
+            send_whatsapp_message(chat_id, fallback_reply)
+            return {"status": "ok", "reason": "audio_download_failed"}
         
     if not text:
         logger.info(f"Сообщение от WhatsApp {chat_id} не содержит текста (тип: {type_message}). Игнорируем.")
         return {"status": "ignored", "reason": "empty text"}
-        
-    business_type = os.getenv("WHATSAPP_BUSINESS_TYPE", "gladkaya")
-    session_id = f"whatsapp_{chat_id}"
-    trace_id = uuid.uuid4().hex
 
     try:
         with propagate_attributes(session_id=session_id, metadata={"business_type": business_type}):
@@ -400,13 +449,19 @@ def process_whatsapp_incoming_bg(update: dict):
     client_phone = chat_id.split("@")[0] if chat_id else ""
     
     msg_data = update.get("messageData", {})
+    type_msg = msg_data.get("typeMessage", "")
+    is_audio = (
+        type_msg in ("audioMessage", "voiceMessage", "ptt", "audio") or
+        bool(msg_data.get("audioMessageData")) or
+        (type_msg == "fileMessage" and "audio" in str(msg_data.get("fileMessageData", {}).get("mimeType", "")).lower())
+    )
     in_text = (msg_data.get("textMessageData", {}).get("textMessage") or msg_data.get("extendedTextMessageData", {}).get("text") or "").strip()
     is_start_cmd = (in_text.lower() == "/start")
 
     session_messages = store.get_session_messages(session_id)
     is_session_active = bool(session_messages) or session_state.get("session_active") or session_state.get("reactivation_message")
 
-    if not allow_unknown and not is_start_cmd and not is_session_active and not is_client_in_database(client_phone):
+    if not allow_unknown and not is_start_cmd and not is_session_active and not is_audio and not is_client_in_database(client_phone):
         logger.info(f"WhatsApp {chat_id} ({client_phone}) не из клиентской базы и не инициирован. Игнорируем входящее сообщение.")
         return
         
@@ -414,6 +469,7 @@ def process_whatsapp_incoming_bg(update: dict):
         allow_unknown or
         is_start_cmd or
         is_session_active or
+        is_audio or
         is_client_in_database(client_phone)
     )
     
@@ -513,9 +569,8 @@ def pause_ai_for_client(phone: str):
         logger.info(f"Сессия WhatsApp {session_id} ручное перевод в паузу (pause endpoint).")
         
         # Отправляем уведомление в Telegram только если не отправляли за последние 60 секунд
-        admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-        if admin_chat_id and (now_ts - last_notify_time > 60.0):
-            from services.telegram_service import send_telegram_message
+        if now_ts - last_notify_time > 60.0:
+            from services.telegram_service import notify_admins_telegram
             real_phone = resolve_real_phone(
                 order_phone=session_state.get("phone") or session_state.get("client_phone"),
                 chat_id=chat_id,
@@ -534,14 +589,17 @@ def pause_ai_for_client(phone: str):
                     ]
                 ]
             }
-            send_telegram_message(
-                chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
-                text=notify_text,
-                business_type="salon",
-                reply_markup=reply_markup
-            )
-            session_state["last_paused_notify_time"] = now_ts
-            store.save_session_state(session_id, session_state)
+            try:
+                sent = notify_admins_telegram(
+                    text=notify_text,
+                    business_type="salon",
+                    reply_markup=reply_markup
+                )
+                if sent:
+                    session_state["last_paused_notify_time"] = now_ts
+                    store.save_session_state(session_id, session_state)
+            except Exception as tg_err:
+                logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
         return {"status": "ok", "message": f"ИИ отключен для {chat_id}"}
     except Exception as e:
         logger.error(f"Ошибка при ручном переводе в паузу: {e}")
@@ -564,31 +622,28 @@ def unpause_ai_for_client(phone: str):
         store.save_session_state(session_id, session_state)
         logger.info(f"Сессия WhatsApp {session_id} ручное снятие с паузы (unpause endpoint).")
         
-        admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-        if admin_chat_id:
-            from services.telegram_service import send_telegram_message
-            from services.order_service import format_display_phone, resolve_real_phone
-            real_phone = resolve_real_phone(
-                order_phone=session_state.get("phone") or session_state.get("client_phone"),
-                chat_id=chat_id,
-                store=store
+        from services.telegram_service import notify_admins_telegram
+        from services.order_service import format_display_phone, resolve_real_phone
+        real_phone = resolve_real_phone(
+            order_phone=session_state.get("phone") or session_state.get("client_phone"),
+            chat_id=chat_id,
+            store=store
+        )
+        display_phone = format_display_phone(real_phone, normalized_phone)
+        client_name = session_state.get("client_name") or session_state.get("name") or "Клиент"
+        notify_text = (
+            f"🟢 <b>ИИ включен обратно для клиента!</b>\n\n"
+            f"👤 <b>Клиент:</b> {client_name}\n"
+            f"📞 <b>Телефон:</b> {display_phone}\n\n"
+            f"ℹ️ <i>ИИ-ассистент возобновил автоответы в WhatsApp.</i>"
+        )
+        try:
+            notify_admins_telegram(
+                text=notify_text,
+                business_type="salon"
             )
-            display_phone = format_display_phone(real_phone, normalized_phone)
-            client_name = session_state.get("client_name") or session_state.get("name") or "Клиент"
-            notify_text = (
-                f"🟢 <b>ИИ включен обратно для клиента!</b>\n\n"
-                f"👤 <b>Клиент:</b> {client_name}\n"
-                f"📞 <b>Телефон:</b> {display_phone}\n\n"
-                f"ℹ️ <i>ИИ-ассистент возобновил автоответы в WhatsApp.</i>"
-            )
-            try:
-                send_telegram_message(
-                    chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
-                    text=notify_text,
-                    business_type="salon"
-                )
-            except Exception as tg_err:
-                logger.error(f"Не удалось отправить уведомление о возобновлении в Telegram: {tg_err}")
+        except Exception as tg_err:
+            logger.error(f"Не удалось отправить уведомление о возобновлении в Telegram: {tg_err}")
 
         return {"status": "ok", "message": f"ИИ включен для {chat_id}"}
     except Exception as e:

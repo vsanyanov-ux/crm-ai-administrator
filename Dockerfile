@@ -1,6 +1,13 @@
 # Используем официальный легковесный образ Python
 FROM python:3.11-slim
 
+# Устанавливаем ffmpeg и системные утилиты для аудио
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    curl \
+    unzip \
+    && rm -rf /var/lib/apt/lists/*
+
 # Устанавливаем рабочую директорию в контейнере
 WORKDIR /app
 

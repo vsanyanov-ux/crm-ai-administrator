@@ -709,48 +709,44 @@ async def toggle_ai(
             clean_phone = chat_id.replace("@c.us", "")
             logger.info(f"AI state for {clean_phone} ({target_session}, {b_type}) set to paused={ai_paused}")
 
-        admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-        if admin_chat_id:
-            from services.telegram_service import send_telegram_message
-            b_notif_type, cb_data, disp_id, client_name = get_primary_notify_info(
-                matching_sessions, matching_sessions[0], phone, target_store=target_store
-            )
+        from services.telegram_service import notify_admins_telegram
+        b_notif_type, cb_data, disp_id, client_name = get_primary_notify_info(
+            matching_sessions, matching_sessions[0], phone, target_store=target_store
+        )
 
-            try:
-                if ai_paused:
-                    notify_text = (
-                        f"⚠️ <b>ИИ переведен на паузу из Кабинета мастера ({b_type})!</b>\n\n"
-                        f"👤 <b>Клиент:</b> {client_name}\n"
-                        f"📞 <b>Контакты:</b> {disp_id}\n\n"
-                        f"ℹ️ <i>ИИ-ассистент приостановил автоответы по команде из Кабинета мастера.</i>"
-                    )
-                    reply_markup = {
-                        "inline_keyboard": [
-                            [
-                                {"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}
-                            ]
+        try:
+            if ai_paused:
+                notify_text = (
+                    f"⚠️ <b>ИИ переведен на паузу из Кабинета мастера ({b_type})!</b>\n\n"
+                    f"👤 <b>Клиент:</b> {client_name}\n"
+                    f"📞 <b>Контакты:</b> {disp_id}\n\n"
+                    f"ℹ️ <i>ИИ-ассистент приостановил автоответы по команде из Кабинета мастера.</i>"
+                )
+                reply_markup = {
+                    "inline_keyboard": [
+                        [
+                            {"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}
                         ]
-                    }
-                    send_telegram_message(
-                        chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
-                        text=notify_text,
-                        business_type=b_type,
-                        reply_markup=reply_markup
-                    )
-                else:
-                    notify_text = (
-                        f"🟢 <b>ИИ успешно включен обратно из Кабинета мастера ({b_type})!</b>\n\n"
-                        f"👤 <b>Клиент:</b> {client_name}\n"
-                        f"📞 <b>Контакты:</b> {disp_id}\n\n"
-                        f"ℹ️ <i>ИИ-ассистент возобновил работу с клиентом.</i>"
-                    )
-                    send_telegram_message(
-                        chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
-                        text=notify_text,
-                        business_type=b_type
-                    )
-            except Exception as tg_err:
-                logger.error(f"Не удалось отправить уведомление о статусе ИИ в Telegram: {tg_err}")
+                    ]
+                }
+                notify_admins_telegram(
+                    text=notify_text,
+                    business_type=b_type,
+                    reply_markup=reply_markup
+                )
+            else:
+                notify_text = (
+                    f"🟢 <b>ИИ успешно включен обратно из Кабинета мастера ({b_type})!</b>\n\n"
+                    f"👤 <b>Клиент:</b> {client_name}\n"
+                    f"📞 <b>Контакты:</b> {disp_id}\n\n"
+                    f"ℹ️ <i>ИИ-ассистент возобновил работу с клиентом.</i>"
+                )
+                notify_admins_telegram(
+                    text=notify_text,
+                    business_type=b_type
+                )
+        except Exception as tg_err:
+            logger.error(f"Не удалось отправить уведомление о статусе ИИ в Telegram: {tg_err}")
 
         return {"status": "success", "ai_paused": ai_paused}
     except Exception as e:
@@ -816,36 +812,33 @@ async def send_manual_message(
                 state["reactivation_message"] = ""
             target_store.save_session_state(s_id, state)
 
-        admin_chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip()
-        if admin_chat_id:
-            from services.telegram_service import send_telegram_message
-            b_notif_type, cb_data, disp_id, client_name = get_primary_notify_info(
-                matching_sessions, target_session, phone, target_store=target_store
-            )
+        from services.telegram_service import notify_admins_telegram
+        b_notif_type, cb_data, disp_id, client_name = get_primary_notify_info(
+            matching_sessions, target_session, phone, target_store=target_store
+        )
 
-            notify_text = (
-                f"⚠️ <b>ИИ переведен на паузу (оператор {b_type} ответил из Кабинета мастера)</b>\n\n"
-                f"👤 <b>Клиент:</b> {client_name}\n"
-                f"📞 <b>Контакты:</b> {disp_id}\n"
-                f"💬 <b>Отправлено сообщение:</b> \"{req.text}\"\n\n"
-                f"ℹ️ <i>ИИ-ассистент приостановил автоответы.</i>"
-            )
-            reply_markup = {
-                "inline_keyboard": [
-                    [
-                        {"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}
-                    ]
+        notify_text = (
+            f"⚠️ <b>ИИ переведен на паузу (оператор {b_type} ответил из Кабинета мастера)</b>\n\n"
+            f"👤 <b>Клиент:</b> {client_name}\n"
+            f"📞 <b>Контакты:</b> {disp_id}\n"
+            f"💬 <b>Отправлено сообщение:</b> \"{req.text}\"\n\n"
+            f"ℹ️ <i>ИИ-ассистент приостановил автоответы.</i>"
+        )
+        reply_markup = {
+            "inline_keyboard": [
+                [
+                    {"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}
                 ]
-            }
-            try:
-                send_telegram_message(
-                    chat_id=int(admin_chat_id) if admin_chat_id.lstrip("-").isdigit() else admin_chat_id,
-                    text=notify_text,
-                    business_type=b_type,
-                    reply_markup=reply_markup
-                )
-            except Exception as tg_err:
-                logger.error(f"Не удалось отправить уведомление о ручном сообщении в Telegram: {tg_err}")
+            ]
+        }
+        try:
+            notify_admins_telegram(
+                text=notify_text,
+                business_type=b_type,
+                reply_markup=reply_markup
+            )
+        except Exception as tg_err:
+            logger.error(f"Не удалось отправить уведомление о ручном сообщении в Telegram: {tg_err}")
 
         return {"status": "success", "messages": messages}
     except Exception as e:

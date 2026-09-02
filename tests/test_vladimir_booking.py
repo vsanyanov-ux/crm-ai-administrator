@@ -473,7 +473,7 @@ async def test_whatsapp_lid_handover_notification(monkeypatch):
         sent_notifications.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup})
         return True
         
-    monkeypatch.setattr("services.dialog_engine.send_telegram_message", mock_send_telegram)
+    monkeypatch.setattr("services.telegram_service.send_telegram_message", mock_send_telegram)
     monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID", "123456789")
     
     res = await process_dialog_turn(
