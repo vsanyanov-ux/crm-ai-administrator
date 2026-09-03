@@ -18,6 +18,18 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
     
     <style>
+        /* Multi-tenancy: Скрытие нерелевантных вкладок для Салона «Форма» */
+        body.tenant-forma #nav-services,
+        body.tenant-forma #nav-cosmetics,
+        body.tenant-forma #nav-telephony,
+        body.tenant-forma #nav-quality,
+        body.tenant-forma #section-services,
+        body.tenant-forma #section-cosmetics,
+        body.tenant-forma #section-telephony,
+        body.tenant-forma #section-quality {
+            display: none !important;
+        }
+
         :root {
             --bg-main: #0b0f17;
             --bg-card: #151c28;
@@ -4049,9 +4061,16 @@
                 masterNameEl.textContent = user.full_name || user.username || 'Мастер';
             }
 
+            const fullName = (user?.full_name || '').toLowerCase();
             const username = (user?.username || '').toLowerCase();
             const bType = (user?.business_type || '').toLowerCase();
-            const isForma = bType === 'forma' || username.includes('forma') || username.includes('potapova');
+            const isForma = bType === 'forma' || 
+                            username.includes('forma') || 
+                            username.includes('potapova') || 
+                            fullName.includes('форма') || 
+                            fullName.includes('потапова') ||
+                            user?.user_id === 3 ||
+                            user?.id === 3;
 
             const navServices = document.getElementById('nav-services');
             const navCosmetics = document.getElementById('nav-cosmetics');
@@ -4063,11 +4082,13 @@
             const navAnalytics = document.getElementById('nav-analytics');
 
             if (isForma) {
+                document.body.classList.add('tenant-forma');
+
                 // Скрываем вкладки для салона «Форма»: Каталог услуг, Каталог косметики, Мост звонков, Маховик качества
-                if (navServices) navServices.style.display = 'none';
-                if (navCosmetics) navCosmetics.style.display = 'none';
-                if (navTelephony) navTelephony.style.display = 'none';
-                if (navQuality) navQuality.style.display = 'none';
+                if (navServices) navServices.style.setProperty('display', 'none', 'important');
+                if (navCosmetics) navCosmetics.style.setProperty('display', 'none', 'important');
+                if (navTelephony) navTelephony.style.setProperty('display', 'none', 'important');
+                if (navQuality) navQuality.style.setProperty('display', 'none', 'important');
 
                 // Оставляем видимыми: Заявки, База клиентов 360°, Рассылки, Экономика и ROI
                 if (navBookings) navBookings.style.display = '';
@@ -4081,12 +4102,11 @@
                 const subEl = document.querySelector('.logo-text p');
                 if (subEl) subEl.textContent = 'База клиентов 360° • Рассылки и Реактивация • Экономика';
 
-                // Если активна скрытая вкладка, переключаем на Базу клиентов 360°
-                const activeTab = document.querySelector('.main-nav-tab.active');
-                if (!activeTab || ['nav-services', 'nav-cosmetics', 'nav-telephony', 'nav-quality'].includes(activeTab.id)) {
-                    switchMainTab('clients');
-                }
+                // Всегда переключаем на Базу клиентов 360° для Формы
+                switchMainTab('clients');
             } else {
+                document.body.classList.remove('tenant-forma');
+
                 // Для Татьяны Гладкой (и соло-мастеров) отображаем все вкладки
                 if (navServices) navServices.style.display = '';
                 if (navCosmetics) navCosmetics.style.display = '';
@@ -4263,9 +4283,18 @@
 
         // --- Main Navigation Tabs ---
         function switchMainTab(tabName) {
+            const fullName = (currentTenantUser?.full_name || '').toLowerCase();
             const username = (currentTenantUser?.username || '').toLowerCase();
             const bType = (currentTenantUser?.business_type || '').toLowerCase();
-            const isForma = bType === 'forma' || username.includes('forma') || username.includes('potapova');
+            const isForma = bType === 'forma' || 
+                            username.includes('forma') || 
+                            username.includes('potapova') || 
+                            fullName.includes('форма') || 
+                            fullName.includes('потапова') ||
+                            currentTenantUser?.user_id === 3 ||
+                            currentTenantUser?.id === 3 ||
+                            document.body.classList.contains('tenant-forma');
+
             if (isForma && ['services', 'cosmetics', 'telephony', 'quality'].includes(tabName)) {
                 tabName = 'clients';
             }
