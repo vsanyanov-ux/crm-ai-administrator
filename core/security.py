@@ -65,10 +65,13 @@ def verify_hashed_password(password: str, hashed_password: str) -> bool:
         logger.warning(f"Ошибка проверки хеша пароля: {e}")
         return False
 
-def create_session_token(user_id: int, username: str, role: str = "master", ttl_seconds: int = 86400) -> str:
+def create_session_token(user_id: int, username: str, role: str = "master", ttl_seconds: int = 86400, business_type: Optional[str] = None) -> str:
     """Создает HMAC-подписанный токен сессии с информацией о пользователе."""
     expiry = int(time.time()) + ttl_seconds
-    payload = json.dumps({"user_id": user_id, "username": username, "role": role, "exp": expiry})
+    data = {"user_id": user_id, "username": username, "role": role, "exp": expiry}
+    if business_type:
+        data["business_type"] = business_type
+    payload = json.dumps(data)
     b64_payload = base64.urlsafe_b64encode(payload.encode()).decode()
     signature = hmac.new(
         SESSION_SECRET_KEY.encode(),

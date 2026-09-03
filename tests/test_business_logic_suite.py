@@ -363,6 +363,14 @@ def test_multi_tenancy_isolation():
     assert resolve_target_store(user_forma).db.db_path == f_path
     assert resolve_target_store(user_school).db.db_path == s_path
 
+    # Проверка пользователя olga_potapova (Салон «Форма»)
+    user_potapova = {"username": "olga_potapova", "user_id": 1, "business_type": "forma"}
+    assert resolve_target_store(user_potapova).db.db_path == f_path
+    assert resolve_target_store(user_potapova, None).db.db_path == f_path
+    assert resolve_target_store(user_potapova, "forma").db.db_path == f_path
+    # Проверка, что дефолт не подменяет базу Формы на Гладкую
+    assert resolve_target_store(user_potapova, "default").db.db_path == f_path
+
 
 # ==============================================================================
 # 9. ФИНАНСОВАЯ АНАЛИТИКА И ROI

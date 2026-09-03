@@ -4038,11 +4038,74 @@
             return response;
         };
 
-        function updateMasterHeaderProfile(user) {
+        let currentTenantUser = null;
+
+        function applyTenantUI(user) {
+            currentTenantUser = user;
+            window.currentUser = user;
+
             const masterNameEl = document.getElementById('master-name-text');
             if (masterNameEl && user) {
                 masterNameEl.textContent = user.full_name || user.username || 'Мастер';
             }
+
+            const username = (user?.username || '').toLowerCase();
+            const bType = (user?.business_type || '').toLowerCase();
+            const isForma = bType === 'forma' || username.includes('forma') || username.includes('potapova');
+
+            const navServices = document.getElementById('nav-services');
+            const navCosmetics = document.getElementById('nav-cosmetics');
+            const navTelephony = document.getElementById('nav-telephony');
+            const navQuality = document.getElementById('nav-quality');
+            const navClients = document.getElementById('nav-clients');
+            const navReactivator = document.getElementById('nav-reactivator');
+            const navBookings = document.getElementById('nav-bookings');
+            const navAnalytics = document.getElementById('nav-analytics');
+
+            if (isForma) {
+                // Скрываем вкладки для салона «Форма»: Каталог услуг, Каталог косметики, Мост звонков, Маховик качества
+                if (navServices) navServices.style.display = 'none';
+                if (navCosmetics) navCosmetics.style.display = 'none';
+                if (navTelephony) navTelephony.style.display = 'none';
+                if (navQuality) navQuality.style.display = 'none';
+
+                // Оставляем видимыми: Заявки, База клиентов 360°, Рассылки, Экономика и ROI
+                if (navBookings) navBookings.style.display = '';
+                if (navClients) navClients.style.display = '';
+                if (navReactivator) navReactivator.style.display = '';
+                if (navAnalytics) navAnalytics.style.display = '';
+
+                // Адаптируем заголовок кабинета под Центр «Форма»
+                const titleEl = document.querySelector('.logo-text h1');
+                if (titleEl) titleEl.textContent = 'Центр «Форма» • AI-Администратор';
+                const subEl = document.querySelector('.logo-text p');
+                if (subEl) subEl.textContent = 'База клиентов 360° • Рассылки и Реактивация • Экономика';
+
+                // Если активна скрытая вкладка, переключаем на Базу клиентов 360°
+                const activeTab = document.querySelector('.main-nav-tab.active');
+                if (!activeTab || ['nav-services', 'nav-cosmetics', 'nav-telephony', 'nav-quality'].includes(activeTab.id)) {
+                    switchMainTab('clients');
+                }
+            } else {
+                // Для Татьяны Гладкой (и соло-мастеров) отображаем все вкладки
+                if (navServices) navServices.style.display = '';
+                if (navCosmetics) navCosmetics.style.display = '';
+                if (navTelephony) navTelephony.style.display = '';
+                if (navQuality) navQuality.style.display = '';
+                if (navBookings) navBookings.style.display = '';
+                if (navClients) navClients.style.display = '';
+                if (navReactivator) navReactivator.style.display = '';
+                if (navAnalytics) navAnalytics.style.display = '';
+
+                const titleEl = document.querySelector('.logo-text h1');
+                if (titleEl) titleEl.textContent = 'Кабинет AI-Администратора';
+                const subEl = document.querySelector('.logo-text p');
+                if (subEl) subEl.textContent = 'Омниканальный бот • Записи • Аналитика и LTV';
+            }
+        }
+
+        function updateMasterHeaderProfile(user) {
+            applyTenantUI(user);
         }
 
         async function checkAuthAndInit() {
@@ -4200,11 +4263,20 @@
 
         // --- Main Navigation Tabs ---
         function switchMainTab(tabName) {
+            const username = (currentTenantUser?.username || '').toLowerCase();
+            const bType = (currentTenantUser?.business_type || '').toLowerCase();
+            const isForma = bType === 'forma' || username.includes('forma') || username.includes('potapova');
+            if (isForma && ['services', 'cosmetics', 'telephony', 'quality'].includes(tabName)) {
+                tabName = 'clients';
+            }
+
             document.querySelectorAll('.main-nav-tab').forEach(b => b.classList.remove('active'));
             document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
 
-            document.getElementById(`nav-${tabName}`).classList.add('active');
-            document.getElementById(`section-${tabName}`).classList.add('active');
+            const navBtn = document.getElementById(`nav-${tabName}`);
+            const secDiv = document.getElementById(`section-${tabName}`);
+            if (navBtn) navBtn.classList.add('active');
+            if (secDiv) secDiv.classList.add('active');
 
             if (reactivatorTabPollIntervalId) {
                 clearInterval(reactivatorTabPollIntervalId);

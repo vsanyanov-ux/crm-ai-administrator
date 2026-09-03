@@ -122,13 +122,21 @@ async def login(req: LoginRequest, request: Request, response: Response):
         logger.warning(f"Неверный логин или пароль для пользователя {req.username} с IP: {client_ip}")
         raise HTTPException(status_code=401, detail="Неверное имя пользователя или пароль.")
 
-    # Успешный вход — генерируем токен сессии с привязкой к ID мастера
+    # Успешный вход — генерируем токен сессии с привязкой к ID мастера и типу бизнеса
     user_id = user.get("id", 1)
     username = user.get("username", "gladkaya")
     role = user.get("role", "master")
     full_name = user.get("full_name") or username
 
-    token = create_session_token(user_id=user_id, username=username, role=role, ttl_seconds=86400)
+    u_lower = username.lower()
+    if "potapova" in u_lower or "forma" in u_lower or user_id == 3:
+        business_type = "forma"
+    elif "school" in u_lower or "generation" in u_lower or user_id == 2:
+        business_type = "it_school"
+    else:
+        business_type = "gladkaya"
+
+    token = create_session_token(user_id=user_id, username=username, role=role, ttl_seconds=86400, business_type=business_type)
     
     # Устанавливаем HttpOnly cookie
     response.set_cookie(
@@ -139,7 +147,7 @@ async def login(req: LoginRequest, request: Request, response: Response):
         samesite="lax",
         path="/"
     )
-    logger.info(f"Успешный вход в CRM мастера '{username}' (ID: {user_id}) с IP: {client_ip}")
+    logger.info(f"Успешный вход в CRM мастера '{username}' (ID: {user_id}, Biz: {business_type}) с IP: {client_ip}")
     return {
         "status": "success",
         "token": token,
@@ -147,7 +155,8 @@ async def login(req: LoginRequest, request: Request, response: Response):
             "id": user_id,
             "username": username,
             "full_name": full_name,
-            "role": role
+            "role": role,
+            "business_type": business_type
         },
         "message": "Авторизация прошла успешно."
     }
@@ -198,10 +207,20 @@ async def check_auth(request: Request, crm_session: str | None = Cookie(None)):
 
     if user_payload:
         full_name = user_payload.get("username")
-        db_user = find_user_by_id(user_payload.get("user_id", 1), user_payload.get("username"))
+        user_id = user_payload.get("user_id", 1)
+        username = user_payload.get("username") or ""
+        db_user = find_user_by_id(user_id, username)
         if db_user:
             full_name = db_user.get("full_name") or db_user.get("username")
             user_payload["full_name"] = full_name
+        if "business_type" not in user_payload:
+            u_lower = username.lower()
+            if "potapova" in u_lower or "forma" in u_lower or user_id == 3:
+                user_payload["business_type"] = "forma"
+            elif "school" in u_lower or "generation" in u_lower or user_id == 2:
+                user_payload["business_type"] = "it_school"
+            else:
+                user_payload["business_type"] = "gladkaya"
         return {"authenticated": True, "user": user_payload}
 
     return {"authenticated": False}
