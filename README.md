@@ -1,6 +1,6 @@
-﻿# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
+# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.21.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Tests](https://img.shields.io/badge/Tests-20%2F20%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.22.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Tests](https://img.shields.io/badge/Tests-20%2F20%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки, управляет диалогами через ИИ-ассистента, напоминает о визитах и ведет полноценную аналитику бизнеса.
 
@@ -68,10 +68,15 @@
     * **Индексация баз данных SQLite**: созданы B-Tree индексы для таблиц `orders`, `bookings`, `cosmetic_purchases`, `clients`, `sessions`.
     * **Автоматический профилировщик (`scripts/performance_audit.py`)**: встроенный AST-сканер антипаттернов и бенчмарк латентности эндпоинтов (<25 мс).
 
-14. **🔄 Quality Flywheel (Самообучающийся контур качества)**:
+14. **🔄 Quality Flywheel & Onboarding Framework (`ONBOARDING_FRAMEWORK.md`)**:
     * **Dynamic Few-Shot Service (`services/few_shot_service.py`)**: токенизация, стемминг и Jaccard-поиск лучших эталонных диалогов для подмешивания в системный промпт LLM на лету.
     * **Обратная связь оператора (`/api/feedback`)**: фиксация оценок, лайков/дизлайков и эталонных правок от оператора с мгновенным продвижением в активную базу Few-Shot (`is_verified=1`).
     * **Harvest Failures & Golden Dataset (`evals/harvest_failures.py`)**: автоматический сбор проблемных диалогов из прод-базы в стандартные тестовые датасеты Google ADK.
+    * **Quality Gate Dashboard & Метрики взросления (`api/feedback.py`, `static/crm.html`)**: композитный скоринг качества (Composite Index: эвалы + оценки + автономность), динамика Handover Rate по неделям и отслеживание пути к 500+ эталонам для допуска к роли Цифрового Управляющего.
+
+15. **🏢 Multi-Tenancy & Multi-Admin Architecture**:
+    * **Изоляция арендаторов (Gladkaya & Forma)**: четкое разграничение каталогов, клиентских баз и динамическое скрытие вкладок интерфейса CRM.
+    * **Мульти-админ доставка в Telegram**: параллельные уведомления и алерты нескольким администраторам (Татьяна и Владимир) с мгновенным подхватом диалогов.
 
 ---
 

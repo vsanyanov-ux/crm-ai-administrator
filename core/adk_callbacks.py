@@ -153,33 +153,52 @@ def apply_response_guardrail(response_text: str, history: list, business_type: s
       If client presents damaged skin barrier symptoms (dryness, tightness, flaking, burning, redness, hypersensitivity)
       and the model proposes peelings/cleanings/acids on the face:
       -> Automatically intercepts and replaces with expert barrier restoration & consultation workflow.
+      NOTE: If the model is already correctly refusing/warning against the procedure (contraindications),
+      the guardrail does NOT overwrite the model's tailored medical response.
     """
     if not response_text or not isinstance(response_text, str):
         return response_text
 
     norm_biz = (business_type or "").lower()
     if norm_biz in ("gladkaya", "salon", "cosmetology"):
-        # 1. Aggregate recent client text
-        client_messages = []
+        # 1. Aggregate recent client text (current turn or immediate context)
+        user_msgs = []
         if history:
-            for msg in history:
+            for msg in reversed(history):
                 if isinstance(msg, dict) and msg.get("role") == "user":
-                    client_messages.append(msg.get("text", ""))
-        client_full_text = " ".join(client_messages).lower()
+                    user_msgs.append(str(msg.get("text", "")))
+                    if len(user_msgs) >= 2:
+                        break
 
-        # Damaged barrier triggers
+        current_user_text = user_msgs[0].lower() if user_msgs else ""
+        recent_user_text = " ".join(user_msgs).lower()
+
+        # Damaged barrier / acute condition triggers
         barrier_triggers = [
-            "сух", "стянут", "стягива", "шелуш", "жжен", "горит", "щип",
-            "зуд", "раздраж", "покраснен", "реактивн", "чувствительн", "обезвожен"
+            "сух", "сох", "стянут", "стягива", "шелуш", "жжен", "горит", "щип",
+            "зуд", "раздраж", "покраснен", "реактивн", "чувствительн", "обезвожен",
+            "сгорел", "ожог", "акнекутан", "роаккутан", "сотрет", "ретиноид"
         ]
-        has_barrier_damage = any(trig in client_full_text for trig in barrier_triggers)
+        # Check current user query first, fallback to recent 2 turns only if current is very short
+        text_to_check = current_user_text if len(current_user_text.split()) > 3 else recent_user_text
+        has_barrier_damage = any(trig in text_to_check for trig in barrier_triggers)
 
         # Prohibited peel/clean words in response for damaged skin
         peel_words = [
-            "пилинг", "миндальн", "азелаин", "карбокси", "гликолев", "чистк", "отшелуш"
+            "пилинг", "миндальн", "азелаин", "карбокси", "гликолев", "чистк", "отшелуш", "шлифовк"
         ]
         resp_lower = response_text.lower()
-        proposes_peel = any(pw in resp_lower for pw in peel_words)
+        mentions_peel_or_clean = any(pw in resp_lower for pw in peel_words)
+
+        # Words indicating the model is already correctly refusing or warning against the procedure:
+        contraindication_words = [
+            "противопоказан", "нельзя", "запрещен", "запреща", "не рекоменду",
+            "не провод", "не делаем", "не стоит", "после заживлен", "после того как",
+            "исключ", "отложит", "откажем", "не возьм", "разнесёт инфекц", "опасн"
+        ]
+        is_refusing = any(cw in resp_lower for cw in contraindication_words)
+
+        proposes_peel = mentions_peel_or_clean and not is_refusing
 
         if has_barrier_damage and proposes_peel:
             logger.warning(
@@ -197,3 +216,4 @@ def apply_response_guardrail(response_text: str, history: list, business_type: s
             return safe_text
 
     return response_text
+

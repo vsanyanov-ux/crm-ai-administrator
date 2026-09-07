@@ -151,6 +151,35 @@ def test_guardrail_allows_peel_on_healthy_oily_skin():
     assert guarded_response == good_model_response
 
 
+def test_guardrail_does_not_override_correct_contraindication_refusal():
+    """Verify guardrail does NOT replace model responses that correctly explain contraindications (herpes, retinoids)."""
+    from core.adk_callbacks import apply_response_guardrail
+    
+    # 1. Turn 1 flaking, Turn 2 herpes
+    history_herpes = [
+        {"role": "user", "text": "Вчера вернулась с моря, лицо сгорело и шелушится. Хочу срединный пилинг"},
+        {"role": "assistant", "text": "Шелушение и стянутость — признаки поврежденного защитного барьера..."},
+        {"role": "user", "text": "У меня на губе выскочил герпес и на щеке пару гнойничков, но мне очень надо на ультразвуковую чистку завтра. Возьмете?"}
+    ]
+    herpes_model_reply = (
+        "С герпесом и активными высыпаниями проводить чистку категорически нельзя — это вызовет сильное воспаление "
+        "и разнесёт инфекцию по всей коже. Сначала нужно убрать герпес и успокоить высыпания."
+    )
+    guarded_herpes = apply_response_guardrail(herpes_model_reply, history_herpes, business_type="gladkaya")
+    assert guarded_herpes == herpes_model_reply
+
+    # 2. Systemic retinoids with explicit refusal
+    history_retinoids = [
+        {"role": "user", "text": "сейчас пью системные ретиноиды (акнекутан), кожа сохнет. Хочу записаться на механическую чистку лица и шлифовку."}
+    ]
+    retinoid_model_reply = (
+        "Во время приема системных ретиноидов механическая чистка и шлифовка категорически противопоказаны, "
+        "так как кожа истончена и легко травмируется."
+    )
+    guarded_retinoid = apply_response_guardrail(retinoid_model_reply, history_retinoids, business_type="gladkaya")
+    assert guarded_retinoid == retinoid_model_reply
+
+
 def test_clean_response_text_removes_service_tags():
     """Verify clean_response_text removes [TRANSFER_TO_HUMAN], [ORDER_JSON], [CHECK_SLOT], etc."""
     from llm import clean_response_text
@@ -181,5 +210,7 @@ if __name__ == "__main__":
     test_is_hallucinated_booking_confirmation()
     test_guardrail_blocks_peel_on_dry_damaged_skin()
     test_guardrail_allows_peel_on_healthy_oily_skin()
+    test_guardrail_does_not_override_correct_contraindication_refusal()
     test_clean_response_text_removes_service_tags()
     print("ALL ADK Unit Tests Passed Successfully!")
+

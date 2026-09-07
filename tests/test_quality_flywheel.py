@@ -171,3 +171,53 @@ def test_harvest_failures_to_golden_dataset(tmp_path):
         ds = json.load(f)
     assert "eval_cases" in ds
     assert len(ds["eval_cases"]) == len(harvested)
+
+
+def test_api_quality_trends_endpoint(client):
+    """Проверка эндпоинта динамики /api/quality/trends (Handover, Quality Gates, Dataset size)."""
+    response = client.get("/api/quality/trends?business_type=gladkaya")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "success"
+    
+    summary = data["summary"]
+    assert "current_handover_rate" in summary
+    assert "current_quality_gate_score" in summary
+    assert "current_dataset_size" in summary
+    assert "ready_for_co_pilot" in summary
+    assert "quality_gate_badge" in summary
+    assert "regression_cases_count" in summary
+
+    # Проверка декомпозиции Composite Quality Score
+    assert "composite_score" in summary
+    assert "evals_score" in summary
+    assert "evals_total_cases" in summary
+    assert "operator_score" in summary
+    assert "autonomy_score" in summary
+
+    # Проверяем, что эвалов теперь существенно больше 6 (расширенная батарея тестов 40+)
+    assert summary["evals_total_cases"] >= 20, f"Expected >= 20 evals, got {summary['evals_total_cases']}"
+    
+    # Проверяем формулу композитного индекса
+    expected_composite = round(
+        (0.40 * summary["evals_score"]) + (0.40 * summary["operator_score"]) + (0.20 * summary["autonomy_score"]),
+        1
+    )
+    assert abs(summary["composite_score"] - expected_composite) <= 0.2
+    assert summary["current_quality_gate_score"] == summary["composite_score"]
+    
+    # Если датасет меньше 500, полный Quality Gate не может быть пройден (ready_for_co_pilot = False)
+    if summary["current_dataset_size"] < 500:
+        assert summary["ready_for_co_pilot"] is False
+        assert summary["quality_gate_ok"] is False
+        assert "Калибровка" in summary["quality_gate_badge"]
+    
+    weeks = data["weeks"]
+    assert len(weeks) >= 5
+    for w in weeks:
+        assert "week_id" in w
+        assert "handover_rate" in w
+        assert "quality_gate_score" in w
+        assert "dataset_size" in w
+        assert "stage" in w
+

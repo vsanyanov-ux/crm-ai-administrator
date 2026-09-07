@@ -327,9 +327,100 @@
             transition: all 0.2s ease;
         }
 
+        .sub-tab:hover:not(.active) {
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-main);
+        }
+
         .sub-tab.active {
             background: var(--accent-purple);
             color: white;
+            box-shadow: 0 3px 10px rgba(139, 92, 246, 0.35);
+        }
+
+        /* Segmented sub-tabs and filter chip buttons */
+        .segmented-nav-group {
+            display: inline-flex;
+            gap: 8px;
+            background: rgba(15, 23, 42, 0.65);
+            padding: 5px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35);
+        }
+
+        .filter-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.6rem;
+            padding: 0.65rem 1.25rem;
+            border-radius: 9px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            font-family: inherit;
+            color: rgba(255, 255, 255, 0.75);
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            user-select: none;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+            position: relative;
+            outline: none;
+        }
+
+        .filter-chip:hover:not(.active) {
+            background: rgba(255, 255, 255, 0.14);
+            border-color: rgba(167, 139, 250, 0.5);
+            color: #ffffff;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+        }
+
+        .filter-chip:active:not(.active) {
+            transform: translateY(0) scale(0.98);
+        }
+
+        .filter-chip.active {
+            background: linear-gradient(135deg, #a78bfa 0%, #7c3aed 100%);
+            border-color: rgba(255, 255, 255, 0.4);
+            color: #ffffff;
+            font-weight: 700;
+            box-shadow: 0 4px 16px rgba(124, 58, 237, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.4);
+            cursor: default;
+        }
+
+        .filter-chip.active:hover {
+            background: linear-gradient(135deg, #b49bfb 0%, #8544f0 100%);
+        }
+
+        .filter-chip i {
+            font-size: 0.95rem;
+            opacity: 0.85;
+            transition: transform 0.2s ease, opacity 0.2s ease;
+        }
+
+        .filter-chip:hover i {
+            opacity: 1;
+            transform: scale(1.15);
+        }
+
+        .filter-chip.active i {
+            opacity: 1;
+        }
+
+        .filter-chip .active-indicator {
+            display: inline-block;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #34d399;
+            box-shadow: 0 0 8px #34d399;
+            margin-left: 3px;
+        }
+
+        .filter-chip:not(.active) .active-indicator {
+            display: none;
         }
 
         .search-box {
@@ -2214,11 +2305,11 @@
             <button id="nav-analytics" class="main-nav-tab" onclick="switchMainTab('analytics')">
                 <i class="fas fa-chart-line"></i> Экономика и ROI
             </button>
-            <button id="nav-telephony" class="main-nav-tab" onclick="switchMainTab('telephony')">
-                <i class="fas fa-phone-alt"></i> Мост Звонки ➡️ Чат
-            </button>
             <button id="nav-quality" class="main-nav-tab" onclick="switchMainTab('quality')">
                 <i class="fas fa-bullseye"></i> Маховик качества
+            </button>
+            <button id="nav-telephony" class="main-nav-tab" onclick="switchMainTab('telephony')">
+                <i class="fas fa-phone-alt"></i> Мост Звонки ➡️ Чат
             </button>
         </div>
 
@@ -3018,6 +3109,9 @@
                     </p>
                 </div>
                 <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                    <button class="btn-primary" style="background: linear-gradient(135deg, #6366f1, #8b5cf6); box-shadow: 0 4px 15px rgba(99, 102, 241, 0.35);" onclick="openEvolutionRoadmapModal()" title="Пошаговый путь и вехи от стажёра до цифрового управляющего">
+                        <i class="fas fa-route"></i> Дорожная карта эволюции
+                    </button>
                     <button class="btn-primary" style="background: linear-gradient(135deg, #a78bfa, #7c3aed);" onclick="openNewFewShotModal()">
                         <i class="fas fa-plus-circle"></i> Добавить эталон
                     </button>
@@ -3030,46 +3124,210 @@
                 </div>
             </div>
 
-            <!-- KPI Stats Grid for Quality Flywheel -->
-            <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 1.5rem;">
-                <div class="stat-card" style="border-left: 4px solid #a78bfa;">
-                    <div class="stat-icon purple"><i class="fas fa-comments"></i></div>
+            <!-- KPI Stats Grid for Quality Flywheel & Evolution -->
+            <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 1.5rem;">
+                <div class="stat-card" style="border-left: 4px solid #f43f5e; background: rgba(244, 63, 94, 0.05);">
+                    <div class="stat-icon" style="background: rgba(244, 63, 94, 0.15); color: #f43f5e;"><i class="fas fa-headset"></i></div>
                     <div class="stat-info">
-                        <h3 id="stat-q-total" style="color: #a78bfa;">0</h3>
-                        <p>Всего оценок операторов</p>
+                        <div style="display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;">
+                            <h3 id="stat-q-handover" style="color: #f43f5e;">--%</h3>
+                            <span id="stat-q-handover-badge" style="font-size: 0.72rem; padding: 2px 6px; border-radius: 6px; background: rgba(245, 158, 11, 0.2); color: #f59e0b; font-weight: 600;">Загрузка...</span>
+                        </div>
+                        <p>Handover Rate (эскалации)</p>
                     </div>
                 </div>
-                <div class="stat-card" style="border-left: 4px solid #f87171;">
+
+                <div class="stat-card" id="card-q-gate" style="border-left: 4px solid #f59e0b; background: rgba(245, 158, 11, 0.05);">
+                    <div class="stat-icon yellow" id="stat-q-gate-icon"><i class="fas fa-shield-alt"></i></div>
+                    <div class="stat-info">
+                        <div style="display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;">
+                            <h3 id="stat-q-gate" style="color: #f59e0b;">--%</h3>
+                            <span id="stat-q-gate-badge" style="font-size: 0.72rem; padding: 2px 6px; border-radius: 6px; background: rgba(245, 158, 11, 0.2); color: #f59e0b; font-weight: 600;">Калибровка ⏳</span>
+                        </div>
+                        <p id="stat-q-gate-desc" title="Объективный комплексный индекс качества: 40% эвалы + 40% наставник + 20% автономность">Composite Quality (Шлюз качества)</p>
+                    </div>
+                </div>
+
+                <div class="stat-card" style="border-left: 4px solid #fbbf24; background: rgba(251, 191, 36, 0.05);">
+                    <div class="stat-icon yellow"><i class="fas fa-database"></i></div>
+                    <div class="stat-info">
+                        <div style="display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;">
+                            <h3 id="stat-q-dataset-total" style="color: #fbbf24;">--</h3>
+                            <span id="stat-q-dataset-badge" style="font-size: 0.72rem; padding: 2px 6px; border-radius: 6px; background: rgba(251, 191, 36, 0.2); color: #fbbf24; font-weight: 600;">0/500 (0%)</span>
+                        </div>
+                        <p>Золотой датасет (цель 500)</p>
+                    </div>
+                </div>
+
+                <div class="stat-card" style="border-left: 4px solid #8b5cf6; background: rgba(139, 92, 246, 0.05);">
+                    <div class="stat-icon purple"><i class="fas fa-crown"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-q-stage" style="color: #a78bfa; font-size: 1.15rem;">Этап 1: Стажёр</h3>
+                        <p id="stat-q-stage-desc" style="color: #f59e0b; font-weight: 500;">Калибровка базы</p>
+                    </div>
+                </div>
+
+                <div class="stat-card" style="border-left: 4px solid #ec4899;">
+                    <div class="stat-icon pink"><i class="fas fa-comments"></i></div>
+                    <div class="stat-info">
+                        <h3 id="stat-q-total" style="color: #ec4899;">0</h3>
+                        <p>Всего оценок оператора</p>
+                    </div>
+                </div>
+
+                <div class="stat-card" style="border-left: 4px solid #ef4444;">
                     <div class="stat-icon red"><i class="fas fa-thumbs-down"></i></div>
                     <div class="stat-info">
-                        <h3 id="stat-q-dislikes" style="color: #f87171;">0</h3>
-                        <p>Ошибок / Дизлайков (👎)</p>
-                    </div>
-                </div>
-                <div class="stat-card" style="border-left: 4px solid #34d399;">
-                    <div class="stat-icon green"><i class="fas fa-thumbs-up"></i></div>
-                    <div class="stat-info">
-                        <h3 id="stat-q-likes" style="color: #34d399;">0</h3>
-                        <p>Успешных ответов (👍)</p>
-                    </div>
-                </div>
-                <div class="stat-card" style="border-left: 4px solid #fbbf24;">
-                    <div class="stat-icon yellow"><i class="fas fa-star"></i></div>
-                    <div class="stat-info">
-                        <h3 id="stat-q-fewshots" style="color: #fbbf24;">0</h3>
-                        <p>Активных эталонов Few-Shot</p>
+                        <h3 id="stat-q-dislikes" style="color: #ef4444;">0</h3>
+                        <p>Ошибок на разбор (👎)</p>
                     </div>
                 </div>
             </div>
 
+            <!-- COMPOSITE QUALITY SCORE BREAKDOWN BANNER -->
+            <div id="compositeQualityBreakdown" style="background: rgba(30, 41, 59, 0.4); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 0.9rem 1.25rem; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem;">
+                <div style="display: flex; align-items: center; gap: 0.75rem;">
+                    <div style="width: 38px; height: 38px; border-radius: 10px; background: rgba(99, 102, 241, 0.15); color: #818cf8; display: flex; align-items: center; justify-content: center; font-size: 1.1rem;">
+                        <i class="fas fa-balance-scale"></i>
+                    </div>
+                    <div>
+                        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                            <strong style="font-size: 0.9rem; color: #f8fafc;">Декомпозиция Composite Quality Index:</strong>
+                            <span style="font-size: 0.72rem; padding: 2px 8px; border-radius: 6px; background: rgba(99, 102, 241, 0.2); color: #a5b4fc; font-weight: 600;">Промышленный стандарт ADK</span>
+                        </div>
+                        <p style="font-size: 0.76rem; color: var(--text-muted); margin: 2px 0 0 0;">
+                            Объективный балл складывается из 3 независимых слоев данных вместо субъективных 6 тестов
+                        </p>
+                    </div>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap;">
+                    <!-- PILLAR 1: EVALS -->
+                    <div style="min-width: 150px;">
+                        <div style="display: flex; justify-content: space-between; font-size: 0.74rem; margin-bottom: 3px;">
+                            <span style="color: #38bdf8;">🧪 <b>Эвалы (40+ тестов)</b> (40%)</span>
+                            <span id="q-pillar-evals" style="font-weight: 700; color: #38bdf8;">--%</span>
+                        </div>
+                        <div style="height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; overflow: hidden;">
+                            <div id="q-bar-evals" style="height: 100%; width: 0%; background: #38bdf8; border-radius: 3px; transition: width 0.5s ease;"></div>
+                        </div>
+                        <div id="q-sub-evals" style="font-size: 0.68rem; color: #94a3b8; margin-top: 2px;">-- из -- кейсов</div>
+                    </div>
+
+                    <!-- PILLAR 2: OPERATOR FEEDBACK -->
+                    <div style="min-width: 150px;">
+                        <div style="display: flex; justify-content: space-between; font-size: 0.74rem; margin-bottom: 3px;">
+                            <span style="color: #ec4899;">👤 <b>Оценки наставника</b> (40%)</span>
+                            <span id="q-pillar-operator" style="font-weight: 700; color: #ec4899;">--%</span>
+                        </div>
+                        <div style="height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; overflow: hidden;">
+                            <div id="q-bar-operator" style="height: 100%; width: 0%; background: #ec4899; border-radius: 3px; transition: width 0.5s ease;"></div>
+                        </div>
+                        <div id="q-sub-operator" style="font-size: 0.68rem; color: #94a3b8; margin-top: 2px;">-- оценок в БД</div>
+                    </div>
+
+                    <!-- PILLAR 3: AUTONOMY -->
+                    <div style="min-width: 150px;">
+                        <div style="display: flex; justify-content: space-between; font-size: 0.74rem; margin-bottom: 3px;">
+                            <span style="color: #10b981;">🛡️ <b>Автономность</b> (20%)</span>
+                            <span id="q-pillar-autonomy" style="font-weight: 700; color: #10b981;">--%</span>
+                        </div>
+                        <div style="height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; overflow: hidden;">
+                            <div id="q-bar-autonomy" style="height: 100%; width: 0%; background: #10b981; border-radius: 3px; transition: width 0.5s ease;"></div>
+                        </div>
+                        <div id="q-sub-autonomy" style="font-size: 0.68rem; color: #94a3b8; margin-top: 2px;">Handover: --%</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- WEEKLY TRENDS & EVOLUTION CHART CARD -->
+            <div id="qualityTrendsCard" style="background: var(--glass-bg); backdrop-filter: blur(14px); border: 1px solid var(--glass-border); border-radius: 18px; padding: 1.5rem; margin-bottom: 1.75rem; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 1rem;">
+                    <div>
+                        <div style="display: flex; align-items: center; gap: 0.6rem;">
+                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: rgba(56, 189, 248, 0.15); color: #38bdf8;">
+                                <i class="fas fa-chart-line"></i>
+                            </span>
+                            <h3 style="font-size: 1.15rem; font-weight: 700; margin: 0; font-family: 'Outfit', sans-serif;">
+                                Динамика эволюции: Handover Rate, Quality Gate и Датасет по неделям
+                            </h3>
+                        </div>
+                        <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0.35rem 0 0 0;">
+                            Отслеживание сокращения передачи человеку (цель &lt; 10%), роста надежности тестов (цель &gt; 95%) и накопления 500+ эталонов
+                        </p>
+                    </div>
+                    
+                    <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                        <span id="qReadinessBadge" style="display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.85rem; border-radius: 20px; font-size: 0.8rem; font-weight: 600; background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);">
+                            <i class="fas fa-check-circle"></i> Этап 4: Допущен к автономным рассылкам
+                        </span>
+                        <div class="segmented-nav-group" style="padding: 3px;">
+                            <button id="qTrendViewChartBtn" class="sub-tab active" onclick="switchTrendView('chart')" style="font-size: 0.78rem; padding: 0.35rem 0.75rem;">
+                                <i class="fas fa-chart-area"></i> График
+                            </button>
+                            <button id="qTrendViewTableBtn" class="sub-tab" onclick="switchTrendView('table')" style="font-size: 0.78rem; padding: 0.35rem 0.75rem;">
+                                <i class="fas fa-table"></i> Таблица
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chart Legend -->
+                <div style="display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: center; justify-content: flex-start; margin-bottom: 1rem; font-size: 0.82rem; padding: 0.5rem 0.75rem; background: rgba(15, 23, 42, 0.5); border-radius: 10px; border: 1px solid rgba(255,255,255,0.05);">
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <span style="display: inline-block; width: 14px; height: 14px; border-radius: 3px; background: #fbbf24; opacity: 0.7;"></span>
+                        <span style="color: var(--text-muted);">Размер Золотого Датасета (шт., правая шкала)</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <span style="display: inline-block; width: 18px; height: 3px; background: #f43f5e; border-radius: 2px;"></span>
+                        <span style="color: #f43f5e; font-weight: 600;">Handover Rate % (снижение — норма &lt; 10%)</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <span style="display: inline-block; width: 18px; height: 3px; background: #10b981; border-radius: 2px;"></span>
+                        <span style="color: #10b981; font-weight: 600;">Quality Gate Score % (рост — норма &gt; 95%)</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.5rem; margin-left: auto;">
+                        <span style="display: inline-block; width: 14px; border-top: 2px dashed rgba(255,255,255,0.3);"></span>
+                        <span style="color: var(--text-muted); font-size: 0.75rem;">Пороги допуска</span>
+                    </div>
+                </div>
+
+                <!-- SVG Interactive Chart Container -->
+                <div id="qTrendChartContainer" style="position: relative; width: 100%; height: 280px; overflow: hidden; border-radius: 12px; background: rgba(11, 15, 23, 0.6); border: 1px solid rgba(255,255,255,0.05);">
+                    <svg id="qTrendSvg" width="100%" height="100%" viewBox="0 0 800 280" preserveAspectRatio="none" style="display: block;"></svg>
+                    <!-- Floating Tooltip -->
+                    <div id="qChartTooltip" style="position: absolute; display: none; pointer-events: none; background: rgba(15, 23, 42, 0.95); border: 1px solid rgba(255,255,255,0.15); border-radius: 10px; padding: 0.6rem 0.85rem; font-size: 0.78rem; color: #fff; box-shadow: 0 10px 25px rgba(0,0,0,0.5); z-index: 10; backdrop-filter: blur(8px); max-width: 330px; box-sizing: border-box;"></div>
+                </div>
+
+                <!-- Table View (hidden by default) -->
+                <div id="qTrendTableContainer" style="display: none; overflow-x: auto; margin-top: 0.5rem;">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem; text-align: left;">
+                        <thead>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.1); color: var(--text-muted);">
+                                <th style="padding: 0.75rem 0.5rem;">Неделя</th>
+                                <th style="padding: 0.75rem 0.5rem;">Золотой датасет</th>
+                                <th style="padding: 0.75rem 0.5rem;">Handover Rate (эскалация)</th>
+                                <th style="padding: 0.75rem 0.5rem;">Quality Gate Score</th>
+                                <th style="padding: 0.75rem 0.5rem;">Статус допуска</th>
+                                <th style="padding: 0.75rem 0.5rem;">Этап эволюции</th>
+                            </tr>
+                        </thead>
+                        <tbody id="qualityTrendsTableBody">
+                            <!-- Populated dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+
             <!-- Tabs selector for Quality Module: Feedback Feed vs Few-Shot Database -->
             <div style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap; align-items: center; justify-content: space-between;">
-                <div style="display: flex; gap: 0.5rem; background: rgba(0,0,0,0.25); padding: 4px; border-radius: 10px; border: 1px solid var(--border-color);">
+                <div class="segmented-nav-group">
                     <button id="q-subtab-feedbacks" class="filter-chip active" onclick="switchQualitySubTab('feedbacks')">
-                        <i class="fas fa-list-ul"></i> Журнал фидбека и ошибок
+                        <i class="fas fa-list-ul"></i> Журнал фидбека и ошибок <span class="active-indicator"></span>
                     </button>
                     <button id="q-subtab-fewshots" class="filter-chip" onclick="switchQualitySubTab('fewshots')">
-                        <i class="fas fa-brain"></i> База эталонов Few-Shot
+                        <i class="fas fa-brain"></i> База эталонов Few-Shot <span class="active-indicator"></span>
                     </button>
                 </div>
 
@@ -3201,12 +3459,12 @@
 
             <!-- Cosmetics Sub-tabs: Catalog vs Refill Tracker -->
             <div style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap; align-items: center; justify-content: space-between;">
-                <div style="display: flex; gap: 0.5rem; background: rgba(0,0,0,0.25); padding: 4px; border-radius: 10px; border: 1px solid var(--border-color);">
+                <div class="segmented-nav-group">
                     <button id="cosm-tab-showcase" class="filter-chip active" onclick="switchCosmeticsSubTab('showcase')">
-                        <i class="fas fa-store"></i> Каталог косметики
+                        <i class="fas fa-store"></i> Каталог косметики <span class="active-indicator"></span>
                     </button>
                     <button id="cosm-tab-refills" class="filter-chip" onclick="switchCosmeticsSubTab('refills')">
-                        <i class="fas fa-hourglass-half"></i> Контроль расхода у клиентов
+                        <i class="fas fa-hourglass-half"></i> Контроль расхода у клиентов <span class="active-indicator"></span>
                     </button>
                 </div>
 
@@ -3547,6 +3805,171 @@
                     <button type="submit" class="btn-primary" style="background: linear-gradient(135deg, #10b981, #059669);"><i class="fas fa-check-circle"></i> Зафиксировать продажу</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- EVOLUTION ROADMAP MODAL: FROM INTERN TO AI CO-PILOT                   -->
+    <!-- ==================================================================== -->
+    <div class="modal-overlay" id="evolutionRoadmapModal" style="align-items: center; justify-content: center;" onclick="if(event.target === this) closeEvolutionRoadmapModal()">
+        <div class="modal" style="max-width: 960px; max-height: 90vh; overflow-y: auto; background: #0f172a; border: 1px solid rgba(139, 92, 246, 0.3); box-shadow: 0 20px 50px rgba(0,0,0,0.7); border-radius: 20px; padding: 1.75rem;">
+            <div class="modal-header" style="border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 1rem; margin-bottom: 1.25rem;">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 0.6rem;">
+                        <span style="display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, #6366f1, #8b5cf6); color: white;">
+                            <i class="fas fa-route"></i>
+                        </span>
+                        <h2 style="font-size: 1.35rem; font-family: 'Outfit', sans-serif; margin: 0; color: #f8fafc;">
+                            Дорожная карта эволюции: От Стажёра до AI-Менеджера
+                        </h2>
+                    </div>
+                    <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0.35rem 0 0 0;">
+                        Критерии взросления, вехи и шлюзы допуска (Quality Gates) для перехода на каждый уровень автономии
+                    </p>
+                </div>
+                <button class="btn-close" onclick="closeEvolutionRoadmapModal()" style="font-size: 1.4rem; color: var(--text-muted); background: transparent; border: none; cursor: pointer;">✕</button>
+            </div>
+
+            <!-- LIVE POSITION TRACKER -->
+            <div style="background: rgba(139, 92, 246, 0.08); border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 14px; padding: 1rem 1.25rem; margin-bottom: 1.5rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <span style="width: 10px; height: 10px; border-radius: 50%; background: #fbbf24; box-shadow: 0 0 10px #fbbf24; display: inline-block;"></span>
+                        <span style="font-weight: 700; color: #f8fafc; font-size: 0.9rem;" id="roadmapLiveStageTitle">
+                            📍 Ваша текущая позиция: Этап 1 (Калибровка стажёра)
+                        </span>
+                    </div>
+                    <div style="font-size: 0.82rem; font-weight: 600; color: #fbbf24;" id="roadmapLiveProgressText">
+                        Накоплено: 63 из 500 эталонов (12.6%) • Handover: 16.5%
+                    </div>
+                </div>
+
+                <!-- Multi-segment Progress Bar -->
+                <div style="position: relative; height: 10px; background: rgba(255,255,255,0.08); border-radius: 10px; overflow: hidden; margin-bottom: 0.5rem;">
+                    <div id="roadmapProgressBar" style="position: absolute; left: 0; top: 0; bottom: 0; width: 12.6%; background: linear-gradient(90deg, #f43f5e, #fbbf24, #10b981); border-radius: 10px; transition: width 0.5s ease;"></div>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-muted);">
+                    <span>🐣 Этап 1 (0-15%)</span>
+                    <span>💼 Этап 2 (15-30%)</span>
+                    <span>🌟 Этап 3 (30-60%)</span>
+                    <span>👑 Этап 4 (100% • 500+ шт.)</span>
+                </div>
+            </div>
+
+            <!-- 4 STAGES GRID WITH MILESTONES -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+                
+                <!-- STAGE 1 CARD -->
+                <div style="background: rgba(21, 28, 40, 0.75); border: 2px solid #fbbf24; border-radius: 16px; padding: 1.1rem; position: relative; box-shadow: 0 8px 24px rgba(251, 191, 36, 0.15);">
+                    <div style="position: absolute; top: -10px; right: 12px; background: #fbbf24; color: #0b0f17; font-size: 0.68rem; font-weight: 800; padding: 2px 8px; border-radius: 8px; text-transform: uppercase;">
+                        ТЕКУЩИЙ ЭТАП
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem;">
+                        <span style="font-size: 1.4rem;">🐣</span>
+                        <div>
+                            <h4 style="font-size: 0.95rem; font-weight: 700; margin: 0; color: #fbbf24;">Этап 1: Стажёр</h4>
+                            <span style="font-size: 0.72rem; color: var(--text-muted);">Junior AI Admin</span>
+                        </div>
+                    </div>
+                    <p style="font-size: 0.78rem; color: #cbd5e1; margin-bottom: 0.75rem; line-height: 1.4;">
+                        Обучение в закрытом контуре. Впитывает каталог, правила студии и стиль речи наставника.
+                    </p>
+                    <div style="font-size: 0.76rem; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.6rem; margin-bottom: 0.75rem;">
+                        <div style="font-weight: 600; color: #a78bfa; margin-bottom: 0.35rem;">🎯 Вехи этапа:</div>
+                        <div style="color: #10b981; margin-bottom: 3px;"><i class="fas fa-check-circle"></i> Оцифровка прайса и базы</div>
+                        <div style="color: #10b981; margin-bottom: 3px;"><i class="fas fa-check-circle"></i> Zero Hallucination (запрет лжи)</div>
+                        <div style="color: #fbbf24; margin-bottom: 3px;"><i class="fas fa-spinner fa-spin"></i> 18 стресс-тестов Татьяны</div>
+                        <div style="color: #94a3b8;"><i class="far fa-circle"></i> Набрать 50–100 правок в ЛК</div>
+                    </div>
+                    <div style="background: rgba(251, 191, 36, 0.1); border-radius: 8px; padding: 6px 8px; font-size: 0.72rem; color: #fbbf24;">
+                        <strong>Шлюз ➔ 2:</strong> Safety = 1.0 + чеклист наставника пройден.
+                    </div>
+                </div>
+
+                <!-- STAGE 2 CARD -->
+                <div style="background: rgba(21, 28, 40, 0.75); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 1.1rem; position: relative;">
+                    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem;">
+                        <span style="font-size: 1.4rem;">💼</span>
+                        <div>
+                            <h4 style="font-size: 0.95rem; font-weight: 700; margin: 0; color: #38bdf8;">Этап 2: Администратор</h4>
+                            <span style="font-size: 0.72rem; color: var(--text-muted);">Middle AI Admin</span>
+                        </div>
+                    </div>
+                    <p style="font-size: 0.78rem; color: #cbd5e1; margin-bottom: 0.75rem; line-height: 1.4;">
+                        100% автономия в рутине. Запись 24/7, переносы и выдача косметики без отвлечения мастера.
+                    </p>
+                    <div style="font-size: 0.76rem; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.6rem; margin-bottom: 0.75rem;">
+                        <div style="font-weight: 600; color: #a78bfa; margin-bottom: 0.35rem;">🎯 Вехи этапа:</div>
+                        <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> Бета-тест на 10 постоянных</div>
+                        <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> Подключение WhatsApp & Insta</div>
+                        <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> Handover Rate &lt; 20%</div>
+                        <div style="color: #94a3b8;"><i class="far fa-circle"></i> Накопить 150+ эталонов</div>
+                    </div>
+                    <div style="background: rgba(56, 189, 248, 0.1); border-radius: 8px; padding: 6px 8px; font-size: 0.72rem; color: #38bdf8;">
+                        <strong>Шлюз ➔ 3:</strong> 10 клиентов без сбоев + Quality Gate &ge; 85%.
+                    </div>
+                </div>
+
+                <!-- STAGE 3 CARD -->
+                <div style="background: rgba(21, 28, 40, 0.75); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 1.1rem; position: relative;">
+                    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem;">
+                        <span style="font-size: 1.4rem;">🌟</span>
+                        <div>
+                            <h4 style="font-size: 0.95rem; font-weight: 700; margin: 0; color: #a78bfa;">Этап 3: Консьерж</h4>
+                            <span style="font-size: 0.72rem; color: var(--text-muted);">Senior Relationship Mgr</span>
+                        </div>
+                    </div>
+                    <p style="font-size: 0.78rem; color: #cbd5e1; margin-bottom: 0.75rem; line-height: 1.4;">
+                        Персонализация и рост LTV. Память о вкусах, 45-дневный цикл косметики и напоминания.
+                    </p>
+                    <div style="font-size: 0.76rem; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.6rem; margin-bottom: 0.75rem;">
+                        <div style="font-weight: 600; color: #a78bfa; margin-bottom: 0.35rem;">🎯 Вехи этапа:</div>
+                        <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> Циклы кремов (45 дней)</div>
+                        <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> Памятки до и после визита</div>
+                        <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> Handover Rate &lt; 10%</div>
+                        <div style="color: #94a3b8;"><i class="far fa-circle"></i> Накопить 300+ эталонов</div>
+                    </div>
+                    <div style="background: rgba(167, 139, 250, 0.1); border-radius: 8px; padding: 6px 8px; font-size: 0.72rem; color: #a78bfa;">
+                        <strong>Шлюз ➔ 4:</strong> Gate &ge; 95% + 0 жалоб на навязчивость.
+                    </div>
+                </div>
+
+                <!-- STAGE 4 CARD -->
+                <div style="background: rgba(21, 28, 40, 0.75); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 16px; padding: 1.1rem; position: relative;">
+                    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem;">
+                        <span style="font-size: 1.4rem;">👑</span>
+                        <div>
+                            <h4 style="font-size: 0.95rem; font-weight: 700; margin: 0; color: #10b981;">Этап 4: Управляющий</h4>
+                            <span style="font-size: 0.72rem; color: var(--text-muted);">AI Co-Pilot Partner</span>
+                        </div>
+                    </div>
+                    <p style="font-size: 0.78rem; color: #cbd5e1; margin-bottom: 0.75rem; line-height: 1.4;">
+                        Управление выручкой кабинета. Автономная реактивация базы и закрытие окон расписания.
+                    </p>
+                    <div style="font-size: 0.76rem; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.6rem; margin-bottom: 0.75rem;">
+                        <div style="font-weight: 600; color: #10b981; margin-bottom: 0.35rem;">🎯 Финальные вехи:</div>
+                        <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> <b>500+ Золотых эталонов</b></div>
+                        <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> Сегментация базы (депозиты)</div>
+                        <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> Ликвидация дыр в календаре</div>
+                        <div style="color: #94a3b8;"><i class="far fa-circle"></i> Quality Gate &ge; 95% (Zero Risk)</div>
+                    </div>
+                    <div style="background: rgba(16, 185, 129, 0.15); border-radius: 8px; padding: 6px 8px; font-size: 0.72rem; color: #10b981; font-weight: 600;">
+                        <strong>Результат:</strong> Полная автономия рассылок и рост прибыли!
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- FOOTER WITH CLOSE BUTTON -->
+            <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+                <span style="font-size: 0.78rem; color: var(--text-muted);">
+                    💡 Каждый лайк или правка в ЛК приближает стажёра к полной автономии.
+                </span>
+                <button type="button" class="btn-primary" style="background: linear-gradient(135deg, #6366f1, #8b5cf6); padding: 0.6rem 1.5rem;" onclick="closeEvolutionRoadmapModal()">
+                    Понятно, продолжаем обучение!
+                </button>
+            </div>
         </div>
     </div>
 
@@ -6981,6 +7404,27 @@ ${clientsList}
             renderQualityData();
         }
 
+        let qualityTrendsData = null;
+
+        function switchTrendView(view) {
+            const chartCont = document.getElementById('qTrendChartContainer');
+            const tableCont = document.getElementById('qTrendTableContainer');
+            const btnChart = document.getElementById('qTrendViewChartBtn');
+            const btnTable = document.getElementById('qTrendViewTableBtn');
+
+            if (view === 'chart') {
+                if (chartCont) chartCont.style.display = 'block';
+                if (tableCont) tableCont.style.display = 'none';
+                if (btnChart) btnChart.classList.add('active');
+                if (btnTable) btnTable.classList.remove('active');
+            } else {
+                if (chartCont) chartCont.style.display = 'none';
+                if (tableCont) tableCont.style.display = 'block';
+                if (btnChart) btnChart.classList.remove('active');
+                if (btnTable) btnTable.classList.add('active');
+            }
+        }
+
         async function loadQualityFlywheelData() {
             const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
             try {
@@ -6996,6 +7440,18 @@ ${clientsList}
                 if (resFs.ok) {
                     const dataFs = await resFs.json();
                     qualityFewShots = dataFs.items || [];
+                }
+
+                // 3. Fetch weekly Quality Gate & Handover Rate trends
+                try {
+                    const resTr = await fetch(`/api/quality/trends?business_type=${encodeURIComponent(biz)}`);
+                    if (resTr.ok) {
+                        const dataTr = await resTr.json();
+                        qualityTrendsData = dataTr;
+                        renderQualityTrends(dataTr);
+                    }
+                } catch (errTr) {
+                    console.warn('[QualityFlywheel] Trends error:', errTr);
                 }
 
                 renderQualityStats();
@@ -7020,6 +7476,410 @@ ${clientsList}
             if (elDislikes) elDislikes.textContent = dislikes;
             if (elLikes) elLikes.textContent = likes;
             if (elFewshots) elFewshots.textContent = fewshots;
+        }
+
+        function renderQualityTrends(data) {
+            if (!data || !data.weeks || !data.weeks.length) return;
+            const summary = data.summary || {};
+            const weeks = data.weeks;
+
+            // 1. Update KPI Summary Cards
+            const elHandover = document.getElementById('stat-q-handover');
+            const elHandoverBadge = document.getElementById('stat-q-handover-badge');
+            if (elHandover) elHandover.textContent = `${summary.current_handover_rate}%`;
+            if (elHandoverBadge) {
+                elHandoverBadge.textContent = summary.handover_ok ? 'Цель < 10% ✅' : 'Цель < 10% ⏳';
+                elHandoverBadge.style.color = summary.handover_ok ? '#10b981' : '#f59e0b';
+                elHandoverBadge.style.background = summary.handover_ok ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)';
+            }
+
+            const elGate = document.getElementById('stat-q-gate');
+            const elGateBadge = document.getElementById('stat-q-gate-badge');
+            const elGateDesc = document.getElementById('stat-q-gate-desc');
+            const cardGate = document.getElementById('card-q-gate');
+            const iconGate = document.getElementById('stat-q-gate-icon');
+
+            const gateScore = summary.current_quality_gate_score !== undefined ? summary.current_quality_gate_score : 0;
+            const casesCount = summary.regression_cases_count || 6;
+            const isGateOk = Boolean(summary.quality_gate_ok);
+            const isDatasetOk = Boolean(summary.dataset_ok);
+
+            if (elGate) {
+                elGate.textContent = `${gateScore}%`;
+                elGate.style.color = isGateOk ? '#10b981' : (isDatasetOk ? '#ef4444' : '#f59e0b');
+            }
+            if (elGateBadge) {
+                elGateBadge.textContent = summary.quality_gate_badge || (isGateOk ? 'GATE PASSED 🛡️' : 'Калибровка ⏳');
+                elGateBadge.style.color = isGateOk ? '#10b981' : (isDatasetOk ? '#ef4444' : '#f59e0b');
+                elGateBadge.style.background = isGateOk ? 'rgba(16, 185, 129, 0.2)' : (isDatasetOk ? 'rgba(239, 68, 68, 0.2)' : 'rgba(245, 158, 11, 0.2)');
+            }
+            if (elGateDesc) {
+                elGateDesc.textContent = `Composite (${casesCount} тестов): ${gateScore}%`;
+                if (summary.quality_gate_note) {
+                    elGateDesc.title = summary.quality_gate_note;
+                }
+            }
+            if (cardGate) {
+                cardGate.style.borderLeft = isGateOk ? '4px solid #10b981' : (isDatasetOk ? '4px solid #ef4444' : '4px solid #f59e0b');
+                cardGate.style.background = isGateOk ? 'rgba(16, 185, 129, 0.05)' : (isDatasetOk ? 'rgba(239, 68, 68, 0.05)' : 'rgba(245, 158, 11, 0.05)');
+            }
+            if (iconGate) {
+                iconGate.className = isGateOk ? 'stat-icon green' : (isDatasetOk ? 'stat-icon red' : 'stat-icon yellow');
+            }
+
+            // Update Composite 3 Pillars
+            const elPillarEvals = document.getElementById('q-pillar-evals');
+            const elBarEvals = document.getElementById('q-bar-evals');
+            const elSubEvals = document.getElementById('q-sub-evals');
+
+            const elPillarOp = document.getElementById('q-pillar-operator');
+            const elBarOp = document.getElementById('q-bar-operator');
+            const elSubOp = document.getElementById('q-sub-operator');
+
+            const elPillarAut = document.getElementById('q-pillar-autonomy');
+            const elBarAut = document.getElementById('q-bar-autonomy');
+            const elSubAut = document.getElementById('q-sub-autonomy');
+
+            const evalsScore = summary.evals_score !== undefined ? summary.evals_score : gateScore;
+            const evalsTotal = summary.evals_total_cases || casesCount;
+            const evalsPassed = summary.evals_passed_cases !== undefined ? summary.evals_passed_cases : Math.round(evalsTotal * (evalsScore / 100));
+
+            const opScore = summary.operator_score !== undefined ? summary.operator_score : 50;
+            const opCount = summary.operator_feedbacks_count || 0;
+            const opPos = summary.operator_positive_count || 0;
+            const opNeg = summary.operator_negative_count || 0;
+
+            const autScore = summary.autonomy_score !== undefined ? summary.autonomy_score : Math.round(100 - (summary.current_handover_rate || 0));
+
+            if (elPillarEvals) elPillarEvals.textContent = `${evalsScore}%`;
+            if (elBarEvals) elBarEvals.style.width = `${Math.min(100, Math.max(0, evalsScore))}%`;
+            if (elSubEvals) elSubEvals.textContent = `${evalsPassed} из ${evalsTotal} кейсов`;
+
+            if (elPillarOp) elPillarOp.textContent = `${opScore}%`;
+            if (elBarOp) elBarOp.style.width = `${Math.min(100, Math.max(0, opScore))}%`;
+            if (elSubOp) elSubOp.textContent = `${opCount} оценок (👍${opPos} / 👎${opNeg})`;
+
+            if (elPillarAut) elPillarAut.textContent = `${autScore}%`;
+            if (elBarAut) elBarAut.style.width = `${Math.min(100, Math.max(0, autScore))}%`;
+            if (elSubAut) elSubAut.textContent = `Handover: ${summary.current_handover_rate}%`;
+
+            const elDsTotal = document.getElementById('stat-q-dataset-total');
+            const elDsBadge = document.getElementById('stat-q-dataset-badge');
+            if (elDsTotal) elDsTotal.textContent = `${summary.current_dataset_size}`;
+            if (elDsBadge) {
+                elDsBadge.textContent = `${summary.current_dataset_size}/500 (${summary.dataset_pct || 0}%)`;
+                elDsBadge.style.color = summary.dataset_ok ? '#10b981' : '#fbbf24';
+                elDsBadge.style.background = summary.dataset_ok ? 'rgba(16, 185, 129, 0.2)' : 'rgba(251, 191, 36, 0.15)';
+            }
+
+            const elStage = document.getElementById('stat-q-stage');
+            const elStageDesc = document.getElementById('stat-q-stage-desc');
+            if (elStage) elStage.textContent = summary.current_stage || 'Этап 1: Стажёр';
+            if (elStageDesc) elStageDesc.textContent = summary.stage_badge || 'Идёт набор базы';
+
+            const elReadiness = document.getElementById('qReadinessBadge');
+            if (elReadiness) {
+                if (summary.ready_for_co_pilot) {
+                    elReadiness.innerHTML = '<i class="fas fa-check-circle"></i> Этап 4: Допущен к автономным рассылкам';
+                    elReadiness.style.background = 'rgba(16, 185, 129, 0.15)';
+                    elReadiness.style.color = '#10b981';
+                    elReadiness.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+                } else {
+                    elReadiness.innerHTML = `<i class="fas fa-hourglass-half"></i> ${summary.stage_badge || 'Стажировка: набор 500+ эталонов'}`;
+                    elReadiness.style.background = 'rgba(245, 158, 11, 0.15)';
+                    elReadiness.style.color = '#f59e0b';
+                    elReadiness.style.borderColor = 'rgba(245, 158, 11, 0.3)';
+                }
+            }
+
+            // 2. Render Interactive SVG Chart
+            renderSvgTrendsChart(weeks, data.thresholds || {});
+
+            // 3. Render Table
+            renderTrendsTable(weeks);
+        }
+
+        function renderSvgTrendsChart(weeks, thresholds) {
+            const svg = document.getElementById('qTrendSvg');
+            if (!svg) return;
+
+            const W = 800;
+            const H = 280;
+            const padL = 60;
+            const padR = 60;
+            const padT = 35;
+            const padB = 40;
+            const chartW = W - padL - padR;
+            const chartH = H - padT - padB;
+
+            const n = weeks.length;
+            const stepX = chartW / (n > 1 ? (n - 1) : 1);
+
+            // Scales
+            // Left Y: 0% to 100%
+            const getYPercent = (val) => padT + chartH - (Math.min(100, Math.max(0, val)) / 100) * chartH;
+            
+            // Right Y: Dataset size (0 to 500)
+            const maxDs = 500;
+            const getYDataset = (val) => padT + chartH - (Math.min(maxDs, Math.max(0, val)) / maxDs) * chartH;
+
+
+            let svgContent = `
+                <defs>
+                    <linearGradient id="handoverGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.3"/>
+                        <stop offset="100%" stop-color="#f43f5e" stop-opacity="0.0"/>
+                    </linearGradient>
+                    <linearGradient id="gateGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#10b981" stop-opacity="0.25"/>
+                        <stop offset="100%" stop-color="#10b981" stop-opacity="0.0"/>
+                    </linearGradient>
+                    <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.45"/>
+                        <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.1"/>
+                    </linearGradient>
+                </defs>
+            `;
+
+            // Grid Lines & Labels
+            const gridPercents = [0, 25, 50, 75, 100];
+            gridPercents.forEach(pct => {
+                const y = getYPercent(pct);
+                const dsVal = Math.round((pct / 100) * maxDs);
+                svgContent += `
+                    <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="${pct === 0 ? 'none' : '3,3'}" />
+                    <text x="${padL - 10}" y="${y + 4}" font-size="10" fill="#64748b" text-anchor="end">${pct}%</text>
+                    <text x="${W - padR + 10}" y="${y + 4}" font-size="10" fill="#94a3b8" text-anchor="start">${dsVal}</text>
+                `;
+            });
+
+            // Threshold Dashed Lines
+            const yHandoverTarget = getYPercent(thresholds.handover_threshold_max || 10.0);
+            svgContent += `
+                <line x1="${padL}" y1="${yHandoverTarget}" x2="${W - padR}" y2="${yHandoverTarget}" stroke="#f43f5e" stroke-dasharray="5,4" stroke-opacity="0.5" stroke-width="1.5" />
+                <text x="${W - padR - 8}" y="${yHandoverTarget - 5}" font-size="9" fill="#f43f5e" font-weight="600" text-anchor="end">Цель Handover &lt; 10%</text>
+            `;
+
+            const yGateTarget = getYPercent(thresholds.quality_gate_threshold_min || 95.0);
+            svgContent += `
+                <line x1="${padL}" y1="${yGateTarget}" x2="${W - padR}" y2="${yGateTarget}" stroke="#10b981" stroke-dasharray="5,4" stroke-opacity="0.5" stroke-width="1.5" />
+                <text x="${padL + 10}" y="${yGateTarget - 5}" font-size="9" fill="#10b981" font-weight="600" text-anchor="start">Порог Quality Gate &ge; 95%</text>
+            `;
+
+            // Dataset Bars (Background)
+            const barWidth = 32;
+            weeks.forEach((w, i) => {
+                const x = padL + i * stepX;
+                const barH = ((w.dataset_size || 0) / maxDs) * chartH;
+                const barY = padT + chartH - barH;
+                svgContent += `
+                    <rect x="${x - barWidth / 2}" y="${barY}" width="${barWidth}" height="${barH}" rx="4" fill="url(#barGrad)" stroke="#fbbf24" stroke-opacity="0.3" />
+                    <text x="${x}" y="${barY - 6}" font-size="9" fill="#fbbf24" font-weight="600" text-anchor="middle">${w.dataset_size}</text>
+                `;
+            });
+
+            // Points for lines
+            const handoverPoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.handover_rate) }));
+            const gatePoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.quality_gate_score) }));
+
+            // Path Generators
+            const getPathD = (pts) => {
+                if (!pts.length) return '';
+                let d = `M ${pts[0].x} ${pts[0].y}`;
+                for (let i = 1; i < pts.length; i++) {
+                    const prev = pts[i - 1];
+                    const curr = pts[i];
+                    const cp1x = prev.x + (curr.x - prev.x) / 2;
+                    const cp2x = cp1x;
+                    d += ` C ${cp1x} ${prev.y}, ${cp2x} ${curr.y}, ${curr.x} ${curr.y}`;
+                }
+                return d;
+            };
+
+            const handoverPath = getPathD(handoverPoints);
+            const gatePath = getPathD(gatePoints);
+
+            // Area fill for Handover
+            if (handoverPoints.length) {
+                const areaHandover = `${handoverPath} L ${handoverPoints[handoverPoints.length - 1].x} ${padT + chartH} L ${handoverPoints[0].x} ${padT + chartH} Z`;
+                svgContent += `<path d="${areaHandover}" fill="url(#handoverGrad)" />`;
+            }
+
+            // Draw Lines
+            svgContent += `
+                <path d="${handoverPath}" fill="none" stroke="#f43f5e" stroke-width="3" stroke-linecap="round" />
+                <path d="${gatePath}" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" />
+            `;
+
+            // Interactive Dots and X Axis Labels
+            weeks.forEach((w, i) => {
+                const x = padL + i * stepX;
+                const yH = getYPercent(w.handover_rate);
+                const yG = getYPercent(w.quality_gate_score);
+
+                // Handover Dot
+                svgContent += `
+                    <circle cx="${x}" cy="${yH}" r="5" fill="#0f172a" stroke="#f43f5e" stroke-width="2.5" class="chart-dot" data-idx="${i}" style="cursor: pointer;" />
+                `;
+
+                // Gate Dot
+                svgContent += `
+                    <circle cx="${x}" cy="${yG}" r="5" fill="#0f172a" stroke="#10b981" stroke-width="2.5" class="chart-dot" data-idx="${i}" style="cursor: pointer;" />
+                `;
+
+                // X Axis Label
+                svgContent += `
+                    <text x="${x}" y="${H - 12}" font-size="11" fill="#cbd5e1" font-weight="500" text-anchor="middle">${w.week_label}</text>
+                `;
+            });
+
+            svg.innerHTML = svgContent;
+
+            // Attach interactive tooltip handlers
+            attachChartTooltips(weeks, padL, stepX, getYPercent);
+        }
+
+        function attachChartTooltips(weeks, padL, stepX, getYPercent) {
+            const container = document.getElementById('qTrendChartContainer');
+            const tooltip = document.getElementById('qChartTooltip');
+            if (!container || !tooltip) return;
+
+            container.onmousemove = (e) => {
+                const rect = container.getBoundingClientRect();
+                const mouseX = e.clientX - rect.left;
+                const relX = (mouseX / rect.width) * 800;
+
+                // Find closest week
+                let closestIdx = 0;
+                let minDist = 99999;
+                weeks.forEach((w, i) => {
+                    const ptX = padL + i * stepX;
+                    const dist = Math.abs(relX - ptX);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        closestIdx = i;
+                    }
+                });
+
+                if (minDist < 60) {
+                    const w = weeks[closestIdx];
+                    tooltip.style.display = 'block';
+                    tooltip.innerHTML = `
+                        <div style="font-weight: 700; color: #a78bfa; margin-bottom: 4px; font-size: 0.85rem;">
+                            <i class="fas fa-calendar-week"></i> ${w.full_label}
+                        </div>
+                        <div style="display: grid; grid-template-columns: auto auto; gap: 4px 12px; margin-bottom: 6px; white-space: nowrap;">
+                            <span style="color: #f43f5e;">• Handover Rate:</span>
+                            <span style="font-weight: 700; color: #f43f5e; text-align: right;">${w.handover_rate}% (${w.handovers_count} из ${w.total_dialogs})</span>
+                            <span style="color: #10b981;">• Quality Gate:</span>
+                            <span style="font-weight: 700; color: #10b981; text-align: right;">${w.quality_gate_score}% (${w.quality_gate_passed ? 'PASSED ✅' : 'FAIL ❌'})</span>
+                            <span style="color: #fbbf24;">• Золотой датасет:</span>
+                            <span style="font-weight: 700; color: #fbbf24; text-align: right;">${w.dataset_size} шт. (+${w.new_examples})</span>
+                        </div>
+                        <div style="border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px; font-size: 0.72rem; color: #94a3b8; white-space: normal; line-height: 1.35;">
+                            <strong>${w.stage}:</strong> ${w.comment}
+                        </div>
+                    `;
+
+                    // Dynamic positioning to prevent clipping on container edges
+                    const targetX = (padL + closestIdx * stepX) / 800 * rect.width;
+                    const tooltipWidth = tooltip.offsetWidth || 300;
+                    let leftPos = targetX - tooltipWidth / 2;
+                    if (leftPos + tooltipWidth > rect.width - 12) {
+                        leftPos = rect.width - tooltipWidth - 12;
+                    }
+                    if (leftPos < 12) {
+                        leftPos = 12;
+                    }
+                    tooltip.style.left = `${leftPos}px`;
+                    tooltip.style.top = `16px`;
+                } else {
+                    tooltip.style.display = 'none';
+                }
+            };
+
+            container.onmouseleave = () => {
+                tooltip.style.display = 'none';
+            };
+        }
+
+        function renderTrendsTable(weeks) {
+            const tbody = document.getElementById('qualityTrendsTableBody');
+            if (!tbody) return;
+
+            tbody.innerHTML = weeks.map(w => {
+                const handoverColor = w.handover_rate <= 10.0 ? '#10b981' : (w.handover_rate <= 20.0 ? '#f59e0b' : '#f43f5e');
+                const gateColor = w.quality_gate_score >= 95.0 ? '#10b981' : '#f59e0b';
+                const dsColor = w.dataset_size >= 500 ? '#10b981' : '#fbbf24';
+
+                return `
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05); transition: background 0.15s ease;">
+                        <td style="padding: 0.75rem 0.5rem; font-weight: 600; color: #f8fafc;">
+                            ${w.full_label}
+                            <div style="font-size: 0.72rem; color: #64748b;">${w.comment}</div>
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem;">
+                            <span style="font-weight: 700; color: ${dsColor};">${w.dataset_size}</span>
+                            <span style="font-size: 0.75rem; color: #94a3b8;">(+${w.new_examples})</span>
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem;">
+                            <span style="font-weight: 700; color: ${handoverColor};">${w.handover_rate}%</span>
+                            <div style="font-size: 0.72rem; color: #64748b;">${w.handovers_count} / ${w.total_dialogs} диалогов</div>
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem;">
+                            <span style="font-weight: 700; color: ${gateColor};">${w.quality_gate_score}%</span>
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem;">
+                            ${w.quality_gate_passed 
+                                ? '<span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; background: rgba(16, 185, 129, 0.15); color: #10b981; font-weight: 600;"><i class="fas fa-shield-alt"></i> PASSED</span>' 
+                                : '<span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; background: rgba(245, 158, 11, 0.15); color: #f59e0b; font-weight: 600;"><i class="fas fa-clock"></i> ОБУЧЕНИЕ</span>'}
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem; color: #cbd5e1; font-weight: 500;">
+                            ${w.stage}
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        async function openEvolutionRoadmapModal() {
+            const modal = document.getElementById('evolutionRoadmapModal');
+            if (!modal) return;
+            modal.classList.add('active');
+            modal.style.display = 'flex';
+
+            const updateSummary = (data) => {
+                if (!data || !data.summary) return;
+                const s = data.summary;
+                const titleEl = document.getElementById('roadmapLiveStageTitle');
+                const textEl = document.getElementById('roadmapLiveProgressText');
+                const barEl = document.getElementById('roadmapProgressBar');
+                if (titleEl) titleEl.textContent = `📍 Ваша текущая позиция: ${s.current_stage}`;
+                if (textEl) textEl.textContent = `Накоплено: ${s.current_dataset_size} из 500 эталонов (${s.dataset_pct}%) • Handover: ${s.current_handover_rate}%`;
+                if (barEl) barEl.style.width = `${Math.min(100, Math.max(5, s.dataset_pct))}%`;
+            };
+
+            if (qualityTrendsData && qualityTrendsData.summary) {
+                updateSummary(qualityTrendsData);
+            } else {
+                try {
+                    const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+                    const resTr = await fetch(`/api/quality/trends?business_type=${encodeURIComponent(biz)}`);
+                    if (resTr.ok) {
+                        qualityTrendsData = await resTr.json();
+                        updateSummary(qualityTrendsData);
+                    }
+                } catch (err) {
+                    console.warn('[EvolutionRoadmap] Failed to fetch trends:', err);
+                }
+            }
+        }
+
+        function closeEvolutionRoadmapModal() {
+            const modal = document.getElementById('evolutionRoadmapModal');
+            if (!modal) return;
+            modal.classList.remove('active');
+            modal.style.display = 'none';
         }
 
         function renderQualityData() {
