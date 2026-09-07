@@ -345,3 +345,29 @@ def test_multi_turn_feedback_and_few_shot_enrichment(client):
     assert len(sess_json["messages"]) == 3
 
 
+def test_dynamic_handover_rate_calculation(client):
+    """Проверяет динамический расчет Handover Rate из реальной базы данных."""
+    res = client.get("/api/quality/trends?business_type=gladkaya")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "success"
+
+    summary = data["summary"]
+    assert "current_handover_rate" in summary
+    assert "all_time_handover_rate" in summary
+    assert "current_handovers_count" in summary
+    assert "current_total_dialogs" in summary
+
+    # Handover rate должен быть в диапазоне [0, 100]
+    assert 0.0 <= summary["current_handover_rate"] <= 100.0
+    assert 0.0 <= summary["all_time_handover_rate"] <= 100.0
+    assert summary["current_handovers_count"] <= summary["current_total_dialogs"]
+
+    # Проверяем структуру недель
+    for w in data["weeks"]:
+        assert w["handovers_count"] <= w["total_dialogs"]
+        expected_rate = round(w["handovers_count"] / w["total_dialogs"] * 100.0, 1) if w["total_dialogs"] > 0 else 0.0
+        assert abs(w["handover_rate"] - expected_rate) <= 0.1
+
+
+

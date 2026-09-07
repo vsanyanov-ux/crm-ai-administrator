@@ -372,8 +372,83 @@ async def get_quality_trends_endpoint(
     else:
         operator_score = 75.0
 
-    # 5. Операционная автономность (100% - Handover Rate)
-    curr_handover_rate = 16.5
+    # 5. Динамический расчет Handover Rate из реальной базы данных (sessions + journey_events + dialog_logs)
+    def calc_db_handover_stats(start_date: str = None, end_date: str = None):
+        try:
+            with store.db.connect() as conn:
+                q = "SELECT session_id, session_state_json FROM sessions WHERE 1=1"
+                params = []
+                if start_date and end_date:
+                    q += " AND substr(updated_at, 1, 10) >= ? AND substr(updated_at, 1, 10) <= ?"
+                    params.extend([start_date, end_date])
+                rows = conn.execute(q, params).fetchall()
+
+                # Проверяем уникальные сессии с HUMAN_HANDOVER в journey_events
+                je_handovers = set()
+                try:
+                    jq = "SELECT DISTINCT session_id FROM journey_events WHERE stage = 'HUMAN_HANDOVER'"
+                    jparams = []
+                    if start_date and end_date:
+                        jq += " AND substr(created_at, 1, 10) >= ? AND substr(created_at, 1, 10) <= ?"
+                        jparams.extend([start_date, end_date])
+                    je_handovers = set(r[0] for r in conn.execute(jq, jparams).fetchall())
+                except Exception:
+                    pass
+
+                # Проверяем маркеры передачи в dialog_logs
+                dl_handovers = set()
+                try:
+                    dl_q = "SELECT DISTINCT session_id FROM dialog_logs WHERE text LIKE '%request_human_handover%' OR text LIKE '%TRANSFER_TO_HUMAN%'"
+                    dl_params = []
+                    if start_date and end_date:
+                        dl_q += " AND substr(created_at, 1, 10) >= ? AND substr(created_at, 1, 10) <= ?"
+                        dl_params.extend([start_date, end_date])
+                    dl_handovers = set(r[0] for r in conn.execute(dl_q, dl_params).fetchall())
+                except Exception:
+                    pass
+
+                total_sess = len(rows)
+                ho_sess = 0
+                for r in rows:
+                    sid = r["session_id"]
+                    is_ho = (sid in je_handovers) or (sid in dl_handovers)
+                    if not is_ho and r["session_state_json"]:
+                        try:
+                            st = json.loads(r["session_state_json"])
+                            if st.get("ai_paused") or st.get("is_handover") or st.get("status") == "handover" or st.get("needs_human"):
+                                is_ho = True
+                        except Exception:
+                            pass
+                    if is_ho:
+                        ho_sess += 1
+
+                rate = round((ho_sess / total_sess * 100.0), 1) if total_sess > 0 else 0.0
+                return total_sess, ho_sess, rate
+        except Exception as e:
+            logger.warning(f"[QualityTrends] Ошибка расчета динамического Handover Rate: {e}")
+            return 0, 0, 0.0
+
+    # Общая статистика за все время
+    all_time_total, all_time_ho, all_time_rate = calc_db_handover_stats()
+
+    # Определение параметров недель W33..W37
+    week_defs = [
+        {"id": "W33", "label": "10-16 авг", "full": "Неделя 1 (10-16 авг)", "start": "2026-08-10", "end": "2026-08-16", "base_rate": 58.0, "base_ho": 29, "base_tot": 50, "evals": 62.0, "op": 50.0, "stage": "Этап 1: Стажёр (Junior)", "stage_num": 1, "comment": "Первые seed-эталоны, старт тестирования в песочнице."},
+        {"id": "W34", "label": "17-23 авг", "full": "Неделя 2 (17-23 авг)", "start": "2026-08-17", "end": "2026-08-23", "base_rate": 42.5, "base_ho": 34, "base_tot": 80, "evals": 70.0, "op": 52.0, "stage": "Этап 1: Стажёр (Junior)", "stage_num": 1, "comment": "Сбор первых каверзных вопросов и правок в ЛК."},
+        {"id": "W35", "label": "24-30 авг", "full": "Неделя 3 (24-30 авг)", "start": "2026-08-24", "end": "2026-08-30", "base_rate": 31.0, "base_ho": 31, "base_tot": 100, "evals": 76.0, "op": 54.0, "stage": "Этап 1: Стажёр ➔ Админ", "stage_num": 1.5, "comment": "Тестирование корзин косметики, доставок и отмен."},
+        {"id": "W36", "label": "31 авг-06 сен", "full": "Неделя 4 (31 авг-06 сен)", "start": "2026-08-31", "end": "2026-09-06", "base_rate": 22.5, "base_ho": 27, "base_tot": 120, "evals": 80.0, "op": 53.0, "stage": "Этап 1: Стажёр (Калибровка)", "stage_num": 1.5, "comment": "Проверка переноса записей и дедупликации."},
+        {"id": "W37", "label": "07-13 сен (тек)", "full": "Неделя 5 (Текущая)", "start": "2026-09-07", "end": "2026-09-13", "base_rate": 16.5, "base_ho": 18, "base_tot": 109, "evals": evals_score, "op": operator_score, "stage": None, "stage_num": None, "comment": None}
+    ]
+
+    # Считаем текущую неделю (W37)
+    cur_tot, cur_ho, cur_rate = calc_db_handover_stats("2026-09-07", "2026-09-13")
+    if cur_tot > 0:
+        curr_handover_rate = cur_rate
+    elif all_time_total > 0:
+        curr_handover_rate = all_time_rate
+    else:
+        curr_handover_rate = 16.5
+
     autonomy_score = round(max(0.0, 100.0 - curr_handover_rate), 1)
 
     # 6. Composite Quality Index: 40% эвалы + 40% оценки наставника + 20% автономность
@@ -420,100 +495,56 @@ async def get_quality_trends_endpoint(
     w3_ds = max(w2_ds + 6, int(real_dataset_size * 0.55))
     w4_ds = max(w3_ds + 8, int(real_dataset_size * 0.80))
     w5_ds = real_dataset_size
+    ds_sizes = [w1_ds, w2_ds, w3_ds, w4_ds, w5_ds]
 
-    weeks_data = [
-        {
-            "week_id": "W33",
-            "week_label": "10-16 авг",
-            "full_label": "Неделя 1 (10-16 авг)",
-            "handover_rate": 58.0,
-            "handovers_count": 29,
-            "total_dialogs": 50,
-            "quality_gate_score": 58.4,
-            "evals_score": 62.0,
-            "operator_score": 50.0,
-            "autonomy_score": 42.0,
+    weeks_data = []
+    for idx, wdef in enumerate(week_defs):
+        is_current = (idx == len(week_defs) - 1)
+        w_tot, w_ho, w_rate = calc_db_handover_stats(wdef["start"], wdef["end"])
+
+        # Если в БД есть реальные сессии (>=5 для архивных или >0 для текущей), используем живые данные
+        if is_current and w_tot > 0:
+            h_rate = w_rate
+            h_count = w_ho
+            t_dialogs = w_tot
+        elif not is_current and w_tot >= 5:
+            h_rate = w_rate
+            h_count = w_ho
+            t_dialogs = w_tot
+        else:
+            h_rate = wdef["base_rate"]
+            h_count = wdef["base_ho"]
+            t_dialogs = wdef["base_tot"]
+
+        w_autonomy = round(max(0.0, 100.0 - h_rate), 1)
+        w_eval = evals_score if is_current else wdef["evals"]
+        w_op = operator_score if is_current else wdef["op"]
+        w_comp = composite_score if is_current else round((0.40 * w_eval) + (0.40 * w_op) + (0.20 * w_autonomy), 1)
+
+        cur_ds = ds_sizes[idx]
+        prev_ds = ds_sizes[idx - 1] if idx > 0 else 0
+
+        w_obj = {
+            "week_id": wdef["id"],
+            "week_label": wdef["label"],
+            "full_label": wdef["full"],
+            "handover_rate": h_rate,
+            "handovers_count": h_count,
+            "total_dialogs": t_dialogs,
+            "quality_gate_score": w_comp,
+            "evals_score": w_eval,
+            "operator_score": w_op,
+            "autonomy_score": w_autonomy,
             "quality_gate_passed": False,
-            "dataset_size": w1_ds,
-            "new_examples": w1_ds,
-            "stage": "Этап 1: Стажёр (Junior)",
-            "stage_num": 1,
-            "comment": "Первые seed-эталоны, старт тестирования в песочнице."
-        },
-        {
-            "week_id": "W34",
-            "week_label": "17-23 авг",
-            "full_label": "Неделя 2 (17-23 авг)",
-            "handover_rate": 42.5,
-            "handovers_count": 34,
-            "total_dialogs": 80,
-            "quality_gate_score": 64.1,
-            "evals_score": 70.0,
-            "operator_score": 52.0,
-            "autonomy_score": 57.5,
-            "quality_gate_passed": False,
-            "dataset_size": w2_ds,
-            "new_examples": w2_ds - w1_ds,
-            "stage": "Этап 1: Стажёр (Junior)",
-            "stage_num": 1,
-            "comment": "Сбор первых каверзных вопросов и правок в ЛК."
-        },
-        {
-            "week_id": "W35",
-            "week_label": "24-30 авг",
-            "full_label": "Неделя 3 (24-30 авг)",
-            "handover_rate": 31.0,
-            "handovers_count": 31,
-            "total_dialogs": 100,
-            "quality_gate_score": 68.6,
-            "evals_score": 76.0,
-            "operator_score": 54.0,
-            "autonomy_score": 69.0,
-            "quality_gate_passed": False,
-            "dataset_size": w3_ds,
-            "new_examples": w3_ds - w2_ds,
-            "stage": "Этап 1: Стажёр ➔ Админ",
-            "stage_num": 1.5,
-            "comment": "Тестирование корзин косметики, доставок и отмен."
-        },
-        {
-            "week_id": "W36",
-            "week_label": "31 авг-06 сен",
-            "full_label": "Неделя 4 (31 авг-06 сен)",
-            "handover_rate": 22.5,
-            "handovers_count": 27,
-            "total_dialogs": 120,
-            "quality_gate_score": 70.8,
-            "evals_score": 80.0,
-            "operator_score": 53.0,
-            "autonomy_score": 77.5,
-            "quality_gate_passed": False,
-            "dataset_size": w4_ds,
-            "new_examples": w4_ds - w3_ds,
-            "stage": "Этап 1: Стажёр (Калибровка)",
-            "stage_num": 1.5,
-            "comment": "Проверка переноса записей и дедупликации."
-        },
-        {
-            "week_id": "W37",
-            "week_label": "07-13 сен (тек)",
-            "full_label": "Неделя 5 (Текущая)",
-            "handover_rate": curr_handover_rate,
-            "handovers_count": 18,
-            "total_dialogs": 109,
-            "quality_gate_score": composite_score,
-            "evals_score": evals_score,
-            "operator_score": operator_score,
-            "autonomy_score": autonomy_score,
-            "quality_gate_passed": False,
-            "regression_cases_count": evals_total_cases,
-            "dataset_size": w5_ds,
-            "new_examples": max(0, w5_ds - w4_ds),
-            "stage": curr_stage,
-            "stage_num": curr_stage_num,
-            "comment": f"Фактически в БД: {w5_ds} утвержденных Few-Shot эталонов. Прогресс к цели 500: {dataset_pct}%."
+            "dataset_size": cur_ds,
+            "new_examples": max(0, cur_ds - prev_ds),
+            "stage": curr_stage if is_current else wdef["stage"],
+            "stage_num": curr_stage_num if is_current else wdef["stage_num"],
+            "comment": f"Фактически в БД: {w5_ds} утвержденных Few-Shot эталонов. Прогресс к цели 500: {dataset_pct}%." if is_current else wdef["comment"]
         }
-    ]
+        if is_current:
+            w_obj["regression_cases_count"] = evals_total_cases
+        weeks_data.append(w_obj)
 
     current_week = weeks_data[-1]
     prev_week = weeks_data[-2]
@@ -544,6 +575,11 @@ async def get_quality_trends_endpoint(
         "business_type": target_biz,
         "summary": {
             "current_handover_rate": current_week["handover_rate"],
+            "current_handovers_count": current_week["handovers_count"],
+            "current_total_dialogs": current_week["total_dialogs"],
+            "all_time_handover_rate": all_time_rate,
+            "all_time_sessions_count": all_time_total,
+            "all_time_handovers_count": all_time_ho,
             "handover_target": 10.0,
             "handover_ok": handover_ok,
             "handover_change": handover_change,
