@@ -211,20 +211,41 @@
             if (elBarAut) elBarAut.style.width = `${Math.min(100, Math.max(0, autScore))}%`;
             if (elSubAut) elSubAut.textContent = `· Handover ${summary.current_handover_rate}% (цель <10%)`;
 
+            const currentSize = summary.current_dataset_size || 0;
+            const targetSize = summary.dataset_target || 500;
+            const remaining = summary.dataset_remaining !== undefined ? summary.dataset_remaining : Math.max(0, targetSize - currentSize);
+            const pct = summary.dataset_pct !== undefined ? summary.dataset_pct : (targetSize > 0 ? ((currentSize / targetSize) * 100).toFixed(1) : 0);
+
             const elDsTotal = document.getElementById('stat-q-dataset-total');
             const elDsBadge = document.getElementById('stat-q-dataset-badge');
             const elBarDs = document.getElementById('q-bar-dataset');
-            if (elDsTotal) elDsTotal.textContent = `${summary.current_dataset_size}`;
-            if (elBarDs) elBarDs.style.width = `${Math.min(100, Math.max(0, summary.dataset_pct || 0))}%`;
+            if (elDsTotal) elDsTotal.textContent = `${currentSize}`;
+            if (elBarDs) elBarDs.style.width = `${Math.min(100, Math.max(0, pct))}%`;
             if (elDsBadge) {
-                elDsBadge.textContent = `${summary.current_dataset_size || 0} / 500 (${summary.dataset_pct || 0}%)`;
-                elDsBadge.style.color = summary.dataset_ok ? '#10b981' : '#fbbf24';
+                elDsBadge.textContent = `${currentSize} / ${targetSize} (${pct}%)`;
+                elDsBadge.style.color = summary.dataset_ok ? '#10b981' : '#f1f5f9';
             }
 
+            // Должность и прогресс-бар до звания Управляющего
             const elStage = document.getElementById('stat-q-stage');
             const elStageDesc = document.getElementById('stat-q-stage-desc');
-            if (elStage) elStage.textContent = summary.current_stage || 'Этап 1: Стажёр';
-            if (elStageDesc) elStageDesc.textContent = summary.stage_badge || 'Идёт набор базы';
+            const elStageTag = document.getElementById('stat-q-stage-tag');
+
+            if (elStage) {
+                elStage.textContent = summary.current_role || 'Стажёр';
+            }
+            if (elStageTag) {
+                elStageTag.textContent = summary.current_rank || (currentSize < 150 ? 'Junior' : (currentSize < 300 ? 'Middle' : (currentSize < 500 ? 'Senior' : 'AI Co-Pilot')));
+            }
+            if (elStageDesc) {
+                if (remaining > 0) {
+                    elStageDesc.textContent = `До «Управляющего» осталось: ${remaining} эталонов`;
+                    elStageDesc.style.color = '#fbbf24';
+                } else {
+                    elStageDesc.textContent = `🏆 Звание Управляющего достигнуто!`;
+                    elStageDesc.style.color = '#10b981';
+                }
+            }
 
             const elReadiness = document.getElementById('qReadinessBadge');
             if (elReadiness) {
@@ -234,7 +255,7 @@
                     elReadiness.style.color = '#10b981';
                     elReadiness.style.borderColor = 'rgba(16, 185, 129, 0.3)';
                 } else {
-                    elReadiness.innerHTML = `<i class="fas fa-hourglass-half"></i> ${summary.stage_badge || 'Стажировка: набор 500+ эталонов'}`;
+                    elReadiness.innerHTML = `<i class="fas fa-hourglass-half"></i> ${summary.stage_badge || 'Стажировка: калибровка базы'}`;
                     elReadiness.style.background = 'rgba(245, 158, 11, 0.15)';
                     elReadiness.style.color = '#f59e0b';
                     elReadiness.style.borderColor = 'rgba(245, 158, 11, 0.3)';

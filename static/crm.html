@@ -81,11 +81,8 @@
             <button id="nav-bookings" class="main-nav-tab active" onclick="switchMainTab('bookings')">
                 <i class="fas fa-calendar-alt"></i> Заявки
             </button>
-            <button id="nav-services" class="main-nav-tab" onclick="switchMainTab('services')">
-                <i class="fas fa-spa"></i> Каталог услуг
-            </button>
-            <button id="nav-cosmetics" class="main-nav-tab" onclick="switchMainTab('cosmetics')">
-                <i class="fas fa-pump-soap"></i> Каталог косметики
+            <button id="nav-catalog" class="main-nav-tab" onclick="switchMainTab('catalog')">
+                <i class="fas fa-layer-group"></i> Каталог
             </button>
             <button id="nav-clients" class="main-nav-tab" onclick="switchMainTab('clients')">
                 <i class="fas fa-address-book"></i> База клиентов 360°
@@ -918,21 +915,32 @@
             <!-- ═══ ЕДИНЫЙ КОМПАКТНЫЙ ВИДЖЕТ QUALITY GATE ═══ -->
             <div id="card-q-gate" style="background: var(--glass-bg); backdrop-filter: blur(14px); border: 1px solid var(--glass-border); border-radius: 18px; overflow: hidden; margin-bottom: 1.5rem; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);">
 
-                <!-- ШАПКА: Аватар + Этап | Прогресс датасета -->
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.85rem 1.25rem; border-bottom: 1px solid rgba(255,255,255,0.06); flex-wrap: wrap;">
-                    <div style="display: flex; align-items: center; gap: 0.75rem; min-width: 0; flex: 1;">
-                        <img src="/static/kira_avatar.jpg" alt="Кира" style="width: 44px; height: 44px; border-radius: 50%; object-fit: cover; object-position: top center; border: 2px solid rgba(167,139,250,0.4); flex-shrink: 0;">
-                        <div style="min-width: 0;">
-                            <h3 id="stat-q-stage" style="color: #a78bfa; font-size: 0.95rem; font-weight: 700; line-height: 1.2; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Этап 1: Обучение стажёра (Junior)</h3>
-                            <p id="stat-q-stage-desc" style="color: #f59e0b; font-weight: 500; font-size: 0.72rem; margin: 1px 0 0 0;">Идёт калибровка базы эталонов</p>
+                <!-- ШАПКА: Аватар + Должность (Стажёр) + Прогресс-бар до Управляющего -->
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 0.85rem 1.25rem; border-bottom: 1px solid rgba(255,255,255,0.06); flex-wrap: wrap;">
+                    <div style="display: flex; align-items: center; gap: 1.15rem; min-width: 280px; flex: 1;">
+                        <img src="/static/kira_avatar.jpg" alt="Кира" style="width: 96px; height: 96px; border-radius: 50%; object-fit: cover; object-position: top center; border: 2.5px solid rgba(167,139,250,0.5); flex-shrink: 0; box-shadow: 0 0 16px rgba(167,139,250,0.25);">
+                        <div style="min-width: 0; flex: 1;">
+                            <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 4px;">
+                                <span style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.5px; color: #94a3b8; font-weight: 600;">Должность:</span>
+                                <h3 id="stat-q-stage" style="color: #c084fc; font-size: 1.05rem; font-weight: 700; line-height: 1.2; margin: 0; white-space: nowrap;">Стажёр</h3>
+                                <span id="stat-q-stage-tag" style="font-size: 0.68rem; padding: 1px 7px; border-radius: 4px; background: rgba(167, 139, 250, 0.18); color: #d8b4fe; font-weight: 600;">Junior</span>
+                            </div>
+                            <!-- Прогресс-бар до звания Управляющего -->
+                            <div style="max-width: 460px; width: 100%;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.73rem; margin-bottom: 4px; color: #94a3b8;">
+                                    <span id="stat-q-dataset-badge" style="color: #f1f5f9; font-weight: 600;">0 / 500 (0%)</span>
+                                    <span id="stat-q-stage-desc" style="color: #fbbf24; font-weight: 500;">До «Управляющего» осталось: 500 эталонов</span>
+                                </div>
+                                <div style="width: 100%; height: 7px; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden;">
+                                    <div id="q-bar-dataset" style="height: 100%; width: 0%; background: linear-gradient(90deg, #a78bfa, #818cf8); border-radius: 4px; transition: width 0.5s ease; box-shadow: 0 0 8px rgba(167,139,250,0.5);"></div>
+                                </div>
+                            </div>
                         </div>
                     </div>
-                    <div style="display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0;">
-                        <span style="font-size: 0.72rem; color: var(--text-muted);"><i class="fas fa-database" style="color: #fbbf24; margin-right: 3px;"></i>Датасет</span>
-                        <div style="width: 100px; height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; overflow: hidden;">
-                            <div id="q-bar-dataset" style="height: 100%; width: 0%; background: #fbbf24; border-radius: 3px; transition: width 0.5s ease;"></div>
-                        </div>
-                        <span id="stat-q-dataset-badge" style="font-size: 0.72rem; font-weight: 600; color: #fbbf24; white-space: nowrap;">0/500</span>
+                    <div style="display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0;">
+                        <button class="btn-secondary" onclick="openEvolutionRoadmapModal()" style="font-size: 0.75rem; padding: 0.4rem 0.85rem; border-radius: 8px; display: inline-flex; align-items: center; gap: 0.45rem; background: rgba(167, 139, 250, 0.1); border: 1px solid rgba(167, 139, 250, 0.25); color: #c084fc; cursor: pointer;" title="Посмотреть карту всех званий и карьерного роста">
+                            <i class="fas fa-crown" style="color: #fbbf24;"></i> Карта званий
+                        </button>
                     </div>
                 </div>
 
@@ -940,9 +948,11 @@
                 <div style="display: grid; grid-template-columns: auto 1fr; gap: 0;">
 
                     <!-- ЛЕВАЯ КОЛОНКА: Итоговый скор -->
-                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1.25rem 1.5rem; border-right: 1px solid rgba(255,255,255,0.06); min-width: 170px;">
-                        <div class="stat-icon green" id="stat-q-gate-icon" style="width: 42px; height: 42px; font-size: 1.2rem; margin-bottom: 0.5rem;"><i class="fas fa-shield-alt"></i></div>
-                        <h3 id="stat-q-gate" style="color: #10b981; font-size: 2.8rem; line-height: 1; font-weight: 800; margin: 0;">--%</h3>
+                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1.25rem 1.5rem; border-right: 1px solid rgba(255,255,255,0.06); min-width: 190px;">
+                        <div style="display: flex; align-items: center; justify-content: center; gap: 0.75rem; margin-bottom: 0.25rem;">
+                            <div class="stat-icon green" id="stat-q-gate-icon" style="width: 42px; height: 42px; font-size: 1.25rem; margin-bottom: 0; flex-shrink: 0;"><i class="fas fa-shield-alt"></i></div>
+                            <h3 id="stat-q-gate" style="color: #10b981; font-size: 2.8rem; line-height: 1; font-weight: 800; margin: 0;">--%</h3>
+                        </div>
                         <p style="font-size: 0.78rem; font-weight: 600; color: #10b981; margin: 4px 0 6px 0; text-align: center;">Composite Quality Gate (<span id="stat-q-cases-count">36</span> кейсов)</p>
                         <span id="stat-q-gate-badge" style="font-size: 0.72rem; padding: 3px 8px; border-radius: 6px; background: rgba(245, 158, 11, 0.2); color: #f59e0b; font-weight: 700;">Калибровка ⏳</span>
                         <p id="stat-q-gate-desc" style="display: none;"></p>
@@ -1166,110 +1176,123 @@
         </div>
 
         <!-- ==================================================================== -->
-        <!-- SECTION 7: SERVICES & PROCEDURES CATALOG MODULE                     -->
+        <!-- SECTION 7: UNIFIED CATALOG MODULE (SERVICES + COSMETICS)             -->
         <!-- ==================================================================== -->
-        <div id="section-services" class="view-section">
-            <div class="controls-panel" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem;">
-                <div>
-                    <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
-                        <i class="fas fa-spa" style="color: var(--accent-pink);"></i> Каталог услуг и процедур
-                    </h2>
-                    <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">
-                        Прайс-лист, регламенты процедур, показания, противопоказания и быстрая запись клиентов
-                    </p>
-                </div>
-                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
-                    <button class="btn-primary" onclick="openAddServiceModal()">
-                        <i class="fas fa-plus-circle"></i> Добавить услугу
-                    </button>
-                    <div class="search-box" style="margin: 0; min-width: 220px;">
-                        <span class="search-icon"><i class="fas fa-search"></i></span>
-                        <input type="text" id="servicesSearchInput" placeholder="Поиск процедуры..." oninput="filterServices()">
-                    </div>
-                </div>
-            </div>
-
-            <!-- Category Filters -->
-            <div id="servicesCategoryPills" class="sub-tabs" style="flex-wrap: wrap; margin-bottom: 1.25rem;">
-                <button class="sub-tab active" onclick="filterServicesByCategory('all', this)">Все категории</button>
-                <button class="sub-tab" onclick="filterServicesByCategory('Консультации и подбор', this)">Консультации и подбор</button>
-                <button class="sub-tab" onclick="filterServicesByCategory('Пилинги и уходы', this)">Пилинги и уходы</button>
-            </div>
-
-            <!-- Services Grid Container -->
-            <div id="servicesGrid" class="catalog-grid">
-                <div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 3rem;">Загрузка каталога услуг...</div>
-            </div>
-        </div>
-
-        <!-- ==================================================================== -->
-        <!-- SECTION 8: COSMETICS CATALOG & REFILL TRACKER MODULE                -->
-        <!-- ==================================================================== -->
-        <div id="section-cosmetics" class="view-section">
-            <div class="controls-panel" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem;">
-                <div>
-                    <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
-                        <i class="fas fa-pump-soap" style="color: var(--accent-purple);"></i> Витрина косметики и Контроль пополнений
-                    </h2>
-                    <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">
-                        Каталог профессиональных средств (AIVA, Angiopharm, M.AKLIVE), составы, продажа и авто-трекинг расхода
-                    </p>
-                </div>
-                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
-                    <button class="btn-primary" style="background: linear-gradient(135deg, var(--accent-purple), #6366f1);" onclick="openAddCosmeticModal()">
-                        <i class="fas fa-plus-circle"></i> Добавить средство
-                    </button>
-                    <button class="btn-secondary" style="background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #10b981;" onclick="triggerCosmeticsExcelUpload()">
-                        <i class="fas fa-file-excel"></i> Импорт из Excel
-                    </button>
-                    <input type="file" id="cosmeticsExcelFileInput" accept=".xlsx, .xlsm" style="display: none;" onchange="handleCosmeticsExcelSelected(event)">
-                    <div class="search-box" style="margin: 0; min-width: 220px;">
-                        <span class="search-icon"><i class="fas fa-search"></i></span>
-                        <input type="text" id="cosmeticsSearchInput" placeholder="Поиск по названию или активу..." oninput="filterCosmetics()">
-                    </div>
-                </div>
-            </div>
-
-            <!-- Cosmetics Sub-tabs: Catalog vs Refill Tracker -->
-            <div style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+        <div id="section-catalog" class="view-section">
+            <!-- Catalog Main Sub-Navigation: Услуги vs Косметика -->
+            <div style="display: flex; gap: 0.75rem; margin-bottom: 1.5rem; align-items: center; justify-content: flex-start; flex-wrap: wrap;">
                 <div class="segmented-nav-group">
-                    <button id="cosm-tab-showcase" class="filter-chip active" onclick="switchCosmeticsSubTab('showcase')">
-                        <i class="fas fa-store"></i> Каталог косметики <span class="active-indicator"></span>
+                    <button id="catalog-subtab-services" class="filter-chip active" onclick="switchCatalogSubTab('services')">
+                        <i class="fas fa-spa"></i> Услуги <span class="active-indicator"></span>
                     </button>
-                    <button id="cosm-tab-refills" class="filter-chip" onclick="switchCosmeticsSubTab('refills')">
-                        <i class="fas fa-hourglass-half"></i> Контроль расхода у клиентов <span class="active-indicator"></span>
+                    <button id="catalog-subtab-cosmetics" class="filter-chip" onclick="switchCatalogSubTab('cosmetics')">
+                        <i class="fas fa-pump-soap"></i> Косметика <span class="active-indicator"></span>
                     </button>
-                </div>
-
-                <div id="cosmeticsBrandFilters" style="display: flex; gap: 0.4rem; flex-wrap: wrap;"></div>
-            </div>
-
-            <!-- VIEW 1: PRODUCT CARDS GRID -->
-            <div id="cosm-view-showcase">
-                <div id="cosmeticsGrid" class="catalog-grid">
-                    <div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 3rem;">Загрузка каталога косметики...</div>
                 </div>
             </div>
 
-            <!-- VIEW 2: REFILL TRACKER TABLE -->
-            <div id="cosm-view-refills" style="display: none; background: var(--glass-bg); border-radius: 16px; border: 1px solid var(--glass-border); padding: 1.25rem;">
-                <div class="table-responsive">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th style="width: 50px;">#</th>
-                                <th style="width: 22%;">Клиент</th>
-                                <th style="width: 28%;">Купленное средство</th>
-                                <th style="width: 120px;">Дата покупки</th>
-                                <th style="width: 200px;">Прогресс расхода (45 дн.)</th>
-                                <th style="width: 130px; text-align: center;">Статус</th>
-                                <th style="width: 130px; text-align: right;">Действия</th>
-                            </tr>
-                        </thead>
-                        <tbody id="cosmeticsRefillTbody">
-                            <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Загрузка истории покупок...</td></tr>
-                        </tbody>
-                    </table>
+            <!-- SUB-VIEW 1: SERVICES & PROCEDURES -->
+            <div id="catalog-view-services">
+                <div class="controls-panel" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem;">
+                    <div>
+                        <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                            <i class="fas fa-spa" style="color: var(--accent-pink);"></i> Каталог услуг и процедур
+                        </h2>
+                        <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">
+                            Прайс-лист, регламенты процедур, показания, противопоказания и быстрая запись клиентов
+                        </p>
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+                        <button class="btn-primary" onclick="openAddServiceModal()">
+                            <i class="fas fa-plus-circle"></i> Добавить услугу
+                        </button>
+                        <div class="search-box" style="margin: 0; min-width: 220px;">
+                            <span class="search-icon"><i class="fas fa-search"></i></span>
+                            <input type="text" id="servicesSearchInput" placeholder="Поиск процедуры..." oninput="filterServices()">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Category Filters -->
+                <div id="servicesCategoryPills" class="sub-tabs" style="flex-wrap: wrap; margin-bottom: 1.25rem;">
+                    <button class="sub-tab active" onclick="filterServicesByCategory('all', this)">Все категории</button>
+                    <button class="sub-tab" onclick="filterServicesByCategory('Консультации и подбор', this)">Консультации и подбор</button>
+                    <button class="sub-tab" onclick="filterServicesByCategory('Пилинги и уходы', this)">Пилинги и уходы</button>
+                </div>
+
+                <!-- Services Grid Container -->
+                <div id="servicesGrid" class="catalog-grid">
+                    <div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 3rem;">Загрузка каталога услуг...</div>
+                </div>
+            </div>
+
+            <!-- SUB-VIEW 2: COSMETICS SHOWCASE & REFILL TRACKER -->
+            <div id="catalog-view-cosmetics" style="display: none;">
+                <div class="controls-panel" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem;">
+                    <div>
+                        <h2 style="font-size: 1.3rem; font-family: 'Outfit', sans-serif; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                            <i class="fas fa-pump-soap" style="color: var(--accent-purple);"></i> Витрина косметики и Контроль пополнений
+                        </h2>
+                        <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0 0 0;">
+                            Каталог профессиональных средств (AIVA, Angiopharm, M.AKLIVE), составы, продажа и авто-трекинг расхода
+                        </p>
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+                        <button class="btn-primary" style="background: linear-gradient(135deg, var(--accent-purple), #6366f1);" onclick="openAddCosmeticModal()">
+                            <i class="fas fa-plus-circle"></i> Добавить средство
+                        </button>
+                        <button class="btn-secondary" style="background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #10b981;" onclick="triggerCosmeticsExcelUpload()">
+                            <i class="fas fa-file-excel"></i> Импорт из Excel
+                        </button>
+                        <input type="file" id="cosmeticsExcelFileInput" accept=".xlsx, .xlsm" style="display: none;" onchange="handleCosmeticsExcelSelected(event)">
+                        <div class="search-box" style="margin: 0; min-width: 220px;">
+                            <span class="search-icon"><i class="fas fa-search"></i></span>
+                            <input type="text" id="cosmeticsSearchInput" placeholder="Поиск по названию или активу..." oninput="filterCosmetics()">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cosmetics Sub-tabs: Catalog vs Refill Tracker -->
+                <div style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+                    <div class="segmented-nav-group">
+                        <button id="cosm-tab-showcase" class="filter-chip active" onclick="switchCosmeticsSubTab('showcase')">
+                            <i class="fas fa-store"></i> Каталог косметики <span class="active-indicator"></span>
+                        </button>
+                        <button id="cosm-tab-refills" class="filter-chip" onclick="switchCosmeticsSubTab('refills')">
+                            <i class="fas fa-hourglass-half"></i> Контроль расхода у клиентов <span class="active-indicator"></span>
+                        </button>
+                    </div>
+
+                    <div id="cosmeticsBrandFilters" style="display: flex; gap: 0.4rem; flex-wrap: wrap;"></div>
+                </div>
+
+                <!-- VIEW 1: PRODUCT CARDS GRID -->
+                <div id="cosm-view-showcase">
+                    <div id="cosmeticsGrid" class="catalog-grid">
+                        <div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 3rem;">Загрузка каталога косметики...</div>
+                    </div>
+                </div>
+
+                <!-- VIEW 2: REFILL TRACKER TABLE -->
+                <div id="cosm-view-refills" style="display: none; background: var(--glass-bg); border-radius: 16px; border: 1px solid var(--glass-border); padding: 1.25rem;">
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th style="width: 50px;">#</th>
+                                    <th style="width: 22%;">Клиент</th>
+                                    <th style="width: 28%;">Купленное средство</th>
+                                    <th style="width: 120px;">Дата покупки</th>
+                                    <th style="width: 200px;">Прогресс расхода (45 дн.)</th>
+                                    <th style="width: 130px; text-align: center;">Статус</th>
+                                    <th style="width: 130px; text-align: right;">Действия</th>
+                                </tr>
+                            </thead>
+                            <tbody id="cosmeticsRefillTbody">
+                                <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Загрузка истории покупок...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>

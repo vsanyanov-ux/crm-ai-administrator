@@ -1,8 +1,10 @@
         /* Multi-tenancy: Скрытие нерелевантных вкладок для Салона «Форма» */
+        body.tenant-forma #nav-catalog,
         body.tenant-forma #nav-services,
         body.tenant-forma #nav-cosmetics,
         body.tenant-forma #nav-telephony,
         body.tenant-forma #nav-quality,
+        body.tenant-forma #section-catalog,
         body.tenant-forma #section-services,
         body.tenant-forma #section-cosmetics,
         body.tenant-forma #section-telephony,

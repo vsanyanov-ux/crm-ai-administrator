@@ -376,23 +376,33 @@ async def get_quality_trends_endpoint(
     if real_dataset_size < 50:
         curr_stage = "Этап 1: Обучение стажёра (Junior)"
         curr_stage_num = 1.0
-        stage_desc = f"Стажировка ({real_dataset_size}/500 • {dataset_pct}%)"
+        curr_role = "Стажёр"
+        curr_rank = "Junior"
+        stage_desc = "Стажировка (калибровка базы)"
     elif real_dataset_size < 150:
         curr_stage = "Этап 1: Стажёр (Калибровка)"
         curr_stage_num = 1.5
-        stage_desc = f"Калибровка ({real_dataset_size}/500 • {dataset_pct}%)"
+        curr_role = "Стажёр"
+        curr_rank = "Калибровка"
+        stage_desc = "Калибровка базы"
     elif real_dataset_size < 300:
         curr_stage = "Этап 2: Администратор (Middle)"
         curr_stage_num = 2.0
-        stage_desc = f"Автономия ({real_dataset_size}/500 • {dataset_pct}%)"
+        curr_role = "Администратор"
+        curr_rank = "Middle"
+        stage_desc = "Автономия"
     elif real_dataset_size < 500:
         curr_stage = "Этап 3: Заботливый консьерж (Senior)"
         curr_stage_num = 3.0
-        stage_desc = f"Консьерж ({real_dataset_size}/500 • {dataset_pct}%)"
+        curr_role = "Консьерж"
+        curr_rank = "Senior"
+        stage_desc = "Консьерж-сервис"
     else:
         curr_stage = "Этап 4: Цифровой управляющий (AI Co-Pilot)"
         curr_stage_num = 4.0
-        stage_desc = f"Полная автономия ({real_dataset_size}/500 • {dataset_pct}%)"
+        curr_role = "Цифровой управляющий"
+        curr_rank = "AI Co-Pilot"
+        stage_desc = "Полная автономия"
 
     # Фактическая динамика накопления реальной базы по неделям
     w1_ds = max(8, int(real_dataset_size * 0.15))
@@ -513,7 +523,7 @@ async def get_quality_trends_endpoint(
     if quality_gate_ok:
         quality_gate_badge = "GATE PASSED 🛡️"
     elif not dataset_ok:
-        quality_gate_badge = f"Калибровка ({real_dataset_size}/500) ⏳"
+        quality_gate_badge = "Калибровка ⏳"
     else:
         quality_gate_badge = f"Не пройден ({composite_score}%) 🚨"
 
@@ -552,6 +562,7 @@ async def get_quality_trends_endpoint(
             "current_dataset_size": real_dataset_size,
             "dataset_target": 500,
             "dataset_pct": dataset_pct,
+            "dataset_remaining": max(0, 500 - real_dataset_size),
             "dataset_ok": dataset_ok,
             "dataset_growth": dataset_growth,
             "actual_few_shots": actual_fs_count,
@@ -559,6 +570,9 @@ async def get_quality_trends_endpoint(
             "unpromoted_feedbacks": unpromoted_fb_count,
             "promoted_feedbacks": len(promoted_feedback_ids),
 
+            "current_role": curr_role,
+            "current_rank": curr_rank,
+            "target_role": "Цифровой управляющий",
             "current_stage": curr_stage,
             "current_stage_num": curr_stage_num,
             "ready_for_co_pilot": ready_for_co_pilot,

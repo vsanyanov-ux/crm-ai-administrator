@@ -4,6 +4,29 @@
  */
 
         // ====================================================================
+        // UNIFIED CATALOG SUB-NAVIGATION (SERVICES VS COSMETICS)
+        // ====================================================================
+        function switchCatalogSubTab(tab) {
+            const btnServices = document.getElementById('catalog-subtab-services');
+            const btnCosmetics = document.getElementById('catalog-subtab-cosmetics');
+            const viewServices = document.getElementById('catalog-view-services');
+            const viewCosmetics = document.getElementById('catalog-view-cosmetics');
+
+            if (btnServices) btnServices.classList.toggle('active', tab === 'services');
+            if (btnCosmetics) btnCosmetics.classList.toggle('active', tab === 'cosmetics');
+
+            if (viewServices) viewServices.style.display = tab === 'services' ? 'block' : 'none';
+            if (viewCosmetics) viewCosmetics.style.display = tab === 'cosmetics' ? 'block' : 'none';
+
+            if (tab === 'services') {
+                fetchServices();
+            } else if (tab === 'cosmetics') {
+                fetchCosmeticsCatalog();
+                fetchCosmeticsPurchases();
+            }
+        }
+
+        // ====================================================================
         // SERVICES & PROCEDURES CATALOG LOGIC
         // ====================================================================
         let allServices = [];

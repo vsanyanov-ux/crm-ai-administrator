@@ -106,6 +106,7 @@
                             user?.user_id === 3 ||
                             user?.id === 3;
 
+            const navCatalog = document.getElementById('nav-catalog');
             const navServices = document.getElementById('nav-services');
             const navCosmetics = document.getElementById('nav-cosmetics');
             const navTelephony = document.getElementById('nav-telephony');
@@ -118,7 +119,8 @@
             if (isForma) {
                 document.body.classList.add('tenant-forma');
 
-                // Скрываем вкладки для салона «Форма»: Каталог услуг, Каталог косметики, Мост звонков, Маховик качества
+                // Скрываем вкладки для салона «Форма»: Каталог, Мост звонков, Маховик качества
+                if (navCatalog) navCatalog.style.setProperty('display', 'none', 'important');
                 if (navServices) navServices.style.setProperty('display', 'none', 'important');
                 if (navCosmetics) navCosmetics.style.setProperty('display', 'none', 'important');
                 if (navTelephony) navTelephony.style.setProperty('display', 'none', 'important');
@@ -142,6 +144,7 @@
                 document.body.classList.remove('tenant-forma');
 
                 // Для Татьяны Гладкой (и соло-мастеров) отображаем все вкладки
+                if (navCatalog) navCatalog.style.display = '';
                 if (navServices) navServices.style.display = '';
                 if (navCosmetics) navCosmetics.style.display = '';
                 if (navTelephony) navTelephony.style.display = '';
@@ -295,7 +298,7 @@
                             currentTenantUser?.id === 3 ||
                             document.body.classList.contains('tenant-forma');
 
-            if (isForma && ['services', 'cosmetics', 'telephony', 'quality'].includes(tabName)) {
+            if (isForma && ['catalog', 'services', 'cosmetics', 'telephony', 'quality'].includes(tabName)) {
                 tabName = 'clients';
             }
 
@@ -313,10 +316,21 @@
             }
 
             if (tabName === 'bookings') fetchBookings();
+            if (tabName === 'catalog') {
+                if (typeof switchCatalogSubTab === 'function') {
+                    switchCatalogSubTab('services');
+                } else {
+                    fetchServices();
+                }
+            }
             if (tabName === 'services') fetchServices();
             if (tabName === 'cosmetics') {
-                fetchCosmeticsCatalog();
-                fetchCosmeticsPurchases();
+                if (typeof switchCatalogSubTab === 'function') {
+                    switchCatalogSubTab('cosmetics');
+                } else {
+                    fetchCosmeticsCatalog();
+                    fetchCosmeticsPurchases();
+                }
             }
             if (tabName === 'reactivator') {
                 fetchReactivationStats();
