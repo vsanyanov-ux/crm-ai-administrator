@@ -1,6 +1,6 @@
-# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
+﻿# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.22.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Tests](https://img.shields.io/badge/Tests-20%2F20%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.23.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Tests](https://img.shields.io/badge/Tests-20%2F20%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки, управляет диалогами через ИИ-ассистента, напоминает о визитах и ведет полноценную аналитику бизнеса.
 
@@ -77,6 +77,11 @@
 15. **🏢 Multi-Tenancy & Multi-Admin Architecture**:
     * **Изоляция арендаторов (Gladkaya & Forma)**: четкое разграничение каталогов, клиентских баз и динамическое скрытие вкладок интерфейса CRM.
     * **Мульти-админ доставка в Telegram**: параллельные уведомления и алерты нескольким администраторам (Татьяна и Владимир) с мгновенным подхватом диалогов.
+
+16. **🔮 Arize Phoenix Cloud Observability & LLM-as-a-Judge (`services/eval_service.py`, `metrics.py`)**:
+    * **Трейсинг и Observability в облаке**: непрерывный трейсинг диалогов, тулов и задержек OpenTelemetry/OpenInference в проект `Reactivator` на `app.phoenix.arize.com`.
+    * **Автоматический аудит LLM-судьями**: оценка каждого ответа тремя специализированными судьями (`Hallucination`, `QA Correctness`, `Style & Brevity`) с прикреплением Span Annotations в облаке.
+    * **Умный сетевой адаптер `_setup_phoenix_network_proxy()`**: автоматический байпас сетевых блокировок через локальный туннель (`socks5h://127.0.0.1:1080`) с сохранением прямого быстрого доступа к Yandex Cloud и DeepSeek через `NO_PROXY`.
 
 ---
 

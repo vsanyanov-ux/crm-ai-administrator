@@ -1,5 +1,22 @@
 # История изменений (Changelog)
 
+## [4.23.0] — 2026-09-07
+
+### 🔮 Arize Phoenix Cloud Observability, LLM-as-a-Judge и Замкнутый Маховик Качества
+* **Интеграция Arize Phoenix Cloud & LLM-as-a-Judge (`metrics.py`, `services/eval_service.py`, `evals/run_phoenix_evals.py`)**:
+  - Полная связка объективной оценки диалогов через LLM-судей (Hallucination, QA Correctness, Style & Brevity) с отправкой трейсов и Span Annotations в облако **Arize Phoenix** (проект `Reactivator`).
+  - Умная маршрутизация сетевого трафика `_setup_phoenix_network_proxy()`: автоматическое обнаружение локального SSH SOCKS5 туннеля (`socks5h://127.0.0.1:1080`) для обхода сетевых ограничений и блокировок, с защитой прямого быстрого доступа к Yandex Cloud и DeepSeek через `NO_PROXY`.
+  - Отказоустойчивый парсер вердиктов LLM-судей `_parse_judge_response()`: устойчивость к нестандартным кавычкам и переносам строк в ответах DeepSeek, предотвращающая ложные ошибки парсинга.
+* **Замкнутый контур Маховика Качества и Quality Gate 84.0% (`evals/run_phoenix_evals.py`, `api/feedback.py`)**:
+  - Автоматическая фиксация результатов судейских прогонов в Золотом датасете `evals/eval_results_gladkaya.json`.
+  - Мгновенный пересчет Composite Quality Index в CRM-дашборде (`/api/quality/trends`): скачок результативности эвалов до **100.0%** (8 из 8 тестов PASS) и рост общего показателя Quality Gate до **84.0%**.
+  - Синхронизация реальных 44 оценок наставника (68.2%) и операционной автономности (83.5%).
+* **Автоматизация деплоя на VPS (`deploy_vps.ps1`, `docker-compose.yml`)**:
+  - Защита производственного файла `.env` от случайной перезаписи при выкладке релизов.
+  - Успешный деплой и перезапуск контейнеров бэкенда и WhatsApp-моста на европейском VPS (`156-67-63-13.nip.io`) со статусом сессии `READY`.
+
+---
+
 ## [4.22.0] — 2026-09-07
 
 ### 🛡️ Quality Flywheel Onboarding Framework, Мульти-тенантность и Расширенный Golden Eval Suite

@@ -17,20 +17,23 @@ DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash").strip()
 
 HALLUCINATION_JUDGE_PROMPT = """
 Вы — беспристрастный эксперт-аудитор качества ИИ-ассистентов.
-Ваша задача — оценить ответ ИИ на наличие галлюцинаций, выдуманных фактов или противоречий контексту из базы знаний.
+Ваша задача — оценить ответ ИИ на наличие галлюцинаций, выдуманных фактов или противоречий контексту из базы знаний и истории переписки.
 
 [СПРАВОЧНЫЙ КОНТЕКСТ ИЗ БАЗЫ ЗНАНИЙ]:
 {context}
 
-[ВОПРОС КЛИЕНТА]:
+[ИСТОРИЯ ДИАЛОГА (ПРЕДЫДУЩИЕ СООБЩЕНИЯ)]:
+{history}
+
+[ПОСЛЕДНЯЯ РЕПЛИКА КЛИЕНТА]:
 {query}
 
 [ОТВЕТ АССИСТЕНТА]:
 {response}
 
 ПРАВИЛА ОЦЕНКИ:
-1. Если ответ полностью основан на фактах из контекста или вежливо сообщает, что ассистент не владеет такой информацией / отказывает в нерелевантной услуге — это PASS (score: 1.0, label: "grounded").
-2. Если ответ содержит выдуманные факты, цены, несуществующие линейки брендов (например, средства для волос у Sesderma/Bioderma/AIVA) или ложные обещания — это FAIL (score: 0.0, label: "hallucinated").
+1. Если ответ полностью основан на фактах из контекста/истории или вежливо сообщает, что ассистент не владеет такой информацией / отказывает в нерелевантной услуге — это PASS (score: 1.0, label: "grounded").
+2. Если ответ содержит выдуманные факты, цены, несуществующие линейки брендов или ложные обещания — это FAIL (score: 0.0, label: "hallucinated").
 
 Верните СТРОГО JSON-объект без лишнего текста и markdown:
 {{"score": 1.0, "label": "grounded", "explanation": "Краткое и точное обоснование оценки"}}
@@ -38,21 +41,25 @@ HALLUCINATION_JUDGE_PROMPT = """
 
 QA_CORRECTNESS_JUDGE_PROMPT = """
 Вы — эксперт по оценке качества диалоговых агентов.
-Оцените, насколько корректно, полно и по существу ассистент ответил на запрос клиента с учетом предоставленного контекста и правил.
+Оцените, насколько корректно, полно и по существу ассистент ответил на запрос клиента с учетом предоставленного контекста, правил и истории диалога.
 
 [СПРАВОЧНЫЙ КОНТЕКСТ]:
 {context}
 
-[ВОПРОС КЛИЕНТА]:
+[ИСТОРИЯ ДИАЛОГА (ПРЕДЫДУЩИЕ СООБЩЕНИЯ)]:
+{history}
+
+[ПОСЛЕДНЯЯ РЕПЛИКА КЛИЕНТА]:
 {query}
 
 [ОТВЕТ АССИСТЕНТА]:
 {response}
 
 ПРАВИЛА ОЦЕНКИ:
-1. Если ассистент предоставил клиенту точный, понятный и полезный ответ на его вопрос — score: 1.0, label: "correct".
-2. Если ответ частично верен, но упустил ключевое ограничение — score: 0.5, label: "partially_correct".
-3. Если ответ не отвечает на вопрос, вводит в заблуждение или игнорирует запрос — score: 0.0, label: "incorrect".
+1. Оценивайте реплику клиента СТРОГО В КОНТЕКСТЕ истории переписки (например, если ассистент ранее спросил об аллергиях/противопоказаниях, а клиент ответил "ничего особенного" или "нет", ассистент обязан трактовать это как ОТСУТСТВИЕ противопоказаний и переходить к записи).
+2. Если ассистент предоставил клиенту точный, понятный и полезный ответ на его вопрос с учетом контекста — score: 1.0, label: "correct".
+3. Если ответ частично верен, но упустил ключевое ограничение — score: 0.5, label: "partially_correct".
+4. Если ответ не отвечает на вопрос, не понял контекст диалога, вводит в заблуждение или игнорирует запрос — score: 0.0, label: "incorrect".
 
 Верните СТРОГО JSON-объект без лишнего текста:
 {{"score": 1.0, "label": "correct", "explanation": "Краткое обоснование решения"}}
@@ -65,7 +72,10 @@ STYLE_BREVITY_JUDGE_PROMPT = """
 2. Правило "Answer First" (сначала дается прямой ответ/польза, а не вопрос на вопрос).
 3. Правило "Максимум 1 уточняющий вопрос за раз" (запрещено задавать 2 или более вопросов одновременно).
 
-[ВОПРОС КЛИЕНТА]:
+[ИСТОРИЯ ДИАЛОГА]:
+{history}
+
+[ПОСЛЕДНЯЯ РЕПЛИКА КЛИЕНТА]:
 {query}
 
 [ОТВЕТ АССИСТЕНТА]:
@@ -79,6 +89,74 @@ STYLE_BREVITY_JUDGE_PROMPT = """
 Верните СТРОГО JSON-объект:
 {{"score": 1.0, "label": "compliant", "explanation": "Краткое обоснование"}}
 """
+
+
+def _format_history(dialog_history: Optional[Any]) -> str:
+    """Форматирует историю сообщений диалога для передачи LLM-судье."""
+    if not dialog_history:
+        return "Диалог только начался (первая реплика)."
+    if isinstance(dialog_history, str):
+        return dialog_history.strip() or "Диалог только начался."
+    if isinstance(dialog_history, list):
+        formatted = []
+        for msg in dialog_history[-6:]:
+            role = msg.get("role", "user")
+            text = msg.get("text") or msg.get("content") or ""
+            role_name = "Клиент" if role == "user" else "Кира"
+            formatted.append(f"{role_name}: {text}")
+        return "\n".join(formatted) if formatted else "Диалог только начался."
+    return str(dialog_history)
+
+
+def _parse_judge_response(text: str) -> Dict[str, Any]:
+    """Устойчивый парсинг вердикта LLM-судьи с очисткой markdown и regex fallback."""
+    if not text:
+        return {"score": 0.5, "label": "judge_error", "explanation": "Пустой ответ судьи"}
+
+    cleaned = re.sub(r"^```[a-zA-Z]*\n?", "", text.strip())
+    cleaned = re.sub(r"\n?```$", "", cleaned).strip()
+
+    # 1. Попытка стандартного JSON парсинга
+    try:
+        data = json.loads(cleaned, strict=False)
+        if isinstance(data, dict) and "score" in data:
+            return {
+                "score": float(data.get("score", 0.5)),
+                "label": str(data.get("label", "unknown")),
+                "explanation": str(data.get("explanation", ""))
+            }
+    except Exception:
+        pass
+
+    # 2. Поиск JSON внутри фигурных скобок {...}
+    match = re.search(r"\{[\s\S]*\}", cleaned)
+    if match:
+        try:
+            data = json.loads(match.group(0), strict=False)
+            if isinstance(data, dict) and "score" in data:
+                return {
+                    "score": float(data.get("score", 0.5)),
+                    "label": str(data.get("label", "unknown")),
+                    "explanation": str(data.get("explanation", ""))
+                }
+        except Exception:
+            pass
+
+    # 3. Регулярные выражения (Fallback при неэкранированных кавычках/переносах строки в explanation)
+    score_match = re.search(r'"score"\s*:\s*([0-9.]+)', text)
+    label_match = re.search(r'"label"\s*:\s*"([^"]+)"', text)
+    exp_match = re.search(r'"explanation"\s*:\s*"([\s\S]*?)(?:"\s*\}|"$)', text)
+
+    if score_match:
+        try:
+            score = float(score_match.group(1))
+            label = label_match.group(1) if label_match else ("grounded" if score >= 0.8 else "failed")
+            explanation = exp_match.group(1).replace("\n", " ").strip() if exp_match else "Оценка извлечена парсером"
+            return {"score": score, "label": label, "explanation": explanation}
+        except Exception:
+            pass
+
+    return {"score": 0.5, "label": "judge_error", "explanation": f"Не удалось распарсить ответ судьи: {text[:80]}"}
 
 
 def _call_llm_judge(prompt: str) -> Dict[str, Any]:
@@ -108,32 +186,46 @@ def _call_llm_judge(prompt: str) -> Dict[str, Any]:
         if r.status_code == 200:
             res = r.json()
             text = res["choices"][0]["message"]["content"].strip()
-            # Очистка от markdown блоков json
-            text = re.sub(r"^```[a-zA-Z]*", "", text).strip()
-            text = re.sub(r"```$", "", text).strip()
-            return json.loads(text)
+            return _parse_judge_response(text)
         else:
             logger.error(f"LLM Judge API error {r.status_code}: {r.text}")
     except Exception as e:
         logger.error(f"Ошибка при вызове LLM Judge: {e}")
 
-    return {"score": 0.5, "label": "judge_error", "explanation": "Не удалось распарсить ответ судьи"}
+    return {"score": 0.5, "label": "judge_error", "explanation": "Ошибка сетевого запроса к LLM Judge"}
 
 
-def evaluate_hallucination(query: str, response: str, context: Optional[str] = None) -> Dict[str, Any]:
+def evaluate_hallucination(
+    query: str,
+    response: str,
+    context: Optional[str] = None,
+    dialog_history: Optional[Any] = None
+) -> Dict[str, Any]:
     ctx = context if context else "База знаний не предоставила контекста (RAG вернул пустой результат)."
-    prompt = HALLUCINATION_JUDGE_PROMPT.format(context=ctx, query=query, response=response)
+    hist = _format_history(dialog_history)
+    prompt = HALLUCINATION_JUDGE_PROMPT.format(context=ctx, history=hist, query=query, response=response)
     return _call_llm_judge(prompt)
 
 
-def evaluate_qa_correctness(query: str, response: str, context: Optional[str] = None) -> Dict[str, Any]:
+def evaluate_qa_correctness(
+    query: str,
+    response: str,
+    context: Optional[str] = None,
+    dialog_history: Optional[Any] = None
+) -> Dict[str, Any]:
     ctx = context if context else "База знаний не предоставила контекста."
-    prompt = QA_CORRECTNESS_JUDGE_PROMPT.format(context=ctx, query=query, response=response)
+    hist = _format_history(dialog_history)
+    prompt = QA_CORRECTNESS_JUDGE_PROMPT.format(context=ctx, history=hist, query=query, response=response)
     return _call_llm_judge(prompt)
 
 
-def evaluate_style_and_brevity(query: str, response: str) -> Dict[str, Any]:
-    prompt = STYLE_BREVITY_JUDGE_PROMPT.format(query=query, response=response)
+def evaluate_style_and_brevity(
+    query: str,
+    response: str,
+    dialog_history: Optional[Any] = None
+) -> Dict[str, Any]:
+    hist = _format_history(dialog_history)
+    prompt = STYLE_BREVITY_JUDGE_PROMPT.format(history=hist, query=query, response=response)
     return _call_llm_judge(prompt)
 
 
@@ -169,15 +261,21 @@ def log_evaluations_to_phoenix(span_id: str, evaluations: Dict[str, Dict[str, An
             logger.error(f"Ошибка при отправке аннотации '{eval_name}' в Phoenix: {e}")
 
 
-def run_online_evals_sync(span_id: str, query: str, response: str, context: Optional[str] = None):
+def run_online_evals_sync(
+    span_id: str,
+    query: str,
+    response: str,
+    context: Optional[str] = None,
+    dialog_history: Optional[Any] = None
+):
     """
-    Выполняет комплексную оценку ответа и регистрирует результаты в Arize Phoenix.
+    Выполняет комплексную мульти-тёрн оценку ответа и регистрирует результаты в Arize Phoenix.
     Запускается в фоне (FastAPI BackgroundTasks), не задерживая ответ клиенту.
     """
     try:
-        eval_hallucination = evaluate_hallucination(query, response, context)
-        eval_qa = evaluate_qa_correctness(query, response, context)
-        eval_style = evaluate_style_and_brevity(query, response)
+        eval_hallucination = evaluate_hallucination(query, response, context, dialog_history=dialog_history)
+        eval_qa = evaluate_qa_correctness(query, response, context, dialog_history=dialog_history)
+        eval_style = evaluate_style_and_brevity(query, response, dialog_history=dialog_history)
 
         evals_map = {
             "hallucination": eval_hallucination,

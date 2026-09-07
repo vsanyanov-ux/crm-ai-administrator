@@ -73,7 +73,8 @@ async def chat_endpoint(request: ChatRequest, background_tasks: BackgroundTasks)
                         span_id=span_id_hex,
                         query=request.message or "",
                         response=dialog_res.reply_text or "",
-                        context=None
+                        context=None,
+                        dialog_history=session_messages
                     )
         except Exception as _span_err:
             logger.debug(f"[Chat] Tracing / Evals error on root span: {_span_err}")

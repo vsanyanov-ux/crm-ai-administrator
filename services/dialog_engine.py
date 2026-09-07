@@ -150,6 +150,11 @@ def build_proactive_schedule_context(agent, business_type: str = "gladkaya", sto
                 d_label = d_str
                 
             if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
+                if biz in ("gladkaya", "salon", "cosmetology") and dt_obj and dt_obj.weekday() == 6:
+                    day_line = f"- {d_label}: Индивидуальное согласование (НЕ выходной!). Связаться с Татьяной, возможно, она сможет принять."
+                    lines.append(day_line)
+                    continue
+
                 free_slots, busy_slots, active_bookings = get_local_crm_slots(store, d_str)
                 free_desc = ", ".join(free_slots) if free_slots else "нет свободных окон"
                 
@@ -175,7 +180,11 @@ def build_proactive_schedule_context(agent, business_type: str = "gladkaya", sto
             "2. Если клиент просит записать или перенести на занятый слот (например, «А на вторник на 18:00 можно?»):\n"
             "   - Вежливо сообщите клиенту, что время 18:00 во вторник уже занято!\n"
             "   - Сразу предложите альтернативные свободные окна на этот день из списка выше.\n"
-            "   - Ни в коем случае НЕ выводите тег [ORDER_JSON] на занятое время!"
+            "   - Ни в коем случае НЕ выводите тег [ORDER_JSON] на занятое время!\n"
+            "3. ЗАПИСЬ НА ВОСКРЕСЕНЬЕ (НОВАЯ БИЗНЕС-ЛОГИКА):\n"
+            "   - Если клиент обращается с вопросом о записи на воскресенье: категорически ЗАПРЕЩЕНО говорить ему, что воскресенье выходной!\n"
+            "   - Вместо этого ОБЯЗАТЕЛЬНО сказать, что по поводу записи на воскресенье нужно связаться с Татьяной — возможно, она сможет принять.\n"
+            "   - Категорически ЗАПРЕЩЕНО самостоятельно подтверждать запись или выводить тег [ORDER_JSON] на воскресенье без личного согласования с Татьяной."
         )
     except Exception as e:
         logger.error(f"[DialogEngine] Ошибка при вычислении проактивного расписания: {e}")
@@ -191,6 +200,54 @@ def build_kb_context(query: str, business_type: str, agent) -> str:
         return kb_ctx or ""
     except Exception as kb_err:
         logger.error(f"[DialogEngine] Ошибка при поиске в базе знаний: {kb_err}")
+        return ""
+
+
+def build_cosmetics_catalog_context(store, business_type: str = "gladkaya", user_message: str = "") -> str:
+    """
+    Формирует структурированный контекст актуального каталога профессиональной косметики
+    из базы данных Личного Кабинета (CRM).
+    Гарантирует, что ассистент рекомендует средства ТОЛЬКО из реального каталога кабинета
+    с точными ценами, объемами и назначением.
+    """
+    if not store or not hasattr(store, "cosmetics"):
+        return ""
+
+    biz = (business_type or "gladkaya").lower().strip()
+    if biz not in ("gladkaya", "salon", "cosmetology"):
+        return ""
+
+    try:
+        catalog = store.cosmetics.get_catalog(business_type=biz, in_stock_only=True)
+        if not catalog:
+            catalog = store.cosmetics.get_catalog(business_type="gladkaya", in_stock_only=True)
+        if not catalog:
+            return ""
+
+        lines = []
+        for idx, item in enumerate(catalog, 1):
+            brand = item.get("brand", "")
+            name = item.get("name", "")
+            vol = item.get("volume", "")
+            price = int(item.get("price", 0))
+            skin_types = item.get("skin_types", "")
+            desc = item.get("description", "")
+            lines.append(f"{idx}. {brand}: {name} ({vol}) — {price} ₽. [Для: {skin_types}] — {desc}")
+
+        catalog_text = "\n".join(lines)
+        return (
+            "### [АКТУАЛЬНЫЙ ОФИЦИАЛЬНЫЙ КАТАЛОГ КОСМЕТИКИ В НАЛИЧИИ (ИЗ ЛИЧНОГО КАБИНЕТА / CRM)]\n"
+            f"{catalog_text}\n\n"
+            "⚠️ СТРОЖАЙШИЕ ПРАВИЛА РЕКОМЕНДАЦИЙ И ПРОДАЖИ КОСМЕТИКИ:\n"
+            "1. РЕКОМЕНДУЙТЕ И ПРЕДЛАГАЙТЕ К ПОКУПКЕ СРЕДСТВА ТОЛЬКО ИЗ ЭТОГО КАТАЛОГА ВЫШЕ!\n"
+            "2. КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО выдумывать бренды, средства, объемы или цены (например, шампуни UTE, цены 1 200 ₽ и т.д.)!\n"
+            "3. Если клиент спрашивает средство или категорию, которой НЕТ в каталоге кабинета (например, средства для волос, шампуни, бальзамы, кондиционеры):\n"
+            "   - Прямо и честно ответьте, что в каталоге кабинета средств для волос / шампуней сейчас нет в наличии.\n"
+            "   - Предложите квалифицированную консультацию Татьяны по подбору домашнего ухода («Подбор домашнего ухода», 2 000 ₽) либо предложите уточнить у мастера.\n"
+            "   - КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО предлагать оформить доставку/самовывоз или выводить [ORDER_JSON] на товар, которого нет в каталоге кабинета!"
+        )
+    except Exception as e:
+        logger.error(f"[DialogEngine] Ошибка при формировании контекста каталога косметики: {e}")
         return ""
 
 
@@ -490,6 +547,10 @@ async def process_dialog_turn(
         schedule_ctx = build_proactive_schedule_context(agent, business_type=business_type, store=active_store, user_message=user_message)
         if schedule_ctx:
             context_parts.append(schedule_ctx)
+
+        cosmetics_ctx = build_cosmetics_catalog_context(active_store, business_type=business_type, user_message=user_message)
+        if cosmetics_ctx:
+            context_parts.append(cosmetics_ctx)
 
         kb_ctx = build_kb_context(user_message, business_type, agent)
         if kb_ctx:

@@ -118,18 +118,58 @@ def run_phoenix_dataset_eval(limit: int = 10):
         if span_id_hex:
             log_evaluations_to_phoenix(span_id_hex, evals_map)
 
+        passed = (
+            eval_hallucination.get("score", 0.0) >= 0.8 and
+            eval_qa.get("score", 0.0) >= 0.7 and
+            eval_style.get("score", 0.0) >= 0.5
+        )
+
         results.append({
             "scenario": tc,
             "span_id": span_id_hex,
             "response": response_text,
-            "evals": evals_map
+            "evals": evals_map,
+            "passed": passed
         })
+
+    total_count = len(results)
+    passed_count = sum(1 for r in results if r["passed"])
+    accuracy_pct = round((passed_count / total_count * 100.0), 2) if total_count > 0 else 100.0
+
+    # Сохраняем результаты для Маховика качества (GET /api/quality/trends)
+    eval_file_path = Path(__file__).resolve().parent / "eval_results_gladkaya.json"
+    try:
+        saved_data = {
+            "agent": "gladkaya",
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "total_cases": total_count,
+            "passed_cases": passed_count,
+            "accuracy_pct": accuracy_pct,
+            "results": [
+                {
+                    "test_case": r["scenario"],
+                    "actual_response": r["response"],
+                    "passed": r["passed"],
+                    "evals": r["evals"],
+                    "phoenix_span_id": r["span_id"]
+                }
+                for r in results
+            ]
+        }
+        with open(eval_file_path, "w", encoding="utf-8") as f:
+            json.dump(saved_data, f, ensure_ascii=False, indent=2)
+        print(f"\n💾 Результаты сохранены в Маховик качества: {eval_file_path} (Pass rate: {accuracy_pct}%)", flush=True)
+    except Exception as e:
+        print(f"\n⚠️ Не удалось сохранить {eval_file_path}: {e}", flush=True)
 
     print("\n" + "=" * 80, flush=True)
     print("🎯 PHOENIX EVALUATION COMPLETED", flush=True)
+    print(f"Total Scenarios Evaluated: {total_count} | Passed: {passed_count} ({accuracy_pct}%)")
     print(f"Annotated Spans: {len(results)}")
-    print(f"View live in Phoenix Dashboard: https://app.phoenix.arize.com/s/v-s-anyanov")
+    print(f"View live in Phoenix Dashboard: https://app.phoenix.arize.com/s/v-s-anyanov/projects/UHJvamVjdDoz/spans")
     print("=" * 80, flush=True)
+
+    return results
 
 if __name__ == "__main__":
     run_phoenix_dataset_eval(limit=5)

@@ -230,6 +230,7 @@ class DatabaseConnection:
                     session_id TEXT,
                     message_id TEXT,
                     user_query TEXT,
+                    dialog_context TEXT,
                     bot_response TEXT,
                     feedback_type TEXT DEFAULT 'positive',
                     score REAL DEFAULT 1.0,
@@ -334,6 +335,7 @@ class DatabaseConnection:
                 "ALTER TABLE cosmetic_purchases ADD COLUMN tenant_id INTEGER DEFAULT 1",
                 "ALTER TABLE cosmetic_purchases ADD COLUMN price REAL DEFAULT 0.0",
                 "ALTER TABLE dialog_feedback ADD COLUMN tenant_id INTEGER DEFAULT 1",
+                "ALTER TABLE dialog_feedback ADD COLUMN dialog_context TEXT",
                 "ALTER TABLE few_shot_examples ADD COLUMN tenant_id INTEGER DEFAULT 1"
             ):
                 try:

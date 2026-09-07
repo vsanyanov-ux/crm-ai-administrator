@@ -25,6 +25,7 @@ class FeedbackRepository:
         business_type: str = "gladkaya",
         channel: str = "web",
         message_id: Optional[str] = None,
+        dialog_context: Optional[str] = None,
         tenant_id: int = 1
     ) -> int:
         """Сохраняет запись обратной связи и возвращает ID созданной записи."""
@@ -32,13 +33,13 @@ class FeedbackRepository:
             cursor = conn.execute(
                 """
                 INSERT INTO dialog_feedback (
-                    session_id, message_id, user_query, bot_response,
+                    session_id, message_id, user_query, dialog_context, bot_response,
                     feedback_type, score, correction_text, comment,
                     operator_id, business_type, channel, is_promoted_to_few_shot, tenant_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
                 (
-                    session_id, message_id, user_query, bot_response,
+                    session_id, message_id, user_query, dialog_context, bot_response,
                     feedback_type, score, correction_text, comment,
                     operator_id, business_type, channel, tenant_id
                 )

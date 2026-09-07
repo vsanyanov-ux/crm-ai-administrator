@@ -15,12 +15,31 @@ _phoenix_client = None
 _phoenix_initialized = False
 
 
+def _setup_phoenix_network_proxy() -> None:
+    """Настраивает прокси для доступа к Arize Phoenix Cloud, если активен локальный SSH SOCKS туннель."""
+    import socket
+    proxy_url = os.getenv("PHOENIX_PROXY", "").strip()
+    if not proxy_url:
+        try:
+            with socket.create_connection(("127.0.0.1", 1080), timeout=0.2):
+                proxy_url = "socks5h://127.0.0.1:1080"
+        except Exception:
+            pass
+    if proxy_url:
+        os.environ.setdefault("HTTPS_PROXY", proxy_url)
+        os.environ.setdefault("HTTP_PROXY", proxy_url)
+        os.environ.setdefault("ALL_PROXY", "socks5://127.0.0.1:1080" if "127.0.0.1:1080" in proxy_url else proxy_url)
+        os.environ.setdefault("NO_PROXY", "localhost,127.0.0.1,yandex.net,yandexcloud.net,api.aitunnel.ru,aitunnel.ru")
+
+
 def _init_phoenix() -> None:
     """Initialise Arize Phoenix OTEL tracer provider (once)."""
     global _phoenix_initialized
     if _phoenix_initialized:
         return
     _phoenix_initialized = True
+
+    _setup_phoenix_network_proxy()
 
     if not PHOENIX_API_KEY:
         logger.warning(
@@ -67,6 +86,7 @@ def get_phoenix_client():
     if _phoenix_client is None:
         if not PHOENIX_API_KEY:
             return None
+        _setup_phoenix_network_proxy()
         try:
             from phoenix.client import Client
 

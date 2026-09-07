@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+import uuid
 import pytest
 from pathlib import Path
 from fastapi.testclient import TestClient
@@ -245,4 +246,88 @@ def test_api_quality_trends_endpoint(client):
         assert "quality_gate_score" in w
         assert "dataset_size" in w
         assert "stage" in w
+
+
+def test_dataset_size_increments_by_one_on_correct_answer(client):
+    """
+    Проверка бага удвоения: при добавлении правильного ответа (correction_text + promote_to_few_shot=True)
+    размер золотого датасета (current_dataset_size) должен увеличиваться ровно на 1, а не на 2.
+    """
+    res_before = client.get("/api/quality/trends?business_type=gladkaya")
+    assert res_before.status_code == 200
+    size_before = res_before.json()["summary"]["current_dataset_size"]
+
+    payload = {
+        "session_id": "test_correct_answer_exact_inc_1",
+        "user_query": "Какая стоимость ультразвуковой чистки лица?",
+        "bot_response": "Чистка лица стоит 1500 рублей",
+        "feedback_type": "correction",
+        "score": 1.0,
+        "correction_text": "Ультразвуковая чистка лица у Татьяны стоит 2500 ₽.",
+        "comment": "Проверка инкремента золотого датасета на 1",
+        "operator_id": "admin_test",
+        "business_type": "gladkaya",
+        "channel": "whatsapp",
+        "promote_to_few_shot": True
+    }
+    fb_res = client.post("/api/feedback", json=payload)
+    assert fb_res.status_code == 200
+    assert fb_res.json()["promoted_to_few_shot"] is True
+
+    res_after = client.get("/api/quality/trends?business_type=gladkaya")
+    assert res_after.status_code == 200
+    size_after = res_after.json()["summary"]["current_dataset_size"]
+
+    diff = size_after - size_before
+    assert diff == 1, f"Ожидался рост датасета ровно на 1 (с {size_before} до {size_before + 1}), но получено {size_after} (рост на {diff})"
+
+
+def test_multi_turn_feedback_and_few_shot_enrichment(client):
+    """Проверяет мульти-тёрн фиксацию фидбека и обогащение эталонов контекстом диалога."""
+    store = get_store("gladkaya")
+    session_id = f"test_mt_session_{uuid.uuid4().hex[:8]}"
+    store.save_session_messages(session_id, [
+        {"role": "user", "text": "Хочу записаться на чистку лица"},
+        {"role": "assistant", "text": "Добрый день! Есть ли у вас аллергии или особенности кожи?"},
+        {"role": "user", "text": "ничего особенного"}
+    ])
+
+    payload = {
+        "session_id": session_id,
+        "user_query": "ничего особенного",
+        "dialog_context": "Кира: Добрый день! Есть ли у вас аллергии или особенности кожи?",
+        "bot_response": "Отлично, противопоказаний нет! Записываю на четверг в 15:00.",
+        "correction_text": "Отлично, противопоказаний нет! Записываю на четверг в 15:00.",
+        "feedback_type": "correction",
+        "score": 1.0,
+        "business_type": "gladkaya",
+        "channel": "whatsapp",
+        "promote_to_few_shot": True
+    }
+
+    res = client.post("/api/feedback", json=payload)
+    assert res.status_code == 200
+    fb_data = res.json()
+    assert fb_data["promoted_to_few_shot"] is True
+    fb_id = fb_data["feedback_id"]
+
+    # Проверяем, что в БД фидбека сохранился dialog_context
+    fb_row = store.feedback.get_feedback(fb_id)
+    assert fb_row is not None
+    assert fb_row.get("dialog_context") == "Кира: Добрый день! Есть ли у вас аллергии или особенности кожи?"
+
+    # Проверяем, что в Few-Shot базу эталон попал с контекстом
+    fs_list = store.few_shot.list_examples(business_type="gladkaya", limit=10)
+    matching_fs = next((fs for fs in fs_list if "ничего особенного" in fs["user_query"]), None)
+    assert matching_fs is not None
+    assert "[Контекст: Кира: Добрый день! Есть ли у вас аллергии или особенности кожи?]" in matching_fs["user_query"]
+    assert matching_fs["user_query"].endswith("Клиент: ничего особенного")
+
+    # Проверяем эндпоинт получения переписки сессии
+    sess_res = client.get(f"/api/feedback/session/{session_id}/messages?business_type=gladkaya")
+    assert sess_res.status_code == 200
+    sess_json = sess_res.json()
+    assert sess_json["status"] == "success"
+    assert len(sess_json["messages"]) == 3
+
 

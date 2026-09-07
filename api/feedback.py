@@ -22,6 +22,7 @@ class FeedbackCreateRequest(BaseModel):
     business_type: str = Field("gladkaya", description="Тип бизнеса: gladkaya / forma / it_school")
     channel: str = Field("web", description="Канал коммуникации: web / whatsapp / telegram / maxbot / telephony")
     message_id: Optional[str] = Field(None, description="Идентификатор конкретного сообщения")
+    dialog_context: Optional[str] = Field(None, description="Контекст диалога (предыдущие реплики)")
     promote_to_few_shot: bool = Field(True, description="Автоматически добавить эталон в базу динамических Few-Shot примеров")
 
 
@@ -33,6 +34,7 @@ class FewShotCreateRequest(BaseModel):
     tool_calls_json: str = Field("[]", description="JSON вызовов инструментов")
     quality_score: float = Field(1.0, description="Оценка качества эталона")
     is_verified: int = Field(1, description="Флаг верификации")
+    feedback_id: Optional[int] = Field(None, description="Идентификатор связанного отзыва/фидбека")
 
 
 class FewShotUpdateRequest(BaseModel):
@@ -77,7 +79,8 @@ async def create_feedback_endpoint(payload: FeedbackCreateRequest):
         operator_id=payload.operator_id,
         business_type=payload.business_type,
         channel=payload.channel,
-        message_id=payload.message_id
+        message_id=payload.message_id,
+        dialog_context=payload.dialog_context
     )
 
     promoted = False
@@ -90,10 +93,16 @@ async def create_feedback_endpoint(payload: FeedbackCreateRequest):
         if ideal_text and payload.user_query.strip():
             try:
                 category = "operator_correction" if payload.correction_text else "verified_positive"
+                
+                # Мульти-тёрн обогащение эталона контекстом, чтобы фразы вроде «ничего особенного» имели семантическую привязку
+                few_shot_query = payload.user_query.strip()
+                if payload.dialog_context and payload.dialog_context.strip():
+                    few_shot_query = f"[Контекст: {payload.dialog_context.strip()}] Клиент: {few_shot_query}"
+
                 store.few_shot.add_example(
                     business_type=payload.business_type,
                     category=category,
-                    user_query=payload.user_query,
+                    user_query=few_shot_query,
                     ideal_response=ideal_text,
                     quality_score=1.0,
                     is_verified=1,
@@ -101,7 +110,7 @@ async def create_feedback_endpoint(payload: FeedbackCreateRequest):
                 )
                 store.feedback.mark_promoted(feedback_id)
                 promoted = True
-                logger.info(f"[QualityFlywheel] Фидбек #{feedback_id} успешно продвинут в Few-Shot базу!")
+                logger.info(f"[QualityFlywheel] Фидбек #{feedback_id} успешно продвинут в Few-Shot базу! (multi-turn query='{few_shot_query[:60]}...')")
             except Exception as e:
                 logger.warning(f"[QualityFlywheel] Не удалось продвинуть фидбек #{feedback_id} в Few-Shot: {e}")
 
@@ -135,9 +144,23 @@ async def list_feedback_endpoint(
     return {"status": "success", "count": len(items), "items": items}
 
 
+@router.get("/feedback/session/{session_id}/messages")
+async def get_session_messages_endpoint(session_id: str, business_type: str = "gladkaya"):
+    """Возвращает полную историю переписки сессии для мульти-тёрн аудита и разбора в ЛК."""
+    store = get_store(business_type)
+    messages = store.get_session_messages(session_id)
+    return {
+        "status": "success",
+        "session_id": session_id,
+        "business_type": business_type,
+        "count": len(messages),
+        "messages": messages
+    }
+
+
 @router.post("/feedback/{feedback_id}/promote")
 async def promote_feedback_endpoint(feedback_id: int, business_type: str = "gladkaya"):
-    """Вручную продвигает существующий фидбек в базу эталонных примеров Few-Shot."""
+    """Вручную продвигает существующий фидбек в базу эталонных примеров Few-Shot с учетом контекста диалога."""
     store = get_store(business_type)
     fb = store.feedback.get_feedback(feedback_id)
     if not fb:
@@ -145,14 +168,19 @@ async def promote_feedback_endpoint(feedback_id: int, business_type: str = "glad
 
     ideal_text = (fb.get("correction_text") or fb.get("bot_response") or "").strip()
     user_q = (fb.get("user_query") or "").strip()
+    dialog_ctx = (fb.get("dialog_context") or "").strip()
 
     if not ideal_text or not user_q:
         raise HTTPException(status_code=400, detail="Недостаточно данных для создания Few-Shot эталона")
 
+    few_shot_query = user_q
+    if dialog_ctx:
+        few_shot_query = f"[Контекст: {dialog_ctx}] Клиент: {user_q}"
+
     ex_id = store.few_shot.add_example(
         business_type=fb.get("business_type") or business_type,
         category="manual_promoted",
-        user_query=user_q,
+        user_query=few_shot_query,
         ideal_response=ideal_text,
         quality_score=1.0,
         is_verified=1,
@@ -175,8 +203,9 @@ async def list_few_shot_endpoint(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0)
 ):
-    """Возвращает список активных Few-Shot эталонов."""
-    store = get_store(business_type or "gladkaya")
+    """Возвращает список активных Few-Shot эталонов со сквозной нумерацией датасета."""
+    target_biz = business_type or "gladkaya"
+    store = get_store(target_biz)
     items = store.few_shot.list_examples(
         business_type=business_type,
         category=category,
@@ -184,13 +213,19 @@ async def list_few_shot_endpoint(
         limit=limit,
         offset=offset
     )
-    return {"status": "success", "count": len(items), "items": items}
+
+    total_count = len(items)
+    for idx, it in enumerate(items):
+        it["dataset_number"] = total_count - idx
+
+    return {"status": "success", "count": total_count, "total_dataset_size": total_count, "items": items}
 
 
 @router.post("/few-shot")
 async def create_few_shot_endpoint(payload: FewShotCreateRequest):
     """Создает новый Few-Shot эталон напрямую."""
     store = get_store(payload.business_type)
+    source = f"feedback_{payload.feedback_id}" if payload.feedback_id else "api_manual"
     ex_id = store.few_shot.add_example(
         business_type=payload.business_type,
         category=payload.category,
@@ -199,8 +234,13 @@ async def create_few_shot_endpoint(payload: FewShotCreateRequest):
         tool_calls_json=payload.tool_calls_json,
         quality_score=payload.quality_score,
         is_verified=payload.is_verified,
-        source="api_manual"
+        source=source
     )
+    if payload.feedback_id:
+        try:
+            store.feedback.mark_promoted(payload.feedback_id)
+        except Exception as e:
+            logger.warning(f"[FewShot] Не удалось пометить фидбек #{payload.feedback_id} как продвинутый: {e}")
     return {"status": "success", "few_shot_id": ex_id, "message": "Few-Shot эталон успешно сохранен"}
 
 
@@ -288,10 +328,26 @@ async def get_quality_trends_endpoint(
 
     evals_score = round((evals_passed_cases / evals_total_cases * 100.0), 1) if evals_total_cases > 0 else 80.0
 
-    # 3. Реальный фактический подсчет данных из БД
+    # 3. Реальный фактический подсчет данных из БД: размер базы эталонов Few-Shot (Золотой датасет)
     actual_fs_count = len(actual_few_shots)
     actual_fb_count = len(actual_feedback)
-    real_dataset_size = actual_fs_count + actual_fb_count
+
+    promoted_feedback_ids = set()
+    for fs in actual_few_shots:
+        src = str(fs.get("source") or "")
+        if src.startswith("feedback_") or src.startswith("manual_promote_fb_"):
+            try:
+                fid = int(src.split("_")[-1])
+                promoted_feedback_ids.add(fid)
+            except Exception:
+                pass
+
+    unpromoted_fb_count = sum(
+        1 for f in actual_feedback
+        if not f.get("is_promoted_to_few_shot") and f.get("id") not in promoted_feedback_ids
+    )
+
+    real_dataset_size = actual_fs_count
     dataset_pct = round((real_dataset_size / 500.0) * 100, 1)
 
     # 4. Расчет удовлетворенности наставника (Operator Feedback Score в БД)
@@ -432,10 +488,10 @@ async def get_quality_trends_endpoint(
             "quality_gate_passed": False,
             "regression_cases_count": evals_total_cases,
             "dataset_size": w5_ds,
-            "new_examples": w5_ds - w4_ds,
+            "new_examples": max(0, w5_ds - w4_ds),
             "stage": curr_stage,
             "stage_num": curr_stage_num,
-            "comment": f"Фактически в БД: {w5_ds} эталонов ({actual_fs_count} Few-Shot + {actual_fb_count} фидбека). Прогресс к цели 500: {dataset_pct}%."
+            "comment": f"Фактически в БД: {w5_ds} утвержденных Few-Shot эталонов. Прогресс к цели 500: {dataset_pct}%."
         }
     ]
 
@@ -500,6 +556,8 @@ async def get_quality_trends_endpoint(
             "dataset_growth": dataset_growth,
             "actual_few_shots": actual_fs_count,
             "actual_feedbacks": actual_fb_count,
+            "unpromoted_feedbacks": unpromoted_fb_count,
+            "promoted_feedbacks": len(promoted_feedback_ids),
 
             "current_stage": curr_stage,
             "current_stage_num": curr_stage_num,

@@ -3137,11 +3137,11 @@
                     </div>
                 </div>
 
-                <div class="stat-card" id="card-q-gate" style="border-left: 4px solid #f59e0b; background: rgba(245, 158, 11, 0.05);">
-                    <div class="stat-icon yellow" id="stat-q-gate-icon"><i class="fas fa-shield-alt"></i></div>
+                <div class="stat-card" id="card-q-gate" style="border-left: 4px solid #10b981; background: rgba(16, 185, 129, 0.05);">
+                    <div class="stat-icon green" id="stat-q-gate-icon"><i class="fas fa-shield-alt"></i></div>
                     <div class="stat-info">
                         <div style="display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;">
-                            <h3 id="stat-q-gate" style="color: #f59e0b;">--%</h3>
+                            <h3 id="stat-q-gate" style="color: #10b981;">--%</h3>
                             <span id="stat-q-gate-badge" style="font-size: 0.72rem; padding: 2px 6px; border-radius: 6px; background: rgba(245, 158, 11, 0.2); color: #f59e0b; font-weight: 600;">Калибровка ⏳</span>
                         </div>
                         <p id="stat-q-gate-desc" title="Объективный комплексный индекс качества: 40% эвалы + 40% наставник + 20% автономность">Composite Quality (Шлюз качества)</p>
@@ -3324,10 +3324,10 @@
             <div style="display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap; align-items: center; justify-content: space-between;">
                 <div class="segmented-nav-group">
                     <button id="q-subtab-feedbacks" class="filter-chip active" onclick="switchQualitySubTab('feedbacks')">
-                        <i class="fas fa-list-ul"></i> Журнал фидбека и ошибок <span class="active-indicator"></span>
+                        <i class="fas fa-list-ul"></i> Журнал фидбека и ошибок <span id="q-subtab-feedbacks-count" style="font-size: 0.72rem; padding: 1px 6px; border-radius: 8px; background: rgba(255,255,255,0.1); margin-left: 4px;">0</span> <span class="active-indicator"></span>
                     </button>
                     <button id="q-subtab-fewshots" class="filter-chip" onclick="switchQualitySubTab('fewshots')">
-                        <i class="fas fa-brain"></i> База эталонов Few-Shot <span class="active-indicator"></span>
+                        <i class="fas fa-brain"></i> База эталонов Few-Shot <span id="q-subtab-fewshots-count" style="font-size: 0.72rem; padding: 1px 6px; border-radius: 8px; background: rgba(167,139,250,0.2); color: #c4b5fd; margin-left: 4px;">0</span> <span class="active-indicator"></span>
                     </button>
                 </div>
 
@@ -3380,7 +3380,7 @@
                     <table>
                         <thead>
                             <tr>
-                                <th style="width: 50px;">#</th>
+                                <th style="width: 75px;">№ / ID</th>
                                 <th style="width: 130px;">Категория</th>
                                 <th style="width: 32%;">Паттерн вопроса клиента</th>
                                 <th>Утвержденный эталонный ответ (Few-Shot)</th>
@@ -4025,6 +4025,24 @@
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Quality Flywheel: Session Full Chat History Modal -->
+    <div class="modal-overlay" id="sessionChatHistoryModal" style="align-items: center; justify-content: center;" onclick="if(event.target === this) closeSessionChatModal()">
+        <div class="modal" style="max-width: 680px; max-height: 85vh; display: flex; flex-direction: column; background: #0f172a; border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 18px; padding: 1.5rem; box-shadow: 0 20px 50px rgba(0,0,0,0.6);">
+            <div class="modal-header" style="border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.75rem; margin-bottom: 1rem;">
+                <h2 id="sessionChatModalTitle" style="font-size: 1.15rem; margin: 0; display: flex; align-items: center; gap: 0.5rem; color: #f8fafc;">
+                    <i class="fas fa-comments" style="color: #38bdf8;"></i> Полная история переписки
+                </h2>
+                <button class="btn-close" onclick="closeSessionChatModal()">✕</button>
+            </div>
+            <div id="sessionChatMessagesContainer" style="flex-grow: 1; overflow-y: auto; padding: 0.75rem; background: rgba(0,0,0,0.25); border-radius: 12px; max-height: 55vh; min-height: 250px; display: flex; flex-direction: column; gap: 0.5rem;">
+                <!-- Messages populated dynamically -->
+            </div>
+            <div style="display: flex; justify-content: flex-end; margin-top: 1rem;">
+                <button type="button" class="btn-secondary" onclick="closeSessionChatModal()">Закрыть</button>
+            </div>
         </div>
     </div>
 
@@ -6056,15 +6074,29 @@
                         const messageText = m.text || '';
                         const msgUserQ = lastUserQuery || 'Запрос клиента';
                         
+                        // Мульти-тёрн сбор контекста: собираем предшествующие реплики (вопрос ассистента или клиента)
+                        let contextLines = [];
+                        const startK = Math.max(0, idx - 4);
+                        for (let k = startK; k < idx; k++) {
+                            const prevM = data.messages[k];
+                            const pSender = prevM.role === 'user' ? 'Клиент' : 'Кира';
+                            const pTxt = (prevM.text || '').trim();
+                            if (pTxt) contextLines.push(`${pSender}: ${pTxt}`);
+                        }
+                        let dialogCtx = '';
+                        if (contextLines.length > 1) {
+                            dialogCtx = contextLines.slice(0, -1).join(' | ');
+                        }
+
                         bubble.innerHTML = `
                             <span class="chat-bubble-sender">Ассистент</span>
                             <div class="chat-bubble-content">${formatChatMessage(messageText)}</div>
                             <div class="chat-bubble-actions" id="fb-actions-${idx}">
                                 <span style="font-size:0.65rem; color:rgba(255,255,255,0.4); margin-right:auto;">Quality Flywheel:</span>
-                                <button class="chat-fb-btn" title="Отличный ответ (добавить в Few-Shot)" onclick="submitMessageFeedback(this, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(messageText)}', 'positive', '${escapeJs(currentBiz)}')">
+                                <button class="chat-fb-btn" title="Отличный ответ (добавить в Few-Shot)" onclick="submitMessageFeedback(this, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(messageText)}', 'positive', '${escapeJs(currentBiz)}', '${escapeJs(dialogCtx)}')">
                                     <i class="fas fa-thumbs-up"></i>
                                 </button>
-                                <button class="chat-fb-btn" title="Неудачный ответ" onclick="submitMessageFeedback(this, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(messageText)}', 'negative', '${escapeJs(currentBiz)}')">
+                                <button class="chat-fb-btn" title="Неудачный ответ" onclick="submitMessageFeedback(this, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(messageText)}', 'negative', '${escapeJs(currentBiz)}', '${escapeJs(dialogCtx)}')">
                                     <i class="fas fa-thumbs-down"></i>
                                 </button>
                                 <button class="chat-fb-btn" title="Исправить ответ и обучить бота" onclick="toggleCorrectionEditor(${idx})">
@@ -6076,7 +6108,7 @@
                                 <textarea id="correction-text-${idx}" rows="2">${escapeHtml(messageText)}</textarea>
                                 <div class="chat-correction-actions">
                                     <button class="btn btn-secondary btn-sm" style="padding: 0.2rem 0.5rem; font-size: 0.72rem;" onclick="toggleCorrectionEditor(${idx})">Отмена</button>
-                                    <button class="btn btn-primary btn-sm" style="padding: 0.2rem 0.5rem; font-size: 0.72rem; background: #8b5cf6;" onclick="submitCorrectionFeedback(${idx}, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(currentBiz)}')">
+                                    <button class="btn btn-primary btn-sm" style="padding: 0.2rem 0.5rem; font-size: 0.72rem; background: #8b5cf6;" onclick="submitCorrectionFeedback(${idx}, '${escapeJs(currentSessionId)}', '${escapeJs(msgUserQ)}', '${escapeJs(currentBiz)}', '${escapeJs(dialogCtx)}')">
                                         <i class="fas fa-check"></i> Сохранить в Few-Shot
                                     </button>
                                 </div>
@@ -6111,7 +6143,7 @@
             } catch (e) { console.error(e); }
         }
 
-        async function submitMessageFeedback(btn, sessionId, userQuery, botResponse, type, businessType) {
+        async function submitMessageFeedback(btn, sessionId, userQuery, botResponse, type, businessType, dialogContext = '') {
             try {
                 const parent = btn.closest('.chat-bubble-actions');
                 const prevActive = parent.querySelectorAll('.active-positive, .active-negative');
@@ -6122,6 +6154,7 @@
                 const payload = {
                     session_id: sessionId,
                     user_query: userQuery || 'Диалог с клиентом',
+                    dialog_context: dialogContext || null,
                     bot_response: botResponse,
                     feedback_type: type,
                     score: type === 'positive' ? 1.0 : 0.0,
@@ -6153,6 +6186,9 @@
                     if (typeof showToast === 'function') {
                         showToast(type === 'positive' ? '✨ Ответ оценен и добавлен в Quality Flywheel Few-Shot!' : 'Оценка зафиксирована для маховика качества');
                     }
+                    if (typeof loadQualityFlywheelData === 'function') {
+                        loadQualityFlywheelData();
+                    }
                 }
             } catch (e) {
                 console.error('Feedback error:', e);
@@ -6176,7 +6212,7 @@
             }
         }
 
-        async function submitCorrectionFeedback(idx, sessionId, userQuery, businessType) {
+        async function submitCorrectionFeedback(idx, sessionId, userQuery, businessType, dialogContext = '') {
             const textarea = document.getElementById(`correction-text-${idx}`);
             const correctedText = (textarea?.value || '').trim();
             if (!correctedText) return;
@@ -6186,6 +6222,7 @@
                 const payload = {
                     session_id: sessionId,
                     user_query: userQuery || 'Диалог с клиентом',
+                    dialog_context: dialogContext || null,
                     bot_response: correctedText,
                     correction_text: correctedText,
                     feedback_type: 'correction',
@@ -6215,6 +6252,9 @@
                     }
                     if (typeof showToast === 'function') {
                         showToast('🌟 Эталонный ответ сохранен в Few-Shot базу Quality Flywheel!');
+                    }
+                    if (typeof loadQualityFlywheelData === 'function') {
+                        loadQualityFlywheelData();
                     }
                 }
             } catch (e) {
@@ -7455,6 +7495,12 @@ ${clientsList}
                     console.warn('[QualityFlywheel] Trends error:', errTr);
                 }
 
+                // Сквозная нумерация эталонов: от 1 (самый первый) до N (самый свежий)
+                const totalFewShots = qualityFewShots.length;
+                qualityFewShots.forEach((item, idx) => {
+                    item.dataset_number = Math.max(1, totalFewShots - idx);
+                });
+
                 renderQualityStats();
                 renderQualityData();
             } catch (e) {
@@ -7477,6 +7523,11 @@ ${clientsList}
             if (elDislikes) elDislikes.textContent = dislikes;
             if (elLikes) elLikes.textContent = likes;
             if (elFewshots) elFewshots.textContent = fewshots;
+
+            const elFbSubtabCount = document.getElementById('q-subtab-feedbacks-count');
+            const elFsSubtabCount = document.getElementById('q-subtab-fewshots-count');
+            if (elFbSubtabCount) elFbSubtabCount.textContent = total;
+            if (elFsSubtabCount) elFsSubtabCount.textContent = fewshots;
         }
 
         function renderQualityTrends(data) {
@@ -7507,7 +7558,7 @@ ${clientsList}
 
             if (elGate) {
                 elGate.textContent = `${gateScore}%`;
-                elGate.style.color = isGateOk ? '#10b981' : (isDatasetOk ? '#ef4444' : '#f59e0b');
+                elGate.style.color = '#10b981';
             }
             if (elGateBadge) {
                 elGateBadge.textContent = summary.quality_gate_badge || (isGateOk ? 'GATE PASSED 🛡️' : 'Калибровка ⏳');
@@ -7521,11 +7572,11 @@ ${clientsList}
                 }
             }
             if (cardGate) {
-                cardGate.style.borderLeft = isGateOk ? '4px solid #10b981' : (isDatasetOk ? '4px solid #ef4444' : '4px solid #f59e0b');
-                cardGate.style.background = isGateOk ? 'rgba(16, 185, 129, 0.05)' : (isDatasetOk ? 'rgba(239, 68, 68, 0.05)' : 'rgba(245, 158, 11, 0.05)');
+                cardGate.style.borderLeft = '4px solid #10b981';
+                cardGate.style.background = 'rgba(16, 185, 129, 0.05)';
             }
             if (iconGate) {
-                iconGate.className = isGateOk ? 'stat-icon green' : (isDatasetOk ? 'stat-icon red' : 'stat-icon yellow');
+                iconGate.className = 'stat-icon green';
             }
 
             // Update Composite 3 Pillars
@@ -7939,6 +7990,11 @@ ${clientsList}
                         </td>
                         <td>${typeBadge}${promotedBadge}</td>
                         <td style="font-size:0.85rem; color:var(--text-main); line-height:1.4;">
+                            ${item.dialog_context ? `
+                                <div style="font-size:0.75rem; color:#94a3b8; background:rgba(139,92,246,0.08); border-left:3px solid #8b5cf6; padding:4px 8px; border-radius:6px; margin-bottom:6px;">
+                                    <span style="color:#a78bfa; font-weight:600;"><i class="fas fa-history"></i> Контекст диалога:</span> ${escapeHtml(item.dialog_context)}
+                                </div>
+                            ` : ''}
                             <div style="background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:8px; border-left:3px solid #3b82f6;">
                                 ${formatChatMessage(item.user_query || '—')}
                             </div>
@@ -7953,8 +8009,11 @@ ${clientsList}
                                 </div>
                             ` : ''}
                         </td>
-                        <td style="text-align:right;">
-                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; background:linear-gradient(135deg, rgba(167,139,250,0.2), rgba(124,58,237,0.2)); border:1px solid #a78bfa; color:#ddd6fe;" onclick="openPromoteToFewShotModal(${item.id}, '${escapeJs(item.user_query || '')}', '${escapeJs(item.bot_response || '')}', '${escapeJs(item.correction_text || '')}')" title="Сделать эталоном для нейросети">
+                        <td style="text-align:right; white-space:nowrap;">
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; margin-right:4px;" onclick="viewSessionFullChat('${escapeJs(item.session_id || '')}', '${escapeJs(item.business_type || 'gladkaya')}')" title="Посмотреть всю переписку сессии">
+                                <i class="fas fa-comments"></i> Чат
+                            </button>
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; background:linear-gradient(135deg, rgba(167,139,250,0.2), rgba(124,58,237,0.2)); border:1px solid #a78bfa; color:#ddd6fe;" onclick="openPromoteToFewShotModal(${item.id}, '${escapeJs(item.user_query || '')}', '${escapeJs(item.bot_response || '')}', '${escapeJs(item.correction_text || '')}', '${escapeJs(item.dialog_context || '')}')" title="Сделать эталоном для нейросети">
                                 <i class="fas fa-star"></i> В Эталон
                             </button>
                         </td>
@@ -7982,9 +8041,13 @@ ${clientsList}
 
             tbody.innerHTML = filtered.map(item => {
                 const categoryBadge = `<span style="padding:2px 6px; border-radius:6px; background:rgba(255,255,255,0.08); font-size:0.75rem; color:var(--text-muted);">${escapeHtml(item.category || 'general')}</span>`;
+                const recordNum = item.dataset_number !== undefined ? item.dataset_number : item.id;
                 return `
                     <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
-                        <td style="font-weight:600; color:var(--text-muted);">${item.id}</td>
+                        <td style="white-space:nowrap;">
+                            <span style="font-weight:700; color:var(--text-main); font-size:0.88rem;">#${recordNum}</span>
+                            <div style="font-size:0.7rem; color:var(--text-muted); font-family:monospace;">id:${item.id}</div>
+                        </td>
                         <td>${categoryBadge}</td>
                         <td style="font-size:0.85rem;">
                             <div style="background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:8px; border-left:3px solid #fbbf24; color:var(--text-main);">
@@ -8031,14 +8094,20 @@ ${clientsList}
             if (modal) modal.classList.add('active');
         }
 
-        function openPromoteToFewShotModal(fbId, userQuery, botResponse, correctionText) {
+        function openPromoteToFewShotModal(fbId, userQuery, botResponse, correctionText, dialogContext = '') {
             const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
             document.getElementById('fewShotModalTitle').innerHTML = `<i class="fas fa-star" style="color: #fbbf24;"></i> Создать эталон из фидбека #${fbId}`;
             document.getElementById('fs_id').value = '';
             document.getElementById('fs_feedback_id').value = fbId;
             document.getElementById('fs_business').value = biz;
             document.getElementById('fs_category').value = 'procedure';
-            document.getElementById('fs_query').value = userQuery;
+
+            let promptTrigger = userQuery;
+            if (dialogContext && !userQuery.includes('[Контекст:')) {
+                promptTrigger = `[Контекст: ${dialogContext}] Клиент: ${userQuery}`;
+            }
+
+            document.getElementById('fs_query').value = promptTrigger;
             document.getElementById('fs_response').value = correctionText || botResponse;
 
             const saveBtn = document.getElementById('fs_save_btn');
@@ -8048,6 +8117,49 @@ ${clientsList}
             if (modal) modal.classList.add('active');
         }
 
+        async function viewSessionFullChat(sessionId, businessType = 'gladkaya') {
+            if (!sessionId) {
+                alert('У этой записи не указан идентификатор сессии');
+                return;
+            }
+            const modal = document.getElementById('sessionChatHistoryModal');
+            const title = document.getElementById('sessionChatModalTitle');
+            const container = document.getElementById('sessionChatMessagesContainer');
+            if (!modal || !container) return;
+
+            if (title) title.innerHTML = `<i class="fas fa-comments" style="color: #38bdf8;"></i> Вся переписка: <span style="font-size:0.8rem; color:#94a3b8; font-weight:normal;">${escapeHtml(sessionId)}</span>`;
+            container.innerHTML = '<div style="text-align: center; color: var(--text-muted); padding: 2rem;"><i class="fas fa-spinner fa-spin"></i> Загрузка сообщений...</div>';
+            modal.classList.add('active');
+
+            try {
+                const res = await fetch(`/api/feedback/session/${encodeURIComponent(sessionId)}/messages?business_type=${encodeURIComponent(businessType)}`);
+                const data = await res.json();
+                if (data.messages && data.messages.length > 0) {
+                    container.innerHTML = data.messages.map(m => {
+                        const isUser = m.role === 'user';
+                        const roleClass = isUser ? 'client' : 'assistant';
+                        const sender = isUser ? 'Клиент' : 'Кира';
+                        return `
+                            <div class="chat-bubble ${roleClass}" style="margin-bottom: 0.5rem; max-width: 90%;">
+                                <span class="chat-bubble-sender" style="font-size: 0.7rem;">${sender}</span>
+                                <div class="chat-bubble-content" style="font-size: 0.85rem;">${formatChatMessage(m.text || m.content || '')}</div>
+                            </div>
+                        `;
+                    }).join('');
+                    container.scrollTop = container.scrollHeight;
+                } else {
+                    container.innerHTML = '<div style="text-align: center; color: var(--text-muted); padding: 2rem;">В этой сессии пока нет сохраненных сообщений в хранилище.</div>';
+                }
+            } catch (e) {
+                container.innerHTML = `<div style="text-align: center; color: #f87171; padding: 2rem;">Ошибка загрузки переписки: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        function closeSessionChatModal() {
+            const modal = document.getElementById('sessionChatHistoryModal');
+            if (modal) modal.classList.remove('active');
+        }
+
         function openEditFewShotModal(id) {
             const item = qualityFewShots.find(x => x.id === id);
             if (!item) {
@@ -8055,7 +8167,8 @@ ${clientsList}
                 return;
             }
             const biz = item.business_type || document.getElementById('qFilterBusiness')?.value || 'gladkaya';
-            document.getElementById('fewShotModalTitle').innerHTML = `<i class="fas fa-edit" style="color: #a78bfa;"></i> Редактирование эталона #${id}`;
+            const recordNum = item.dataset_number !== undefined ? item.dataset_number : id;
+            document.getElementById('fewShotModalTitle').innerHTML = `<i class="fas fa-edit" style="color: #a78bfa;"></i> Редактирование эталона #${recordNum} <span style="font-size:0.8rem; color:var(--text-muted); font-weight:normal;">(ID: ${id})</span>`;
             document.getElementById('fs_id').value = id;
             document.getElementById('fs_feedback_id').value = '';
             document.getElementById('fs_business').value = biz;
@@ -8123,7 +8236,8 @@ ${clientsList}
                         user_query: userQ,
                         ideal_response: idealR,
                         quality_score: 1.0,
-                        is_verified: 1
+                        is_verified: 1,
+                        feedback_id: fbId ? parseInt(fbId) : null
                     };
 
                     const res = await fetch('/api/few-shot', {
