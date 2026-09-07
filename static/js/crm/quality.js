@@ -1,0 +1,914 @@
+/**
+ * CRM Module: quality.js
+ * Extracted during architectural refactoring
+ */
+
+        // ====================================================================
+        // QUALITY FLYWHEEL & FAILURE TRIAGE LOGIC
+        // ====================================================================
+        let qualityFeedbacks = [];
+        let qualityFewShots = [];
+        let qualityActiveSubTab = 'feedbacks';
+
+        function switchQualitySubTab(subTab) {
+            qualityActiveSubTab = subTab;
+            const btnFeedbacks = document.getElementById('q-subtab-feedbacks');
+            const btnFewshots = document.getElementById('q-subtab-fewshots');
+            const viewFeedbacks = document.getElementById('q-view-feedbacks');
+            const viewFewshots = document.getElementById('q-view-fewshots');
+
+            if (subTab === 'feedbacks') {
+                if (btnFeedbacks) btnFeedbacks.classList.add('active');
+                if (btnFewshots) btnFewshots.classList.remove('active');
+                if (viewFeedbacks) viewFeedbacks.style.display = 'block';
+                if (viewFewshots) viewFewshots.style.display = 'none';
+            } else {
+                if (btnFeedbacks) btnFeedbacks.classList.remove('active');
+                if (btnFewshots) btnFewshots.classList.add('active');
+                if (viewFeedbacks) viewFeedbacks.style.display = 'none';
+                if (viewFewshots) viewFewshots.style.display = 'block';
+            }
+            renderQualityData();
+        }
+
+        function filterQualityErrors() {
+            switchQualitySubTab('feedbacks');
+            const filterEl = document.getElementById('qFilterType');
+            if (filterEl) {
+                filterEl.value = 'negative';
+                renderQualityData();
+            }
+            const viewEl = document.getElementById('q-view-feedbacks');
+            if (viewEl) {
+                viewEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        }
+
+        let qualityTrendsData = null;
+
+        function switchTrendView(view) {
+            const chartCont = document.getElementById('qTrendChartContainer');
+            const tableCont = document.getElementById('qTrendTableContainer');
+            const btnChart = document.getElementById('qTrendViewChartBtn');
+            const btnTable = document.getElementById('qTrendViewTableBtn');
+
+            if (view === 'chart') {
+                if (chartCont) chartCont.style.display = 'block';
+                if (tableCont) tableCont.style.display = 'none';
+                if (btnChart) btnChart.classList.add('active');
+                if (btnTable) btnTable.classList.remove('active');
+            } else {
+                if (chartCont) chartCont.style.display = 'none';
+                if (tableCont) tableCont.style.display = 'block';
+                if (btnChart) btnChart.classList.remove('active');
+                if (btnTable) btnTable.classList.add('active');
+            }
+        }
+
+        async function loadQualityFlywheelData() {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            try {
+                // 1. Fetch feedbacks
+                const resFb = await fetch(`/api/feedback?business_type=${encodeURIComponent(biz)}&limit=150`);
+                if (resFb.ok) {
+                    const dataFb = await resFb.json();
+                    qualityFeedbacks = dataFb.items || [];
+                }
+
+                // 2. Fetch Few-Shot examples
+                const resFs = await fetch(`/api/few-shot?business_type=${encodeURIComponent(biz)}&limit=150`);
+                if (resFs.ok) {
+                    const dataFs = await resFs.json();
+                    qualityFewShots = dataFs.items || [];
+                }
+
+                // 3. Fetch weekly Quality Gate & Handover Rate trends
+                try {
+                    const resTr = await fetch(`/api/quality/trends?business_type=${encodeURIComponent(biz)}`);
+                    if (resTr.ok) {
+                        const dataTr = await resTr.json();
+                        qualityTrendsData = dataTr;
+                        renderQualityTrends(dataTr);
+                    }
+                } catch (errTr) {
+                    console.warn('[QualityFlywheel] Trends error:', errTr);
+                }
+
+                // Сквозная нумерация эталонов: от 1 (самый первый) до N (самый свежий)
+                const totalFewShots = qualityFewShots.length;
+                qualityFewShots.forEach((item, idx) => {
+                    item.dataset_number = Math.max(1, totalFewShots - idx);
+                });
+
+                renderQualityStats();
+                renderQualityData();
+            } catch (e) {
+                console.error('[QualityFlywheel] Load error:', e);
+            }
+        }
+
+        function renderQualityStats() {
+            const total = qualityFeedbacks.length;
+            const dislikes = qualityFeedbacks.filter(f => f.feedback_type === 'negative' || (f.score !== undefined && f.score <= 0.6)).length;
+            const likes = qualityFeedbacks.filter(f => f.feedback_type === 'positive' || (f.score !== undefined && f.score >= 0.9)).length;
+            const fewshots = qualityFewShots.length;
+
+            const elTotal = document.getElementById('stat-q-total');
+            const elDislikes = document.getElementById('stat-q-dislikes');
+            const elLikes = document.getElementById('stat-q-likes');
+            const elFewshots = document.getElementById('stat-q-fewshots');
+
+            if (elTotal) elTotal.textContent = total;
+            if (elDislikes) elDislikes.textContent = dislikes;
+            if (elLikes) elLikes.textContent = likes;
+            if (elFewshots) elFewshots.textContent = fewshots;
+
+            const elFbSubtabCount = document.getElementById('q-subtab-feedbacks-count');
+            const elFsSubtabCount = document.getElementById('q-subtab-fewshots-count');
+            if (elFbSubtabCount) elFbSubtabCount.textContent = total;
+            if (elFsSubtabCount) elFsSubtabCount.textContent = fewshots;
+        }
+
+        function renderQualityTrends(data) {
+            if (!data || !data.weeks || !data.weeks.length) return;
+            const summary = data.summary || {};
+            const weeks = data.weeks;
+
+            // 1. Update KPI Summary Cards
+            const elHandover = document.getElementById('stat-q-handover');
+            const elHandoverBadge = document.getElementById('stat-q-handover-badge');
+            if (elHandover) elHandover.textContent = `${summary.current_handover_rate}%`;
+            if (elHandoverBadge) {
+                elHandoverBadge.textContent = summary.handover_ok ? 'Цель < 10% ✅' : 'Цель < 10% ⏳';
+                elHandoverBadge.style.color = summary.handover_ok ? '#10b981' : '#f59e0b';
+                elHandoverBadge.style.background = summary.handover_ok ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)';
+            }
+
+            const elGate = document.getElementById('stat-q-gate');
+            const elGateBadge = document.getElementById('stat-q-gate-badge');
+            const elGateDesc = document.getElementById('stat-q-gate-desc');
+            const cardGate = document.getElementById('card-q-gate');
+            const iconGate = document.getElementById('stat-q-gate-icon');
+
+            const gateScore = summary.current_quality_gate_score !== undefined ? summary.current_quality_gate_score : 0;
+            const casesCount = summary.regression_cases_count || 6;
+            const isGateOk = Boolean(summary.quality_gate_ok);
+            const isDatasetOk = Boolean(summary.dataset_ok);
+
+            if (elGate) {
+                elGate.textContent = `${gateScore}%`;
+                elGate.style.color = '#10b981';
+            }
+            if (elGateBadge) {
+                elGateBadge.textContent = summary.quality_gate_badge || (isGateOk ? 'GATE PASSED 🛡️' : 'Калибровка ⏳');
+                elGateBadge.style.color = isGateOk ? '#10b981' : (isDatasetOk ? '#ef4444' : '#f59e0b');
+                elGateBadge.style.background = isGateOk ? 'rgba(16, 185, 129, 0.2)' : (isDatasetOk ? 'rgba(239, 68, 68, 0.2)' : 'rgba(245, 158, 11, 0.2)');
+            }
+            const elCasesCount = document.getElementById('stat-q-cases-count');
+            if (elCasesCount) elCasesCount.textContent = casesCount;
+            if (cardGate) {
+                cardGate.style.borderColor = isGateOk ? 'rgba(16, 185, 129, 0.4)' : 'var(--glass-border)';
+            }
+            if (iconGate) {
+                iconGate.className = 'stat-icon green';
+            }
+
+            // Update Composite 3 Pillars
+            const elPillarEvals = document.getElementById('q-pillar-evals');
+            const elBarEvals = document.getElementById('q-bar-evals');
+            const elSubEvals = document.getElementById('q-sub-evals');
+
+            const elPillarOp = document.getElementById('q-pillar-operator');
+            const elBarOp = document.getElementById('q-bar-operator');
+            const elSubOp = document.getElementById('q-sub-operator');
+
+            const elPillarAut = document.getElementById('q-pillar-autonomy');
+            const elBarAut = document.getElementById('q-bar-autonomy');
+            const elSubAut = document.getElementById('q-sub-autonomy');
+
+            const evalsScore = summary.evals_score !== undefined ? summary.evals_score : gateScore;
+            const evalsTotal = summary.evals_total_cases || casesCount;
+            const evalsPassed = summary.evals_passed_cases !== undefined ? summary.evals_passed_cases : Math.round(evalsTotal * (evalsScore / 100));
+
+            const opScore = summary.operator_score !== undefined ? summary.operator_score : 50;
+            const opCount = summary.operator_feedbacks_count || 0;
+            const opPos = summary.operator_positive_count || 0;
+            const opNeg = summary.operator_negative_count || 0;
+
+            const autScore = summary.autonomy_score !== undefined ? summary.autonomy_score : Math.round(100 - (summary.current_handover_rate || 0));
+
+            if (elPillarEvals) elPillarEvals.textContent = `${evalsScore}%`;
+            if (elBarEvals) elBarEvals.style.width = `${Math.min(100, Math.max(0, evalsScore))}%`;
+            if (elSubEvals) elSubEvals.textContent = `· ${evalsPassed}/${evalsTotal} кейсов`;
+
+            if (elPillarOp) elPillarOp.textContent = `${opScore}%`;
+            if (elBarOp) elBarOp.style.width = `${Math.min(100, Math.max(0, opScore))}%`;
+            if (elSubOp) {
+                elSubOp.innerHTML = `· 👍 ${opPos} / <span onclick="filterQualityErrors()" style="cursor: pointer; color: #ef4444; font-weight: 700; text-decoration: underline; text-underline-offset: 2px;" title="Нажмите, чтобы открыть разбор ${opNeg} ошибок">👎 ${opNeg}</span>`;
+            }
+
+            if (elPillarAut) elPillarAut.textContent = `${autScore}%`;
+            if (elBarAut) elBarAut.style.width = `${Math.min(100, Math.max(0, autScore))}%`;
+            if (elSubAut) elSubAut.textContent = `· Handover ${summary.current_handover_rate}% (цель <10%)`;
+
+            const elDsTotal = document.getElementById('stat-q-dataset-total');
+            const elDsBadge = document.getElementById('stat-q-dataset-badge');
+            const elBarDs = document.getElementById('q-bar-dataset');
+            if (elDsTotal) elDsTotal.textContent = `${summary.current_dataset_size}`;
+            if (elBarDs) elBarDs.style.width = `${Math.min(100, Math.max(0, summary.dataset_pct || 0))}%`;
+            if (elDsBadge) {
+                elDsBadge.textContent = `${summary.current_dataset_size || 0} / 500 (${summary.dataset_pct || 0}%)`;
+                elDsBadge.style.color = summary.dataset_ok ? '#10b981' : '#fbbf24';
+            }
+
+            const elStage = document.getElementById('stat-q-stage');
+            const elStageDesc = document.getElementById('stat-q-stage-desc');
+            if (elStage) elStage.textContent = summary.current_stage || 'Этап 1: Стажёр';
+            if (elStageDesc) elStageDesc.textContent = summary.stage_badge || 'Идёт набор базы';
+
+            const elReadiness = document.getElementById('qReadinessBadge');
+            if (elReadiness) {
+                if (summary.ready_for_co_pilot) {
+                    elReadiness.innerHTML = '<i class="fas fa-check-circle"></i> Этап 4: Допущен к автономным рассылкам';
+                    elReadiness.style.background = 'rgba(16, 185, 129, 0.15)';
+                    elReadiness.style.color = '#10b981';
+                    elReadiness.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+                } else {
+                    elReadiness.innerHTML = `<i class="fas fa-hourglass-half"></i> ${summary.stage_badge || 'Стажировка: набор 500+ эталонов'}`;
+                    elReadiness.style.background = 'rgba(245, 158, 11, 0.15)';
+                    elReadiness.style.color = '#f59e0b';
+                    elReadiness.style.borderColor = 'rgba(245, 158, 11, 0.3)';
+                }
+            }
+
+            // 2. Render Interactive SVG Chart
+            renderSvgTrendsChart(weeks, data.thresholds || {});
+
+            // 3. Render Table
+            renderTrendsTable(weeks);
+        }
+
+        function renderSvgTrendsChart(weeks, thresholds) {
+            const svg = document.getElementById('qTrendSvg');
+            if (!svg) return;
+
+            const W = 800;
+            const H = 280;
+            const padL = 60;
+            const padR = 60;
+            const padT = 35;
+            const padB = 40;
+            const chartW = W - padL - padR;
+            const chartH = H - padT - padB;
+
+            const n = weeks.length;
+            const stepX = chartW / (n > 1 ? (n - 1) : 1);
+
+            // Scales
+            // Left Y: 0% to 100%
+            const getYPercent = (val) => padT + chartH - (Math.min(100, Math.max(0, val)) / 100) * chartH;
+            
+            // Right Y: Dataset size (0 to 500)
+            const maxDs = 500;
+            const getYDataset = (val) => padT + chartH - (Math.min(maxDs, Math.max(0, val)) / maxDs) * chartH;
+
+
+            let svgContent = `
+                <defs>
+                    <linearGradient id="handoverGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.3"/>
+                        <stop offset="100%" stop-color="#f43f5e" stop-opacity="0.0"/>
+                    </linearGradient>
+                    <linearGradient id="gateGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#10b981" stop-opacity="0.25"/>
+                        <stop offset="100%" stop-color="#10b981" stop-opacity="0.0"/>
+                    </linearGradient>
+                    <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.45"/>
+                        <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.1"/>
+                    </linearGradient>
+                </defs>
+            `;
+
+            // Grid Lines & Labels
+            const gridPercents = [0, 25, 50, 75, 100];
+            gridPercents.forEach(pct => {
+                const y = getYPercent(pct);
+                const dsVal = Math.round((pct / 100) * maxDs);
+                svgContent += `
+                    <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="${pct === 0 ? 'none' : '3,3'}" />
+                    <text x="${padL - 10}" y="${y + 4}" font-size="10" fill="#64748b" text-anchor="end">${pct}%</text>
+                    <text x="${W - padR + 10}" y="${y + 4}" font-size="10" fill="#94a3b8" text-anchor="start">${dsVal}</text>
+                `;
+            });
+
+            // Threshold Dashed Lines
+            const yHandoverTarget = getYPercent(thresholds.handover_threshold_max || 10.0);
+            svgContent += `
+                <line x1="${padL}" y1="${yHandoverTarget}" x2="${W - padR}" y2="${yHandoverTarget}" stroke="#f43f5e" stroke-dasharray="5,4" stroke-opacity="0.5" stroke-width="1.5" />
+                <text x="${W - padR - 8}" y="${yHandoverTarget - 5}" font-size="9" fill="#f43f5e" font-weight="600" text-anchor="end">Цель Handover &lt; 10%</text>
+            `;
+
+            const yGateTarget = getYPercent(thresholds.quality_gate_threshold_min || 95.0);
+            svgContent += `
+                <line x1="${padL}" y1="${yGateTarget}" x2="${W - padR}" y2="${yGateTarget}" stroke="#10b981" stroke-dasharray="5,4" stroke-opacity="0.5" stroke-width="1.5" />
+                <text x="${padL + 10}" y="${yGateTarget - 5}" font-size="9" fill="#10b981" font-weight="600" text-anchor="start">Порог Quality Gate &ge; 95%</text>
+            `;
+
+            // Dataset Bars (Background)
+            const barWidth = 32;
+            weeks.forEach((w, i) => {
+                const x = padL + i * stepX;
+                const barH = ((w.dataset_size || 0) / maxDs) * chartH;
+                const barY = padT + chartH - barH;
+                svgContent += `
+                    <rect x="${x - barWidth / 2}" y="${barY}" width="${barWidth}" height="${barH}" rx="4" fill="url(#barGrad)" stroke="#fbbf24" stroke-opacity="0.3" />
+                    <text x="${x}" y="${barY - 6}" font-size="9" fill="#fbbf24" font-weight="600" text-anchor="middle">${w.dataset_size}</text>
+                `;
+            });
+
+            // Points for lines
+            const handoverPoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.handover_rate) }));
+            const gatePoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.quality_gate_score) }));
+
+            // Path Generators
+            const getPathD = (pts) => {
+                if (!pts.length) return '';
+                let d = `M ${pts[0].x} ${pts[0].y}`;
+                for (let i = 1; i < pts.length; i++) {
+                    const prev = pts[i - 1];
+                    const curr = pts[i];
+                    const cp1x = prev.x + (curr.x - prev.x) / 2;
+                    const cp2x = cp1x;
+                    d += ` C ${cp1x} ${prev.y}, ${cp2x} ${curr.y}, ${curr.x} ${curr.y}`;
+                }
+                return d;
+            };
+
+            const handoverPath = getPathD(handoverPoints);
+            const gatePath = getPathD(gatePoints);
+
+            // Area fill for Handover
+            if (handoverPoints.length) {
+                const areaHandover = `${handoverPath} L ${handoverPoints[handoverPoints.length - 1].x} ${padT + chartH} L ${handoverPoints[0].x} ${padT + chartH} Z`;
+                svgContent += `<path d="${areaHandover}" fill="url(#handoverGrad)" />`;
+            }
+
+            // Draw Lines
+            svgContent += `
+                <path d="${handoverPath}" fill="none" stroke="#f43f5e" stroke-width="3" stroke-linecap="round" />
+                <path d="${gatePath}" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" />
+            `;
+
+            // Interactive Dots and X Axis Labels
+            weeks.forEach((w, i) => {
+                const x = padL + i * stepX;
+                const yH = getYPercent(w.handover_rate);
+                const yG = getYPercent(w.quality_gate_score);
+
+                // Handover Dot
+                svgContent += `
+                    <circle cx="${x}" cy="${yH}" r="5" fill="#0f172a" stroke="#f43f5e" stroke-width="2.5" class="chart-dot" data-idx="${i}" style="cursor: pointer;" />
+                `;
+
+                // Gate Dot
+                svgContent += `
+                    <circle cx="${x}" cy="${yG}" r="5" fill="#0f172a" stroke="#10b981" stroke-width="2.5" class="chart-dot" data-idx="${i}" style="cursor: pointer;" />
+                `;
+
+                // X Axis Label
+                svgContent += `
+                    <text x="${x}" y="${H - 12}" font-size="11" fill="#cbd5e1" font-weight="500" text-anchor="middle">${w.week_label}</text>
+                `;
+            });
+
+            svg.innerHTML = svgContent;
+
+            // Attach interactive tooltip handlers
+            attachChartTooltips(weeks, padL, stepX, getYPercent);
+        }
+
+        function attachChartTooltips(weeks, padL, stepX, getYPercent) {
+            const container = document.getElementById('qTrendChartContainer');
+            const tooltip = document.getElementById('qChartTooltip');
+            if (!container || !tooltip) return;
+
+            container.onmousemove = (e) => {
+                const rect = container.getBoundingClientRect();
+                const mouseX = e.clientX - rect.left;
+                const relX = (mouseX / rect.width) * 800;
+
+                // Find closest week
+                let closestIdx = 0;
+                let minDist = 99999;
+                weeks.forEach((w, i) => {
+                    const ptX = padL + i * stepX;
+                    const dist = Math.abs(relX - ptX);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        closestIdx = i;
+                    }
+                });
+
+                if (minDist < 60) {
+                    const w = weeks[closestIdx];
+                    tooltip.style.display = 'block';
+                    tooltip.innerHTML = `
+                        <div style="font-weight: 700; color: #a78bfa; margin-bottom: 4px; font-size: 0.85rem;">
+                            <i class="fas fa-calendar-week"></i> ${w.full_label}
+                        </div>
+                        <div style="display: grid; grid-template-columns: auto auto; gap: 4px 12px; margin-bottom: 6px; white-space: nowrap;">
+                            <span style="color: #f43f5e;">• Handover Rate:</span>
+                            <span style="font-weight: 700; color: #f43f5e; text-align: right;">${w.handover_rate}% (${w.handovers_count} из ${w.total_dialogs})</span>
+                            <span style="color: #10b981;">• Quality Gate:</span>
+                            <span style="font-weight: 700; color: #10b981; text-align: right;">${w.quality_gate_score}% (${w.quality_gate_passed ? 'PASSED ✅' : 'FAIL ❌'})</span>
+                            <span style="color: #fbbf24;">• Золотой датасет:</span>
+                            <span style="font-weight: 700; color: #fbbf24; text-align: right;">${w.dataset_size} шт. (+${w.new_examples})</span>
+                        </div>
+                        <div style="border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px; font-size: 0.72rem; color: #94a3b8; white-space: normal; line-height: 1.35;">
+                            <strong>${w.stage}:</strong> ${w.comment}
+                        </div>
+                    `;
+
+                    // Dynamic positioning to prevent clipping on container edges
+                    const targetX = (padL + closestIdx * stepX) / 800 * rect.width;
+                    const tooltipWidth = tooltip.offsetWidth || 300;
+                    let leftPos = targetX - tooltipWidth / 2;
+                    if (leftPos + tooltipWidth > rect.width - 12) {
+                        leftPos = rect.width - tooltipWidth - 12;
+                    }
+                    if (leftPos < 12) {
+                        leftPos = 12;
+                    }
+                    tooltip.style.left = `${leftPos}px`;
+                    tooltip.style.top = `16px`;
+                } else {
+                    tooltip.style.display = 'none';
+                }
+            };
+
+            container.onmouseleave = () => {
+                tooltip.style.display = 'none';
+            };
+        }
+
+        function renderTrendsTable(weeks) {
+            const tbody = document.getElementById('qualityTrendsTableBody');
+            if (!tbody) return;
+
+            tbody.innerHTML = weeks.map(w => {
+                const handoverColor = w.handover_rate <= 10.0 ? '#10b981' : (w.handover_rate <= 20.0 ? '#f59e0b' : '#f43f5e');
+                const gateColor = w.quality_gate_score >= 95.0 ? '#10b981' : '#f59e0b';
+                const dsColor = w.dataset_size >= 500 ? '#10b981' : '#fbbf24';
+
+                return `
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05); transition: background 0.15s ease;">
+                        <td style="padding: 0.75rem 0.5rem; font-weight: 600; color: #f8fafc;">
+                            ${w.full_label}
+                            <div style="font-size: 0.72rem; color: #64748b;">${w.comment}</div>
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem;">
+                            <span style="font-weight: 700; color: ${dsColor};">${w.dataset_size}</span>
+                            <span style="font-size: 0.75rem; color: #94a3b8;">(+${w.new_examples})</span>
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem;">
+                            <span style="font-weight: 700; color: ${handoverColor};">${w.handover_rate}%</span>
+                            <div style="font-size: 0.72rem; color: #64748b;">${w.handovers_count} / ${w.total_dialogs} диалогов</div>
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem;">
+                            <span style="font-weight: 700; color: ${gateColor};">${w.quality_gate_score}%</span>
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem;">
+                            ${w.quality_gate_passed 
+                                ? '<span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; background: rgba(16, 185, 129, 0.15); color: #10b981; font-weight: 600;"><i class="fas fa-shield-alt"></i> PASSED</span>' 
+                                : '<span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; background: rgba(245, 158, 11, 0.15); color: #f59e0b; font-weight: 600;"><i class="fas fa-clock"></i> ОБУЧЕНИЕ</span>'}
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem; color: #cbd5e1; font-weight: 500;">
+                            ${w.stage}
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        async function openEvolutionRoadmapModal() {
+            const modal = document.getElementById('evolutionRoadmapModal');
+            if (!modal) return;
+            modal.classList.add('active');
+            modal.style.display = 'flex';
+
+            const updateSummary = (data) => {
+                if (!data || !data.summary) return;
+                const s = data.summary;
+                const titleEl = document.getElementById('roadmapLiveStageTitle');
+                const textEl = document.getElementById('roadmapLiveProgressText');
+                const barEl = document.getElementById('roadmapProgressBar');
+                if (titleEl) titleEl.textContent = `📍 Ваша текущая позиция: ${s.current_stage}`;
+                if (textEl) textEl.textContent = `Накоплено: ${s.current_dataset_size} из 500 эталонов (${s.dataset_pct}%) • Handover: ${s.current_handover_rate}%`;
+                if (barEl) barEl.style.width = `${Math.min(100, Math.max(5, s.dataset_pct))}%`;
+            };
+
+            if (qualityTrendsData && qualityTrendsData.summary) {
+                updateSummary(qualityTrendsData);
+            } else {
+                try {
+                    const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+                    const resTr = await fetch(`/api/quality/trends?business_type=${encodeURIComponent(biz)}`);
+                    if (resTr.ok) {
+                        qualityTrendsData = await resTr.json();
+                        updateSummary(qualityTrendsData);
+                    }
+                } catch (err) {
+                    console.warn('[EvolutionRoadmap] Failed to fetch trends:', err);
+                }
+            }
+        }
+
+        function closeEvolutionRoadmapModal() {
+            const modal = document.getElementById('evolutionRoadmapModal');
+            if (!modal) return;
+            modal.classList.remove('active');
+            modal.style.display = 'none';
+        }
+
+        function renderQualityData() {
+            const query = (document.getElementById('qSearchInput')?.value || '').toLowerCase().trim();
+            const filterType = document.getElementById('qFilterType')?.value || 'all';
+
+            if (qualityActiveSubTab === 'feedbacks') {
+                renderQualityFeedbacksTable(query, filterType);
+            } else {
+                renderQualityFewShotsTable(query);
+            }
+        }
+
+        function renderQualityFeedbacksTable(query, filterType) {
+            const tbody = document.getElementById('qualityFeedbackTbody');
+            if (!tbody) return;
+
+            let filtered = qualityFeedbacks.filter(item => {
+                if (filterType === 'negative' && item.feedback_type !== 'negative' && (item.score > 0.6)) return false;
+                if (filterType === 'correction' && item.feedback_type !== 'correction') return false;
+                if (filterType === 'positive' && item.feedback_type !== 'positive' && (item.score < 0.9)) return false;
+
+                if (query) {
+                    const text = `${item.user_query || ''} ${item.bot_response || ''} ${item.correction_text || ''} ${item.session_id || ''}`.toLowerCase();
+                    if (!text.includes(query)) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Отметок фидбека не найдено</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(item => {
+                const fbType = item.feedback_type || 'feedback';
+                let typeBadge = '';
+                if (fbType === 'negative' || (item.score !== undefined && item.score <= 0.6)) {
+                    typeBadge = `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:12px; font-size:0.75rem; background:rgba(239,68,68,0.15); color:#f87171; border:1px solid rgba(239,68,68,0.3); font-weight:600;"><i class="fas fa-times-circle"></i> Ошибка 👎</span>`;
+                } else if (fbType === 'correction') {
+                    typeBadge = `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:12px; font-size:0.75rem; background:rgba(167,139,250,0.15); color:#a78bfa; border:1px solid rgba(167,139,250,0.3); font-weight:600;"><i class="fas fa-pencil-alt"></i> Правка ✏️</span>`;
+                } else {
+                    typeBadge = `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:12px; font-size:0.75rem; background:rgba(52,211,153,0.15); color:#34d399; border:1px solid rgba(52,211,153,0.3); font-weight:600;"><i class="fas fa-check-circle"></i> Успешно 👍</span>`;
+                }
+
+                const promotedBadge = item.promoted_to_few_shot ? `<span style="margin-left:4px; font-size:0.7rem; color:#fbbf24;" title="Уже в Few-Shot"><i class="fas fa-star"></i> Few-Shot</span>` : '';
+                const dateStr = item.created_at ? item.created_at.replace('T', ' ').slice(0, 16) : '—';
+                const sessionStr = item.session_id ? `<div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(item.session_id)}</div>` : '';
+
+                return `
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                        <td style="font-weight:600; color:var(--text-muted);">${item.id}</td>
+                        <td>
+                            <div style="font-size:0.82rem; font-weight:600;">${dateStr}</div>
+                            ${sessionStr}
+                        </td>
+                        <td>${typeBadge}${promotedBadge}</td>
+                        <td style="font-size:0.85rem; color:var(--text-main); line-height:1.4;">
+                            ${item.dialog_context ? `
+                                <div style="font-size:0.75rem; color:#94a3b8; background:rgba(139,92,246,0.08); border-left:3px solid #8b5cf6; padding:4px 8px; border-radius:6px; margin-bottom:6px;">
+                                    <span style="color:#a78bfa; font-weight:600;"><i class="fas fa-history"></i> Контекст диалога:</span> ${escapeHtml(item.dialog_context)}
+                                </div>
+                            ` : ''}
+                            <div style="background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:8px; border-left:3px solid #3b82f6;">
+                                ${formatChatMessage(item.user_query || '—')}
+                            </div>
+                        </td>
+                        <td style="font-size:0.85rem; line-height:1.4;">
+                            <div style="color:rgba(255,255,255,0.85); margin-bottom:4px;">
+                                ${formatChatMessage(item.bot_response || '—')}
+                            </div>
+                            ${item.correction_text ? `
+                                <div style="margin-top:6px; padding:6px 10px; border-radius:6px; background:rgba(167,139,250,0.1); border:1px dashed #a78bfa; color:#e9d5ff; font-size:0.8rem;">
+                                    <b>🌟 Эталон оператора:</b> ${formatChatMessage(item.correction_text)}
+                                </div>
+                            ` : ''}
+                        </td>
+                        <td style="text-align:right; white-space:nowrap;">
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; margin-right:4px;" onclick="viewSessionFullChat('${escapeJs(item.session_id || '')}', '${escapeJs(item.business_type || 'gladkaya')}')" title="Посмотреть всю переписку сессии">
+                                <i class="fas fa-comments"></i> Чат
+                            </button>
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; background:linear-gradient(135deg, rgba(167,139,250,0.2), rgba(124,58,237,0.2)); border:1px solid #a78bfa; color:#ddd6fe;" onclick="openPromoteToFewShotModal(${item.id}, '${escapeJs(item.user_query || '')}', '${escapeJs(item.bot_response || '')}', '${escapeJs(item.correction_text || '')}', '${escapeJs(item.dialog_context || '')}')" title="Сделать эталоном для нейросети">
+                                <i class="fas fa-star"></i> В Эталон
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderQualityFewShotsTable(query) {
+            const tbody = document.getElementById('qualityFewShotTbody');
+            if (!tbody) return;
+
+            let filtered = qualityFewShots.filter(item => {
+                if (query) {
+                    const text = `${item.user_query || ''} ${item.ideal_response || ''} ${item.category || ''}`.toLowerCase();
+                    if (!text.includes(query)) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Эталонов Few-Shot пока не создано</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(item => {
+                const categoryBadge = `<span style="padding:2px 6px; border-radius:6px; background:rgba(255,255,255,0.08); font-size:0.75rem; color:var(--text-muted);">${escapeHtml(item.category || 'general')}</span>`;
+                const recordNum = item.dataset_number !== undefined ? item.dataset_number : item.id;
+                return `
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                        <td style="white-space:nowrap;">
+                            <span style="font-weight:700; color:var(--text-main); font-size:0.88rem;">#${recordNum}</span>
+                            <div style="font-size:0.7rem; color:var(--text-muted); font-family:monospace;">id:${item.id}</div>
+                        </td>
+                        <td>${categoryBadge}</td>
+                        <td style="font-size:0.85rem;">
+                            <div style="background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:8px; border-left:3px solid #fbbf24; color:var(--text-main);">
+                                ${formatChatMessage(item.user_query || '—')}
+                            </div>
+                        </td>
+                        <td style="font-size:0.85rem; color:#e9d5ff; line-height:1.4;">
+                            <div style="background:rgba(167,139,250,0.08); padding:8px 12px; border-radius:8px; border:1px solid rgba(167,139,250,0.2);">
+                                ${formatChatMessage(item.ideal_response || '—')}
+                            </div>
+                        </td>
+                        <td style="text-align:center;">
+                            <span style="font-size:0.75rem; padding:2px 8px; border-radius:12px; background:rgba(52,211,153,0.15); color:#34d399; font-weight:600;">
+                                <i class="fas fa-check"></i> Активен
+                            </span>
+                        </td>
+                        <td style="text-align:right; white-space:nowrap;">
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.6rem; color:#a78bfa; border-color:rgba(167,139,250,0.3); margin-right:4px;" onclick="openEditFewShotModal(${item.id})" title="Редактировать эталон">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.6rem; color:#f87171; border-color:rgba(239,68,68,0.3);" onclick="deleteFewShotExample(${item.id})" title="Удалить эталон">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function openNewFewShotModal() {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            document.getElementById('fewShotModalTitle').innerHTML = '<i class="fas fa-plus-circle" style="color: #fbbf24;"></i> Новый эталон (Few-Shot)';
+            document.getElementById('fs_id').value = '';
+            document.getElementById('fs_feedback_id').value = '';
+            document.getElementById('fs_business').value = biz;
+            document.getElementById('fs_category').value = 'procedure';
+            document.getElementById('fs_query').value = '';
+            document.getElementById('fs_response').value = '';
+
+            const saveBtn = document.getElementById('fs_save_btn');
+            if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-save"></i> Сохранить в Few-Shot';
+
+            const modal = document.getElementById('qualityFewShotModal');
+            if (modal) modal.classList.add('active');
+        }
+
+        function openPromoteToFewShotModal(fbId, userQuery, botResponse, correctionText, dialogContext = '') {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            document.getElementById('fewShotModalTitle').innerHTML = `<i class="fas fa-star" style="color: #fbbf24;"></i> Создать эталон из фидбека #${fbId}`;
+            document.getElementById('fs_id').value = '';
+            document.getElementById('fs_feedback_id').value = fbId;
+            document.getElementById('fs_business').value = biz;
+            document.getElementById('fs_category').value = 'procedure';
+
+            let promptTrigger = userQuery;
+            if (dialogContext && !userQuery.includes('[Контекст:')) {
+                promptTrigger = `[Контекст: ${dialogContext}] Клиент: ${userQuery}`;
+            }
+
+            document.getElementById('fs_query').value = promptTrigger;
+            document.getElementById('fs_response').value = correctionText || botResponse;
+
+            const saveBtn = document.getElementById('fs_save_btn');
+            if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-save"></i> Сохранить в Few-Shot';
+
+            const modal = document.getElementById('qualityFewShotModal');
+            if (modal) modal.classList.add('active');
+        }
+
+        async function viewSessionFullChat(sessionId, businessType = 'gladkaya') {
+            if (!sessionId) {
+                alert('У этой записи не указан идентификатор сессии');
+                return;
+            }
+            const modal = document.getElementById('sessionChatHistoryModal');
+            const title = document.getElementById('sessionChatModalTitle');
+            const container = document.getElementById('sessionChatMessagesContainer');
+            if (!modal || !container) return;
+
+            if (title) title.innerHTML = `<i class="fas fa-comments" style="color: #38bdf8;"></i> Вся переписка: <span style="font-size:0.8rem; color:#94a3b8; font-weight:normal;">${escapeHtml(sessionId)}</span>`;
+            container.innerHTML = '<div style="text-align: center; color: var(--text-muted); padding: 2rem;"><i class="fas fa-spinner fa-spin"></i> Загрузка сообщений...</div>';
+            modal.classList.add('active');
+
+            try {
+                const res = await fetch(`/api/feedback/session/${encodeURIComponent(sessionId)}/messages?business_type=${encodeURIComponent(businessType)}`);
+                const data = await res.json();
+                if (data.messages && data.messages.length > 0) {
+                    container.innerHTML = data.messages.map(m => {
+                        const isUser = m.role === 'user';
+                        const roleClass = isUser ? 'client' : 'assistant';
+                        const sender = isUser ? 'Клиент' : 'Кира';
+                        return `
+                            <div class="chat-bubble ${roleClass}" style="margin-bottom: 0.5rem; max-width: 90%;">
+                                <span class="chat-bubble-sender" style="font-size: 0.7rem;">${sender}</span>
+                                <div class="chat-bubble-content" style="font-size: 0.85rem;">${formatChatMessage(m.text || m.content || '')}</div>
+                            </div>
+                        `;
+                    }).join('');
+                    container.scrollTop = container.scrollHeight;
+                } else {
+                    container.innerHTML = '<div style="text-align: center; color: var(--text-muted); padding: 2rem;">В этой сессии пока нет сохраненных сообщений в хранилище.</div>';
+                }
+            } catch (e) {
+                container.innerHTML = `<div style="text-align: center; color: #f87171; padding: 2rem;">Ошибка загрузки переписки: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        function closeSessionChatModal() {
+            const modal = document.getElementById('sessionChatHistoryModal');
+            if (modal) modal.classList.remove('active');
+        }
+
+        function openEditFewShotModal(id) {
+            const item = qualityFewShots.find(x => x.id === id);
+            if (!item) {
+                alert('Эталон не найден');
+                return;
+            }
+            const biz = item.business_type || document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            const recordNum = item.dataset_number !== undefined ? item.dataset_number : id;
+            document.getElementById('fewShotModalTitle').innerHTML = `<i class="fas fa-edit" style="color: #a78bfa;"></i> Редактирование эталона #${recordNum} <span style="font-size:0.8rem; color:var(--text-muted); font-weight:normal;">(ID: ${id})</span>`;
+            document.getElementById('fs_id').value = id;
+            document.getElementById('fs_feedback_id').value = '';
+            document.getElementById('fs_business').value = biz;
+            document.getElementById('fs_category').value = item.category || 'procedure';
+            document.getElementById('fs_query').value = item.user_query || '';
+            document.getElementById('fs_response').value = item.ideal_response || '';
+
+            const saveBtn = document.getElementById('fs_save_btn');
+            if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-save"></i> Сохранить изменения';
+
+            const modal = document.getElementById('qualityFewShotModal');
+            if (modal) modal.classList.add('active');
+        }
+
+        function closeFewShotModal() {
+            const modal = document.getElementById('qualityFewShotModal');
+            if (modal) modal.classList.remove('active');
+        }
+
+        async function handleSaveFewShot(event) {
+            event.preventDefault();
+            const fsId = document.getElementById('fs_id')?.value;
+            const fbId = document.getElementById('fs_feedback_id')?.value;
+            const biz = document.getElementById('fs_business')?.value || 'gladkaya';
+            const cat = document.getElementById('fs_category')?.value || 'procedure';
+            const userQ = document.getElementById('fs_query')?.value.trim();
+            const idealR = document.getElementById('fs_response')?.value.trim();
+
+            if (!userQ || !idealR) {
+                alert('Пожалуйста, заполните вопрос клиента и эталонный ответ');
+                return;
+            }
+
+            try {
+                if (fsId) {
+                    // Режим обновления существующего эталона
+                    const payload = {
+                        business_type: biz,
+                        category: cat,
+                        user_query: userQ,
+                        ideal_response: idealR
+                    };
+
+                    const res = await fetch(`/api/few-shot/${fsId}`, {
+                        method: 'PUT',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (res.ok) {
+                        closeFewShotModal();
+                        if (typeof showToast === 'function') {
+                            showToast(`✨ Эталон #${fsId} успешно обновлен!`);
+                        }
+                        loadQualityFlywheelData();
+                    } else {
+                        const err = await res.json();
+                        alert(`Ошибка обновления: ${err.detail || 'Не удалось обновить эталон'}`);
+                    }
+                } else {
+                    // Режим добавления нового эталона
+                    const payload = {
+                        business_type: biz,
+                        category: cat,
+                        user_query: userQ,
+                        ideal_response: idealR,
+                        quality_score: 1.0,
+                        is_verified: 1,
+                        feedback_id: fbId ? parseInt(fbId) : null
+                    };
+
+                    const res = await fetch('/api/few-shot', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (res.ok) {
+                        closeFewShotModal();
+                        if (typeof showToast === 'function') {
+                            showToast('🌟 Эталон успешно сохранен и активирован в Few-Shot базе!');
+                        }
+                        loadQualityFlywheelData();
+                    } else {
+                        const err = await res.json();
+                        alert(`Ошибка сохранения: ${err.detail || 'Не удалось сохранить эталон'}`);
+                    }
+                }
+            } catch (e) {
+                console.error('Save Few-Shot error:', e);
+                alert('Ошибка сети при сохранении эталона');
+            }
+        }
+
+        async function deleteFewShotExample(id) {
+            if (!confirm(`Удалить эталон #${id} из базы Few-Shot?`)) return;
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            try {
+                const res = await fetch(`/api/few-shot/${id}?business_type=${encodeURIComponent(biz)}`, {method: 'DELETE'});
+                if (res.ok) {
+                    if (typeof showToast === 'function') {
+                        showToast(`Эталон #${id} удален`);
+                    }
+                    loadQualityFlywheelData();
+                } else {
+                    alert('Не удалось удалить эталон');
+                }
+            } catch (e) {
+                console.error('Delete error:', e);
+            }
+        }
+
+        function exportQualityFlywheelDataset() {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            const failures = qualityFeedbacks.filter(f => f.feedback_type === 'negative' || (f.score !== undefined && f.score <= 0.6) || f.feedback_type === 'correction');
+            
+            const dataset = {
+                dataset_name: `Golden Dataset Failures (${biz})`,
+                business_type: biz,
+                generated_at: new Date().toISOString(),
+                total_cases: failures.length,
+                eval_cases: failures.map(f => ({
+                    eval_case_id: `fb_${f.id}`,
+                    business_type: biz,
+                    user_input: f.user_query,
+                    bot_response_failure: f.bot_response,
+                    ideal_response_reference: f.correction_text || null,
+                    score: f.score,
+                    feedback_type: f.feedback_type,
+                    created_at: f.created_at
+                }))
+            };
+
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataset, null, 2));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `golden_dataset_${biz}_${Date.now()}.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+
+            if (typeof showToast === 'function') {
+                showToast(`📥 Выгружено ${failures.length} кейсов в Golden Dataset JSON!`);
+            }
+        }
+
