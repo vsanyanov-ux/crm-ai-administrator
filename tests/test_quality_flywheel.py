@@ -44,7 +44,16 @@ def test_few_shot_repository_seeding_and_crud():
     assert fetched["category"] == "custom_test"
     assert "2800" in fetched["ideal_response"]
 
-    # 3. Удаляем тестовый пример
+    # 3. Обновляем эталон
+    updated = store.few_shot.update_example(
+        example_id=ex_id,
+        ideal_response="Пилинг Джесснера стоит 3000 ₽ со скидкой."
+    )
+    assert updated is True
+    refetched = store.few_shot.get_example(ex_id)
+    assert "3000" in refetched["ideal_response"]
+
+    # 4. Удаляем тестовый пример
     deleted = store.few_shot.delete_example(ex_id)
     assert deleted is True
     assert store.few_shot.get_example(ex_id) is None
@@ -140,7 +149,23 @@ def test_api_feedback_endpoints(client):
     fs_res = client.get("/api/few-shot?business_type=gladkaya")
     assert fs_res.status_code == 200
     fs_items = fs_res.json()["items"]
-    assert any("противопоказания" in item["user_query"].lower() for item in fs_items)
+    target_fs = next((item for item in fs_items if "противопоказания" in item["user_query"].lower()), None)
+    assert target_fs is not None
+
+    # 4. Обновление эталона через PUT /api/few-shot/{id}
+    put_res = client.put(
+        f"/api/few-shot/{target_fs['id']}",
+        json={
+            "business_type": "gladkaya",
+            "ideal_response": "Уточненный эталонный ответ для теста"
+        }
+    )
+    assert put_res.status_code == 200
+    assert put_res.json()["status"] == "success"
+
+    fs_res2 = client.get("/api/few-shot?business_type=gladkaya")
+    target_fs2 = next(item for item in fs_res2.json()["items"] if item["id"] == target_fs["id"])
+    assert target_fs2["ideal_response"] == "Уточненный эталонный ответ для теста"
 
 
 def test_harvest_failures_to_golden_dataset(tmp_path):

@@ -179,3 +179,50 @@ class FewShotRepository:
             cursor = conn.execute("DELETE FROM few_shot_examples WHERE id = ?", (example_id,))
             conn.commit()
             return cursor.rowcount > 0
+
+    def update_example(
+        self,
+        example_id: int,
+        user_query: Optional[str] = None,
+        ideal_response: Optional[str] = None,
+        category: Optional[str] = None,
+        quality_score: Optional[float] = None,
+        is_verified: Optional[int] = None,
+        tool_calls_json: Optional[str] = None
+    ) -> bool:
+        """Обновляет существующий Few-Shot пример."""
+        updates = []
+        params = []
+        if user_query is not None:
+            updates.append("user_query = ?")
+            params.append(user_query.strip())
+        if ideal_response is not None:
+            updates.append("ideal_response = ?")
+            params.append(ideal_response.strip())
+        if category is not None:
+            updates.append("category = ?")
+            params.append(category.strip())
+        if quality_score is not None:
+            updates.append("quality_score = ?")
+            params.append(float(quality_score))
+        if is_verified is not None:
+            updates.append("is_verified = ?")
+            params.append(int(is_verified))
+        if tool_calls_json is not None:
+            updates.append("tool_calls_json = ?")
+            params.append(tool_calls_json)
+
+        if not updates:
+            return False
+
+        params.append(example_id)
+        query = f"UPDATE few_shot_examples SET {', '.join(updates)} WHERE id = ?"
+
+        with self.db.connect() as conn:
+            cursor = conn.execute(query, tuple(params))
+            conn.commit()
+            success = cursor.rowcount > 0
+            if success:
+                logger.info(f"[FewShot] Обновлен пример #{example_id}")
+            return success
+

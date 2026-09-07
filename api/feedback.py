@@ -35,6 +35,17 @@ class FewShotCreateRequest(BaseModel):
     is_verified: int = Field(1, description="Флаг верификации")
 
 
+class FewShotUpdateRequest(BaseModel):
+    business_type: str = Field("gladkaya", description="Тип бизнеса: gladkaya / forma / it_school")
+    category: Optional[str] = Field(None, description="Категория диалога")
+    user_query: Optional[str] = Field(None, description="Вопрос клиента")
+    ideal_response: Optional[str] = Field(None, description="Эталонный ответ")
+    tool_calls_json: Optional[str] = Field(None, description="JSON вызовов инструментов")
+    quality_score: Optional[float] = Field(None, description="Оценка качества эталона")
+    is_verified: Optional[int] = Field(None, description="Флаг верификации")
+
+
+
 @router.post("/feedback")
 async def create_feedback_endpoint(payload: FeedbackCreateRequest):
     """
@@ -191,6 +202,24 @@ async def create_few_shot_endpoint(payload: FewShotCreateRequest):
         source="api_manual"
     )
     return {"status": "success", "few_shot_id": ex_id, "message": "Few-Shot эталон успешно сохранен"}
+
+
+@router.put("/few-shot/{example_id}")
+async def update_few_shot_endpoint(example_id: int, payload: FewShotUpdateRequest):
+    """Обновляет существующий Few-Shot эталон."""
+    store = get_store(payload.business_type)
+    updated = store.few_shot.update_example(
+        example_id=example_id,
+        user_query=payload.user_query,
+        ideal_response=payload.ideal_response,
+        category=payload.category,
+        quality_score=payload.quality_score,
+        is_verified=payload.is_verified,
+        tool_calls_json=payload.tool_calls_json
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Few-Shot пример не найден или не изменен")
+    return {"status": "success", "few_shot_id": example_id, "message": "Few-Shot эталон успешно обновлен"}
 
 
 @router.delete("/few-shot/{example_id}")

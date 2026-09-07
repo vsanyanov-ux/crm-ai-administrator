@@ -3981,6 +3981,7 @@
                 <button class="btn-close" onclick="closeFewShotModal()">✕</button>
             </div>
             <form id="fewShotForm" onsubmit="handleSaveFewShot(event)">
+                <input type="hidden" id="fs_id" value="">
                 <input type="hidden" id="fs_feedback_id" value="">
                 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
@@ -4019,7 +4020,7 @@
 
                 <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
                     <button type="button" class="btn-secondary" onclick="closeFewShotModal()">Отмена</button>
-                    <button type="submit" class="btn-primary" style="background: linear-gradient(135deg, #a78bfa, #7c3aed);">
+                    <button type="submit" id="fs_save_btn" class="btn-primary" style="background: linear-gradient(135deg, #a78bfa, #7c3aed);">
                         <i class="fas fa-save"></i> Сохранить в Few-Shot
                     </button>
                 </div>
@@ -8000,7 +8001,10 @@ ${clientsList}
                                 <i class="fas fa-check"></i> Активен
                             </span>
                         </td>
-                        <td style="text-align:right;">
+                        <td style="text-align:right; white-space:nowrap;">
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.6rem; color:#a78bfa; border-color:rgba(167,139,250,0.3); margin-right:4px;" onclick="openEditFewShotModal(${item.id})" title="Редактировать эталон">
+                                <i class="fas fa-edit"></i>
+                            </button>
                             <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.6rem; color:#f87171; border-color:rgba(239,68,68,0.3);" onclick="deleteFewShotExample(${item.id})" title="Удалить эталон">
                                 <i class="fas fa-trash"></i>
                             </button>
@@ -8013,11 +8017,15 @@ ${clientsList}
         function openNewFewShotModal() {
             const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
             document.getElementById('fewShotModalTitle').innerHTML = '<i class="fas fa-plus-circle" style="color: #fbbf24;"></i> Новый эталон (Few-Shot)';
+            document.getElementById('fs_id').value = '';
             document.getElementById('fs_feedback_id').value = '';
             document.getElementById('fs_business').value = biz;
             document.getElementById('fs_category').value = 'procedure';
             document.getElementById('fs_query').value = '';
             document.getElementById('fs_response').value = '';
+
+            const saveBtn = document.getElementById('fs_save_btn');
+            if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-save"></i> Сохранить в Few-Shot';
 
             const modal = document.getElementById('qualityFewShotModal');
             if (modal) modal.classList.add('active');
@@ -8026,11 +8034,37 @@ ${clientsList}
         function openPromoteToFewShotModal(fbId, userQuery, botResponse, correctionText) {
             const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
             document.getElementById('fewShotModalTitle').innerHTML = `<i class="fas fa-star" style="color: #fbbf24;"></i> Создать эталон из фидбека #${fbId}`;
+            document.getElementById('fs_id').value = '';
             document.getElementById('fs_feedback_id').value = fbId;
             document.getElementById('fs_business').value = biz;
             document.getElementById('fs_category').value = 'procedure';
             document.getElementById('fs_query').value = userQuery;
             document.getElementById('fs_response').value = correctionText || botResponse;
+
+            const saveBtn = document.getElementById('fs_save_btn');
+            if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-save"></i> Сохранить в Few-Shot';
+
+            const modal = document.getElementById('qualityFewShotModal');
+            if (modal) modal.classList.add('active');
+        }
+
+        function openEditFewShotModal(id) {
+            const item = qualityFewShots.find(x => x.id === id);
+            if (!item) {
+                alert('Эталон не найден');
+                return;
+            }
+            const biz = item.business_type || document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            document.getElementById('fewShotModalTitle').innerHTML = `<i class="fas fa-edit" style="color: #a78bfa;"></i> Редактирование эталона #${id}`;
+            document.getElementById('fs_id').value = id;
+            document.getElementById('fs_feedback_id').value = '';
+            document.getElementById('fs_business').value = biz;
+            document.getElementById('fs_category').value = item.category || 'procedure';
+            document.getElementById('fs_query').value = item.user_query || '';
+            document.getElementById('fs_response').value = item.ideal_response || '';
+
+            const saveBtn = document.getElementById('fs_save_btn');
+            if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-save"></i> Сохранить изменения';
 
             const modal = document.getElementById('qualityFewShotModal');
             if (modal) modal.classList.add('active');
@@ -8043,6 +8077,7 @@ ${clientsList}
 
         async function handleSaveFewShot(event) {
             event.preventDefault();
+            const fsId = document.getElementById('fs_id')?.value;
             const fbId = document.getElementById('fs_feedback_id')?.value;
             const biz = document.getElementById('fs_business')?.value || 'gladkaya';
             const cat = document.getElementById('fs_category')?.value || 'procedure';
@@ -8055,30 +8090,58 @@ ${clientsList}
             }
 
             try {
-                const payload = {
-                    business_type: biz,
-                    category: cat,
-                    user_query: userQ,
-                    ideal_response: idealR,
-                    quality_score: 1.0,
-                    is_verified: 1
-                };
+                if (fsId) {
+                    // Режим обновления существующего эталона
+                    const payload = {
+                        business_type: biz,
+                        category: cat,
+                        user_query: userQ,
+                        ideal_response: idealR
+                    };
 
-                const res = await fetch('/api/few-shot', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(payload)
-                });
+                    const res = await fetch(`/api/few-shot/${fsId}`, {
+                        method: 'PUT',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
 
-                if (res.ok) {
-                    closeFewShotModal();
-                    if (typeof showToast === 'function') {
-                        showToast('🌟 Эталон успешно сохранен и активирован в Few-Shot базе!');
+                    if (res.ok) {
+                        closeFewShotModal();
+                        if (typeof showToast === 'function') {
+                            showToast(`✨ Эталон #${fsId} успешно обновлен!`);
+                        }
+                        loadQualityFlywheelData();
+                    } else {
+                        const err = await res.json();
+                        alert(`Ошибка обновления: ${err.detail || 'Не удалось обновить эталон'}`);
                     }
-                    loadQualityFlywheelData();
                 } else {
-                    const err = await res.json();
-                    alert(`Ошибка сохранения: ${err.detail || 'Не удалось сохранить эталон'}`);
+                    // Режим добавления нового эталона
+                    const payload = {
+                        business_type: biz,
+                        category: cat,
+                        user_query: userQ,
+                        ideal_response: idealR,
+                        quality_score: 1.0,
+                        is_verified: 1
+                    };
+
+                    const res = await fetch('/api/few-shot', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (res.ok) {
+                        closeFewShotModal();
+                        if (typeof showToast === 'function') {
+                            showToast('🌟 Эталон успешно сохранен и активирован в Few-Shot базе!');
+                        }
+                        loadQualityFlywheelData();
+                    } else {
+                        const err = await res.json();
+                        alert(`Ошибка сохранения: ${err.detail || 'Не удалось сохранить эталон'}`);
+                    }
                 }
             } catch (e) {
                 console.error('Save Few-Shot error:', e);
