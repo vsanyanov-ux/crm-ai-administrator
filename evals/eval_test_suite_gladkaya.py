@@ -540,5 +540,45 @@ def run_gladkaya_evaluation():
 
     print(f"Detailed results saved to {output_path}", flush=True)
 
+    # Авто-синхронизация сбоев в Журнал фидбека и ошибок Маховика (SQLite Store)
+    try:
+        from core.db.store import get_store
+        store = get_store("gladkaya")
+        existing_feedbacks = store.feedback.list_feedback("gladkaya", limit=500)
+        existing_sessions = {f.get("session_id") for f in existing_feedbacks}
+        synced_count = 0
+
+        for r in results:
+            if not r or r.get("passed"):
+                continue
+            tc = r.get("test_case", {})
+            tc_id = tc.get("id")
+            session_id = f"eval_run_{tc_id}"
+            if session_id not in existing_sessions:
+                evals_data = r.get("evals", {})
+                reasons = []
+                for k, v in evals_data.items():
+                    if isinstance(v, dict) and v.get("score", 1.0) < 0.8:
+                        reasons.append(f"{k}: {v.get('explanation', '')}")
+                comment_str = f"[LLM-Judge / Регрессия] {tc.get('title', '')}"
+                if reasons:
+                    comment_str += " | " + "; ".join(reasons)
+
+                store.feedback.save_feedback(
+                    session_id=session_id,
+                    user_query=tc.get("query", ""),
+                    bot_response=r.get("actual_response", ""),
+                    correction_text=tc.get("ground_truth", ""),
+                    feedback_type="negative",
+                    score=0.0,
+                    comment=comment_str,
+                    business_type=tc.get("business_type", "gladkaya")
+                )
+                synced_count += 1
+        if synced_count > 0:
+            print(f"🛡️ Quality Flywheel: {synced_count} сбоев эвалов зафиксировано в Журнале ошибок CRM!", flush=True)
+    except Exception as e:
+        print(f"⚠️ Ошибка авто-синхронизации сбоев в Store: {e}", flush=True)
+
 if __name__ == "__main__":
     run_gladkaya_evaluation()
