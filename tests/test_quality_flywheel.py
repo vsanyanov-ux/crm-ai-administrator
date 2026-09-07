@@ -260,6 +260,15 @@ def test_api_quality_trends_endpoint(client):
         assert "quality_gate_score" in w
         assert "dataset_size" in w
         assert "stage" in w
+        assert "evals_score" in w
+        assert "operator_score" in w
+        assert "autonomy_score" in w
+        assert "milestone" in w
+        assert "phase" in w
+
+    assert "thresholds" in data
+    assert "maturity_phases" in data["thresholds"]
+    assert len(data["thresholds"]["maturity_phases"]) == 4
 
 
 def test_dataset_size_increments_by_one_on_correct_answer(client):

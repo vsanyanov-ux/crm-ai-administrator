@@ -948,12 +948,24 @@
                 <div style="display: grid; grid-template-columns: auto 1fr; gap: 0;">
 
                     <!-- ЛЕВАЯ КОЛОНКА: Итоговый скор -->
-                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1.25rem 1.5rem; border-right: 1px solid rgba(255,255,255,0.06); min-width: 190px;">
+                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1.25rem 1.5rem; border-right: 1px solid rgba(255,255,255,0.06); min-width: 210px;">
                         <div style="display: flex; align-items: center; justify-content: center; gap: 0.75rem; margin-bottom: 0.25rem;">
                             <div class="stat-icon green" id="stat-q-gate-icon" style="width: 42px; height: 42px; font-size: 1.25rem; margin-bottom: 0; flex-shrink: 0;"><i class="fas fa-shield-alt"></i></div>
                             <h3 id="stat-q-gate" style="color: #10b981; font-size: 2.8rem; line-height: 1; font-weight: 800; margin: 0;">--%</h3>
                         </div>
-                        <p style="font-size: 0.78rem; font-weight: 600; color: #10b981; margin: 4px 0 6px 0; text-align: center;">Composite Quality Gate (<span id="stat-q-cases-count">36</span> кейсов)</p>
+                        
+                        <!-- Микро-тренд (Дельта недели) -->
+                        <div id="stat-q-gate-delta-container" style="display: flex; align-items: center; gap: 0.35rem; margin: 2px 0 4px 0;">
+                            <span id="stat-q-gate-delta" style="font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 10px; background: rgba(16, 185, 129, 0.2); color: #10b981;">▲ +0.0%</span>
+                            <span style="font-size: 0.68rem; color: #94a3b8;">за неделю</span>
+                        </div>
+
+                        <!-- Sparkline мини-динамики -->
+                        <div style="margin: 3px 0 6px 0; width: 140px; height: 26px;">
+                            <svg id="stat-q-sparkline" width="140" height="26" style="overflow: visible; display: block;"></svg>
+                        </div>
+
+                        <p style="font-size: 0.76rem; font-weight: 600; color: #10b981; margin: 2px 0 6px 0; text-align: center;">Composite Quality Gate (<span id="stat-q-cases-count">36</span> кейсов)</p>
                         <span id="stat-q-gate-badge" style="font-size: 0.72rem; padding: 3px 8px; border-radius: 6px; background: rgba(245, 158, 11, 0.2); color: #f59e0b; font-weight: 700;">Калибровка ⏳</span>
                         <p id="stat-q-gate-desc" style="display: none;"></p>
                     </div>
@@ -962,9 +974,12 @@
                     <div style="padding: 1rem 1.25rem; display: flex; flex-direction: column; justify-content: center; gap: 0.65rem;">
 
                         <!-- Заголовок декомпозиции -->
-                        <div id="compositeQualityBreakdown" style="display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.1rem;">
-                            <span style="font-size: 0.78rem; font-weight: 700; color: #f8fafc;">Декомпозиция</span>
-                            <span style="cursor: help; color: #818cf8; font-size: 0.8rem;" title="Объективный балл складывается из 3 независимых слоев данных: 40% автоматические эвалы, 40% оценки наставника, 20% автономность (100% − Handover Rate). Промышленный стандарт ADK.">ⓘ</span>
+                        <div id="compositeQualityBreakdown" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.1rem;">
+                            <div style="display: flex; align-items: center; gap: 0.4rem;">
+                                <span style="font-size: 0.78rem; font-weight: 700; color: #f8fafc;">Декомпозиция (Текущий срез)</span>
+                                <span style="cursor: help; color: #818cf8; font-size: 0.8rem;" title="Объективный балл рассчитывается на текущий момент из 3 независимых слоев: 40% эвалы, 40% оценки наставника, 20% автономность. Промышленный стандарт ADK.">ⓘ</span>
+                            </div>
+                            <span style="font-size: 0.7rem; color: #a78bfa; background: rgba(167, 139, 250, 0.12); border: 1px solid rgba(167, 139, 250, 0.25); padding: 1px 7px; border-radius: 6px;">Скользящее окно: Текущая неделя</span>
                         </div>
 
                         <!-- PILLAR 1: EVALS -->
@@ -1040,6 +1055,17 @@
                         <span id="qReadinessBadge" style="display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.85rem; border-radius: 20px; font-size: 0.8rem; font-weight: 600; background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);">
                             <i class="fas fa-check-circle"></i> Этап 4: Допущен к автономным рассылкам
                         </span>
+                        
+                        <!-- Toggle: Общий вид vs Декомпозиция компонентов -->
+                        <div class="segmented-nav-group" style="padding: 3px;">
+                            <button id="qTrendModeOverviewBtn" class="sub-tab active" onclick="switchTrendMode('overview')" style="font-size: 0.76rem; padding: 0.35rem 0.7rem;" title="Сводный обзор: Gate Score, Handover и Датасет">
+                                <i class="fas fa-layer-group"></i> Сводный
+                            </button>
+                            <button id="qTrendModeBreakdownBtn" class="sub-tab" onclick="switchTrendMode('breakdown')" style="font-size: 0.76rem; padding: 0.35rem 0.7rem;" title="Декомпозиция тренда: Эвалы (40%), Оценки (40%), Автономность (20%)">
+                                <i class="fas fa-sitemap"></i> Слои 3-Pillars
+                            </button>
+                        </div>
+
                         <div class="segmented-nav-group" style="padding: 3px;">
                             <button id="qTrendViewChartBtn" class="sub-tab active" onclick="switchTrendView('chart')" style="font-size: 0.78rem; padding: 0.35rem 0.75rem;">
                                 <i class="fas fa-chart-area"></i> График
@@ -1051,19 +1077,68 @@
                     </div>
                 </div>
 
-                <!-- Chart Legend -->
-                <div style="display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: center; justify-content: flex-start; margin-bottom: 1rem; font-size: 0.82rem; padding: 0.5rem 0.75rem; background: rgba(15, 23, 42, 0.5); border-radius: 10px; border: 1px solid rgba(255,255,255,0.05);">
-                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                <!-- Фазы зрелости агента (Maturity Phase Ladder) -->
+                <div id="qMaturityPhasesBar" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 1rem; font-size: 0.75rem;">
+                    <div id="phase-card-training" style="padding: 0.45rem 0.75rem; border-radius: 8px; background: rgba(244, 63, 94, 0.08); border: 1px solid rgba(244, 63, 94, 0.2); display: flex; align-items: center; justify-content: space-between;">
+                        <div>
+                            <span style="font-weight: 700; color: #f43f5e;">🛑 0% – 70%: Обучение</span>
+                            <div style="font-size: 0.68rem; color: #94a3b8;">Песочница / Shadow mode</div>
+                        </div>
+                        <span id="phase-badge-training" style="display:none; font-size: 0.65rem; background: #f43f5e; color: #fff; padding: 1px 6px; border-radius: 10px; font-weight: 700;">ТЕКУЩАЯ</span>
+                    </div>
+                    <div id="phase-card-calibration" style="padding: 0.45rem 0.75rem; border-radius: 8px; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.2); display: flex; align-items: center; justify-content: space-between;">
+                        <div>
+                            <span style="font-weight: 700; color: #f59e0b;">⏳ 70% – 85%: Калибровка</span>
+                            <div style="font-size: 0.68rem; color: #94a3b8;">Под надзором наставника</div>
+                        </div>
+                        <span id="phase-badge-calibration" style="display:none; font-size: 0.65rem; background: #f59e0b; color: #000; padding: 1px 6px; border-radius: 10px; font-weight: 700;">ТЕКУЩАЯ</span>
+                    </div>
+                    <div id="phase-card-pilot" style="padding: 0.45rem 0.75rem; border-radius: 8px; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.2); display: flex; align-items: center; justify-content: space-between;">
+                        <div>
+                            <span style="font-weight: 700; color: #38bdf8;">🚀 85% – 95%: Пилот</span>
+                            <div style="font-size: 0.68rem; color: #94a3b8;">Ограниченный доступ к клиентам</div>
+                        </div>
+                        <span id="phase-badge-pilot" style="display:none; font-size: 0.65rem; background: #38bdf8; color: #000; padding: 1px 6px; border-radius: 10px; font-weight: 700;">ТЕКУЩАЯ</span>
+                    </div>
+                    <div id="phase-card-prod" style="padding: 0.45rem 0.75rem; border-radius: 8px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.2); display: flex; align-items: center; justify-content: space-between;">
+                        <div>
+                            <span style="font-weight: 700; color: #10b981;">🛡️ &ge; 95%: Автономный прод</span>
+                            <div style="font-size: 0.68rem; color: #94a3b8;">Полный допуск без модерации</div>
+                        </div>
+                        <span id="phase-badge-prod" style="display:none; font-size: 0.65rem; background: #10b981; color: #000; padding: 1px 6px; border-radius: 10px; font-weight: 700;">ДОПУЩЕН</span>
+                    </div>
+                </div>
+
+                <!-- Chart Legend (Динамическая для Общего вида и Декомпозиции) -->
+                <div id="qChartLegend" style="display: flex; gap: 1.25rem; flex-wrap: wrap; align-items: center; justify-content: flex-start; margin-bottom: 1rem; font-size: 0.82rem; padding: 0.5rem 0.75rem; background: rgba(15, 23, 42, 0.5); border-radius: 10px; border: 1px solid rgba(255,255,255,0.05);">
+                    <div id="legItemDataset" style="display: flex; align-items: center; gap: 0.5rem;">
                         <span style="display: inline-block; width: 14px; height: 14px; border-radius: 3px; background: #fbbf24; opacity: 0.7;"></span>
-                        <span style="color: var(--text-muted);">Размер Золотого Датасета (шт., правая шкала)</span>
+                        <span style="color: var(--text-muted);">Золотой Датасет (шт., правая шкала)</span>
                     </div>
-                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <div id="legItemHandover" style="display: flex; align-items: center; gap: 0.5rem;">
                         <span style="display: inline-block; width: 18px; height: 3px; background: #f43f5e; border-radius: 2px;"></span>
-                        <span style="color: #f43f5e; font-weight: 600;">Handover Rate % (снижение — норма &lt; 10%)</span>
+                        <span style="color: #f43f5e; font-weight: 600;">Handover Rate % (&lt; 10%)</span>
+                    </div>
+                    <div id="legItemGate" style="display: flex; align-items: center; gap: 0.5rem;">
+                        <span style="display: inline-block; width: 18px; height: 3px; background: #10b981; border-radius: 2px;"></span>
+                        <span style="color: #10b981; font-weight: 600;">Composite Quality Gate % (&gt; 95%)</span>
+                    </div>
+                    <!-- Дополнительные элементы для режима декомпозиции -->
+                    <div id="legItemEvals" style="display: none; align-items: center; gap: 0.5rem;">
+                        <span style="display: inline-block; width: 18px; height: 3px; background: #38bdf8; border-radius: 2px;"></span>
+                        <span style="color: #38bdf8; font-weight: 600;">🧪 Эвалы (40%)</span>
+                    </div>
+                    <div id="legItemOp" style="display: none; align-items: center; gap: 0.5rem;">
+                        <span style="display: inline-block; width: 18px; height: 3px; background: #ec4899; border-radius: 2px;"></span>
+                        <span style="color: #ec4899; font-weight: 600;">👤 Оценки (40%)</span>
+                    </div>
+                    <div id="legItemAut" style="display: none; align-items: center; gap: 0.5rem;">
+                        <span style="display: inline-block; width: 18px; height: 3px; background: #a78bfa; border-radius: 2px;"></span>
+                        <span style="color: #a78bfa; font-weight: 600;">🛡️ Автономность (20%)</span>
                     </div>
                     <div style="display: flex; align-items: center; gap: 0.5rem;">
-                        <span style="display: inline-block; width: 18px; height: 3px; background: #10b981; border-radius: 2px;"></span>
-                        <span style="color: #10b981; font-weight: 600;">Quality Gate Score % (рост — норма &gt; 95%)</span>
+                        <span style="color: #c084fc; font-size: 0.85rem;"><i class="fas fa-flag"></i></span>
+                        <span style="color: #c084fc; font-size: 0.75rem;">Релизы &amp; Вехи</span>
                     </div>
                     <div style="display: flex; align-items: center; gap: 0.5rem; margin-left: auto;">
                         <span style="display: inline-block; width: 14px; border-top: 2px dashed rgba(255,255,255,0.3);"></span>
@@ -1085,10 +1160,10 @@
                             <tr style="border-bottom: 1px solid rgba(255,255,255,0.1); color: var(--text-muted);">
                                 <th style="padding: 0.75rem 0.5rem;">Неделя</th>
                                 <th style="padding: 0.75rem 0.5rem;">Золотой датасет</th>
-                                <th style="padding: 0.75rem 0.5rem;">Handover Rate (эскалация)</th>
-                                <th style="padding: 0.75rem 0.5rem;">Quality Gate Score</th>
-                                <th style="padding: 0.75rem 0.5rem;">Статус допуска</th>
-                                <th style="padding: 0.75rem 0.5rem;">Этап эволюции</th>
+                                <th style="padding: 0.75rem 0.5rem;">Handover Rate</th>
+                                <th style="padding: 0.75rem 0.5rem;">Gate Score (Декомпозиция)</th>
+                                <th style="padding: 0.75rem 0.5rem;">Фаза допуска</th>
+                                <th style="padding: 0.75rem 0.5rem;">Релиз / Веха</th>
                             </tr>
                         </thead>
                         <tbody id="qualityTrendsTableBody">

@@ -1,6 +1,6 @@
 # Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.25.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.26.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки, управляет диалогами через ИИ-ассистента, напоминает о визитах и ведет полноценную аналитику бизнеса.
 
@@ -10,9 +10,11 @@
 
 ## 🌟 Основные возможности
 
-0. **🛡️ 100% Golden Benchmark (36/36) и Quality Gate Dashboard**:
+0. **🛡️ 100% Golden Benchmark (36/36), Quality Gate Dashboard и Динамика эволюции**:
    * **100% прохождение регрессионного экзамена**: 30 предметных RAG-сценариев + 6 сквозных мультитёрн-траекторий валидированы через LLM-as-a-Judge (DeepSeek V4 Flash) с максимальными баллами.
-   * Строгий контроль галлюцинаций (Grounding), корректности консультаций (QA Correctness) и мессенджер-стиля.
+   * **Динамика эволюции и микро-тренды**: расчет Composite Quality Gate по скользящему окну текущей недели с мгновенным показом недельной дельты (`▲ +12.8%`) и встроенным SVG Sparkline.
+   * **Декомпозиция слоев 3-Pillars**: интерактивное переключение между сводным графиком и раздельными кривыми (Эвалы 40%, Оценки 40%, Автономность 20%).
+   * **Вехи релизов (Milestones 🚩) и Лестница зрелости**: флажки ключевых архитектурных релизов на временной оси и 4 ступени допуска (Обучение ➔ Калибровка ➔ Пилот ➔ Автономный прод).
    * Компактный виджет Quality Gate Киры в CRM: аватар, мониторинг калибровки Золотого датасета (до 500 эталонов), эволюция званий (Junior ➔ Middle ➔ Senior ➔ AI Co-Pilot).
    * Модульная архитектура SPA 2.0 (`static/css/crm.css`, 10 профильных JS-модулей в `static/js/crm/`) с дисковым кэшированием браузера.
 

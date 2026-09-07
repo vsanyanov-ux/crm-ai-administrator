@@ -45,6 +45,44 @@
         }
 
         let qualityTrendsData = null;
+        let qualityTrendMode = 'overview'; // 'overview' | 'breakdown'
+
+        function switchTrendMode(mode) {
+            qualityTrendMode = mode;
+            const btnOverview = document.getElementById('qTrendModeOverviewBtn');
+            const btnBreakdown = document.getElementById('qTrendModeBreakdownBtn');
+
+            const legItemDataset = document.getElementById('legItemDataset');
+            const legItemHandover = document.getElementById('legItemHandover');
+            const legItemGate = document.getElementById('legItemGate');
+            const legItemEvals = document.getElementById('legItemEvals');
+            const legItemOp = document.getElementById('legItemOp');
+            const legItemAut = document.getElementById('legItemAut');
+
+            if (mode === 'breakdown') {
+                if (btnOverview) btnOverview.classList.remove('active');
+                if (btnBreakdown) btnBreakdown.classList.add('active');
+                if (legItemDataset) legItemDataset.style.display = 'none';
+                if (legItemHandover) legItemHandover.style.display = 'none';
+                if (legItemGate) legItemGate.style.display = 'flex';
+                if (legItemEvals) legItemEvals.style.display = 'flex';
+                if (legItemOp) legItemOp.style.display = 'flex';
+                if (legItemAut) legItemAut.style.display = 'flex';
+            } else {
+                if (btnOverview) btnOverview.classList.add('active');
+                if (btnBreakdown) btnBreakdown.classList.remove('active');
+                if (legItemDataset) legItemDataset.style.display = 'flex';
+                if (legItemHandover) legItemHandover.style.display = 'flex';
+                if (legItemGate) legItemGate.style.display = 'flex';
+                if (legItemEvals) legItemEvals.style.display = 'none';
+                if (legItemOp) legItemOp.style.display = 'none';
+                if (legItemAut) legItemAut.style.display = 'none';
+            }
+
+            if (qualityTrendsData && qualityTrendsData.weeks) {
+                renderSvgTrendsChart(qualityTrendsData.weeks, qualityTrendsData.thresholds || {});
+            }
+        }
 
         function switchTrendView(view) {
             const chartCont = document.getElementById('qTrendChartContainer');
@@ -164,6 +202,32 @@
                 elGateBadge.style.color = isGateOk ? '#10b981' : (isDatasetOk ? '#ef4444' : '#f59e0b');
                 elGateBadge.style.background = isGateOk ? 'rgba(16, 185, 129, 0.2)' : (isDatasetOk ? 'rgba(239, 68, 68, 0.2)' : 'rgba(245, 158, 11, 0.2)');
             }
+
+            // Микро-тренд (Дельта недели)
+            const elDelta = document.getElementById('stat-q-gate-delta');
+            if (elDelta) {
+                const qChange = summary.quality_change !== undefined ? summary.quality_change : 0;
+                if (qChange > 0) {
+                    elDelta.textContent = `▲ +${qChange}%`;
+                    elDelta.style.color = '#10b981';
+                    elDelta.style.background = 'rgba(16, 185, 129, 0.2)';
+                } else if (qChange < 0) {
+                    elDelta.textContent = `▼ ${qChange}%`;
+                    elDelta.style.color = '#f43f5e';
+                    elDelta.style.background = 'rgba(244, 63, 94, 0.2)';
+                } else {
+                    elDelta.textContent = `0.0%`;
+                    elDelta.style.color = '#94a3b8';
+                    elDelta.style.background = 'rgba(255, 255, 255, 0.1)';
+                }
+            }
+
+            // Sparkline мини-графика в левой карточке
+            renderSparkline(weeks);
+
+            // Подсветка текущей фазы зрелости (Ladder)
+            highlightMaturityPhase(gateScore, isGateOk);
+
             const elCasesCount = document.getElementById('stat-q-cases-count');
             if (elCasesCount) elCasesCount.textContent = casesCount;
             if (cardGate) {
@@ -269,6 +333,74 @@
             renderTrendsTable(weeks);
         }
 
+        function highlightMaturityPhase(gateScore, isGateOk) {
+            const phases = [
+                { id: 'training', active: gateScore < 70 },
+                { id: 'calibration', active: gateScore >= 70 && gateScore < 85 },
+                { id: 'pilot', active: gateScore >= 85 && gateScore < 95 },
+                { id: 'prod', active: gateScore >= 95 }
+            ];
+
+            phases.forEach(p => {
+                const card = document.getElementById(`phase-card-${p.id}`);
+                const badge = document.getElementById(`phase-badge-${p.id}`);
+                if (card) {
+                    if (p.active) {
+                        card.style.transform = 'scale(1.02)';
+                        card.style.boxShadow = '0 0 12px rgba(255,255,255,0.15)';
+                        card.style.borderColor = p.id === 'prod' ? '#10b981' : (p.id === 'pilot' ? '#38bdf8' : (p.id === 'calibration' ? '#f59e0b' : '#f43f5e'));
+                    } else {
+                        card.style.transform = 'none';
+                        card.style.boxShadow = 'none';
+                        card.style.borderColor = 'rgba(255,255,255,0.08)';
+                    }
+                }
+                if (badge) {
+                    badge.style.display = p.active ? 'inline-block' : 'none';
+                }
+            });
+        }
+
+        function renderSparkline(weeks) {
+            const svg = document.getElementById('stat-q-sparkline');
+            if (!svg || !weeks || weeks.length < 2) return;
+
+            const W = 140;
+            const H = 26;
+            const padX = 6;
+            const padY = 4;
+            const stepX = (W - padX * 2) / (weeks.length - 1);
+
+            const pts = weeks.map((w, i) => {
+                const score = w.quality_gate_score || 0;
+                // scale 40%..100%
+                const y = H - padY - ((Math.max(40, Math.min(100, score)) - 40) / 60) * (H - padY * 2);
+                return { x: padX + i * stepX, y: y };
+            });
+
+            let pathD = `M ${pts[0].x} ${pts[0].y}`;
+            for (let i = 1; i < pts.length; i++) {
+                const prev = pts[i - 1];
+                const curr = pts[i];
+                const cX = prev.x + (curr.x - prev.x) / 2;
+                pathD += ` C ${cX} ${prev.y}, ${cX} ${curr.y}, ${curr.x} ${curr.y}`;
+            }
+
+            const lastPt = pts[pts.length - 1];
+
+            svg.innerHTML = `
+                <defs>
+                    <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#10b981" stop-opacity="0.3"/>
+                        <stop offset="100%" stop-color="#10b981" stop-opacity="0.0"/>
+                    </linearGradient>
+                </defs>
+                <path d="${pathD} L ${lastPt.x} ${H} L ${pts[0].x} ${H} Z" fill="url(#sparkGrad)" />
+                <path d="${pathD}" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" />
+                <circle cx="${lastPt.x}" cy="${lastPt.y}" r="3" fill="#10b981" stroke="#0f172a" stroke-width="1.5" />
+            `;
+        }
+
         function renderSvgTrendsChart(weeks, thresholds) {
             const svg = document.getElementById('qTrendSvg');
             if (!svg) return;
@@ -277,8 +409,8 @@
             const H = 280;
             const padL = 60;
             const padR = 60;
-            const padT = 35;
-            const padB = 40;
+            const padT = 38;
+            const padB = 42;
             const chartW = W - padL - padR;
             const chartH = H - padT - padB;
 
@@ -292,7 +424,6 @@
             // Right Y: Dataset size (0 to 500)
             const maxDs = 500;
             const getYDataset = (val) => padT + chartH - (Math.min(maxDs, Math.max(0, val)) / maxDs) * chartH;
-
 
             let svgContent = `
                 <defs>
@@ -326,33 +457,17 @@
             // Threshold Dashed Lines
             const yHandoverTarget = getYPercent(thresholds.handover_threshold_max || 10.0);
             svgContent += `
-                <line x1="${padL}" y1="${yHandoverTarget}" x2="${W - padR}" y2="${yHandoverTarget}" stroke="#f43f5e" stroke-dasharray="5,4" stroke-opacity="0.5" stroke-width="1.5" />
+                <line x1="${padL}" y1="${yHandoverTarget}" x2="${W - padR}" y2="${yHandoverTarget}" stroke="#f43f5e" stroke-dasharray="5,4" stroke-opacity="0.4" stroke-width="1.5" />
                 <text x="${W - padR - 8}" y="${yHandoverTarget - 5}" font-size="9" fill="#f43f5e" font-weight="600" text-anchor="end">Цель Handover &lt; 10%</text>
             `;
 
             const yGateTarget = getYPercent(thresholds.quality_gate_threshold_min || 95.0);
             svgContent += `
-                <line x1="${padL}" y1="${yGateTarget}" x2="${W - padR}" y2="${yGateTarget}" stroke="#10b981" stroke-dasharray="5,4" stroke-opacity="0.5" stroke-width="1.5" />
+                <line x1="${padL}" y1="${yGateTarget}" x2="${W - padR}" y2="${yGateTarget}" stroke="#10b981" stroke-dasharray="5,4" stroke-opacity="0.4" stroke-width="1.5" />
                 <text x="${padL + 10}" y="${yGateTarget - 5}" font-size="9" fill="#10b981" font-weight="600" text-anchor="start">Порог Quality Gate &ge; 95%</text>
             `;
 
-            // Dataset Bars (Background)
-            const barWidth = 32;
-            weeks.forEach((w, i) => {
-                const x = padL + i * stepX;
-                const barH = ((w.dataset_size || 0) / maxDs) * chartH;
-                const barY = padT + chartH - barH;
-                svgContent += `
-                    <rect x="${x - barWidth / 2}" y="${barY}" width="${barWidth}" height="${barH}" rx="4" fill="url(#barGrad)" stroke="#fbbf24" stroke-opacity="0.3" />
-                    <text x="${x}" y="${barY - 6}" font-size="9" fill="#fbbf24" font-weight="600" text-anchor="middle">${w.dataset_size}</text>
-                `;
-            });
-
-            // Points for lines
-            const handoverPoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.handover_rate) }));
-            const gatePoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.quality_gate_score) }));
-
-            // Path Generators
+            // Helper function for smooth cubic bezier
             const getPathD = (pts) => {
                 if (!pts.length) return '';
                 let d = `M ${pts[0].x} ${pts[0].y}`;
@@ -366,40 +481,104 @@
                 return d;
             };
 
-            const handoverPath = getPathD(handoverPoints);
-            const gatePath = getPathD(gatePoints);
+            const isBreakdown = (qualityTrendMode === 'breakdown');
 
-            // Area fill for Handover
-            if (handoverPoints.length) {
-                const areaHandover = `${handoverPath} L ${handoverPoints[handoverPoints.length - 1].x} ${padT + chartH} L ${handoverPoints[0].x} ${padT + chartH} Z`;
-                svgContent += `<path d="${areaHandover}" fill="url(#handoverGrad)" />`;
+            if (!isBreakdown) {
+                // РЕЖИМ 1: СВОДНЫЙ (Датасет столбики + Handover + Quality Gate)
+                // Dataset Bars (Background)
+                const barWidth = 32;
+                weeks.forEach((w, i) => {
+                    const x = padL + i * stepX;
+                    const barH = ((w.dataset_size || 0) / maxDs) * chartH;
+                    const barY = padT + chartH - barH;
+                    svgContent += `
+                        <rect x="${x - barWidth / 2}" y="${barY}" width="${barWidth}" height="${barH}" rx="4" fill="url(#barGrad)" stroke="#fbbf24" stroke-opacity="0.3" />
+                        <text x="${x}" y="${barY - 6}" font-size="9" fill="#fbbf24" font-weight="600" text-anchor="middle">${w.dataset_size}</text>
+                    `;
+                });
+
+                const handoverPoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.handover_rate) }));
+                const gatePoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.quality_gate_score) }));
+
+                const handoverPath = getPathD(handoverPoints);
+                const gatePath = getPathD(gatePoints);
+
+                // Area fill for Handover
+                if (handoverPoints.length) {
+                    const areaHandover = `${handoverPath} L ${handoverPoints[handoverPoints.length - 1].x} ${padT + chartH} L ${handoverPoints[0].x} ${padT + chartH} Z`;
+                    svgContent += `<path d="${areaHandover}" fill="url(#handoverGrad)" />`;
+                }
+
+                // Draw Lines
+                svgContent += `
+                    <path d="${handoverPath}" fill="none" stroke="#f43f5e" stroke-width="3" stroke-linecap="round" />
+                    <path d="${gatePath}" fill="none" stroke="#10b981" stroke-width="3.5" stroke-linecap="round" />
+                `;
+
+                // Interactive Dots
+                weeks.forEach((w, i) => {
+                    const x = padL + i * stepX;
+                    const yH = getYPercent(w.handover_rate);
+                    const yG = getYPercent(w.quality_gate_score);
+
+                    svgContent += `
+                        <circle cx="${x}" cy="${yH}" r="5" fill="#0f172a" stroke="#f43f5e" stroke-width="2.5" class="chart-dot" data-idx="${i}" style="cursor: pointer;" />
+                        <circle cx="${x}" cy="${yG}" r="5.5" fill="#0f172a" stroke="#10b981" stroke-width="3" class="chart-dot" data-idx="${i}" style="cursor: pointer;" />
+                    `;
+                });
+            } else {
+                // РЕЖИМ 2: ДЕКОМПОЗИЦИЯ СЛОЕВ 3-PILLARS
+                // Линии: Эвалы (синяя #38bdf8), Оценки (розовая #ec4899), Автономность (фиолетовая #a78bfa), Итоговый Gate (жирная зеленая #10b981)
+                const evalsPoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.evals_score || w.quality_gate_score) }));
+                const opPoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.operator_score || 50) }));
+                const autPoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.autonomy_score || (100 - w.handover_rate)) }));
+                const gatePoints = weeks.map((w, i) => ({ x: padL + i * stepX, y: getYPercent(w.quality_gate_score) }));
+
+                const evalsPath = getPathD(evalsPoints);
+                const opPath = getPathD(opPoints);
+                const autPath = getPathD(autPoints);
+                const gatePath = getPathD(gatePoints);
+
+                svgContent += `
+                    <path d="${evalsPath}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4,3" stroke-linecap="round" />
+                    <path d="${opPath}" fill="none" stroke="#ec4899" stroke-width="2" stroke-dasharray="4,3" stroke-linecap="round" />
+                    <path d="${autPath}" fill="none" stroke="#a78bfa" stroke-width="2" stroke-dasharray="4,3" stroke-linecap="round" />
+                    <path d="${gatePath}" fill="none" stroke="#10b981" stroke-width="3.5" stroke-linecap="round" />
+                `;
+
+                weeks.forEach((w, i) => {
+                    const x = padL + i * stepX;
+                    const yE = getYPercent(w.evals_score || w.quality_gate_score);
+                    const yO = getYPercent(w.operator_score || 50);
+                    const yA = getYPercent(w.autonomy_score || (100 - w.handover_rate));
+                    const yG = getYPercent(w.quality_gate_score);
+
+                    svgContent += `
+                        <circle cx="${x}" cy="${yE}" r="4" fill="#0f172a" stroke="#38bdf8" stroke-width="2" style="cursor: pointer;" />
+                        <circle cx="${x}" cy="${yO}" r="4" fill="#0f172a" stroke="#ec4899" stroke-width="2" style="cursor: pointer;" />
+                        <circle cx="${x}" cy="${yA}" r="4" fill="#0f172a" stroke="#a78bfa" stroke-width="2" style="cursor: pointer;" />
+                        <circle cx="${x}" cy="${yG}" r="5.5" fill="#0f172a" stroke="#10b981" stroke-width="3" style="cursor: pointer;" />
+                    `;
+                });
             }
 
-            // Draw Lines
-            svgContent += `
-                <path d="${handoverPath}" fill="none" stroke="#f43f5e" stroke-width="3" stroke-linecap="round" />
-                <path d="${gatePath}" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" />
-            `;
-
-            // Interactive Dots and X Axis Labels
+            // РЕЛИЗЫ & ВЕХИ (Milestone Flags) над каждой неделей
             weeks.forEach((w, i) => {
                 const x = padL + i * stepX;
-                const yH = getYPercent(w.handover_rate);
-                const yG = getYPercent(w.quality_gate_score);
-
-                // Handover Dot
-                svgContent += `
-                    <circle cx="${x}" cy="${yH}" r="5" fill="#0f172a" stroke="#f43f5e" stroke-width="2.5" class="chart-dot" data-idx="${i}" style="cursor: pointer;" />
-                `;
-
-                // Gate Dot
-                svgContent += `
-                    <circle cx="${x}" cy="${yG}" r="5" fill="#0f172a" stroke="#10b981" stroke-width="2.5" class="chart-dot" data-idx="${i}" style="cursor: pointer;" />
-                `;
+                const hasMilestone = Boolean(w.milestone);
+                if (hasMilestone) {
+                    svgContent += `
+                        <line x1="${x}" y1="${padT - 6}" x2="${x}" y2="${padT + chartH}" stroke="#c084fc" stroke-dasharray="2,3" stroke-opacity="0.25" />
+                        <g transform="translate(${x - 9}, ${padT - 26})" style="cursor: pointer;" title="${w.milestone}">
+                            <rect x="0" y="0" width="18" height="18" rx="4" fill="#3b0764" stroke="#c084fc" stroke-width="1.2" />
+                            <text x="9" y="13" font-size="11" text-anchor="middle" fill="#e9d5ff">🚩</text>
+                        </g>
+                    `;
+                }
 
                 // X Axis Label
                 svgContent += `
-                    <text x="${x}" y="${H - 12}" font-size="11" fill="#cbd5e1" font-weight="500" text-anchor="middle">${w.week_label}</text>
+                    <text x="${x}" y="${H - 14}" font-size="11" fill="#cbd5e1" font-weight="500" text-anchor="middle">${w.week_label}</text>
                 `;
             });
 
@@ -433,21 +612,68 @@
 
                 if (minDist < 60) {
                     const w = weeks[closestIdx];
+                    const prevW = closestIdx > 0 ? weeks[closestIdx - 1] : null;
+                    const dScore = prevW ? roundDelta(w.quality_gate_score - prevW.quality_gate_score) : '+0.0%';
+                    const dHandover = prevW ? roundDelta(w.handover_rate - prevW.handover_rate) : '+0.0%';
+
+                    // Декомпозиция
+                    const evScore = w.evals_score !== undefined ? w.evals_score : w.quality_gate_score;
+                    const opScore = w.operator_score !== undefined ? w.operator_score : 50;
+                    const autScore = w.autonomy_score !== undefined ? w.autonomy_score : Math.round(100 - w.handover_rate);
+
+                    // Фаза
+                    let phaseName = 'Обучение (Песочница)';
+                    let phaseColor = '#f43f5e';
+                    if (w.quality_gate_score >= 95) {
+                        phaseName = 'Автономный прод 🛡️';
+                        phaseColor = '#10b981';
+                    } else if (w.quality_gate_score >= 85) {
+                        phaseName = 'Пилотный запуск 🚀';
+                        phaseColor = '#38bdf8';
+                    } else if (w.quality_gate_score >= 70) {
+                        phaseName = 'Калибровка базы ⏳';
+                        phaseColor = '#f59e0b';
+                    }
+
                     tooltip.style.display = 'block';
                     tooltip.innerHTML = `
-                        <div style="font-weight: 700; color: #a78bfa; margin-bottom: 4px; font-size: 0.85rem;">
-                            <i class="fas fa-calendar-week"></i> ${w.full_label}
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 4px;">
+                            <span style="font-weight: 700; color: #a78bfa; font-size: 0.85rem;">
+                                <i class="fas fa-calendar-week"></i> ${w.full_label}
+                            </span>
+                            <span style="font-size: 0.7rem; font-weight: 700; color: ${phaseColor}; background: rgba(255,255,255,0.08); padding: 1px 6px; border-radius: 4px;">
+                                ${phaseName}
+                            </span>
                         </div>
-                        <div style="display: grid; grid-template-columns: auto auto; gap: 4px 12px; margin-bottom: 6px; white-space: nowrap;">
+
+                        ${w.milestone ? `
+                        <div style="background: rgba(192, 132, 252, 0.12); border: 1px solid rgba(192, 132, 252, 0.25); border-radius: 6px; padding: 3px 6px; margin-bottom: 6px; font-size: 0.72rem; color: #e9d5ff;">
+                            🚩 <strong>Релиз:</strong> ${w.milestone}
+                        </div>
+                        ` : ''}
+
+                        <div style="margin-bottom: 5px;">
+                            <div style="display: flex; justify-content: space-between; align-items: baseline;">
+                                <span style="font-weight: 700; color: #10b981; font-size: 0.85rem;">Composite Gate: ${w.quality_gate_score}%</span>
+                                <span style="font-size: 0.72rem; color: ${dScore.startsWith('+') ? '#10b981' : '#f43f5e'}; font-weight: 700;">${dScore}</span>
+                            </div>
+                            <!-- Декомпозиция 3 pillars -->
+                            <div style="margin-top: 3px; font-size: 0.72rem; color: #cbd5e1; line-height: 1.4; padding-left: 4px; border-left: 2px solid #10b981;">
+                                <div>• 🧪 Эвалы (40%): <b>${evScore}%</b></div>
+                                <div>• 👤 Оценки (40%): <b>${opScore}%</b></div>
+                                <div>• 🛡️ Автономность (20%): <b>${autScore}%</b> <span style="color:#64748b;">(HO: ${w.handover_rate}%)</span></div>
+                            </div>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: auto auto; gap: 3px 8px; margin-bottom: 5px; font-size: 0.73rem; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 4px;">
                             <span style="color: #f43f5e;">• Handover Rate:</span>
-                            <span style="font-weight: 700; color: #f43f5e; text-align: right;">${w.handover_rate}% (${w.handovers_count} из ${w.total_dialogs})</span>
-                            <span style="color: #10b981;">• Quality Gate:</span>
-                            <span style="font-weight: 700; color: #10b981; text-align: right;">${w.quality_gate_score}% (${w.quality_gate_passed ? 'PASSED ✅' : 'FAIL ❌'})</span>
+                            <span style="font-weight: 700; color: #f43f5e; text-align: right;">${w.handover_rate}% (${w.handovers_count}/${w.total_dialogs})</span>
                             <span style="color: #fbbf24;">• Золотой датасет:</span>
                             <span style="font-weight: 700; color: #fbbf24; text-align: right;">${w.dataset_size} шт. (+${w.new_examples})</span>
                         </div>
-                        <div style="border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px; font-size: 0.72rem; color: #94a3b8; white-space: normal; line-height: 1.35;">
-                            <strong>${w.stage}:</strong> ${w.comment}
+
+                        <div style="font-size: 0.7rem; color: #94a3b8; line-height: 1.3; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 4px;">
+                            ${w.comment}
                         </div>
                     `;
 
@@ -462,7 +688,7 @@
                         leftPos = 12;
                     }
                     tooltip.style.left = `${leftPos}px`;
-                    tooltip.style.top = `16px`;
+                    tooltip.style.top = `12px`;
                 } else {
                     tooltip.style.display = 'none';
                 }
@@ -473,14 +699,33 @@
             };
         }
 
+        function roundDelta(val) {
+            const rounded = Math.round(val * 10) / 10;
+            return rounded >= 0 ? `+${rounded}%` : `${rounded}%`;
+        }
+
         function renderTrendsTable(weeks) {
             const tbody = document.getElementById('qualityTrendsTableBody');
             if (!tbody) return;
 
-            tbody.innerHTML = weeks.map(w => {
+            tbody.innerHTML = weeks.map((w, idx) => {
                 const handoverColor = w.handover_rate <= 10.0 ? '#10b981' : (w.handover_rate <= 20.0 ? '#f59e0b' : '#f43f5e');
-                const gateColor = w.quality_gate_score >= 95.0 ? '#10b981' : '#f59e0b';
+                const gateColor = w.quality_gate_score >= 95.0 ? '#10b981' : (w.quality_gate_score >= 85.0 ? '#38bdf8' : '#f59e0b');
                 const dsColor = w.dataset_size >= 500 ? '#10b981' : '#fbbf24';
+
+                // Phase badge
+                let phaseBadge = '<span style="display:inline-flex; align-items:center; gap:3px; padding:2px 7px; border-radius:6px; font-size:0.72rem; background:rgba(244,63,94,0.15); color:#f43f5e; font-weight:700;">🛑 Обучение</span>';
+                if (w.quality_gate_score >= 95.0 && w.dataset_size >= 500) {
+                    phaseBadge = '<span style="display:inline-flex; align-items:center; gap:3px; padding:2px 7px; border-radius:6px; font-size:0.72rem; background:rgba(16,185,129,0.15); color:#10b981; font-weight:700;">🛡️ Автономный прод</span>';
+                } else if (w.quality_gate_score >= 85.0) {
+                    phaseBadge = '<span style="display:inline-flex; align-items:center; gap:3px; padding:2px 7px; border-radius:6px; font-size:0.72rem; background:rgba(56,189,248,0.15); color:#38bdf8; font-weight:700;">🚀 Пилот</span>';
+                } else if (w.quality_gate_score >= 70.0) {
+                    phaseBadge = '<span style="display:inline-flex; align-items:center; gap:3px; padding:2px 7px; border-radius:6px; font-size:0.72rem; background:rgba(245,158,11,0.15); color:#f59e0b; font-weight:700;">⏳ Калибровка</span>';
+                }
+
+                const evScore = w.evals_score !== undefined ? w.evals_score : w.quality_gate_score;
+                const opScore = w.operator_score !== undefined ? w.operator_score : 50;
+                const autScore = w.autonomy_score !== undefined ? w.autonomy_score : Math.round(100 - w.handover_rate);
 
                 return `
                     <tr style="border-bottom: 1px solid rgba(255,255,255,0.05); transition: background 0.15s ease;">
@@ -497,15 +742,18 @@
                             <div style="font-size: 0.72rem; color: #64748b;">${w.handovers_count} / ${w.total_dialogs} диалогов</div>
                         </td>
                         <td style="padding: 0.75rem 0.5rem;">
-                            <span style="font-weight: 700; color: ${gateColor};">${w.quality_gate_score}%</span>
+                            <div style="font-weight: 800; font-size: 0.95rem; color: ${gateColor};">${w.quality_gate_score}%</div>
+                            <div style="font-size: 0.7rem; color: #94a3b8; display: flex; gap: 6px;">
+                                <span style="color:#38bdf8;">🧪 ${evScore}%</span>
+                                <span style="color:#ec4899;">👤 ${opScore}%</span>
+                                <span style="color:#a78bfa;">🛡️ ${autScore}%</span>
+                            </div>
                         </td>
                         <td style="padding: 0.75rem 0.5rem;">
-                            ${w.quality_gate_passed 
-                                ? '<span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; background: rgba(16, 185, 129, 0.15); color: #10b981; font-weight: 600;"><i class="fas fa-shield-alt"></i> PASSED</span>' 
-                                : '<span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; background: rgba(245, 158, 11, 0.15); color: #f59e0b; font-weight: 600;"><i class="fas fa-clock"></i> ОБУЧЕНИЕ</span>'}
+                            ${phaseBadge}
                         </td>
-                        <td style="padding: 0.75rem 0.5rem; color: #cbd5e1; font-weight: 500;">
-                            ${w.stage}
+                        <td style="padding: 0.75rem 0.5rem; color: #e2e8f0; font-size: 0.78rem;">
+                            ${w.milestone ? `<span style="color: #c084fc; font-weight: 600;">🚩 ${w.milestone}</span>` : '<span style="color: #64748b;">—</span>'}
                         </td>
                     </tr>
                 `;

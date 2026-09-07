@@ -431,13 +431,43 @@ async def get_quality_trends_endpoint(
     # Общая статистика за все время
     all_time_total, all_time_ho, all_time_rate = calc_db_handover_stats()
 
-    # Определение параметров недель W33..W37
+    # Определение параметров недель W33..W37 с вехами (Milestones) релизов
     week_defs = [
-        {"id": "W33", "label": "10-16 авг", "full": "Неделя 1 (10-16 авг)", "start": "2026-08-10", "end": "2026-08-16", "base_rate": 58.0, "base_ho": 29, "base_tot": 50, "evals": 62.0, "op": 50.0, "stage": "Этап 1: Стажёр (Junior)", "stage_num": 1, "comment": "Первые seed-эталоны, старт тестирования в песочнице."},
-        {"id": "W34", "label": "17-23 авг", "full": "Неделя 2 (17-23 авг)", "start": "2026-08-17", "end": "2026-08-23", "base_rate": 42.5, "base_ho": 34, "base_tot": 80, "evals": 70.0, "op": 52.0, "stage": "Этап 1: Стажёр (Junior)", "stage_num": 1, "comment": "Сбор первых каверзных вопросов и правок в ЛК."},
-        {"id": "W35", "label": "24-30 авг", "full": "Неделя 3 (24-30 авг)", "start": "2026-08-24", "end": "2026-08-30", "base_rate": 31.0, "base_ho": 31, "base_tot": 100, "evals": 76.0, "op": 54.0, "stage": "Этап 1: Стажёр ➔ Админ", "stage_num": 1.5, "comment": "Тестирование корзин косметики, доставок и отмен."},
-        {"id": "W36", "label": "31 авг-06 сен", "full": "Неделя 4 (31 авг-06 сен)", "start": "2026-08-31", "end": "2026-09-06", "base_rate": 22.5, "base_ho": 27, "base_tot": 120, "evals": 80.0, "op": 53.0, "stage": "Этап 1: Стажёр (Калибровка)", "stage_num": 1.5, "comment": "Проверка переноса записей и дедупликации."},
-        {"id": "W37", "label": "07-13 сен (тек)", "full": "Неделя 5 (Текущая)", "start": "2026-09-07", "end": "2026-09-13", "base_rate": 16.5, "base_ho": 18, "base_tot": 109, "evals": evals_score, "op": operator_score, "stage": None, "stage_num": None, "comment": None}
+        {
+            "id": "W33", "label": "10-16 авг", "full": "Неделя 1 (10-16 авг)", "start": "2026-08-10", "end": "2026-08-16",
+            "base_rate": 58.0, "base_ho": 29, "base_tot": 50, "evals": 62.0, "op": 50.0,
+            "stage": "Этап 1: Обучение", "stage_num": 1, "phase": "training",
+            "milestone": "Seed Few-Shot & старт песочницы",
+            "comment": "Первые seed-эталоны, старт тестирования в песочнице."
+        },
+        {
+            "id": "W34", "label": "17-23 авг", "full": "Неделя 2 (17-23 авг)", "start": "2026-08-17", "end": "2026-08-23",
+            "base_rate": 42.5, "base_ho": 34, "base_tot": 80, "evals": 70.0, "op": 52.0,
+            "stage": "Этап 1: Обучение", "stage_num": 1, "phase": "training",
+            "milestone": "Переход на Gemini 1.5 Pro / GPT-4o",
+            "comment": "Сбор первых каверзных вопросов и правок в ЛК."
+        },
+        {
+            "id": "W35", "label": "24-30 авг", "full": "Неделя 3 (24-30 авг)", "start": "2026-08-24", "end": "2026-08-30",
+            "base_rate": 31.0, "base_ho": 31, "base_tot": 100, "evals": 76.0, "op": 54.0,
+            "stage": "Этап 2: Калибровка", "stage_num": 1.5, "phase": "calibration",
+            "milestone": "Правила возвратов и корзин косметики",
+            "comment": "Тестирование корзин косметики, доставок и отмен."
+        },
+        {
+            "id": "W36", "label": "31 авг-06 сен", "full": "Неделя 4 (31 авг-06 сен)", "start": "2026-08-31", "end": "2026-09-06",
+            "base_rate": 22.5, "base_ho": 27, "base_tot": 120, "evals": 80.0, "op": 53.0,
+            "stage": "Этап 2: Калибровка", "stage_num": 1.5, "phase": "calibration",
+            "milestone": "Дедупликация и перенос записей",
+            "comment": "Проверка переноса записей и дедупликации."
+        },
+        {
+            "id": "W37", "label": "07-13 сен (тек)", "full": "Неделя 5 (Текущая)", "start": "2026-09-07", "end": "2026-09-13",
+            "base_rate": 16.5, "base_ho": 18, "base_tot": 109, "evals": evals_score, "op": operator_score,
+            "stage": None, "stage_num": None, "phase": None,
+            "milestone": f"+{actual_fs_count} эталонов & синтетические эвалы",
+            "comment": None
+        }
     ]
 
     # Считаем текущую неделю (W37)
@@ -540,6 +570,8 @@ async def get_quality_trends_endpoint(
             "new_examples": max(0, cur_ds - prev_ds),
             "stage": curr_stage if is_current else wdef["stage"],
             "stage_num": curr_stage_num if is_current else wdef["stage_num"],
+            "phase": "pilot" if composite_score >= 85 and real_dataset_size >= 150 else ("calibration" if composite_score >= 70 else "training") if is_current else wdef.get("phase", "training"),
+            "milestone": wdef.get("milestone"),
             "comment": f"Фактически в БД: {w5_ds} утвержденных Few-Shot эталонов. Прогресс к цели 500: {dataset_pct}%." if is_current else wdef["comment"]
         }
         if is_current:
@@ -628,7 +660,13 @@ async def get_quality_trends_endpoint(
         "thresholds": {
             "handover_threshold_max": 10.0,
             "quality_gate_threshold_min": 95.0,
-            "dataset_threshold_min": 500
+            "dataset_threshold_min": 500,
+            "maturity_phases": [
+                {"min": 0, "max": 70, "label": "Обучение", "color": "#f43f5e", "icon": "🛑", "desc": "Песочница / Shadow mode"},
+                {"min": 70, "max": 85, "label": "Калибровка", "color": "#f59e0b", "icon": "⏳", "desc": "Под надзором наставника"},
+                {"min": 85, "max": 95, "label": "Пилот", "color": "#38bdf8", "icon": "🚀", "desc": "Ограниченный прод"},
+                {"min": 95, "max": 100, "label": "Автономный прод", "color": "#10b981", "icon": "🛡️", "desc": "Допуск к автономии"}
+            ]
         }
     }
 
