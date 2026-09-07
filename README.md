@@ -1,6 +1,6 @@
-﻿# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
+# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.24.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Tests](https://img.shields.io/badge/Tests-20%2F20%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.25.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки, управляет диалогами через ИИ-ассистента, напоминает о визитах и ведет полноценную аналитику бизнеса.
 
@@ -10,11 +10,11 @@
 
 ## 🌟 Основные возможности
 
-0. **⚡ Модульная архитектура CRM и Дисковое кэширование (SPA 2.0)**:
-   * Глубокий рефакторинг монолитного `crm.html`: сокращение размера страницы на **67%** (с 494 КБ до 162 КБ) и кода на **76%** (с 9 161 до 2 203 строк).
-   * Выделенный CSS-бандл (`static/css/crm.css`, 2 208 строк) и **10 профильных JS-модулей** (`static/js/crm/`: `core`, `bookings`, `calendar`, `reactivator`, `clients`, `analytics`, `telephony`, `quality`, `catalog`, `init`).
-   * Кэширование стилей и скриптов в браузере клиента: молниеносное открытие страниц (0-2 мс) и экономия 67% сетевого трафика.
-   * Компактный обновлённый виджет Quality Gate Киры и этапов взросления агента.
+0. **🛡️ 100% Golden Benchmark (36/36) и Quality Gate Dashboard**:
+   * **100% прохождение регрессионного экзамена**: 30 предметных RAG-сценариев + 6 сквозных мультитёрн-траекторий валидированы через LLM-as-a-Judge (DeepSeek V4 Flash) с максимальными баллами.
+   * Строгий контроль галлюцинаций (Grounding), корректности консультаций (QA Correctness) и мессенджер-стиля.
+   * Компактный виджет Quality Gate Киры в CRM: аватар, мониторинг калибровки Золотого датасета (до 500 эталонов), эволюция званий (Junior ➔ Middle ➔ Senior ➔ AI Co-Pilot).
+   * Модульная архитектура SPA 2.0 (`static/css/crm.css`, 10 профильных JS-модулей в `static/js/crm/`) с дисковым кэшированием браузера.
 
 1. **🎙️ Распознавание голосовых сообщений (AI Tunnel Whisper STT)**:
    * Модуль `services/stt_service.py` на базе OpenAI Whisper (`whisper-large-v3-turbo` / `whisper-1`) через экономичный шлюз **AI Tunnel**.
