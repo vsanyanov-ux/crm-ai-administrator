@@ -631,8 +631,11 @@
                             <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; margin-right:4px;" onclick="viewSessionFullChat('${escapeJs(item.session_id || '')}', '${escapeJs(item.business_type || 'gladkaya')}')" title="Посмотреть всю переписку сессии">
                                 <i class="fas fa-comments"></i> Чат
                             </button>
-                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; background:linear-gradient(135deg, rgba(167,139,250,0.2), rgba(124,58,237,0.2)); border:1px solid #a78bfa; color:#ddd6fe;" onclick="openPromoteToFewShotModal(${item.id}, '${escapeJs(item.user_query || '')}', '${escapeJs(item.bot_response || '')}', '${escapeJs(item.correction_text || '')}', '${escapeJs(item.dialog_context || '')}')" title="Сделать эталоном для нейросети">
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; background:linear-gradient(135deg, rgba(167,139,250,0.2), rgba(124,58,237,0.2)); border:1px solid #a78bfa; color:#ddd6fe; margin-right:4px;" onclick="openPromoteToFewShotModal(${item.id}, '${escapeJs(item.user_query || '')}', '${escapeJs(item.bot_response || '')}', '${escapeJs(item.correction_text || '')}', '${escapeJs(item.dialog_context || '')}')" title="Сделать эталоном для нейросети">
                                 <i class="fas fa-star"></i> В Эталон
+                            </button>
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.6rem; color:#f87171; border-color:rgba(239,68,68,0.3);" onclick="deleteFeedbackItem(${item.id})" title="Удалить запись фидбека">
+                                <i class="fas fa-trash"></i>
                             </button>
                         </td>
                     </tr>
@@ -898,6 +901,25 @@
                 console.error('Delete error:', e);
             }
         }
+
+        async function deleteFeedbackItem(id) {
+            if (!confirm(`Удалить запись фидбека #${id}?`)) return;
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            try {
+                const res = await fetch(`/api/feedback/${id}?business_type=${encodeURIComponent(biz)}`, {method: 'DELETE'});
+                if (res.ok) {
+                    if (typeof showToast === 'function') {
+                        showToast(`Запись фидбека #${id} удалена`);
+                    }
+                    loadQualityFlywheelData();
+                } else {
+                    alert('Не удалось удалить запись фидбека');
+                }
+            } catch (e) {
+                console.error('Delete feedback error:', e);
+            }
+        }
+
 
         function exportQualityFlywheelDataset() {
             const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';

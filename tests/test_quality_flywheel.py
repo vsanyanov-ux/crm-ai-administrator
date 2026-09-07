@@ -95,6 +95,11 @@ def test_feedback_repository_and_auto_promotion():
     corr_record = store.feedback.get_feedback(corr_id)
     assert corr_record["correction_text"] is not None
 
+    # 3. Удаление фидбека из репозитория
+    del_res = store.feedback.delete_feedback(neg_id)
+    assert del_res is True
+    assert store.feedback.get_feedback(neg_id) is None
+
 
 def test_few_shot_service_search_and_prompt():
     """Проверка поиска релевантных Few-Shot эталонов и генерации промпта."""
@@ -167,6 +172,15 @@ def test_api_feedback_endpoints(client):
     fs_res2 = client.get("/api/few-shot?business_type=gladkaya")
     target_fs2 = next(item for item in fs_res2.json()["items"] if item["id"] == target_fs["id"])
     assert target_fs2["ideal_response"] == "Уточненный эталонный ответ для теста"
+
+    # 5. Удаление фидбека через DELETE /api/feedback/{id}
+    del_fb_res = client.delete(f"/api/feedback/{feedback_id}?business_type=gladkaya")
+    assert del_fb_res.status_code == 200
+    assert del_fb_res.json()["status"] == "success"
+
+    # Проверяем, что удаленный фидбек больше не возвращается
+    list_res2 = client.get("/api/feedback?business_type=gladkaya")
+    assert not any(item["id"] == feedback_id for item in list_res2.json()["items"])
 
 
 def test_harvest_failures_to_golden_dataset(tmp_path):

@@ -195,6 +195,16 @@ async def promote_feedback_endpoint(feedback_id: int, business_type: str = "glad
     }
 
 
+@router.delete("/feedback/{feedback_id}")
+async def delete_feedback_endpoint(feedback_id: int, business_type: str = "gladkaya"):
+    """Удаляет запись фидбека."""
+    store = get_store(business_type)
+    deleted = store.feedback.delete_feedback(feedback_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Запись фидбека не найдена")
+    return {"status": "success", "message": f"Фидбек #{feedback_id} удален"}
+
+
 @router.get("/few-shot")
 async def list_few_shot_endpoint(
     business_type: Optional[str] = Query("gladkaya"),

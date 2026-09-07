@@ -99,3 +99,11 @@ class FeedbackRepository:
                 (feedback_id,)
             )
             conn.commit()
+
+    def delete_feedback(self, feedback_id: int) -> bool:
+        """Удаляет запись фидбека по ID."""
+        with self.db.connect() as conn:
+            cursor = conn.execute("DELETE FROM dialog_feedback WHERE id = ?", (feedback_id,))
+            conn.commit()
+            return cursor.rowcount > 0
+
