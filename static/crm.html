@@ -956,7 +956,7 @@
                         
                         <!-- Микро-тренд (Дельта недели) -->
                         <div id="stat-q-gate-delta-container" style="display: flex; align-items: center; gap: 0.35rem; margin: 2px 0 4px 0;">
-                            <span id="stat-q-gate-delta" style="font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 10px; background: rgba(16, 185, 129, 0.2); color: #10b981;">▲ +0.0%</span>
+                            <span id="stat-q-gate-delta" style="font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); color: #94a3b8;">--%</span>
                             <span style="font-size: 0.68rem; color: #94a3b8;">за неделю</span>
                         </div>
 
@@ -973,17 +973,19 @@
                     <!-- ПРАВАЯ КОЛОНКА: Декомпозиция -->
                     <div style="padding: 1rem 1.25rem; display: flex; flex-direction: column; justify-content: center; gap: 0.65rem;">
 
-                        <!-- Заголовок декомпозиции -->
-                        <div id="compositeQualityBreakdown" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.1rem;">
+                        <!-- Заголовок декомпозиции (кликабельный: переключает и скроллит к графику слоев) -->
+                        <div id="compositeQualityBreakdown" onclick="switchTrendMode('breakdown'); document.getElementById('qualityTrendsCard')?.scrollIntoView({ behavior: 'smooth' });" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.1rem; cursor: pointer;" title="Нажмите, чтобы развернуть график слоев 3-Pillars">
                             <div style="display: flex; align-items: center; gap: 0.4rem;">
                                 <span style="font-size: 0.78rem; font-weight: 700; color: #f8fafc;">Декомпозиция (Текущий срез)</span>
                                 <span style="cursor: help; color: #818cf8; font-size: 0.8rem;" title="Объективный балл рассчитывается на текущий момент из 3 независимых слоев: 40% эвалы, 40% оценки наставника, 20% автономность. Промышленный стандарт ADK.">ⓘ</span>
                             </div>
-                            <span style="font-size: 0.7rem; color: #a78bfa; background: rgba(167, 139, 250, 0.12); border: 1px solid rgba(167, 139, 250, 0.25); padding: 1px 7px; border-radius: 6px;">Скользящее окно: Текущая неделя</span>
+                            <span style="font-size: 0.7rem; color: #a78bfa; background: rgba(167, 139, 250, 0.12); border: 1px solid rgba(167, 139, 250, 0.25); padding: 1px 7px; border-radius: 6px; transition: all 0.2s ease;">
+                                <i class="fas fa-sitemap"></i> Слои 3-Pillars &darr;
+                            </span>
                         </div>
 
                         <!-- PILLAR 1: EVALS -->
-                        <div>
+                        <div onclick="switchTrendMode('breakdown'); document.getElementById('qualityTrendsCard')?.scrollIntoView({ behavior: 'smooth' });" style="cursor: pointer;" title="Слой 1: Эвалы тестов (40%) - нажмите для просмотра динамики">
                             <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 0.76rem; margin-bottom: 3px;">
                                 <span style="color: #38bdf8;"><b>🧪 Эвалы</b> <span style="color: #64748b;">(40%)</span></span>
                                 <span style="display: flex; align-items: baseline; gap: 0.4rem;">
@@ -997,7 +999,7 @@
                         </div>
 
                         <!-- PILLAR 2: OPERATOR FEEDBACK -->
-                        <div>
+                        <div onclick="switchTrendMode('breakdown'); document.getElementById('qualityTrendsCard')?.scrollIntoView({ behavior: 'smooth' });" style="cursor: pointer;" title="Слой 2: Оценки наставника (40%) - нажмите для просмотра динамики">
                             <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 0.76rem; margin-bottom: 3px;">
                                 <span style="color: #ec4899;"><b>👤 Оценки</b> <span style="color: #64748b;">(40%)</span></span>
                                 <span style="display: flex; align-items: baseline; gap: 0.4rem;">
@@ -1011,7 +1013,7 @@
                         </div>
 
                         <!-- PILLAR 3: AUTONOMY / HANDOVER -->
-                        <div>
+                        <div onclick="switchTrendMode('breakdown'); document.getElementById('qualityTrendsCard')?.scrollIntoView({ behavior: 'smooth' });" style="cursor: pointer;" title="Слой 3: Автономность агента (20%) - нажмите для просмотра динамики">
                             <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 0.76rem; margin-bottom: 3px;">
                                 <span style="color: #10b981;"><b>🛡️ Автономность</b> <span style="color: #64748b;">(20%)</span></span>
                                 <span style="display: flex; align-items: baseline; gap: 0.4rem;">
@@ -2287,15 +2289,15 @@
     <!-- JAVASCRIPT LOGIC                                                     -->
     <!-- ==================================================================== -->
     <!-- CRM JavaScript Modules -->
-    <script src="/static/js/crm/core.js"></script>
-    <script src="/static/js/crm/bookings.js"></script>
-    <script src="/static/js/crm/calendar.js"></script>
-    <script src="/static/js/crm/reactivator.js"></script>
-    <script src="/static/js/crm/clients.js"></script>
-    <script src="/static/js/crm/analytics.js"></script>
-    <script src="/static/js/crm/telephony.js"></script>
-    <script src="/static/js/crm/quality.js"></script>
-    <script src="/static/js/crm/catalog.js"></script>
-    <script src="/static/js/crm/init.js"></script>
+    <script src="/static/js/crm/core.js?v=4.26.1"></script>
+    <script src="/static/js/crm/bookings.js?v=4.26.1"></script>
+    <script src="/static/js/crm/calendar.js?v=4.26.1"></script>
+    <script src="/static/js/crm/reactivator.js?v=4.26.1"></script>
+    <script src="/static/js/crm/clients.js?v=4.26.1"></script>
+    <script src="/static/js/crm/analytics.js?v=4.26.1"></script>
+    <script src="/static/js/crm/telephony.js?v=4.26.1"></script>
+    <script src="/static/js/crm/quality.js?v=4.26.1"></script>
+    <script src="/static/js/crm/catalog.js?v=4.26.1"></script>
+    <script src="/static/js/crm/init.js?v=4.26.1"></script>
 </body>
 </html>

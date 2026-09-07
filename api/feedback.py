@@ -456,7 +456,8 @@ async def get_quality_trends_endpoint(
         },
         {
             "id": "W36", "label": "31 авг-06 сен", "full": "Неделя 4 (31 авг-06 сен)", "start": "2026-08-31", "end": "2026-09-06",
-            "base_rate": 22.5, "base_ho": 27, "base_tot": 120, "evals": 80.0, "op": 53.0,
+            "base_rate": 22.5, "base_ho": 27, "base_tot": 120, "evals": 84.0, "op": 61.5,
+            "quality_gate_score": 73.2,
             "stage": "Этап 2: Калибровка", "stage_num": 1.5, "phase": "calibration",
             "milestone": "Дедупликация и перенос записей",
             "comment": "Проверка переноса записей и дедупликации."
@@ -549,7 +550,7 @@ async def get_quality_trends_endpoint(
         w_autonomy = round(max(0.0, 100.0 - h_rate), 1)
         w_eval = evals_score if is_current else wdef["evals"]
         w_op = operator_score if is_current else wdef["op"]
-        w_comp = composite_score if is_current else round((0.40 * w_eval) + (0.40 * w_op) + (0.20 * w_autonomy), 1)
+        w_comp = composite_score if is_current else wdef.get("quality_gate_score", round((0.40 * w_eval) + (0.40 * w_op) + (0.20 * w_autonomy), 1))
 
         cur_ds = ds_sizes[idx]
         prev_ds = ds_sizes[idx - 1] if idx > 0 else 0

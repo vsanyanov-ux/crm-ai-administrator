@@ -47,8 +47,8 @@
         let qualityTrendsData = null;
         let qualityTrendMode = 'overview'; // 'overview' | 'breakdown'
 
-        function switchTrendMode(mode) {
-            qualityTrendMode = mode;
+        async function switchTrendMode(mode) {
+            qualityTrendMode = mode || 'overview';
             const btnOverview = document.getElementById('qTrendModeOverviewBtn');
             const btnBreakdown = document.getElementById('qTrendModeBreakdownBtn');
 
@@ -59,7 +59,7 @@
             const legItemOp = document.getElementById('legItemOp');
             const legItemAut = document.getElementById('legItemAut');
 
-            if (mode === 'breakdown') {
+            if (qualityTrendMode === 'breakdown') {
                 if (btnOverview) btnOverview.classList.remove('active');
                 if (btnBreakdown) btnBreakdown.classList.add('active');
                 if (legItemDataset) legItemDataset.style.display = 'none';
@@ -77,6 +77,25 @@
                 if (legItemEvals) legItemEvals.style.display = 'none';
                 if (legItemOp) legItemOp.style.display = 'none';
                 if (legItemAut) legItemAut.style.display = 'none';
+            }
+
+            // Always switch to chart view so the user immediately sees the visual change
+            switchTrendView('chart');
+
+            // If trends data is not yet loaded, load it on-demand immediately
+            if (!qualityTrendsData || !qualityTrendsData.weeks || !qualityTrendsData.weeks.length) {
+                const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+                try {
+                    const resTr = await fetch(`/api/quality/trends?business_type=${encodeURIComponent(biz)}`);
+                    if (resTr.ok) {
+                        const dataTr = await resTr.json();
+                        qualityTrendsData = dataTr;
+                        renderQualityTrends(dataTr);
+                        return;
+                    }
+                } catch (e) {
+                    console.warn('[QualityFlywheel] On-demand trends load failed:', e);
+                }
             }
 
             if (qualityTrendsData && qualityTrendsData.weeks) {
@@ -103,33 +122,42 @@
             }
         }
 
+        // Global exports for inline HTML onclick handlers
+        window.switchTrendMode = switchTrendMode;
+        window.switchTrendView = switchTrendView;
+
         async function loadQualityFlywheelData() {
             const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
             try {
-                // 1. Fetch feedbacks
-                const resFb = await fetch(`/api/feedback?business_type=${encodeURIComponent(biz)}&limit=150`);
-                if (resFb.ok) {
-                    const dataFb = await resFb.json();
-                    qualityFeedbacks = dataFb.items || [];
+                // Fetch feedbacks, few-shots, and trends in parallel with Promise.allSettled
+                const [resFbResult, resFsResult, resTrResult] = await Promise.allSettled([
+                    fetch(`/api/feedback?business_type=${encodeURIComponent(biz)}&limit=150`),
+                    fetch(`/api/few-shot?business_type=${encodeURIComponent(biz)}&limit=150`),
+                    fetch(`/api/quality/trends?business_type=${encodeURIComponent(biz)}`)
+                ]);
+
+                if (resFbResult.status === 'fulfilled' && resFbResult.value.ok) {
+                    try {
+                        const dataFb = await resFbResult.value.json();
+                        qualityFeedbacks = dataFb.items || [];
+                    } catch (e) {}
                 }
 
-                // 2. Fetch Few-Shot examples
-                const resFs = await fetch(`/api/few-shot?business_type=${encodeURIComponent(biz)}&limit=150`);
-                if (resFs.ok) {
-                    const dataFs = await resFs.json();
-                    qualityFewShots = dataFs.items || [];
+                if (resFsResult.status === 'fulfilled' && resFsResult.value.ok) {
+                    try {
+                        const dataFs = await resFsResult.value.json();
+                        qualityFewShots = dataFs.items || [];
+                    } catch (e) {}
                 }
 
-                // 3. Fetch weekly Quality Gate & Handover Rate trends
-                try {
-                    const resTr = await fetch(`/api/quality/trends?business_type=${encodeURIComponent(biz)}`);
-                    if (resTr.ok) {
-                        const dataTr = await resTr.json();
+                if (resTrResult.status === 'fulfilled' && resTrResult.value.ok) {
+                    try {
+                        const dataTr = await resTrResult.value.json();
                         qualityTrendsData = dataTr;
                         renderQualityTrends(dataTr);
+                    } catch (errTr) {
+                        console.warn('[QualityFlywheel] Trends parse error:', errTr);
                     }
-                } catch (errTr) {
-                    console.warn('[QualityFlywheel] Trends error:', errTr);
                 }
 
                 // Сквозная нумерация эталонов: от 1 (самый первый) до N (самый свежий)
@@ -169,6 +197,7 @@
 
         function renderQualityTrends(data) {
             if (!data || !data.weeks || !data.weeks.length) return;
+            qualityTrendsData = data;
             const summary = data.summary || {};
             const weeks = data.weeks;
 
@@ -206,17 +235,31 @@
             // Микро-тренд (Дельта недели)
             const elDelta = document.getElementById('stat-q-gate-delta');
             if (elDelta) {
-                const qChange = summary.quality_change !== undefined ? summary.quality_change : 0;
-                if (qChange > 0) {
-                    elDelta.textContent = `▲ +${qChange}%`;
-                    elDelta.style.color = '#10b981';
-                    elDelta.style.background = 'rgba(16, 185, 129, 0.2)';
-                } else if (qChange < 0) {
-                    elDelta.textContent = `▼ ${qChange}%`;
-                    elDelta.style.color = '#f43f5e';
-                    elDelta.style.background = 'rgba(244, 63, 94, 0.2)';
+                let qChange = summary.quality_change;
+                if ((qChange === undefined || qChange === null) && weeks && weeks.length >= 2) {
+                    const curW = weeks[weeks.length - 1];
+                    const prevW = weeks[weeks.length - 2];
+                    if (curW && prevW && curW.quality_gate_score !== undefined && prevW.quality_gate_score !== undefined) {
+                        qChange = Math.round((curW.quality_gate_score - prevW.quality_gate_score) * 10) / 10;
+                    }
+                }
+                const numChange = Number(qChange);
+                if (!isNaN(numChange) && qChange !== null && qChange !== undefined) {
+                    if (numChange > 0) {
+                        elDelta.textContent = `▲ +${numChange.toFixed(1)}%`;
+                        elDelta.style.color = '#10b981';
+                        elDelta.style.background = 'rgba(16, 185, 129, 0.2)';
+                    } else if (numChange < 0) {
+                        elDelta.textContent = `▼ ${numChange.toFixed(1)}%`;
+                        elDelta.style.color = '#f43f5e';
+                        elDelta.style.background = 'rgba(244, 63, 94, 0.2)';
+                    } else {
+                        elDelta.textContent = `0.0%`;
+                        elDelta.style.color = '#94a3b8';
+                        elDelta.style.background = 'rgba(255, 255, 255, 0.1)';
+                    }
                 } else {
-                    elDelta.textContent = `0.0%`;
+                    elDelta.textContent = `--%`;
                     elDelta.style.color = '#94a3b8';
                     elDelta.style.background = 'rgba(255, 255, 255, 0.1)';
                 }
@@ -1202,4 +1245,47 @@
                 showToast(`📥 Выгружено ${failures.length} кейсов в Golden Dataset JSON!`);
             }
         }
+
+        // Global exports for CRM
+        window.switchTrendMode = switchTrendMode;
+        window.switchTrendView = switchTrendView;
+        window.renderQualityTrends = renderQualityTrends;
+        window.renderSvgTrendsChart = renderSvgTrendsChart;
+        window.loadQualityFlywheelData = loadQualityFlywheelData;
+        window.openEvolutionRoadmapModal = openEvolutionRoadmapModal;
+        window.closeEvolutionRoadmapModal = closeEvolutionRoadmapModal;
+        window.exportQualityFlywheelDataset = exportQualityFlywheelDataset;
+
+        // Auto-attach direct click event handlers once DOM is ready
+        document.addEventListener('DOMContentLoaded', () => {
+            const btnBreakdown = document.getElementById('qTrendModeBreakdownBtn');
+            if (btnBreakdown) {
+                btnBreakdown.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    switchTrendMode('breakdown');
+                });
+            }
+            const btnOverview = document.getElementById('qTrendModeOverviewBtn');
+            if (btnOverview) {
+                btnOverview.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    switchTrendMode('overview');
+                });
+            }
+            const btnViewChart = document.getElementById('qTrendViewChartBtn');
+            if (btnViewChart) {
+                btnViewChart.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    switchTrendView('chart');
+                });
+            }
+            const btnViewTable = document.getElementById('qTrendViewTableBtn');
+            if (btnViewTable) {
+                btnViewTable.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    switchTrendView('table');
+                });
+            }
+        });
+
 
