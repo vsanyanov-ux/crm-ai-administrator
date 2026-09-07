@@ -3450,6 +3450,10 @@
                     <button class="btn-primary" style="background: linear-gradient(135deg, var(--accent-purple), #6366f1);" onclick="openAddCosmeticModal()">
                         <i class="fas fa-plus-circle"></i> Добавить средство
                     </button>
+                    <button class="btn-secondary" style="background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #10b981;" onclick="triggerCosmeticsExcelUpload()">
+                        <i class="fas fa-file-excel"></i> Импорт из Excel
+                    </button>
+                    <input type="file" id="cosmeticsExcelFileInput" accept=".xlsx, .xlsm" style="display: none;" onchange="handleCosmeticsExcelSelected(event)">
                     <div class="search-box" style="margin: 0; min-width: 220px;">
                         <span class="search-icon"><i class="fas fa-search"></i></span>
                         <input type="text" id="cosmeticsSearchInput" placeholder="Поиск по названию или активу..." oninput="filterCosmetics()">
@@ -3742,6 +3746,11 @@
                 <div class="form-group" style="margin-bottom: 1rem;">
                     <label>Для каких типов кожи / проблем</label>
                     <input type="text" id="ci_skin_types" placeholder="Розацеа, Реактивная, Акне, Чувствительная">
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <label>Ссылка или путь к фото препарата</label>
+                    <input type="text" id="ci_image_url" placeholder="/media_29036565/2026-09-07/photo_01.webp">
                 </div>
 
                 <div class="form-group" style="margin-bottom: 1.25rem;">
@@ -8605,25 +8614,45 @@ ${clientsList}
                 const lifecycle = item.lifecycle_days || 45;
                 const itemId = item.id;
 
+                const safeImg = item.image_url ? escapeHtml(item.image_url) : '';
+
                 card.innerHTML = `
                     <div>
+                        ${safeImg ? `
+                            <div style="text-align: center; margin-bottom: 0.75rem; background: rgba(0,0,0,0.2); border-radius: 8px; padding: 0.4rem; border: 1px solid var(--border-color); overflow: hidden;">
+                                <img src="${safeImg}" alt="${safeName}" style="max-height: 140px; width: auto; max-width: 100%; object-fit: contain; border-radius: 6px; cursor: pointer; transition: transform 0.2s ease;" onmouseover="this.style.transform='scale(1.04)'" onmouseout="this.style.transform='scale(1)'" onclick="window.open('${safeImg}', '_blank')" title="Нажмите, чтобы открыть фото в полном размере">
+                            </div>
+                        ` : ''}
                         <div class="catalog-card-header">
                             <div>
                                 <div class="catalog-card-brand">${safeBrand} ${safeVol ? `· ${safeVol}` : ''}</div>
                                 <h3 class="catalog-card-title">${safeName}</h3>
                             </div>
-                            <span class="catalog-badge purple">${safeType}</span>
+                            <div style="display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; justify-content: flex-end;">
+                                <span class="catalog-badge cyan" title="Активные молекулярные связи формулы" style="background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.25); font-size: 0.72rem; padding: 0.2rem 0.5rem; display: inline-flex; align-items: center;">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="display: inline-block; vertical-align: -1px; margin-right: 3px;">
+                                        <circle cx="6" cy="6" r="3" fill="#38bdf8" fill-opacity="0.25"/>
+                                        <circle cx="18" cy="6" r="3" fill="#38bdf8" fill-opacity="0.25"/>
+                                        <circle cx="12" cy="18" r="3" fill="#38bdf8" fill-opacity="0.25"/>
+                                        <line x1="8.7" y1="7.5" x2="15.3" y2="7.5"/>
+                                        <line x1="7.5" y1="8.7" x2="10.5" y2="15.3"/>
+                                        <line x1="16.5" y1="8.7" x2="13.5" y2="15.3"/>
+                                    </svg>
+                                    связи
+                                </span>
+                                <span class="catalog-badge purple">${safeType}</span>
+                            </div>
                         </div>
                         <div class="catalog-card-body">
                             ${safeDesc ? `<p class="catalog-card-desc">${safeDesc}</p>` : ''}
                             ${safeActives.length > 0 ? `
                                 <div class="tag-pills-row">
-                                    ${safeActives.map(a => `<span class="tag-pill active-ing"><i class="fas fa-atom"></i> ${escapeHtml(a)}</span>`).join('')}
+                                    ${safeActives.map(a => `<span class="tag-pill active-ing" title="Активная молекулярная связь"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display: inline-block; vertical-align: -1px; margin-right: 3px; color: #38bdf8;"><circle cx="6" cy="6" r="2.8"/><circle cx="18" cy="6" r="2.8"/><circle cx="12" cy="18" r="2.8"/><line x1="8.7" y1="7.5" x2="15.3" y2="7.5"/><line x1="7.5" y1="8.7" x2="10.5" y2="15.3"/><line x1="16.5" y1="8.7" x2="13.5" y2="15.3"/></svg>${escapeHtml(a)}</span>`).join('')}
                                 </div>
                             ` : ''}
                             ${safeSkins.length > 0 ? `
                                 <div class="tag-pills-row" style="margin-top: 0.35rem;">
-                                    ${safeSkins.map(s => `<span class="tag-pill skin-concern"><i class="fas fa-check"></i> ${escapeHtml(s)}</span>`).join('')}
+                                    ${safeSkins.map(s => `<span class="tag-pill skin-concern" title="Связь с типом кожи / протоколом"><i class="fa-solid fa-circle-nodes" style="color: #34d399; margin-right: 3px; font-size: 0.7rem;"></i>${escapeHtml(s)}</span>`).join('')}
                                 </div>
                             ` : ''}
                         </div>
@@ -8734,6 +8763,7 @@ ${clientsList}
             document.getElementById('cosmeticItemForm').reset();
             document.getElementById('ci_id').value = '';
             document.getElementById('ci_lifecycle').value = '45';
+            document.getElementById('ci_image_url').value = '';
             document.getElementById('cosmeticItemModal').classList.add('active');
         }
 
@@ -8750,6 +8780,7 @@ ${clientsList}
             document.getElementById('ci_lifecycle').value = item.lifecycle_days || 45;
             document.getElementById('ci_active_ingredients').value = item.active_ingredients || '';
             document.getElementById('ci_skin_types').value = item.skin_types || '';
+            document.getElementById('ci_image_url').value = item.image_url || '';
             document.getElementById('ci_description').value = item.description || '';
             document.getElementById('cosmeticItemModal').classList.add('active');
         }
@@ -8770,6 +8801,7 @@ ${clientsList}
                 lifecycle_days: parseInt(document.getElementById('ci_lifecycle').value) || 45,
                 active_ingredients: document.getElementById('ci_active_ingredients').value.trim(),
                 skin_types: document.getElementById('ci_skin_types').value.trim(),
+                image_url: document.getElementById('ci_image_url').value.trim(),
                 description: document.getElementById('ci_description').value.trim()
             };
 
@@ -8795,6 +8827,39 @@ ${clientsList}
             } catch (err) {
                 console.error(err);
                 alert('Не удалось сохранить средство: ' + err.message);
+            }
+        }
+
+        function triggerCosmeticsExcelUpload() {
+            const input = document.getElementById('cosmeticsExcelFileInput');
+            if (input) {
+                input.value = '';
+                input.click();
+            }
+        }
+
+        async function handleCosmeticsExcelSelected(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            showToast(`⏳ Загрузка и импорт таблицы ${file.name}...`);
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const res = await fetch('/api/cosmetics/upload-excel', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    throw new Error(data.detail || 'Ошибка загрузки Excel');
+                }
+                showToast(`✅ ${data.message || 'Каталог успешно обновлен из Excel!'}`);
+                await fetchCosmeticsCatalog();
+            } catch (err) {
+                console.error(err);
+                alert('Ошибка импорта из Excel: ' + err.message);
             }
         }
 

@@ -2,6 +2,7 @@ import os
 import json
 import logging
 import re
+import time
 import requests
 from typing import Dict, Any, Optional
 
@@ -178,21 +179,34 @@ def _call_llm_judge(prompt: str) -> Dict[str, Any]:
         "model": DEEPSEEK_MODEL,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.0,
-        "max_tokens": 500
+        "max_tokens": 1500
     }
 
-    try:
-        r = requests.post(url, headers=headers, json=payload, timeout=20)
-        if r.status_code == 200:
-            res = r.json()
-            text = res["choices"][0]["message"]["content"].strip()
-            return _parse_judge_response(text)
-        else:
-            logger.error(f"LLM Judge API error {r.status_code}: {r.text}")
-    except Exception as e:
-        logger.error(f"Ошибка при вызове LLM Judge: {e}")
+    # Повторные попытки при таймаутах или временных перегрузках api.aitunnel.ru
+    for attempt in range(1, 4):
+        try:
+            time.sleep(0.3)  # Rate-limiting throttle
+            r = requests.post(url, headers=headers, json=payload, timeout=35)
+            if r.status_code == 200:
+                res = r.json()
+                choices = res.get("choices", [])
+                if choices and "message" in choices[0]:
+                    msg = choices[0]["message"]
+                    raw_content = msg.get("content") or ""
+                    # Если модель исчерпала лимит на reasoning, пробуем достать JSON из reasoning
+                    if not raw_content and msg.get("reasoning"):
+                        raw_content = msg.get("reasoning") or ""
+                    text = raw_content.strip()
+                    if text:
+                        return _parse_judge_response(text)
+                logger.warning(f"LLM Judge пустой ответ на попытке {attempt}: {res}")
+            else:
+                logger.warning(f"LLM Judge API error {r.status_code} (попытка {attempt}/3): {r.text}")
+        except Exception as e:
+            logger.warning(f"Ошибка при вызове LLM Judge (попытка {attempt}/3): {e}")
+        time.sleep(1.0 * attempt)
 
-    return {"score": 0.5, "label": "judge_error", "explanation": "Ошибка сетевого запроса к LLM Judge"}
+    return {"score": 0.5, "label": "judge_error", "explanation": "Ошибка сетевого запроса к LLM Judge после 3 попыток"}
 
 
 def evaluate_hallucination(

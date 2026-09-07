@@ -309,6 +309,7 @@ class CosmeticsRepository:
         description: str = "",
         usage_protocol: str = "",
         lifecycle_days: int = 45,
+        image_url: str = "",
         in_stock: int = 1,
         business_type: str = "gladkaya",
         tenant_id: int = 1
@@ -318,17 +319,17 @@ class CosmeticsRepository:
             cursor = conn.execute(
                 """
                 INSERT INTO cosmetics_catalog 
-                (business_type, brand, name, product_type, volume, price, skin_types, active_ingredients, description, usage_protocol, lifecycle_days, in_stock, tenant_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (business_type, brand, name, product_type, volume, price, skin_types, active_ingredients, description, usage_protocol, lifecycle_days, image_url, in_stock, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (business_type, brand.strip(), name.strip(), product_type.strip(), volume.strip(), float(price), skin_types.strip(), active_ingredients.strip(), description.strip(), usage_protocol.strip(), int(lifecycle_days), int(in_stock), tenant_id)
+                (business_type, brand.strip(), name.strip(), product_type.strip(), volume.strip(), float(price), skin_types.strip(), active_ingredients.strip(), description.strip(), usage_protocol.strip(), int(lifecycle_days), (image_url or "").strip(), int(in_stock), tenant_id)
             )
             conn.commit()
             return cursor.lastrowid
 
     def update_catalog_item(self, item_id: int, **kwargs) -> bool:
         """Обновляет параметры товара в каталоге."""
-        allowed_fields = {"brand", "name", "product_type", "volume", "price", "skin_types", "active_ingredients", "description", "usage_protocol", "lifecycle_days", "in_stock", "business_type"}
+        allowed_fields = {"brand", "name", "product_type", "volume", "price", "skin_types", "active_ingredients", "description", "usage_protocol", "lifecycle_days", "image_url", "in_stock", "business_type"}
         updates = []
         params = []
         for k, v in kwargs.items():

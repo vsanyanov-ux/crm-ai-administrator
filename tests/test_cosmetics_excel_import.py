@@ -1,0 +1,53 @@
+import pytest
+from pathlib import Path
+from fastapi.testclient import TestClient
+from main import app
+from core.security import create_session_token
+from database import get_store
+
+PROJECT_ROOT = Path(r"c:\Users\vanya\Antigravity Projects\Corporate\AI Admin")
+EXCEL_PATH = PROJECT_ROOT / "cosmetics_september_7.xlsx"
+
+def test_excel_file_exists_and_has_22_products():
+    import openpyxl
+    assert EXCEL_PATH.exists(), "Excel file must exist"
+    wb = openpyxl.load_workbook(str(EXCEL_PATH), data_only=True)
+    ws = wb.active
+    rows = [r for r in ws.iter_rows(values_only=True) if r and r[0] is not None]
+    # 1 header row + 22 product rows = 23 rows
+    assert len(rows) == 23, f"Expected 23 rows (1 header + 22 items), got {len(rows)}"
+    
+    header = rows[0]
+    assert "Бренд" in header
+    assert "Стоимость (₽)" in header
+    assert "Файл фотографии" in header
+
+def test_upload_excel_endpoint_api():
+    client = TestClient(app)
+    token = create_session_token(1, "gladkaya", role="admin", business_type="gladkaya")
+    cookies = {"crm_session": token}
+    
+    with open(str(EXCEL_PATH), "rb") as f:
+        files = {"file": ("cosmetics_september_7.xlsx", f, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+        resp = client.post("/api/cosmetics/upload-excel", files=files, cookies=cookies)
+        
+    assert resp.status_code == 200, f"Upload failed: {resp.text}"
+    data = resp.json()
+    assert data["status"] == "success"
+    assert data["total"] == 22
+
+def test_cosmetics_catalog_contains_angiopharm_with_photos():
+    store = get_store("gladkaya")
+    catalog = store.cosmetics.get_catalog(business_type="gladkaya", brand="ANGIOPHARM")
+    assert len(catalog) >= 22
+    
+    # Check that each item has a valid image_url and price > 0
+    for item in catalog:
+        assert item["price"] > 0
+        assert "photo_" in item["image_url"] or item["image_url"].startswith("/media")
+        
+def test_static_media_serving():
+    client = TestClient(app)
+    resp = client.get("/media_29036565/2026-09-07/photo_01.webp")
+    assert resp.status_code == 200
+    assert len(resp.content) > 1000

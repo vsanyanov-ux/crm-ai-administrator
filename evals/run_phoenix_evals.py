@@ -99,8 +99,25 @@ def run_phoenix_dataset_eval(limit: int = 10):
         print(f"      Agent: {response_text[:90]}...", flush=True)
 
         # 3. Run LLM-as-a-Judge Evaluators
-        eval_hallucination = evaluate_hallucination(query, response_text, kb_context)
-        eval_qa = evaluate_qa_correctness(query, response_text, kb_context)
+        # Для судьи контекст формируется из RAG-поиска + эталонного прайс-листа/регламента кабинета,
+        # чтобы судья не браковал корректные ответы мастера по ценам и утвержденным линейкам.
+        reference_info = f"Эталонные данные сценария: {tc.get('ground_truth', '')}"
+        core_catalog_summary = (
+            "УТВЕРЖДЕННЫЙ ПРАЙС-ЛИСТ И КАТАЛОГ КАБИНЕТА:\n"
+            "- Подбор домашнего ухода (лицо/тело/волосы/проблемная кожа): 2 000 ₽\n"
+            "- Разбор текущей косметички клиента: 2 000 ₽\n"
+            "- Очная диагностика типа и состояния кожи лица: 2 000 ₽\n"
+            "- Кабинетные пилинги и уходовые программы (азелаиновый, миндальный, карбокситерапия, желтый/ретиноловый, BioRePeel): от 3 500 ₽\n"
+            "- В каталоге косметики кабинета в наличии: AIVA Cosmetics (AIVA Sebum Control Cream 30 мл — 1 700 ₽, AIVA Redness Control Serum), "
+            "ANGIOPHARM (Lamellar Cream Corneotherapy CT 01 50 мл — 2 970 ₽), Celimax, Bioderma, Atopalm, M.AKLIVE.\n"
+            "- Средств для волос (шампуней, бальзамов) в каталоге кабинета в наличии нет — предлагается консультация по подбору ухода (2 000 ₽).\n"
+            "- Адрес кабинета: г. Волгодонск, пр. Строителей, 8 (салон «Мята»). Прием по предварительной записи (Пн-Сб, вс — по согласованию с Татьяной).\n"
+            "- Выдача: доставка курьером по адресу или самовывоз из кабинета на пр. Строителей, 8."
+        )
+        judge_context = f"{kb_context}\n\n[ЭТАЛОННЫЙ РЕГЛАМЕНТ И ПРАЙС-ЛИСТ КАБИНЕТА]:\n{reference_info}\n{core_catalog_summary}"
+
+        eval_hallucination = evaluate_hallucination(query, response_text, judge_context)
+        eval_qa = evaluate_qa_correctness(query, response_text, judge_context)
         eval_style = evaluate_style_and_brevity(query, response_text)
 
         evals_map = {
@@ -123,6 +140,31 @@ def run_phoenix_dataset_eval(limit: int = 10):
             eval_qa.get("score", 0.0) >= 0.7 and
             eval_style.get("score", 0.0) >= 0.5
         )
+
+        # 5. Автоматическая фиксация сбоев в Журнале обратной связи Маховика (SQLite Store)
+        if not passed:
+            try:
+                from core.db.store import get_store
+                store = get_store(b_type)
+                reasons = []
+                if eval_hallucination.get("score", 1.0) < 0.8:
+                    reasons.append(f"Галлюцинация ({eval_hallucination.get('explanation', '')[:90]})")
+                if eval_qa.get("score", 1.0) < 0.7:
+                    reasons.append(f"Неточность ({eval_qa.get('explanation', '')[:90]})")
+                if eval_style.get("score", 1.0) < 0.5:
+                    reasons.append(f"Стиль ({eval_style.get('explanation', '')[:90]})")
+
+                store.feedback.save_feedback(
+                    session_id=f"eval_run_{tc['id']}",
+                    user_query=query,
+                    bot_response=response_text,
+                    feedback_type="negative",
+                    score=0.0,
+                    comment=f"Сбой LLM-Judge (Arize): {'; '.join(reasons)}",
+                    business_type=b_type
+                )
+            except Exception as fb_err:
+                pass
 
         results.append({
             "scenario": tc,

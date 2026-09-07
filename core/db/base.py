@@ -304,6 +304,7 @@ class DatabaseConnection:
                     description TEXT DEFAULT '',
                     usage_protocol TEXT DEFAULT '',
                     lifecycle_days INTEGER DEFAULT 45,
+                    image_url TEXT DEFAULT '',
                     in_stock INTEGER DEFAULT 1,
                     tenant_id INTEGER DEFAULT 1,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -315,6 +316,7 @@ class DatabaseConnection:
 
             # Миграции отсутствующих колонок (если база старой версии)
             for migration in (
+                "ALTER TABLE cosmetics_catalog ADD COLUMN image_url TEXT DEFAULT ''",
                 "ALTER TABLE sessions ADD COLUMN session_state_json TEXT",
                 "ALTER TABLE bookings ADD COLUMN reminder_sent_24h INTEGER DEFAULT 0",
                 "ALTER TABLE bookings ADD COLUMN reminder_sent_2h INTEGER DEFAULT 0",

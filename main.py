@@ -54,6 +54,10 @@ static_dir = os.path.join(os.path.dirname(__file__), "static")
 if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir, html=True), name="static")
 
+media_dir = os.path.join(os.path.dirname(__file__), "media_29036565")
+if os.path.exists(media_dir):
+    app.mount("/media_29036565", StaticFiles(directory=media_dir), name="media_29036565")
+
 @app.get("/")
 async def root():
     # Используем новый интерфейс реактиватора

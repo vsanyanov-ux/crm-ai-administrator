@@ -1,6 +1,6 @@
 import logging
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from pydantic import BaseModel
 from database import store, get_store
 from core.security import verify_crm_auth
@@ -154,6 +154,7 @@ class CosmeticItemCreateRequest(BaseModel):
     description: str = ""
     usage_protocol: str = ""
     lifecycle_days: int = 45
+    image_url: Optional[str] = ""
     in_stock: int = 1
     business_type: Optional[str] = None
 
@@ -169,6 +170,7 @@ class CosmeticItemUpdateRequest(BaseModel):
     description: Optional[str] = None
     usage_protocol: Optional[str] = None
     lifecycle_days: Optional[int] = None
+    image_url: Optional[str] = None
     in_stock: Optional[int] = None
     business_type: Optional[str] = None
 
@@ -465,10 +467,111 @@ async def create_cosmetics_item_endpoint(
         description=req.description,
         usage_protocol=req.usage_protocol,
         lifecycle_days=req.lifecycle_days,
+        image_url=req.image_url or "",
         in_stock=req.in_stock,
         business_type=b_type
     )
     return {"status": "success", "item_id": item_id}
+
+
+@router.post("/cosmetics/upload-excel")
+@router.post("/crm/cosmetics/upload-excel")
+async def upload_cosmetics_excel_endpoint(
+    file: UploadFile = File(...),
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Импортирует каталог косметических средств из загруженного Excel файла (.xlsx)."""
+    import io
+    import openpyxl
+
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
+
+    if not file.filename.lower().endswith(('.xlsx', '.xlsm')):
+        raise HTTPException(status_code=400, detail="Поддерживаются только файлы Excel (.xlsx)")
+
+    content = await file.read()
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+        ws = wb.active
+        rows = list(ws.iter_rows(values_only=True))
+        if len(rows) < 2:
+            raise HTTPException(status_code=400, detail="Таблица пуста или не содержит строк с данными")
+
+        imported = 0
+        updated = 0
+
+        for r in rows[1:]:
+            if not r or len(r) < 5:
+                continue
+            brand = str(r[2]).strip() if len(r) > 2 and r[2] else "Косметика"
+            name = str(r[4]).strip() if len(r) > 4 and r[4] else ""
+            if not name:
+                continue
+            p_type = str(r[6]).strip().lower() if len(r) > 6 and r[6] else "cream"
+            volume = str(r[7]).strip() if len(r) > 7 and r[7] else ""
+            try:
+                price = float(r[8]) if len(r) > 8 and r[8] is not None else 0.0
+            except (ValueError, TypeError):
+                price = 0.0
+            try:
+                lifecycle = int(r[9]) if len(r) > 9 and r[9] is not None else 45
+            except (ValueError, TypeError):
+                lifecycle = 45
+            actives = str(r[10]).strip() if len(r) > 10 and r[10] else ""
+            skin = str(r[11]).strip() if len(r) > 11 and r[11] else ""
+            desc = str(r[12]).strip() if len(r) > 12 and r[12] else ""
+            usage = str(r[13]).strip() if len(r) > 13 and r[13] else ""
+            img_url = str(r[14]).strip() if len(r) > 14 and r[14] else ""
+
+            catalog = target_store.cosmetics.get_catalog(business_type=b_type, search=name)
+            match = next((item for item in catalog if item.get("name") == name), None)
+
+            if match:
+                target_store.cosmetics.update_catalog_item(
+                    match["id"],
+                    brand=brand,
+                    product_type=p_type,
+                    volume=volume,
+                    price=price,
+                    skin_types=skin,
+                    active_ingredients=actives,
+                    description=desc,
+                    usage_protocol=usage,
+                    lifecycle_days=lifecycle,
+                    image_url=img_url,
+                    in_stock=1
+                )
+                updated += 1
+            else:
+                target_store.cosmetics.add_catalog_item(
+                    brand=brand,
+                    name=name,
+                    price=price,
+                    product_type=p_type,
+                    volume=volume,
+                    skin_types=skin,
+                    active_ingredients=actives,
+                    description=desc,
+                    usage_protocol=usage,
+                    lifecycle_days=lifecycle,
+                    image_url=img_url,
+                    in_stock=1,
+                    business_type=b_type
+                )
+                imported += 1
+
+        return {
+            "status": "success",
+            "message": f"Успешно обработано: {imported} добавлено, {updated} обновлено (всего {imported + updated} позиций)",
+            "imported": imported,
+            "updated": updated,
+            "total": imported + updated
+        }
+    except Exception as e:
+        logger.error(f"Error importing cosmetics Excel: {e}")
+        raise HTTPException(status_code=500, detail=f"Ошибка обработки Excel: {str(e)}")
 
 
 @router.put("/cosmetics/catalog/{item_id}")
