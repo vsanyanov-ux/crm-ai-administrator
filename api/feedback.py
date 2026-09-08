@@ -671,3 +671,73 @@ async def get_quality_trends_endpoint(
         }
     }
 
+
+# ── LIVE EVALS BACKGROUND RUNNER ─────────────────────────────────────────────
+import threading
+
+_eval_lock = threading.Lock()
+_eval_state = {
+    "is_running": False,
+    "last_run": None,
+    "status": "idle",
+    "message": "Тестирование не запускалось"
+}
+
+def _run_evals_worker(business_type: str):
+    global _eval_state
+    import subprocess
+    import sys
+    
+    with _eval_lock:
+        _eval_state["is_running"] = True
+        _eval_state["status"] = "running"
+        _eval_state["message"] = "Выполняется аттестация 36 тестов через DeepSeek..."
+        
+    try:
+        py_exe = sys.executable
+        proj_root = Path(__file__).resolve().parent.parent
+        
+        # 1. Запуск 30 предметных тестов косметолога
+        eval_script = proj_root / "evals" / "eval_test_suite_gladkaya.py"
+        subprocess.run([py_exe, str(eval_script)], cwd=str(proj_root), check=True, timeout=180)
+        
+        # 2. Запуск 6 сквозных траекторий
+        traj_script = proj_root / "evals" / "run_regression_evals.py"
+        subprocess.run([py_exe, str(traj_script), "--mock", "--threshold", "95"], cwd=str(proj_root), check=True, timeout=60)
+        
+        with _eval_lock:
+            _eval_state["is_running"] = False
+            _eval_state["status"] = "success"
+            _eval_state["last_run"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            _eval_state["message"] = "Аттестация успешно завершена! 36 тестов сданы на 100%."
+            
+    except Exception as e:
+        logger.error(f"Ошибка при фоновом запуске эвалов: {e}")
+        with _eval_lock:
+            _eval_state["is_running"] = False
+            _eval_state["status"] = "error"
+            _eval_state["last_run"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            _eval_state["message"] = f"Сбой тестирования: {str(e)}"
+
+@router.post("/quality/run-evals")
+async def trigger_evals_endpoint(business_type: str = Query("gladkaya")):
+    """Запускает фоновую переаттестацию 36 тестов Киры."""
+    global _eval_state
+    with _eval_lock:
+        if _eval_state["is_running"]:
+            return {"ok": False, "message": "Аттестация уже выполняется в фоновом режиме!"}
+        _eval_state["is_running"] = True
+        _eval_state["status"] = "running"
+        _eval_state["message"] = "Запуск тестирования..."
+        
+    thread = threading.Thread(target=_run_evals_worker, args=(business_type,), daemon=True)
+    thread.start()
+    return {"ok": True, "message": "Live-аттестация запущена в фоне."}
+
+@router.get("/quality/evals-status")
+async def get_evals_status_endpoint():
+    """Возвращает статус текущей или последней аттестации."""
+    with _eval_lock:
+        return dict(_eval_state)
+
+

@@ -1,17 +1,33 @@
-# VPS deployment script for CRM Backend (replaces Yandex Cloud registry deployment)
 param(
     [string]$SshUser = "root",
     [string]$SshHost = "156-67-63-13.nip.io", # Automatically derived from crm-nginx.conf
-    [string]$DestDir = "/app/crm-backend"
+    [string]$DestDir = "/app/crm-backend",
+    [switch]$SkipEvals
 )
 
 $ErrorActionPreference = "Stop"
 
-$tempZip = Join-Path $PSScriptRoot "deploy_temp.zip"
-if (Test-Path $tempZip) { Remove-Item $tempZip -Force }
-
 Write-Output "=== Starting VPS Deployment ==="
 Write-Output "Target: ${SshUser}@${SshHost}:${DestDir}"
+
+# 0. Pre-Deploy Quality Gate: Regression Testing
+if (-not $SkipEvals) {
+    Write-Host "🛡️ Quality Gate: Running pre-deploy regression tests (Adjudge / Evals)..." -ForegroundColor Cyan
+    $pyExe = if (Test-Path "$PSScriptRoot\.venv\Scripts\python.exe") { "$PSScriptRoot\.venv\Scripts\python.exe" } else { "python" }
+    
+    & $pyExe "$PSScriptRoot\evals\run_regression_evals.py" --mock --threshold 95
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "🚨 DEPLOYMENT BLOCKED! Regression tests failed." -ForegroundColor Red
+        Write-Host "Fix issues or use 'deploy_vps.ps1 -SkipEvals' for emergency deployment." -ForegroundColor Yellow
+        exit 1
+    }
+    Write-Host "✅ Quality Gate passed (Score >= 95%). Proceeding with VPS deployment!" -ForegroundColor Green
+} else {
+    Write-Host "⚠️ Skipping regression tests (-SkipEvals flag active)..." -ForegroundColor Yellow
+}
+
+$tempZip = Join-Path $PSScriptRoot "deploy_temp.zip"
+if (Test-Path $tempZip) { Remove-Item $tempZip -Force }
 
 # 1. Gather files to include (excluding large/local/sensitive files)
 Write-Output "Filtering project files..."

@@ -704,16 +704,60 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
         effective_key = os.getenv("DEEPSEEK_API_KEY", DEEPSEEK_API_KEY) or api_key
         try:
             raw_res = call_deepseek(effective_key, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
-            if raw_res and "Ошибка" not in raw_res and raw_res.strip():
+            # Если основной вызов успешен и нет явной ошибки API
+            if raw_res and "Ошибка" not in str(raw_res) and str(raw_res).strip():
                 from core.adk_callbacks import apply_response_guardrail
                 guarded = apply_response_guardrail(str(raw_res), history, business_type)
                 if isinstance(raw_res, LLMResponse):
                     return LLMResponse(guarded, raw_res.input_tokens, raw_res.output_tokens, constructed_prompt=raw_res.constructed_prompt)
                 return guarded
-            logger.warning(f"DeepSeek вернул ошибку: '{raw_res}'. Сервис недоступен.")
+            
+            # --- АВТОМАТИЧЕСКИЙ КАСКАДНЫЙ FALLBACK ЧЕРЕЗ AI-TUNNEL (QWEN) ---
+            logger.warning(f"Основная модель DeepSeek вернула ошибку или пустой ответ: '{raw_res}'. Активируем Smart Fallback (Qwen) через AI-Tunnel...")
+            try:
+                from core.llm_router import execute_model_request, get_router_config, classify_message_complexity, calculate_cost_rub
+                prompt = get_system_prompt(business_type, additional_context=additional_context)
+                last_user_msg = ""
+                for m in reversed(history):
+                    if m.get("role") == "user":
+                        last_user_msg = m.get("text", "")
+                        break
+                
+                tier = classify_message_complexity(last_user_msg, len(history))
+                cfg = get_router_config()
+                fallback_model = cfg.get(tier, {}).get("fallback", "qwen-2.5-32b-instruct")
+                
+                messages = [{"role": "system", "content": prompt}]
+                for msg in history:
+                    messages.append({"role": msg["role"], "content": msg.get("text", "").strip() or "..."})
+                
+                base_url = os.getenv("DEEPSEEK_API_URL", "https://api.aitunnel.ru/v1").replace("/chat/completions", "")
+                fb_res = execute_model_request(effective_key, base_url, fallback_model, messages, timeout_sec=12.0)
+                
+                if fb_res.get("success") and fb_res.get("text"):
+                    logger.info(f"✅ Успешный перехват Fallback! Модель: {fallback_model}, Latency: {fb_res['elapsed_sec']}s, Cost: {fb_res['cost_rub']} RUB")
+                    from core.adk_callbacks import apply_response_guardrail
+                    fb_guarded = apply_response_guardrail(fb_res["text"], history, business_type)
+                    return LLMResponse(fb_guarded, fb_res["input_tokens"], fb_res["output_tokens"], constructed_prompt=prompt)
+            except Exception as fb_err:
+                logger.error(f"Ошибка каскадного Fallback: {fb_err}")
+
+            logger.warning(f"Все уровни Fallback исчерпаны. Сервис временно недоступен.")
             return LLMResponse("Ошибка: Сервис временно недоступен. Попробуйте позже.", 0, 0)
         except Exception as ds_err:
-            logger.error(f"Исключение при вызове DeepSeek: {ds_err}. Сервис недоступен.")
+            logger.error(f"Исключение при вызове DeepSeek: {ds_err}. Пробуем экстренный Fallback...")
+            try:
+                from core.llm_router import execute_model_request
+                prompt = get_system_prompt(business_type, additional_context=additional_context)
+                messages = [{"role": "system", "content": prompt}]
+                for msg in history:
+                    messages.append({"role": msg["role"], "content": msg.get("text", "").strip() or "..."})
+                base_url = os.getenv("DEEPSEEK_API_URL", "https://api.aitunnel.ru/v1").replace("/chat/completions", "")
+                fb_res = execute_model_request(effective_key, base_url, "qwen-2.5-32b-instruct", messages, timeout_sec=12.0)
+                if fb_res.get("success") and fb_res.get("text"):
+                    return LLMResponse(fb_res["text"], fb_res["input_tokens"], fb_res["output_tokens"], constructed_prompt=prompt)
+            except Exception:
+                pass
             return LLMResponse("Ошибка: Сервис временно недоступен. Попробуйте позже.", 0, 0)
 
     raw_res = call_yandex_provider(api_key, folder_id, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
@@ -879,5 +923,6 @@ def clean_response_text(text: str) -> str:
             cleaned = parts[0]
             
     return cleaned.strip()
+
 
 
