@@ -1,5 +1,7 @@
 import json
 import logging
+import time
+from pathlib import Path
 from typing import Optional, Dict, Any, List
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -699,25 +701,47 @@ def _run_evals_worker(business_type: str):
         
         # 1. Запуск 30 предметных тестов косметолога
         eval_script = proj_root / "evals" / "eval_test_suite_gladkaya.py"
-        subprocess.run([py_exe, str(eval_script)], cwd=str(proj_root), check=True, timeout=180)
+        res1 = subprocess.run(
+            [py_exe, str(eval_script)],
+            cwd=str(proj_root),
+            capture_output=True,
+            text=True,
+            timeout=180
+        )
+        if res1.returncode != 0:
+            err_msg = (res1.stderr or res1.stdout or "Неизвестная ошибка").strip()
+            raise RuntimeError(f"Ошибка в eval_test_suite_gladkaya: {err_msg[-300:]}")
         
         # 2. Запуск 6 сквозных траекторий
         traj_script = proj_root / "evals" / "run_regression_evals.py"
-        subprocess.run([py_exe, str(traj_script), "--mock", "--threshold", "95"], cwd=str(proj_root), check=True, timeout=60)
+        res2 = subprocess.run(
+            [py_exe, str(traj_script), "--mock", "--threshold", "95"],
+            cwd=str(proj_root),
+            capture_output=True,
+            text=True,
+            timeout=60
+        )
+        if res2.returncode != 0:
+            err_msg = (res2.stderr or res2.stdout or "Неизвестная ошибка").strip()
+            raise RuntimeError(f"Ошибка в run_regression_evals: {err_msg[-300:]}")
         
         with _eval_lock:
-            _eval_state["is_running"] = False
             _eval_state["status"] = "success"
             _eval_state["last_run"] = time.strftime("%Y-%m-%d %H:%M:%S")
             _eval_state["message"] = "Аттестация успешно завершена! 36 тестов сданы на 100%."
             
     except Exception as e:
-        logger.error(f"Ошибка при фоновом запуске эвалов: {e}")
+        logger.error(f"Ошибка при фоновом запуске эвалов: {e}", exc_info=True)
+        with _eval_lock:
+            _eval_state["status"] = "error"
+            try:
+                _eval_state["last_run"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            except Exception:
+                _eval_state["last_run"] = None
+            _eval_state["message"] = f"Сбой тестирования: {str(e)}"
+    finally:
         with _eval_lock:
             _eval_state["is_running"] = False
-            _eval_state["status"] = "error"
-            _eval_state["last_run"] = time.strftime("%Y-%m-%d %H:%M:%S")
-            _eval_state["message"] = f"Сбой тестирования: {str(e)}"
 
 @router.post("/quality/run-evals")
 async def trigger_evals_endpoint(business_type: str = Query("gladkaya")):
