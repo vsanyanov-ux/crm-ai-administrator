@@ -860,6 +860,11 @@
 
             let filtered = qualityFeedbacks.filter(item => {
                 if (filterType === 'negative' && item.feedback_type !== 'negative' && (item.score > 0.6)) return false;
+                if (filterType === 'unpromoted') {
+                    const isNeg = item.feedback_type === 'negative' || (item.score !== undefined && item.score <= 0.6);
+                    const isPromoted = Boolean(item.is_promoted_to_few_shot || item.promoted_to_few_shot);
+                    if (!isNeg || isPromoted) return false;
+                }
                 if (filterType === 'correction' && item.feedback_type !== 'correction') return false;
                 if (filterType === 'positive' && item.feedback_type !== 'positive' && (item.score < 0.9)) return false;
 
@@ -886,7 +891,8 @@
                     typeBadge = `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:12px; font-size:0.75rem; background:rgba(52,211,153,0.15); color:#34d399; border:1px solid rgba(52,211,153,0.3); font-weight:600;"><i class="fas fa-check-circle"></i> Успешно 👍</span>`;
                 }
 
-                const promotedBadge = item.promoted_to_few_shot ? `<span style="margin-left:4px; font-size:0.7rem; color:#fbbf24;" title="Уже в Few-Shot"><i class="fas fa-star"></i> Few-Shot</span>` : '';
+                const isPromoted = Boolean(item.is_promoted_to_few_shot || item.promoted_to_few_shot);
+                const promotedBadge = isPromoted ? `<span style="margin-left:4px; font-size:0.7rem; color:#fbbf24; font-weight:600;" title="Уже в Few-Shot базе"><i class="fas fa-star"></i> В эталоне</span>` : '';
                 const dateStr = item.created_at ? item.created_at.replace('T', ' ').slice(0, 16) : '—';
                 const sessionStr = item.session_id ? `<div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(item.session_id)}</div>` : '';
 
@@ -922,8 +928,8 @@
                             <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; margin-right:4px;" onclick="viewSessionFullChat('${escapeJs(item.session_id || '')}', '${escapeJs(item.business_type || 'gladkaya')}')" title="Посмотреть всю переписку сессии">
                                 <i class="fas fa-comments"></i> Чат
                             </button>
-                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; background:linear-gradient(135deg, rgba(167,139,250,0.2), rgba(124,58,237,0.2)); border:1px solid #a78bfa; color:#ddd6fe; margin-right:4px;" onclick="openPromoteToFewShotModal(${item.id}, '${escapeJs(item.user_query || '')}', '${escapeJs(item.bot_response || '')}', '${escapeJs(item.correction_text || '')}', '${escapeJs(item.dialog_context || '')}')" title="Сделать эталоном для нейросети">
-                                <i class="fas fa-star"></i> В Эталон
+                            <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.65rem; background:${isPromoted ? 'rgba(52,211,153,0.15)' : 'linear-gradient(135deg, rgba(167,139,250,0.2), rgba(124,58,237,0.2))'}; border:1px solid ${isPromoted ? '#34d399' : '#a78bfa'}; color:${isPromoted ? '#6ee7b7' : '#ddd6fe'}; margin-right:4px;" onclick="openPromoteToFewShotModal(${item.id}, '${escapeJs(item.user_query || '')}', '${escapeJs(item.bot_response || '')}', '${escapeJs(item.correction_text || '')}', '${escapeJs(item.dialog_context || '')}')" title="${isPromoted ? 'Уже добавлен в Few-Shot (нажмите для обновления)' : 'Сделать эталоном для нейросети'}">
+                                <i class="fas ${isPromoted ? 'fa-check-circle' : 'fa-star'}"></i> ${isPromoted ? 'В эталоне' : 'В Эталон'}
                             </button>
                             <button class="btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.6rem; color:#f87171; border-color:rgba(239,68,68,0.3);" onclick="deleteFeedbackItem(${item.id})" title="Удалить запись фидбека">
                                 <i class="fas fa-trash"></i>
