@@ -14,18 +14,14 @@
             qualityActiveSubTab = subTab;
             const btnFeedbacks = document.getElementById('q-subtab-feedbacks');
             const btnFewshots = document.getElementById('q-subtab-fewshots');
-            const btnModels = document.getElementById('q-subtab-models');
             const viewFeedbacks = document.getElementById('q-view-feedbacks');
             const viewFewshots = document.getElementById('q-view-fewshots');
-            const viewModels = document.getElementById('q-view-models');
 
             if (btnFeedbacks) btnFeedbacks.classList.remove('active');
             if (btnFewshots) btnFewshots.classList.remove('active');
-            if (btnModels) btnModels.classList.remove('active');
 
             if (viewFeedbacks) viewFeedbacks.style.display = 'none';
             if (viewFewshots) viewFewshots.style.display = 'none';
-            if (viewModels) viewModels.style.display = 'none';
 
             if (subTab === 'feedbacks') {
                 if (btnFeedbacks) btnFeedbacks.classList.add('active');
@@ -35,10 +31,6 @@
                 if (btnFewshots) btnFewshots.classList.add('active');
                 if (viewFewshots) viewFewshots.style.display = 'block';
                 renderQualityData();
-            } else if (subTab === 'models') {
-                if (btnModels) btnModels.classList.add('active');
-                if (viewModels) viewModels.style.display = 'block';
-                loadRouterConfiguration();
             }
         }
 
@@ -245,6 +237,11 @@
             const opOk = (summary.operator_ok !== undefined) ? summary.operator_ok : (opScore >= pillarThreshold);
             const autOk = (summary.autonomy_ok !== undefined) ? summary.autonomy_ok : (autScore >= pillarThreshold);
             const pillarsOk = (summary.pillars_ok !== undefined) ? summary.pillars_ok : (evalsOk && opOk && autOk);
+            const elGate = document.getElementById('stat-q-gate');
+            const elGateBadge = document.getElementById('stat-q-gate-badge');
+            const elGateDesc = document.getElementById('stat-q-gate-desc');
+            const cardGate = document.getElementById('card-q-gate');
+            const iconGate = document.getElementById('stat-q-gate-icon');
             const compositeOk = (summary.composite_ok !== undefined) ? summary.composite_ok : (gateScore >= compositeThreshold);
 
             if (elGate) {

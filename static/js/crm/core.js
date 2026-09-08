@@ -111,6 +111,7 @@
             const navCosmetics = document.getElementById('nav-cosmetics');
             const navTelephony = document.getElementById('nav-telephony');
             const navQuality = document.getElementById('nav-quality');
+            const navModels = document.getElementById('nav-models');
             const navClients = document.getElementById('nav-clients');
             const navReactivator = document.getElementById('nav-reactivator');
             const navBookings = document.getElementById('nav-bookings');
@@ -119,12 +120,13 @@
             if (isForma) {
                 document.body.classList.add('tenant-forma');
 
-                // Скрываем вкладки для салона «Форма»: Каталог, Мост звонков, Маховик качества
+                // Скрываем вкладки для салона «Форма»: Каталог, Мост звонков, Маховик качества, AI Модели & Роутер
                 if (navCatalog) navCatalog.style.setProperty('display', 'none', 'important');
                 if (navServices) navServices.style.setProperty('display', 'none', 'important');
                 if (navCosmetics) navCosmetics.style.setProperty('display', 'none', 'important');
                 if (navTelephony) navTelephony.style.setProperty('display', 'none', 'important');
                 if (navQuality) navQuality.style.setProperty('display', 'none', 'important');
+                if (navModels) navModels.style.setProperty('display', 'none', 'important');
 
                 // Оставляем видимыми: Заявки, База клиентов 360°, Рассылки, Экономика и ROI
                 if (navBookings) navBookings.style.display = '';
@@ -298,7 +300,7 @@
                             currentTenantUser?.id === 3 ||
                             document.body.classList.contains('tenant-forma');
 
-            if (isForma && ['catalog', 'services', 'cosmetics', 'telephony', 'quality'].includes(tabName)) {
+            if (isForma && ['catalog', 'services', 'cosmetics', 'telephony', 'quality', 'models'].includes(tabName)) {
                 tabName = 'clients';
             }
 
@@ -341,6 +343,9 @@
             if (tabName === 'analytics') loadRoiAnalytics();
             if (tabName === 'telephony') loadTelephonyData();
             if (tabName === 'quality') loadQualityFlywheelData();
+            if (tabName === 'models') {
+                if (typeof loadRouterConfiguration === 'function') loadRouterConfiguration();
+            }
         }
 
         // Helper

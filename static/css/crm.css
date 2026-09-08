@@ -4,11 +4,13 @@
         body.tenant-forma #nav-cosmetics,
         body.tenant-forma #nav-telephony,
         body.tenant-forma #nav-quality,
+        body.tenant-forma #nav-models,
         body.tenant-forma #section-catalog,
         body.tenant-forma #section-services,
         body.tenant-forma #section-cosmetics,
         body.tenant-forma #section-telephony,
-        body.tenant-forma #section-quality {
+        body.tenant-forma #section-quality,
+        body.tenant-forma #section-models {
             display: none !important;
         }
 

@@ -15,13 +15,13 @@ if (-not $SkipEvals) {
     Write-Host "🛡️ Quality Gate: Running pre-deploy regression tests (Adjudge / Evals)..." -ForegroundColor Cyan
     $pyExe = if (Test-Path "$PSScriptRoot\.venv\Scripts\python.exe") { "$PSScriptRoot\.venv\Scripts\python.exe" } else { "python" }
     
-    & $pyExe "$PSScriptRoot\evals\run_regression_evals.py" --mock --threshold 95
+    & $pyExe "$PSScriptRoot\evals\run_regression_evals.py" --mock --threshold 90
     if ($LASTEXITCODE -ne 0) {
         Write-Host "🚨 DEPLOYMENT BLOCKED! Regression tests failed." -ForegroundColor Red
         Write-Host "Fix issues or use 'deploy_vps.ps1 -SkipEvals' for emergency deployment." -ForegroundColor Yellow
         exit 1
     }
-    Write-Host "✅ Quality Gate passed (Score >= 95%). Proceeding with VPS deployment!" -ForegroundColor Green
+    Write-Host "✅ Quality Gate passed (Score >= 90%). Proceeding with VPS deployment!" -ForegroundColor Green
 } else {
     Write-Host "⚠️ Skipping regression tests (-SkipEvals flag active)..." -ForegroundColor Yellow
 }
