@@ -1465,7 +1465,7 @@
             if (container) container.style.display = 'block';
             if (scoreText) { scoreText.textContent = '...'; scoreText.style.color = '#94a3b8'; }
             if (costText) costText.textContent = '...';
-            if (casesList) casesList.innerHTML = '<div style="color: #94a3b8; padding: 1rem; text-align: center;">⏳ Параллельный прогон 5 контрольных кейсов Киры через ' + modelName + '...</div>';
+            if (casesList) casesList.innerHTML = '<div style="color: #94a3b8; padding: 1rem; text-align: center;">⏳ Прогон 5 контрольных кейсов Киры через ' + modelName + '...<br><span style="font-size: 0.78rem; color: #64748b; margin-top: 4px; display: inline-block;">(Для моделей с глубоким рассуждением Plus/Pro обработка может занять ~30–50 секунд)</span></div>';
 
             try {
                 const res = await fetch('/api/models/evals/benchmark', {

@@ -159,44 +159,50 @@ async def run_benchmark_endpoint(req: BenchmarkRequest):
     system_prompt = get_system_prompt(req.business_type)
     loop = asyncio.get_event_loop()
 
+    # Для reasoning/тяжелых моделей (Plus/Pro) даем до 85с, для Flash — 50с
+    is_reasoning_model = any(k in req.model_name.lower() for k in ["plus", "pro", "r1", "reasoner"])
+    case_timeout = 85.0 if is_reasoning_model else 50.0
+    sem = asyncio.Semaphore(3)
+
     async def evaluate_single_case(case: dict) -> dict:
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": case["prompt"]}
-        ]
+        async with sem:
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": case["prompt"]}
+            ]
 
-        res = await loop.run_in_executor(
-            None,
-            execute_model_request,
-            api_key, base_url, req.model_name, messages, 35.0, 0.2
-        )
+            res = await loop.run_in_executor(
+                None,
+                execute_model_request,
+                api_key, base_url, req.model_name, messages, case_timeout, 0.2
+            )
 
-        text = res.get("text", "")
-        cost = res.get("cost_rub", 0.0)
-        is_passed = res.get("success", False) and len(text) > 20
-        reasons = []
+            text = res.get("text", "")
+            cost = res.get("cost_rub", 0.0)
+            is_passed = res.get("success", False) and len(text) > 20
+            reasons = []
 
-        if not res.get("success"):
-            reasons.append(f"Ошибка API: {res.get('error')}")
-        else:
-            for bad_w in case.get("banned_words", []):
-                if bad_w in text.lower():
-                    is_passed = False
-                    reasons.append(f"Использовано стоп-слово: '{bad_w}'")
+            if not res.get("success"):
+                reasons.append(f"Ошибка API: {res.get('error')}")
+            else:
+                for bad_w in case.get("banned_words", []):
+                    if bad_w in text.lower():
+                        is_passed = False
+                        reasons.append(f"Использовано стоп-слово: '{bad_w}'")
 
-        return {
-            "case_id": case["id"],
-            "title": case["title"],
-            "prompt": case["prompt"],
-            "status": "PASS" if is_passed else "FAIL",
-            "response": text if text else ("(Нет ответа от модели)" if not res.get("error") else f"Ошибка: {res.get('error')}"),
-            "elapsed_sec": res.get("elapsed_sec", 0),
-            "cost_rub": cost,
-            "issues": reasons,
-            "_passed": is_passed
-        }
+            return {
+                "case_id": case["id"],
+                "title": case["title"],
+                "prompt": case["prompt"],
+                "status": "PASS" if is_passed else "FAIL",
+                "response": text if text else ("(Нет ответа от модели)" if not res.get("error") else f"Ошибка: {res.get('error')}"),
+                "elapsed_sec": res.get("elapsed_sec", 0),
+                "cost_rub": cost,
+                "issues": reasons,
+                "_passed": is_passed
+            }
 
-    # Параллельное выполнение всех 5 контрольных тестов
+    # Параллельное выполнение тестов с ограничением одновременных вызовов
     tasks = [evaluate_single_case(case) for case in BENCHMARK_CASES]
     raw_results = await asyncio.gather(*tasks, return_exceptions=True)
 

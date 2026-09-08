@@ -155,7 +155,8 @@ def execute_model_request(
     }
 
     try:
-        with httpx.Client(timeout=timeout_sec) as client:
+        timeout_config = httpx.Timeout(timeout_sec, connect=20.0, read=timeout_sec, write=20.0)
+        with httpx.Client(timeout=timeout_config) as client:
             resp = client.post(url, headers=headers, json=body)
             elapsed_sec = round(time.perf_counter() - start_t, 3)
 
