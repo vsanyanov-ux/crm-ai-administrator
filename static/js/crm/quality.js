@@ -337,11 +337,15 @@
             const elDsTotal = document.getElementById('stat-q-dataset-total');
             const elDsBadge = document.getElementById('stat-q-dataset-badge');
             const elBarDs = document.getElementById('q-bar-dataset');
+            const elStagePct = document.getElementById('stat-q-stage-pct');
             if (elDsTotal) elDsTotal.textContent = `${currentSize}`;
             if (elBarDs) elBarDs.style.width = `${Math.min(100, Math.max(0, pct))}%`;
             if (elDsBadge) {
-                elDsBadge.textContent = `${currentSize} / ${targetSize} (${pct}%)`;
-                elDsBadge.style.color = summary.dataset_ok ? '#10b981' : '#f1f5f9';
+                elDsBadge.textContent = `/ ${targetSize} (${pct}%)`;
+                elDsBadge.style.color = summary.dataset_ok ? '#10b981' : '#94a3b8';
+            }
+            if (elStagePct) {
+                elStagePct.textContent = `${pct}%`;
             }
 
             // Должность и прогресс-бар до звания Управляющего
@@ -357,10 +361,10 @@
             }
             if (elStageDesc) {
                 if (remaining > 0) {
-                    elStageDesc.textContent = `До «Управляющего» осталось: ${remaining} эталонов`;
+                    elStageDesc.textContent = `До «Управляющего»: ${remaining} эт.`;
                     elStageDesc.style.color = '#fbbf24';
                 } else {
-                    elStageDesc.textContent = `🏆 Звание Управляющего достигнуто!`;
+                    elStageDesc.textContent = `🏆 Звание достигнуто!`;
                     elStageDesc.style.color = '#10b981';
                 }
             }
