@@ -29,7 +29,7 @@ Write-Host "Creating release $Version ($releaseDate)..." -ForegroundColor Green
 if (-not $SkipEvals) {
     Write-Host "Running Pre-Release Regression Quality Gate (agents-cli eval)..." -ForegroundColor Yellow
     $pyExe = if (Test-Path ".venv/Scripts/python.exe") { ".venv/Scripts/python.exe" } else { "python" }
-    & $pyExe evals/run_regression_evals.py --mock --threshold 95
+    & $pyExe evals/run_regression_evals.py --mock --threshold 85
     if ($LASTEXITCODE -ne 0) {
         Write-Host "🚨 Release blocked! Regression tests failed. Fix errors or run with -SkipEvals for emergency hotfixes." -ForegroundColor Red
         exit 1

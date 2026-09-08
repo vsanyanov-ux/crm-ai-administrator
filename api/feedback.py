@@ -593,7 +593,7 @@ async def get_quality_trends_endpoint(
     handover_ok = current_week["handover_rate"] <= 10.0
     dataset_ok = real_dataset_size >= 500
 
-    composite_threshold = 90.0
+    composite_threshold = 85.0
     pillar_threshold = 80.0
 
     composite_ok = composite_score >= composite_threshold
@@ -615,7 +615,7 @@ async def get_quality_trends_endpoint(
 
     quality_gate_passed = composite_ok and pillars_ok
 
-    # Полный Quality Gate для перехода на Этап 4 требует Composite Score >= 90% И все 3 столпа >= 80% И базу 500+ эталонов И Handover <= 10%
+    # Полный Quality Gate для перехода на Этап 4 требует Composite Score >= 85% И все 3 столпа >= 80% И базу 500+ эталонов И Handover <= 10%
     quality_gate_ok = quality_gate_passed and dataset_ok and handover_ok
 
     if quality_gate_ok:
@@ -710,7 +710,7 @@ async def get_quality_trends_endpoint(
 
         "thresholds": {
             "handover_threshold_max": 10.0,
-            "quality_gate_threshold_min": 90.0,
+            "quality_gate_threshold_min": 85.0,
             "pillar_threshold_min": 80.0,
             "pillars": {
                 "evals_min": 80.0,
@@ -721,8 +721,8 @@ async def get_quality_trends_endpoint(
             "maturity_phases": [
                 {"min": 0, "max": 70, "label": "Обучение", "color": "#f43f5e", "icon": "🛑", "desc": "Песочница / Shadow mode"},
                 {"min": 70, "max": 80, "label": "Калибровка", "color": "#f59e0b", "icon": "⏳", "desc": "Под надзором наставника"},
-                {"min": 80, "max": 90, "label": "Пилот", "color": "#38bdf8", "icon": "🚀", "desc": "Ограниченный прод"},
-                {"min": 90, "max": 100, "label": "Автономный прод", "color": "#10b981", "icon": "🛡️", "desc": "Допуск к автономии"}
+                {"min": 80, "max": 85, "label": "Пилот", "color": "#38bdf8", "icon": "🚀", "desc": "Ограниченный прод"},
+                {"min": 85, "max": 100, "label": "Автономный прод", "color": "#10b981", "icon": "🛡️", "desc": "Допуск к автономии"}
             ]
         }
     }

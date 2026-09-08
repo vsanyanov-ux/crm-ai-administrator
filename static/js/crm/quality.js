@@ -214,7 +214,7 @@
                 elHandoverBadge.style.background = summary.handover_ok ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)';
             }
 
-            const compositeThreshold = summary.composite_threshold || 90.0;
+            const compositeThreshold = summary.composite_threshold || 85.0;
             const pillarThreshold = summary.pillar_threshold || 80.0;
 
             const gateScore = summary.current_quality_gate_score !== undefined ? summary.current_quality_gate_score : 0;
@@ -260,7 +260,7 @@
                 } else if (!pillarsOk && compositeOk) {
                     elGateBadge.textContent = 'Столп < 80% ⚠️';
                 } else if (!compositeOk) {
-                    elGateBadge.textContent = isDatasetOk ? `Не пройден (${gateScore}%) 🚨` : 'Калибровка ⏳ (< 90%)';
+                    elGateBadge.textContent = isDatasetOk ? `Не пройден (${gateScore}%) 🚨` : `Калибровка ⏳ (< ${compositeThreshold}%)`;
                 } else {
                     elGateBadge.textContent = isGateOk ? 'GATE PASSED 🛡️' : 'Калибровка ⏳';
                 }
@@ -628,10 +628,10 @@
                 <text x="${W - padR - 8}" y="${yHandoverTarget - 5}" font-size="9" fill="#f43f5e" font-weight="600" text-anchor="end">Цель Handover &lt; 10%</text>
             `;
 
-            const yGateTarget = getYPercent(thresholds.quality_gate_threshold_min || 90.0);
+            const yGateTarget = getYPercent(thresholds.quality_gate_threshold_min || 85.0);
             svgContent += `
                 <line x1="${padL}" y1="${yGateTarget}" x2="${W - padR}" y2="${yGateTarget}" stroke="#10b981" stroke-dasharray="5,4" stroke-opacity="0.5" stroke-width="1.5" />
-                <text x="${padL + 10}" y="${yGateTarget - 5}" font-size="9" fill="#10b981" font-weight="600" text-anchor="start">Порог Quality Gate &ge; 90%</text>
+                <text x="${padL + 10}" y="${yGateTarget - 5}" font-size="9" fill="#10b981" font-weight="600" text-anchor="start">Порог Quality Gate &ge; ${thresholds.quality_gate_threshold_min || 85}%</text>
             `;
 
             const yPillarTarget = getYPercent(thresholds.pillar_threshold_min || 80.0);

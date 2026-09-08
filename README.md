@@ -1,6 +1,6 @@
-# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
+﻿# Умный ассистент косметолога (FastAPI + LLM + CRM Bridge)
 
-![Version](https://img.shields.io/badge/version-4.27.0-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.29.1-blue) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 Этот проект представляет собой систему умной реактивации «спящей» базы клиентов, которая автоматически генерирует персонализированные рассылки, управляет диалогами через ИИ-ассистента, напоминает о визитах и ведет полноценную аналитику бизнеса.
 
@@ -19,7 +19,11 @@
    * **Интерактивный AI Playground в CRM**: вкладка «AI Модели & Роутер» в Маховике качества позволяет параллельно сравнивать ответы моделей Side-by-Side с живым замером времени (сек) и стоимости в рублях (₽).
    * **Экспресс-экзамен моделей (Evals Benchmark)**: автоматический прогон контрольных эталонов Киры с расчетом Pass Rate %.
    * **100% прохождение регрессионного экзамена**: 30 предметных RAG-сценариев + 6 сквозных мультитёрн-траекторий валидированы через LLM-as-a-Judge (DeepSeek V4 Flash) с максимальными баллами.
-   * **Динамика эволюции и микро-тренды**: расчет Composite Quality Gate по скользящему окну текущей недели с мгновенным показом недельной дельты (`▲ +12.8%`) и встроенным SVG Sparkline.
+   * **🛡️ Composite Quality Gate $\ge 85\%$ & Защитный барьер 3-Pillars $\ge 80\%$**:
+     * Строгий шлюз допуска: общий индекс качества $\ge 85\%$, при этом **ни один из 3 столпов не должен быть ниже $80\%$** (Эвалы 40%, Оценки наставника 40%, Автономность 20%).
+     * **Двухканальное оповещение о просадках**: мгновенные алерты в **Telegram** и внешние **Webhooks** с умным анти-флуд кулдауном.
+     * **Динамические предупреждения в CRM (`#q-gate-warnings-box`)**: разбор нарушенных метрик и индикаторы проседания прямо на карточках столпов.
+   * **Динамика эволюции и микро-тренды**: расчет Composite Quality Gate по скользящему окну текущей недели с мгновенным показом недельной дельты (`▲ +16.3%`) и встроенным SVG Sparkline.
    * **Декомпозиция слоев 3-Pillars**: интерактивное переключение между сводным графиком и раздельными кривыми (Эвалы 40%, Оценки 40%, Автономность 20%).
    * **Вехи релизов (Milestones 🚩) и Лестница зрелости**: флажки ключевых архитектурных релизов на временной оси и 4 ступени допуска (Обучение ➔ Калибровка ➔ Пилот ➔ Автономный прод).
    * Компактный виджет Quality Gate Киры в CRM: аватар, мониторинг калибровки Золотого датасета (до 500 эталонов), эволюция званий (Junior ➔ Middle ➔ Senior ➔ AI Co-Pilot).

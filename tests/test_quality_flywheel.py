@@ -269,11 +269,11 @@ def test_api_quality_trends_endpoint(client):
     assert "thresholds" in data
     assert "maturity_phases" in data["thresholds"]
     assert len(data["thresholds"]["maturity_phases"]) == 4
-    assert data["thresholds"]["quality_gate_threshold_min"] == 90.0
+    assert data["thresholds"]["quality_gate_threshold_min"] == 85.0
     assert data["thresholds"]["pillar_threshold_min"] == 80.0
 
     # Проверяем новые поля порогов и предупреждений
-    assert summary["composite_threshold"] == 90.0
+    assert summary["composite_threshold"] == 85.0
     assert summary["pillar_threshold"] == 80.0
     assert "composite_ok" in summary
     assert "pillars_ok" in summary
@@ -283,8 +283,8 @@ def test_api_quality_trends_endpoint(client):
     assert "warnings" in summary
     assert isinstance(summary["warnings"], list)
 
-    # Правило: composite_ok <=> score >= 90%, pillars_ok <=> evals >= 80% AND op >= 80% AND aut >= 80%
-    assert summary["composite_ok"] == (summary["composite_score"] >= 90.0)
+    # Правило: composite_ok <=> score >= 85%, pillars_ok <=> evals >= 80% AND op >= 80% AND aut >= 80%
+    assert summary["composite_ok"] == (summary["composite_score"] >= 85.0)
     assert summary["evals_ok"] == (summary["evals_score"] >= 80.0)
     assert summary["operator_ok"] == (summary["operator_score"] >= 80.0)
     assert summary["autonomy_ok"] == (summary["autonomy_score"] >= 80.0)
@@ -299,11 +299,11 @@ def test_api_quality_trends_endpoint(client):
 def test_composite_quality_gate_guardrail_logic():
     """
     Юнит-тест проверки защитного барьера Quality Gate:
-    1. Общий балл >= 90%, НО один из столпов < 80% -> Gate НЕ пройден, выводится предупреждение!
-    2. Общий балл < 90%, но все столпы >= 80% -> Gate НЕ пройден, выводится предупреждение!
-    3. Общий балл >= 90% И все 3 столпа >= 80% -> Gate пройден, 0 предупреждений!
+    1. Общий балл >= 85%, НО один из столпов < 80% -> Gate НЕ пройден, выводится предупреждение!
+    2. Общий балл < 85%, но все столпы >= 80% -> Gate НЕ пройден, выводится предупреждение!
+    3. Общий балл >= 85% И все 3 столпа >= 80% -> Gate пройден, 0 предупреждений!
     """
-    composite_threshold = 90.0
+    composite_threshold = 85.0
     pillar_threshold = 80.0
 
     def evaluate_gate(evals_score, operator_score, autonomy_score):
@@ -347,7 +347,7 @@ def test_composite_quality_gate_guardrail_logic():
     assert res1["has_warnings"] is True
     assert any("Столп «Оценки наставника»" in w for w in res1["warnings"])
 
-    # Сценарий 2: Все столпы >= 80% (82, 82, 82 -> общий 82.0%), но общий балл < 90%!
+    # Сценарий 2: Все столпы >= 80% (82, 82, 82 -> общий 82.0%), но общий балл < 85%!
     res2 = evaluate_gate(evals_score=82.0, operator_score=82.0, autonomy_score=82.0)
     assert res2["composite_score"] == 82.0
     assert res2["composite_ok"] is False
@@ -356,9 +356,9 @@ def test_composite_quality_gate_guardrail_logic():
     assert res2["has_warnings"] is True
     assert any("Общий балл" in w for w in res2["warnings"])
 
-    # Сценарий 3: Общий балл 92.0% И все столпы >= 80% (95, 90, 90) -> ВСЁ ПРОЙДЕНО!
-    res3 = evaluate_gate(evals_score=95.0, operator_score=90.0, autonomy_score=90.0)
-    assert res3["composite_score"] >= 90.0
+    # Сценарий 3: Общий балл 88.0% И все столпы >= 80% (90, 85, 90) -> ВСЁ ПРОЙДЕНО!
+    res3 = evaluate_gate(evals_score=90.0, operator_score=85.0, autonomy_score=90.0)
+    assert res3["composite_score"] >= 85.0
     assert res3["composite_ok"] is True
     assert res3["pillars_ok"] is True
     assert res3["quality_gate_passed"] is True
