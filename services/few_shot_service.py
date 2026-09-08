@@ -52,7 +52,7 @@ def find_relevant_few_shots(
         return []
 
     store = get_store(business_type)
-    examples = store.few_shot.list_examples(business_type=business_type, is_verified=1, limit=100)
+    examples = store.few_shot.list_examples(business_type=business_type, is_verified=1, limit=500)
     if not examples:
         return []
 

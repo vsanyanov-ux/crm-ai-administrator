@@ -7,6 +7,10 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List, Dict, Any
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 # Ensure UTF-8 console output on Windows
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
@@ -469,7 +473,7 @@ def run_gladkaya_evaluation():
     start_time = time.time()
     results = [None] * len(TEST_SCENARIOS_GLADKAYA)
 
-    with ThreadPoolExecutor(max_workers=5) as executor:
+    with ThreadPoolExecutor(max_workers=8) as executor:
         future_to_idx = {
             executor.submit(evaluate_single_scenario, tc): idx 
             for idx, tc in enumerate(TEST_SCENARIOS_GLADKAYA)

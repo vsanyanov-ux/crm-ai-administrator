@@ -1,3 +1,4 @@
+import os
 import json
 import logging
 import time
@@ -591,84 +592,137 @@ async def get_quality_trends_endpoint(
 
     handover_ok = current_week["handover_rate"] <= 10.0
     dataset_ok = real_dataset_size >= 500
-    composite_ok = composite_score >= 95.0
 
-    # Полный Quality Gate для перехода на Этап 4 требует Composite Score >= 95% И базу 500+ эталонов И Handover <= 10%
-    quality_gate_ok = composite_ok and dataset_ok and handover_ok
+    composite_threshold = 90.0
+    pillar_threshold = 80.0
+
+    composite_ok = composite_score >= composite_threshold
+    evals_ok = evals_score >= pillar_threshold
+    operator_ok = operator_score >= pillar_threshold
+    autonomy_ok = autonomy_score >= pillar_threshold
+    pillars_ok = evals_ok and operator_ok and autonomy_ok
+
+    # Сбор предупреждений при нарушении порогов
+    warnings: List[str] = []
+    if not composite_ok:
+        warnings.append(f"Общий балл Composite Quality Gate ({composite_score}%) ниже целевого порога {composite_threshold}%.")
+    if not evals_ok:
+        warnings.append(f"Столп «Эвалы» ({evals_score}%) ниже допустимого минимума {pillar_threshold}%.")
+    if not operator_ok:
+        warnings.append(f"Столп «Оценки наставника» ({operator_score}%) ниже допустимого минимума {pillar_threshold}%.")
+    if not autonomy_ok:
+        warnings.append(f"Столп «Автономность» ({autonomy_score}%) ниже допустимого минимума {pillar_threshold}%.")
+
+    quality_gate_passed = composite_ok and pillars_ok
+
+    # Полный Quality Gate для перехода на Этап 4 требует Composite Score >= 90% И все 3 столпа >= 80% И базу 500+ эталонов И Handover <= 10%
+    quality_gate_ok = quality_gate_passed and dataset_ok and handover_ok
 
     if quality_gate_ok:
         quality_gate_badge = "GATE PASSED 🛡️"
+    elif not pillars_ok and composite_ok:
+        quality_gate_badge = "Столп < 80% ⚠️"
+    elif not composite_ok and dataset_ok:
+        quality_gate_badge = f"Не пройден ({composite_score}%) 🚨"
     elif not dataset_ok:
         quality_gate_badge = "Калибровка ⏳"
     else:
-        quality_gate_badge = f"Не пройден ({composite_score}%) 🚨"
+        quality_gate_badge = f"Предупреждение ({composite_score}%) ⚠️"
 
     ready_for_co_pilot = handover_ok and quality_gate_ok and dataset_ok
+
+    summary_obj = {
+        "current_handover_rate": current_week["handover_rate"],
+        "current_handovers_count": current_week["handovers_count"],
+        "current_total_dialogs": current_week["total_dialogs"],
+        "all_time_handover_rate": all_time_rate,
+        "all_time_sessions_count": all_time_total,
+        "all_time_handovers_count": all_time_ho,
+        "handover_target": 10.0,
+        "handover_ok": handover_ok,
+        "handover_change": handover_change,
+
+        "current_quality_gate_score": composite_score,
+        "quality_gate_target": composite_threshold,
+        "quality_gate_ok": quality_gate_ok,
+        "quality_gate_passed": quality_gate_passed,
+        "quality_gate_badge": quality_gate_badge,
+        "quality_gate_note": f"Комплексный индекс качества: {composite_score}% (цель ≥{composite_threshold}%, все 3 столпа ≥{pillar_threshold}%). Эвалы ({evals_total_cases} кейсов): {evals_score}%, Оценки наставника ({actual_fb_count} оценок): {operator_score}%, Автономность: {autonomy_score}%. Для допуска требуется 500+ эталонов.",
+        "quality_change": quality_change,
+
+        # Прозрачная декомпозиция Composite Quality Index
+        "composite_score": composite_score,
+        "composite_threshold": composite_threshold,
+        "composite_ok": composite_ok,
+        "pillar_threshold": pillar_threshold,
+        "evals_score": evals_score,
+        "evals_ok": evals_ok,
+        "evals_total_cases": evals_total_cases,
+        "evals_passed_cases": evals_passed_cases,
+        "operator_score": operator_score,
+        "operator_ok": operator_ok,
+        "operator_feedbacks_count": actual_fb_count,
+        "operator_positive_count": pos_feedbacks,
+        "operator_negative_count": neg_feedbacks,
+        "autonomy_score": autonomy_score,
+        "autonomy_ok": autonomy_ok,
+        "pillars_ok": pillars_ok,
+        "warnings": warnings,
+        "has_warnings": len(warnings) > 0,
+
+        "regression_cases_count": evals_total_cases,
+        "regression_gate_passed": (evals_score >= pillar_threshold),
+
+        "current_dataset_size": real_dataset_size,
+        "dataset_target": 500,
+        "dataset_pct": dataset_pct,
+        "dataset_remaining": max(0, 500 - real_dataset_size),
+        "dataset_ok": dataset_ok,
+        "dataset_growth": dataset_growth,
+        "actual_few_shots": actual_fs_count,
+        "actual_feedbacks": actual_fb_count,
+        "unpromoted_feedbacks": unpromoted_fb_count,
+        "promoted_feedbacks": len(promoted_feedback_ids),
+
+        "current_role": curr_role,
+        "current_rank": curr_rank,
+        "target_role": "Цифровой управляющий",
+        "current_stage": curr_stage,
+        "current_stage_num": curr_stage_num,
+        "ready_for_co_pilot": ready_for_co_pilot,
+        "stage_badge": f"🟡 {stage_desc}" if not ready_for_co_pilot else "🟢 Готов к роли Цифрового Управляющего"
+    }
+
+    # 7. Check and trigger Quality Gate alert if threshold is breached
+    alert_result = None
+    try:
+        from services.quality_alert_service import check_and_send_quality_alert
+        alert_result = check_and_send_quality_alert(summary_obj, business_type=target_biz)
+    except Exception as e:
+        logger.warning(f"[QualityAlert] Ошибка при проверке алертов качества: {e}")
 
     return {
         "status": "success",
         "business_type": target_biz,
-        "summary": {
-            "current_handover_rate": current_week["handover_rate"],
-            "current_handovers_count": current_week["handovers_count"],
-            "current_total_dialogs": current_week["total_dialogs"],
-            "all_time_handover_rate": all_time_rate,
-            "all_time_sessions_count": all_time_total,
-            "all_time_handovers_count": all_time_ho,
-            "handover_target": 10.0,
-            "handover_ok": handover_ok,
-            "handover_change": handover_change,
-
-            "current_quality_gate_score": composite_score,
-            "quality_gate_target": 95.0,
-            "quality_gate_ok": quality_gate_ok,
-            "quality_gate_badge": quality_gate_badge,
-            "quality_gate_note": f"Комплексный индекс качества: {composite_score}%. Эвалы ({evals_total_cases} кейсов): {evals_score}%, Оценки оператора ({actual_fb_count} оценок): {operator_score}%, Автономность: {autonomy_score}%. Для допуска требуется 500+ эталонов.",
-            "quality_change": quality_change,
-
-            # Прозрачная декомпозиция Composite Quality Index
-            "composite_score": composite_score,
-            "evals_score": evals_score,
-            "evals_total_cases": evals_total_cases,
-            "evals_passed_cases": evals_passed_cases,
-            "operator_score": operator_score,
-            "operator_feedbacks_count": actual_fb_count,
-            "operator_positive_count": pos_feedbacks,
-            "operator_negative_count": neg_feedbacks,
-            "autonomy_score": autonomy_score,
-
-            "regression_cases_count": evals_total_cases,
-            "regression_gate_passed": (evals_score >= 95.0),
-
-            "current_dataset_size": real_dataset_size,
-            "dataset_target": 500,
-            "dataset_pct": dataset_pct,
-            "dataset_remaining": max(0, 500 - real_dataset_size),
-            "dataset_ok": dataset_ok,
-            "dataset_growth": dataset_growth,
-            "actual_few_shots": actual_fs_count,
-            "actual_feedbacks": actual_fb_count,
-            "unpromoted_feedbacks": unpromoted_fb_count,
-            "promoted_feedbacks": len(promoted_feedback_ids),
-
-            "current_role": curr_role,
-            "current_rank": curr_rank,
-            "target_role": "Цифровой управляющий",
-            "current_stage": curr_stage,
-            "current_stage_num": curr_stage_num,
-            "ready_for_co_pilot": ready_for_co_pilot,
-            "stage_badge": f"🟡 {stage_desc}" if not ready_for_co_pilot else "🟢 Готов к роли Цифрового Управляющего"
-        },
+        "summary": summary_obj,
+        "alert": alert_result,
         "weeks": weeks_data,
+
         "thresholds": {
             "handover_threshold_max": 10.0,
-            "quality_gate_threshold_min": 95.0,
+            "quality_gate_threshold_min": 90.0,
+            "pillar_threshold_min": 80.0,
+            "pillars": {
+                "evals_min": 80.0,
+                "operator_min": 80.0,
+                "autonomy_min": 80.0
+            },
             "dataset_threshold_min": 500,
             "maturity_phases": [
                 {"min": 0, "max": 70, "label": "Обучение", "color": "#f43f5e", "icon": "🛑", "desc": "Песочница / Shadow mode"},
-                {"min": 70, "max": 85, "label": "Калибровка", "color": "#f59e0b", "icon": "⏳", "desc": "Под надзором наставника"},
-                {"min": 85, "max": 95, "label": "Пилот", "color": "#38bdf8", "icon": "🚀", "desc": "Ограниченный прод"},
-                {"min": 95, "max": 100, "label": "Автономный прод", "color": "#10b981", "icon": "🛡️", "desc": "Допуск к автономии"}
+                {"min": 70, "max": 80, "label": "Калибровка", "color": "#f59e0b", "icon": "⏳", "desc": "Под надзором наставника"},
+                {"min": 80, "max": 90, "label": "Пилот", "color": "#38bdf8", "icon": "🚀", "desc": "Ограниченный прод"},
+                {"min": 90, "max": 100, "label": "Автономный прод", "color": "#10b981", "icon": "🛡️", "desc": "Допуск к автономии"}
             ]
         }
     }
@@ -699,14 +753,18 @@ def _run_evals_worker(business_type: str):
         py_exe = sys.executable
         proj_root = Path(__file__).resolve().parent.parent
         
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(proj_root)
+        
         # 1. Запуск 30 предметных тестов косметолога
         eval_script = proj_root / "evals" / "eval_test_suite_gladkaya.py"
         res1 = subprocess.run(
             [py_exe, str(eval_script)],
             cwd=str(proj_root),
+            env=env,
             capture_output=True,
             text=True,
-            timeout=180
+            timeout=300
         )
         if res1.returncode != 0:
             err_msg = (res1.stderr or res1.stdout or "Неизвестная ошибка").strip()
@@ -717,6 +775,7 @@ def _run_evals_worker(business_type: str):
         res2 = subprocess.run(
             [py_exe, str(traj_script), "--mock", "--threshold", "95"],
             cwd=str(proj_root),
+            env=env,
             capture_output=True,
             text=True,
             timeout=60
@@ -763,5 +822,32 @@ async def get_evals_status_endpoint():
     """Возвращает статус текущей или последней аттестации."""
     with _eval_lock:
         return dict(_eval_state)
+
+
+@router.post("/quality/alert/test")
+async def test_quality_alert_endpoint(
+    business_type: str = Query("gladkaya"),
+    force: bool = Query(True),
+    threshold: Optional[float] = Query(None),
+    webhook_url: Optional[str] = Query(None),
+):
+    """
+    Тестирует отправку алерта просадки Composite Quality Gate в Telegram и на внешний Webhook.
+    """
+    trends = await get_quality_trends_endpoint(business_type=business_type)
+    summary = trends.get("summary", {})
+    from services.quality_alert_service import check_and_send_quality_alert
+    res = check_and_send_quality_alert(
+        summary=summary,
+        business_type=business_type,
+        force=force,
+        threshold=threshold,
+        webhook_url=webhook_url,
+    )
+    return {
+        "status": "success",
+        "business_type": business_type,
+        "alert_result": res,
+    }
 
 

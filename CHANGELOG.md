@@ -1,5 +1,24 @@
 # История изменений (Changelog)
 
+## [4.28.0] — 2026-09-08
+
+### 🚨 Alerting Webhook & Telegram Alerts: Оповещения о просадке Composite Quality Gate
+* **Сервис мониторинга и оповещений качества (`services/quality_alert_service.py`)**:
+  - Создан сервис контроля и рассылки алертов `check_and_send_quality_alert`: срабатывает при просадке онлайн-индекса качества `Composite Quality Gate` ниже порога (по умолчанию `< 85.0%`).
+  - **Двухканальное оповещение**:
+    - **Telegram**: рассылка форматированных HTML-сообщений администраторам и инженерам (`TELEGRAM_ADMIN_CHAT_ID`, `TELEGRAM_DEV_CHAT_ID`, `TELEGRAM_ALERT_CHAT_IDS`) с декомпозицией 3-Pillars (Регрессионные эвалы, Оценки оператора 👍/👎, Автономность и Handover rate) и прямой ссылкой на разбор в CRM.
+    - **Внешний Webhook (HTTP POST)**: отправка структурированного JSON события `quality_gate_degraded` на внешний адрес `QUALITY_ALERT_WEBHOOK_URL` (Slack, Discord, n8n, Mattermost, внешние SIEM/APM системы).
+  - **Умный анти-флуд (Cooldown & Throttling)**: подавление повторных алертов с интервалом `QUALITY_ALERT_COOLDOWN_HOURS` (по умолчанию 6 ч) с мгновенным переопределением при дальнейшем ухудшении качества еще на $\ge 3\%$.
+* **Интеграция в API и тестовый стенд (`api/feedback.py`, `core/config.py`)**:
+  - Конфигурация через переменные окружения: `QUALITY_GATE_ALERT_THRESHOLD`, `QUALITY_ALERT_WEBHOOK_URL`, `QUALITY_ALERT_COOLDOWN_HOURS`.
+  - Автоматическая проверка гейта при запросах трендов качества `GET /api/quality/trends`.
+  - Эндпоинт ручного тестирования и проверки алертов `POST /api/quality/alert/test` с параметрами `force`, `threshold`, `webhook_url`.
+* **Автоматическое тестирование (`tests/test_quality_flywheel.py`)**:
+  - `test_quality_gate_alert_service`: верификация логики порогов, форматирования сообщений и кулдауна.
+  - `test_quality_gate_alert_endpoint`: проверка доступности и отдачи тестового эндпоинта через TestClient (100% pass).
+
+---
+
 ## [4.27.0] — 2026-09-08
 
 ### ⚡ Двухуровневый Умный Роутинг LLM (DeepSeek-First), Zero Downtime Fallback-каскад и AI Playground в CRM

@@ -83,6 +83,12 @@ MAX_CONCURRENT_LESSONS = int(os.getenv("MAX_CONCURRENT_LESSONS", "1") or "1")
 # Настройки Bitrix24
 BITRIX24_WEBHOOK_URL = os.getenv("BITRIX24_WEBHOOK_URL", "")
 
+# Настройки алертинга Composite Quality Gate
+QUALITY_GATE_ALERT_THRESHOLD = float(os.getenv("QUALITY_GATE_ALERT_THRESHOLD", "90.0"))
+PILLAR_ALERT_THRESHOLD = float(os.getenv("PILLAR_ALERT_THRESHOLD", "80.0"))
+QUALITY_ALERT_WEBHOOK_URL = os.getenv("QUALITY_ALERT_WEBHOOK_URL", "")
+QUALITY_ALERT_COOLDOWN_HOURS = int(os.getenv("QUALITY_ALERT_COOLDOWN_HOURS", "6"))
+
 # Публичный URL приложения для внешних ссылок и вебхуков (сканирование QR, CRM)
 APP_PUBLIC_URL = os.getenv(
     "APP_PUBLIC_URL", 

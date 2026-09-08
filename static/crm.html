@@ -1005,7 +1005,8 @@
                             <svg id="stat-q-sparkline" width="140" height="26" style="overflow: visible; display: block;"></svg>
                         </div>
 
-                        <p style="font-size: 0.76rem; font-weight: 600; color: #10b981; margin: 2px 0 6px 0; text-align: center;">Composite Quality Gate (<span id="stat-q-cases-count">36</span> кейсов)</p>
+                        <p style="font-size: 0.76rem; font-weight: 600; color: #10b981; margin: 2px 0 2px 0; text-align: center;">Composite Quality Gate (<span id="stat-q-cases-count">36</span> кейсов)</p>
+                        <div style="font-size: 0.68rem; color: #94a3b8; text-align: center; margin-bottom: 5px;">Порог &ge; 90% • Столпы &ge; 80%</div>
                         <span id="stat-q-gate-badge" style="font-size: 0.72rem; padding: 3px 8px; border-radius: 6px; background: rgba(245, 158, 11, 0.2); color: #f59e0b; font-weight: 700;">Калибровка ⏳</span>
                         <p id="stat-q-gate-desc" style="display: none;"></p>
                     </div>
@@ -1017,7 +1018,7 @@
                         <div id="compositeQualityBreakdown" onclick="switchTrendMode('breakdown'); document.getElementById('qualityTrendsCard')?.scrollIntoView({ behavior: 'smooth' });" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.1rem; cursor: pointer;" title="Нажмите, чтобы развернуть график слоев 3-Pillars">
                             <div style="display: flex; align-items: center; gap: 0.4rem;">
                                 <span style="font-size: 0.78rem; font-weight: 700; color: #f8fafc;">Декомпозиция (Текущий срез)</span>
-                                <span style="cursor: help; color: #818cf8; font-size: 0.8rem;" title="Объективный балл рассчитывается на текущий момент из 3 независимых слоев: 40% эвалы, 40% оценки наставника, 20% автономность. Промышленный стандарт ADK.">ⓘ</span>
+                                <span style="cursor: help; color: #818cf8; font-size: 0.8rem;" title="Шлюз допуска Quality Gate: общий балл ≥ 90%, при этом ни один из 3 столпов не должен быть ниже 80%.">ⓘ</span>
                             </div>
                             <span style="font-size: 0.7rem; color: #a78bfa; background: rgba(167, 139, 250, 0.12); border: 1px solid rgba(167, 139, 250, 0.25); padding: 1px 7px; border-radius: 6px; transition: all 0.2s ease;">
                                 <i class="fas fa-sitemap"></i> Слои 3-Pillars &darr;
@@ -1027,7 +1028,10 @@
                         <!-- PILLAR 1: EVALS -->
                         <div onclick="switchTrendMode('breakdown'); document.getElementById('qualityTrendsCard')?.scrollIntoView({ behavior: 'smooth' });" style="cursor: pointer;" title="Слой 1: Эвалы тестов (40%) - нажмите для просмотра динамики">
                             <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 0.76rem; margin-bottom: 3px;">
-                                <span style="color: #38bdf8;"><b>🧪 Эвалы</b> <span style="color: #64748b;">(40%)</span></span>
+                                <span style="color: #38bdf8;">
+                                    <b>🧪 Эвалы</b> <span style="color: #64748b;">(40%)</span>
+                                    <span id="q-warn-evals" style="display: none; margin-left: 6px; font-size: 0.65rem; color: #f43f5e; background: rgba(244,63,94,0.18); border: 1px solid rgba(244,63,94,0.3); padding: 1px 5px; border-radius: 4px; font-weight: 700;">⚠️ &lt; 80%</span>
+                                </span>
                                 <span style="display: flex; align-items: baseline; gap: 0.4rem;">
                                     <span id="q-pillar-evals" style="font-weight: 700; color: #38bdf8;">--%</span>
                                     <span id="q-sub-evals" style="font-size: 0.68rem; color: #64748b;">· -- из -- кейсов</span>
@@ -1041,7 +1045,10 @@
                         <!-- PILLAR 2: OPERATOR FEEDBACK -->
                         <div onclick="switchTrendMode('breakdown'); document.getElementById('qualityTrendsCard')?.scrollIntoView({ behavior: 'smooth' });" style="cursor: pointer;" title="Слой 2: Оценки наставника (40%) - нажмите для просмотра динамики">
                             <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 0.76rem; margin-bottom: 3px;">
-                                <span style="color: #ec4899;"><b>👤 Оценки</b> <span style="color: #64748b;">(40%)</span></span>
+                                <span style="color: #ec4899;">
+                                    <b>👤 Оценки</b> <span style="color: #64748b;">(40%)</span>
+                                    <span id="q-warn-operator" style="display: none; margin-left: 6px; font-size: 0.65rem; color: #f43f5e; background: rgba(244,63,94,0.18); border: 1px solid rgba(244,63,94,0.3); padding: 1px 5px; border-radius: 4px; font-weight: 700;">⚠️ &lt; 80%</span>
+                                </span>
                                 <span style="display: flex; align-items: baseline; gap: 0.4rem;">
                                     <span id="q-pillar-operator" style="font-weight: 700; color: #ec4899;">--%</span>
                                     <span id="q-sub-operator" style="font-size: 0.68rem; color: #64748b;">· 👍 0 / 👎 0</span>
@@ -1055,7 +1062,10 @@
                         <!-- PILLAR 3: AUTONOMY / HANDOVER -->
                         <div onclick="switchTrendMode('breakdown'); document.getElementById('qualityTrendsCard')?.scrollIntoView({ behavior: 'smooth' });" style="cursor: pointer;" title="Слой 3: Автономность агента (20%) - нажмите для просмотра динамики">
                             <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 0.76rem; margin-bottom: 3px;">
-                                <span style="color: #10b981;"><b>🛡️ Автономность</b> <span style="color: #64748b;">(20%)</span></span>
+                                <span style="color: #10b981;">
+                                    <b>🛡️ Автономность</b> <span style="color: #64748b;">(20%)</span>
+                                    <span id="q-warn-autonomy" style="display: none; margin-left: 6px; font-size: 0.65rem; color: #f43f5e; background: rgba(244,63,94,0.18); border: 1px solid rgba(244,63,94,0.3); padding: 1px 5px; border-radius: 4px; font-weight: 700;">⚠️ &lt; 80%</span>
+                                </span>
                                 <span style="display: flex; align-items: baseline; gap: 0.4rem;">
                                     <span id="q-pillar-autonomy" style="font-weight: 700; color: #10b981;">--%</span>
                                     <span id="q-sub-autonomy" style="font-size: 0.68rem; color: #64748b;">· Handover --% (цель &lt;10%)</span>
@@ -1065,6 +1075,9 @@
                                 <div id="q-bar-autonomy" style="height: 100%; width: 0%; background: #10b981; border-radius: 3px; transition: width 0.5s ease;"></div>
                             </div>
                         </div>
+
+                        <!-- БЛОК ПРЕДУПРЕЖДЕНИЙ QUALITY GATE (ПОРОГИ: ОБЩИЙ >= 90%, СТОЛПЫ >= 80%) -->
+                        <div id="q-gate-warnings-box" style="display: none; margin-top: 0.4rem; padding: 0.5rem 0.85rem; border-radius: 8px; font-size: 0.72rem; line-height: 1.4; transition: all 0.3s ease;"></div>
                     </div>
                 </div>
             </div>
@@ -1167,7 +1180,7 @@
                     </div>
                     <div id="legItemGate" style="display: flex; align-items: center; gap: 0.5rem;">
                         <span style="display: inline-block; width: 18px; height: 3px; background: #10b981; border-radius: 2px;"></span>
-                        <span style="color: #10b981; font-weight: 600;">Composite Quality Gate % (&gt; 95%)</span>
+                        <span style="color: #10b981; font-weight: 600;">Composite Quality Gate % (&ge; 90%, столпы &ge; 80%)</span>
                     </div>
                     <!-- Дополнительные элементы для режима декомпозиции -->
                     <div id="legItemEvals" style="display: none; align-items: center; gap: 0.5rem;">
@@ -2069,7 +2082,7 @@
                         <div style="color: #94a3b8;"><i class="far fa-circle"></i> Накопить 300+ эталонов</div>
                     </div>
                     <div style="background: rgba(167, 139, 250, 0.1); border-radius: 8px; padding: 6px 8px; font-size: 0.72rem; color: #a78bfa;">
-                        <strong>Шлюз ➔ 4:</strong> Gate &ge; 95% + 0 жалоб на навязчивость.
+                        <strong>Шлюз ➔ 4:</strong> Quality Gate &ge; 90% (столпы &ge; 80%) + 0 жалоб на навязчивость.
                     </div>
                 </div>
 
@@ -2090,7 +2103,7 @@
                         <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> <b>500+ Золотых эталонов</b></div>
                         <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> Сегментация базы (депозиты)</div>
                         <div style="color: #94a3b8; margin-bottom: 3px;"><i class="far fa-circle"></i> Ликвидация дыр в календаре</div>
-                        <div style="color: #94a3b8;"><i class="far fa-circle"></i> Quality Gate &ge; 95% (Zero Risk)</div>
+                        <div style="color: #94a3b8;"><i class="far fa-circle"></i> Quality Gate &ge; 90% (Zero Risk, столпы &ge; 80%)</div>
                     </div>
                     <div style="background: rgba(16, 185, 129, 0.15); border-radius: 8px; padding: 6px 8px; font-size: 0.72rem; color: #10b981; font-weight: 600;">
                         <strong>Результат:</strong> Полная автономия рассылок и рост прибыли!

@@ -269,6 +269,101 @@ def test_api_quality_trends_endpoint(client):
     assert "thresholds" in data
     assert "maturity_phases" in data["thresholds"]
     assert len(data["thresholds"]["maturity_phases"]) == 4
+    assert data["thresholds"]["quality_gate_threshold_min"] == 90.0
+    assert data["thresholds"]["pillar_threshold_min"] == 80.0
+
+    # Проверяем новые поля порогов и предупреждений
+    assert summary["composite_threshold"] == 90.0
+    assert summary["pillar_threshold"] == 80.0
+    assert "composite_ok" in summary
+    assert "pillars_ok" in summary
+    assert "evals_ok" in summary
+    assert "operator_ok" in summary
+    assert "autonomy_ok" in summary
+    assert "warnings" in summary
+    assert isinstance(summary["warnings"], list)
+
+    # Правило: composite_ok <=> score >= 90%, pillars_ok <=> evals >= 80% AND op >= 80% AND aut >= 80%
+    assert summary["composite_ok"] == (summary["composite_score"] >= 90.0)
+    assert summary["evals_ok"] == (summary["evals_score"] >= 80.0)
+    assert summary["operator_ok"] == (summary["operator_score"] >= 80.0)
+    assert summary["autonomy_ok"] == (summary["autonomy_score"] >= 80.0)
+    assert summary["pillars_ok"] == (summary["evals_ok"] and summary["operator_ok"] and summary["autonomy_ok"])
+
+    # Если есть проседание ниже порогов, обязательно должны быть сгенерированы предупреждения
+    if not summary["composite_ok"] or not summary["pillars_ok"]:
+        assert len(summary["warnings"]) > 0
+        assert summary["has_warnings"] is True
+
+
+def test_composite_quality_gate_guardrail_logic():
+    """
+    Юнит-тест проверки защитного барьера Quality Gate:
+    1. Общий балл >= 90%, НО один из столпов < 80% -> Gate НЕ пройден, выводится предупреждение!
+    2. Общий балл < 90%, но все столпы >= 80% -> Gate НЕ пройден, выводится предупреждение!
+    3. Общий балл >= 90% И все 3 столпа >= 80% -> Gate пройден, 0 предупреждений!
+    """
+    composite_threshold = 90.0
+    pillar_threshold = 80.0
+
+    def evaluate_gate(evals_score, operator_score, autonomy_score):
+        composite_score = round(
+            (0.40 * evals_score) + (0.40 * operator_score) + (0.20 * autonomy_score),
+            1
+        )
+        composite_ok = composite_score >= composite_threshold
+        evals_ok = evals_score >= pillar_threshold
+        operator_ok = operator_score >= pillar_threshold
+        autonomy_ok = autonomy_score >= pillar_threshold
+        pillars_ok = evals_ok and operator_ok and autonomy_ok
+
+        warnings = []
+        if not composite_ok:
+            warnings.append(f"Общий балл Composite Quality Gate ({composite_score}%) ниже целевого порога {composite_threshold}%.")
+        if not evals_ok:
+            warnings.append(f"Столп «Эвалы» ({evals_score}%) ниже допустимого минимума {pillar_threshold}%.")
+        if not operator_ok:
+            warnings.append(f"Столп «Оценки наставника» ({operator_score}%) ниже допустимого минимума {pillar_threshold}%.")
+        if not autonomy_ok:
+            warnings.append(f"Столп «Автономность» ({autonomy_score}%) ниже допустимого минимума {pillar_threshold}%.")
+
+        quality_gate_passed = composite_ok and pillars_ok
+        return {
+            "composite_score": composite_score,
+            "composite_ok": composite_ok,
+            "pillars_ok": pillars_ok,
+            "quality_gate_passed": quality_gate_passed,
+            "warnings": warnings,
+            "has_warnings": len(warnings) > 0
+        }
+
+    # Сценарий 1: Общий балл 90.0% (40*100 + 40*75 + 20*100 = 40 + 30 + 20 = 90.0%),
+    # НО столп «Оценки наставника» = 75.0% (< 80%)!
+    res1 = evaluate_gate(evals_score=100.0, operator_score=75.0, autonomy_score=100.0)
+    assert res1["composite_score"] == 90.0
+    assert res1["composite_ok"] is True
+    assert res1["pillars_ok"] is False
+    assert res1["quality_gate_passed"] is False
+    assert res1["has_warnings"] is True
+    assert any("Столп «Оценки наставника»" in w for w in res1["warnings"])
+
+    # Сценарий 2: Все столпы >= 80% (82, 82, 82 -> общий 82.0%), но общий балл < 90%!
+    res2 = evaluate_gate(evals_score=82.0, operator_score=82.0, autonomy_score=82.0)
+    assert res2["composite_score"] == 82.0
+    assert res2["composite_ok"] is False
+    assert res2["pillars_ok"] is True
+    assert res2["quality_gate_passed"] is False
+    assert res2["has_warnings"] is True
+    assert any("Общий балл" in w for w in res2["warnings"])
+
+    # Сценарий 3: Общий балл 92.0% И все столпы >= 80% (95, 90, 90) -> ВСЁ ПРОЙДЕНО!
+    res3 = evaluate_gate(evals_score=95.0, operator_score=90.0, autonomy_score=90.0)
+    assert res3["composite_score"] >= 90.0
+    assert res3["composite_ok"] is True
+    assert res3["pillars_ok"] is True
+    assert res3["quality_gate_passed"] is True
+    assert res3["has_warnings"] is False
+    assert len(res3["warnings"]) == 0
 
 
 def test_dataset_size_increments_by_one_on_correct_answer(client):
@@ -377,6 +472,76 @@ def test_dynamic_handover_rate_calculation(client):
         assert w["handovers_count"] <= w["total_dialogs"]
         expected_rate = round(w["handovers_count"] / w["total_dialogs"] * 100.0, 1) if w["total_dialogs"] > 0 else 0.0
         assert abs(w["handover_rate"] - expected_rate) <= 0.1
+
+
+def test_quality_gate_alert_service():
+    """Тестирует логику срабатывания, форматирования и кулдауна алертинга Quality Gate."""
+    from services.quality_alert_service import (
+        should_trigger_alert,
+        format_quality_alert_telegram_message,
+        check_and_send_quality_alert,
+        _last_alert_time,
+        _last_alerted_score,
+    )
+
+    # 1. При балле выше порога алерт НЕ должен срабатывать
+    trig, reason = should_trigger_alert("test_biz", composite_score=92.0, threshold=85.0, cooldown_hours=6)
+    assert trig is False
+    assert reason == "score_above_threshold"
+
+    # 2. При балле ниже порога алерт должен сработать
+    _last_alert_time.pop("test_biz", None)
+    trig, reason = should_trigger_alert("test_biz", composite_score=80.0, threshold=85.0, cooldown_hours=6)
+    assert trig is True
+    assert reason == "threshold_breached"
+
+    # 3. Форматирование сообщения Telegram
+    mock_summary = {
+        "composite_score": 79.5,
+        "evals_score": 85.0,
+        "evals_total_cases": 36,
+        "evals_passed_cases": 30,
+        "operator_score": 70.0,
+        "operator_positive_count": 14,
+        "operator_negative_count": 6,
+        "autonomy_score": 84.0,
+        "current_handover_rate": 16.0,
+        "current_dataset_size": 42,
+        "dataset_pct": 8.4,
+        "current_rank": "Junior",
+    }
+    msg = format_quality_alert_telegram_message(mock_summary, threshold=85.0, business_type="test_biz")
+    assert "Просадка Composite Quality Gate" in msg
+    assert "79.5%" in msg
+    assert "85.0%" in msg
+    assert "test_biz" in msg
+
+    # 4. Проверка функции check_and_send_quality_alert
+    res = check_and_send_quality_alert(
+        summary=mock_summary,
+        business_type="test_biz",
+        force=True,
+        threshold=85.0,
+    )
+    assert res["triggered"] is True
+    assert res["composite_score"] == 79.5
+    assert "telegram_chats_sent" in res
+
+    # 5. Проверка кулдауна: сразу после алерта повторный обычный вызов должен быть заблокирован
+    trig_cooldown, reason_cooldown = should_trigger_alert("test_biz", composite_score=79.5, threshold=85.0, cooldown_hours=6)
+    assert trig_cooldown is False
+    assert "in_cooldown" in reason_cooldown
+
+
+def test_quality_gate_alert_endpoint(client):
+    """Тестирует эндпоинт POST /api/quality/alert/test."""
+    res = client.post("/api/quality/alert/test?business_type=gladkaya&force=true")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "success"
+    assert data["business_type"] == "gladkaya"
+    assert "alert_result" in data
+    assert data["alert_result"]["triggered"] is True
 
 
 

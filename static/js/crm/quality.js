@@ -222,25 +222,62 @@
                 elHandoverBadge.style.background = summary.handover_ok ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)';
             }
 
-            const elGate = document.getElementById('stat-q-gate');
-            const elGateBadge = document.getElementById('stat-q-gate-badge');
-            const elGateDesc = document.getElementById('stat-q-gate-desc');
-            const cardGate = document.getElementById('card-q-gate');
-            const iconGate = document.getElementById('stat-q-gate-icon');
+            const compositeThreshold = summary.composite_threshold || 90.0;
+            const pillarThreshold = summary.pillar_threshold || 80.0;
 
             const gateScore = summary.current_quality_gate_score !== undefined ? summary.current_quality_gate_score : 0;
             const casesCount = summary.regression_cases_count || 6;
             const isGateOk = Boolean(summary.quality_gate_ok);
             const isDatasetOk = Boolean(summary.dataset_ok);
 
+            const evalsScore = summary.evals_score !== undefined ? summary.evals_score : gateScore;
+            const evalsTotal = summary.evals_total_cases || casesCount;
+            const evalsPassed = summary.evals_passed_cases !== undefined ? summary.evals_passed_cases : Math.round(evalsTotal * (evalsScore / 100));
+
+            const opScore = summary.operator_score !== undefined ? summary.operator_score : 50;
+            const opCount = summary.operator_feedbacks_count || 0;
+            const opPos = summary.operator_positive_count || 0;
+            const opNeg = summary.operator_negative_count || 0;
+
+            const autScore = summary.autonomy_score !== undefined ? summary.autonomy_score : Math.round(100 - (summary.current_handover_rate || 0));
+
+            const evalsOk = (summary.evals_ok !== undefined) ? summary.evals_ok : (evalsScore >= pillarThreshold);
+            const opOk = (summary.operator_ok !== undefined) ? summary.operator_ok : (opScore >= pillarThreshold);
+            const autOk = (summary.autonomy_ok !== undefined) ? summary.autonomy_ok : (autScore >= pillarThreshold);
+            const pillarsOk = (summary.pillars_ok !== undefined) ? summary.pillars_ok : (evalsOk && opOk && autOk);
+            const compositeOk = (summary.composite_ok !== undefined) ? summary.composite_ok : (gateScore >= compositeThreshold);
+
             if (elGate) {
                 elGate.textContent = `${gateScore}%`;
-                elGate.style.color = '#10b981';
+                if (compositeOk && pillarsOk) {
+                    elGate.style.color = '#10b981';
+                } else if (compositeOk && !pillarsOk) {
+                    elGate.style.color = '#f59e0b';
+                } else {
+                    elGate.style.color = '#f43f5e';
+                }
             }
             if (elGateBadge) {
-                elGateBadge.textContent = summary.quality_gate_badge || (isGateOk ? 'GATE PASSED 🛡️' : 'Калибровка ⏳');
-                elGateBadge.style.color = isGateOk ? '#10b981' : (isDatasetOk ? '#ef4444' : '#f59e0b');
-                elGateBadge.style.background = isGateOk ? 'rgba(16, 185, 129, 0.2)' : (isDatasetOk ? 'rgba(239, 68, 68, 0.2)' : 'rgba(245, 158, 11, 0.2)');
+                if (summary.quality_gate_badge) {
+                    elGateBadge.textContent = summary.quality_gate_badge;
+                } else if (!pillarsOk && compositeOk) {
+                    elGateBadge.textContent = 'Столп < 80% ⚠️';
+                } else if (!compositeOk) {
+                    elGateBadge.textContent = isDatasetOk ? `Не пройден (${gateScore}%) 🚨` : 'Калибровка ⏳ (< 90%)';
+                } else {
+                    elGateBadge.textContent = isGateOk ? 'GATE PASSED 🛡️' : 'Калибровка ⏳';
+                }
+
+                if (compositeOk && pillarsOk && isGateOk) {
+                    elGateBadge.style.color = '#10b981';
+                    elGateBadge.style.background = 'rgba(16, 185, 129, 0.2)';
+                } else if (!pillarsOk || !compositeOk) {
+                    elGateBadge.style.color = '#f43f5e';
+                    elGateBadge.style.background = 'rgba(244, 63, 94, 0.2)';
+                } else {
+                    elGateBadge.style.color = '#f59e0b';
+                    elGateBadge.style.background = 'rgba(245, 158, 11, 0.2)';
+                }
             }
 
             // Микро-тренд (Дельта недели)
@@ -285,10 +322,16 @@
             const elCasesCount = document.getElementById('stat-q-cases-count');
             if (elCasesCount) elCasesCount.textContent = casesCount;
             if (cardGate) {
-                cardGate.style.borderColor = isGateOk ? 'rgba(16, 185, 129, 0.4)' : 'var(--glass-border)';
+                if (compositeOk && pillarsOk && isGateOk) {
+                    cardGate.style.borderColor = 'rgba(16, 185, 129, 0.4)';
+                } else if (!compositeOk || !pillarsOk) {
+                    cardGate.style.borderColor = 'rgba(239, 68, 68, 0.35)';
+                } else {
+                    cardGate.style.borderColor = 'var(--glass-border)';
+                }
             }
             if (iconGate) {
-                iconGate.className = 'stat-icon green';
+                iconGate.className = (compositeOk && pillarsOk) ? 'stat-icon green' : 'stat-icon amber';
             }
 
             // Update Composite 3 Pillars
@@ -304,30 +347,99 @@
             const elBarAut = document.getElementById('q-bar-autonomy');
             const elSubAut = document.getElementById('q-sub-autonomy');
 
-            const evalsScore = summary.evals_score !== undefined ? summary.evals_score : gateScore;
-            const evalsTotal = summary.evals_total_cases || casesCount;
-            const evalsPassed = summary.evals_passed_cases !== undefined ? summary.evals_passed_cases : Math.round(evalsTotal * (evalsScore / 100));
-
-            const opScore = summary.operator_score !== undefined ? summary.operator_score : 50;
-            const opCount = summary.operator_feedbacks_count || 0;
-            const opPos = summary.operator_positive_count || 0;
-            const opNeg = summary.operator_negative_count || 0;
-
-            const autScore = summary.autonomy_score !== undefined ? summary.autonomy_score : Math.round(100 - (summary.current_handover_rate || 0));
-
-            if (elPillarEvals) elPillarEvals.textContent = `${evalsScore}%`;
-            if (elBarEvals) elBarEvals.style.width = `${Math.min(100, Math.max(0, evalsScore))}%`;
+            if (elPillarEvals) {
+                elPillarEvals.textContent = `${evalsScore}%`;
+                elPillarEvals.style.color = evalsOk ? '#38bdf8' : '#f43f5e';
+            }
+            if (elBarEvals) {
+                elBarEvals.style.width = `${Math.min(100, Math.max(0, evalsScore))}%`;
+                elBarEvals.style.background = evalsOk ? '#38bdf8' : '#f43f5e';
+            }
             if (elSubEvals) elSubEvals.textContent = `· ${evalsPassed}/${evalsTotal} кейсов`;
 
-            if (elPillarOp) elPillarOp.textContent = `${opScore}%`;
-            if (elBarOp) elBarOp.style.width = `${Math.min(100, Math.max(0, opScore))}%`;
+            if (elPillarOp) {
+                elPillarOp.textContent = `${opScore}%`;
+                elPillarOp.style.color = opOk ? '#ec4899' : '#f43f5e';
+            }
+            if (elBarOp) {
+                elBarOp.style.width = `${Math.min(100, Math.max(0, opScore))}%`;
+                elBarOp.style.background = opOk ? '#ec4899' : '#f43f5e';
+            }
             if (elSubOp) {
                 elSubOp.innerHTML = `· 👍 ${opPos} / <span onclick="filterQualityErrors()" style="cursor: pointer; color: #ef4444; font-weight: 700; text-decoration: underline; text-underline-offset: 2px;" title="Нажмите, чтобы открыть разбор ${opNeg} ошибок">👎 ${opNeg}</span>`;
             }
 
-            if (elPillarAut) elPillarAut.textContent = `${autScore}%`;
-            if (elBarAut) elBarAut.style.width = `${Math.min(100, Math.max(0, autScore))}%`;
+            if (elPillarAut) {
+                elPillarAut.textContent = `${autScore}%`;
+                elPillarAut.style.color = autOk ? '#10b981' : '#f43f5e';
+            }
+            if (elBarAut) {
+                elBarAut.style.width = `${Math.min(100, Math.max(0, autScore))}%`;
+                elBarAut.style.background = autOk ? '#10b981' : '#f43f5e';
+            }
             if (elSubAut) elSubAut.textContent = `· Handover ${summary.current_handover_rate}% (цель <10%)`;
+
+            // Индикаторы-предупреждения над каждым столпом (< 80%)
+            const elWarnEvals = document.getElementById('q-warn-evals');
+            const elWarnOp = document.getElementById('q-warn-operator');
+            const elWarnAut = document.getElementById('q-warn-autonomy');
+
+            if (elWarnEvals) elWarnEvals.style.display = evalsOk ? 'none' : 'inline-block';
+            if (elWarnOp) elWarnOp.style.display = opOk ? 'none' : 'inline-block';
+            if (elWarnAut) elWarnAut.style.display = autOk ? 'none' : 'inline-block';
+
+            // Блок вывода предупреждений при нарушении порогов (< 90% общий или < 80% столп)
+            const elWarnBox = document.getElementById('q-gate-warnings-box');
+            if (elWarnBox) {
+                let warningItems = [];
+                if (Array.isArray(summary.warnings) && summary.warnings.length > 0) {
+                    warningItems = summary.warnings;
+                } else {
+                    if (!compositeOk) {
+                        warningItems.push(`Общий балл Composite Quality Gate (${gateScore}%) ниже целевого порога ${compositeThreshold}%.`);
+                    }
+                    if (!evalsOk) {
+                        warningItems.push(`Столп «Эвалы» (${evalsScore}%) ниже допустимого минимума ${pillarThreshold}%.`);
+                    }
+                    if (!opOk) {
+                        warningItems.push(`Столп «Оценки наставника» (${opScore}%) ниже допустимого минимума ${pillarThreshold}%.`);
+                    }
+                    if (!autOk) {
+                        warningItems.push(`Столп «Автономность» (${autScore}%) ниже допустимого минимума ${pillarThreshold}%.`);
+                    }
+                }
+
+                if (warningItems.length > 0) {
+                    elWarnBox.style.display = 'block';
+                    elWarnBox.style.background = 'rgba(239, 68, 68, 0.12)';
+                    elWarnBox.style.border = '1px solid rgba(239, 68, 68, 0.35)';
+                    elWarnBox.style.color = '#fca5a5';
+                    elWarnBox.innerHTML = `
+                        <div style="display: flex; align-items: flex-start; gap: 0.55rem;">
+                            <i class="fas fa-exclamation-triangle" style="color: #ef4444; font-size: 0.95rem; margin-top: 2px; flex-shrink: 0;"></i>
+                            <div>
+                                <div style="font-weight: 700; color: #f87171; margin-bottom: 3px;">
+                                    ⚠️ Предупреждение Quality Gate:
+                                </div>
+                                <ul style="margin: 0; padding-left: 1.1rem; list-style-type: disc;">
+                                    ${warningItems.map(w => `<li style="margin-bottom: 2px;">${w}</li>`).join('')}
+                                </ul>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    elWarnBox.style.display = 'block';
+                    elWarnBox.style.background = 'rgba(16, 185, 129, 0.12)';
+                    elWarnBox.style.border = '1px solid rgba(16, 185, 129, 0.35)';
+                    elWarnBox.style.color = '#6ee7b7';
+                    elWarnBox.innerHTML = `
+                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                            <i class="fas fa-check-circle" style="color: #10b981; font-size: 0.95rem; flex-shrink: 0;"></i>
+                            <span><b>✅ Quality Gate соблюдён:</b> общий балл ${gateScore}% &ge; ${compositeThreshold}% и все 3 столпа &ge; ${pillarThreshold}%.</span>
+                        </div>
+                    `;
+                }
+            }
 
             const currentSize = summary.current_dataset_size || 0;
             const targetSize = summary.dataset_target || 500;
@@ -519,10 +631,16 @@
                 <text x="${W - padR - 8}" y="${yHandoverTarget - 5}" font-size="9" fill="#f43f5e" font-weight="600" text-anchor="end">Цель Handover &lt; 10%</text>
             `;
 
-            const yGateTarget = getYPercent(thresholds.quality_gate_threshold_min || 95.0);
+            const yGateTarget = getYPercent(thresholds.quality_gate_threshold_min || 90.0);
             svgContent += `
-                <line x1="${padL}" y1="${yGateTarget}" x2="${W - padR}" y2="${yGateTarget}" stroke="#10b981" stroke-dasharray="5,4" stroke-opacity="0.4" stroke-width="1.5" />
-                <text x="${padL + 10}" y="${yGateTarget - 5}" font-size="9" fill="#10b981" font-weight="600" text-anchor="start">Порог Quality Gate &ge; 95%</text>
+                <line x1="${padL}" y1="${yGateTarget}" x2="${W - padR}" y2="${yGateTarget}" stroke="#10b981" stroke-dasharray="5,4" stroke-opacity="0.5" stroke-width="1.5" />
+                <text x="${padL + 10}" y="${yGateTarget - 5}" font-size="9" fill="#10b981" font-weight="600" text-anchor="start">Порог Quality Gate &ge; 90%</text>
+            `;
+
+            const yPillarTarget = getYPercent(thresholds.pillar_threshold_min || 80.0);
+            svgContent += `
+                <line x1="${padL}" y1="${yPillarTarget}" x2="${W - padR}" y2="${yPillarTarget}" stroke="#a78bfa" stroke-dasharray="4,3" stroke-opacity="0.4" stroke-width="1.2" />
+                <text x="${W - padR - 8}" y="${yPillarTarget - 5}" font-size="9" fill="#a78bfa" font-weight="600" text-anchor="end">Мин. порог столпов &ge; 80%</text>
             `;
 
             // Helper function for smooth cubic bezier
