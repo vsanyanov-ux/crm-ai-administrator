@@ -35,6 +35,7 @@ from api.reactivation import (
     find_target_session,
     determine_client_status
 )
+from api.models import router as models_router
 
 # Главный роутер админки, объединяющий все разделы
 router = APIRouter()
@@ -43,6 +44,7 @@ router.include_router(system_router)
 router.include_router(kb_router)
 router.include_router(crm_router)
 router.include_router(reactivation_router)
+router.include_router(models_router)
 
 __all__ = [
     "router",

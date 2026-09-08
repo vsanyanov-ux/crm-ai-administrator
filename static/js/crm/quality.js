@@ -14,21 +14,32 @@
             qualityActiveSubTab = subTab;
             const btnFeedbacks = document.getElementById('q-subtab-feedbacks');
             const btnFewshots = document.getElementById('q-subtab-fewshots');
+            const btnModels = document.getElementById('q-subtab-models');
             const viewFeedbacks = document.getElementById('q-view-feedbacks');
             const viewFewshots = document.getElementById('q-view-fewshots');
+            const viewModels = document.getElementById('q-view-models');
+
+            if (btnFeedbacks) btnFeedbacks.classList.remove('active');
+            if (btnFewshots) btnFewshots.classList.remove('active');
+            if (btnModels) btnModels.classList.remove('active');
+
+            if (viewFeedbacks) viewFeedbacks.style.display = 'none';
+            if (viewFewshots) viewFewshots.style.display = 'none';
+            if (viewModels) viewModels.style.display = 'none';
 
             if (subTab === 'feedbacks') {
                 if (btnFeedbacks) btnFeedbacks.classList.add('active');
-                if (btnFewshots) btnFewshots.classList.remove('active');
                 if (viewFeedbacks) viewFeedbacks.style.display = 'block';
-                if (viewFewshots) viewFewshots.style.display = 'none';
-            } else {
-                if (btnFeedbacks) btnFeedbacks.classList.remove('active');
+                renderQualityData();
+            } else if (subTab === 'fewshots') {
                 if (btnFewshots) btnFewshots.classList.add('active');
-                if (viewFeedbacks) viewFeedbacks.style.display = 'none';
                 if (viewFewshots) viewFewshots.style.display = 'block';
+                renderQualityData();
+            } else if (subTab === 'models') {
+                if (btnModels) btnModels.classList.add('active');
+                if (viewModels) viewModels.style.display = 'block';
+                loadRouterConfiguration();
             }
-            renderQualityData();
         }
 
         function filterQualityErrors() {
@@ -1295,3 +1306,289 @@
         });
 
 
+
+        // ====================================================================
+        // AI MODELS ROUTING, PLAYGROUND & BENCHMARK LOGIC
+        // ====================================================================
+        async function loadRouterConfiguration() {
+            try {
+                const res = await fetch('/api/models/config');
+                if (!res.ok) return;
+                const data = await res.json();
+                const cfg = data.config || {};
+                
+                if (cfg.tier1_routine) {
+                    const selT1Pri = document.getElementById('sel_tier1_primary');
+                    const selT1Fb = document.getElementById('sel_tier1_fallback');
+                    if (selT1Pri && cfg.tier1_routine.primary) selT1Pri.value = cfg.tier1_routine.primary;
+                    if (selT1Fb && cfg.tier1_routine.fallback) selT1Fb.value = cfg.tier1_routine.fallback;
+                }
+                if (cfg.tier2_complex) {
+                    const selT2Pri = document.getElementById('sel_tier2_primary');
+                    const selT2Fb = document.getElementById('sel_tier2_fallback');
+                    if (selT2Pri && cfg.tier2_complex.primary) selT2Pri.value = cfg.tier2_complex.primary;
+                    if (selT2Fb && cfg.tier2_complex.fallback) selT2Fb.value = cfg.tier2_complex.fallback;
+                }
+
+                const badge = document.getElementById('routerFailoverBadge');
+                if (badge && data.metrics) {
+                    const m = data.metrics;
+                    badge.innerHTML = `<i class="fas fa-shield-alt"></i> Защита активна (Запросов: ${m.total_requests}, Fallback: ${m.tier1_fallbacks + m.tier2_fallbacks})`;
+                }
+            } catch (err) {
+                console.error("Ошибка при загрузке конфигурации роутера:", err);
+            }
+        }
+
+        async function saveRouterConfiguration() {
+            const selT1Pri = document.getElementById('sel_tier1_primary')?.value;
+            const selT1Fb = document.getElementById('sel_tier1_fallback')?.value;
+            const selT2Pri = document.getElementById('sel_tier2_primary')?.value;
+            const selT2Fb = document.getElementById('sel_tier2_fallback')?.value;
+
+            const payload = {
+                enabled: true,
+                tier1_routine: { primary: selT1Pri, fallback: selT1Fb },
+                tier2_complex: { primary: selT2Pri, fallback: selT2Fb }
+            };
+
+            try {
+                const res = await fetch('/api/models/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) {
+                    alert("✅ Матрица роутинга и Fallback моделей успешно сохранена!");
+                    loadRouterConfiguration();
+                } else {
+                    alert("Ошибка при сохранении конфигурации роутера");
+                }
+            } catch (err) {
+                alert("Сетевая ошибка при сохранении: " + err.message);
+            }
+        }
+
+        function setPgPreset(text) {
+            const textarea = document.getElementById('pgUserMessage');
+            if (textarea) {
+                textarea.value = text;
+                textarea.focus();
+            }
+        }
+
+        async function runPlaygroundComparison() {
+            const msgInput = document.getElementById('pgUserMessage');
+            const message = msgInput?.value.trim();
+            if (!message) {
+                alert("Пожалуйста, введите фразу клиента для тестирования.");
+                return;
+            }
+
+            const modelA = document.getElementById('pgModelA')?.value || 'deepseek-v4-flash';
+            const modelB = document.getElementById('pgModelB')?.value || 'qwen3.7-flash';
+            const btn = document.getElementById('btnRunPgCompare');
+
+            const respA = document.getElementById('pgResponseA');
+            const respB = document.getElementById('pgResponseB');
+            const latA = document.getElementById('pgLatencyA');
+            const latB = document.getElementById('pgLatencyB');
+            const tokA = document.getElementById('pgTokensA');
+            const tokB = document.getElementById('pgTokensB');
+            const costA = document.getElementById('pgCostA');
+            const costB = document.getElementById('pgCostB');
+
+            if (respA) respA.textContent = "⏳ Генерация ответа Модели А...";
+            if (respB) respB.textContent = "⏳ Генерация ответа Модели Б...";
+            if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Сравнение...'; }
+
+            try {
+                const res = await fetch('/api/models/playground/compare', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        message: message,
+                        model_a: modelA,
+                        model_b: modelB,
+                        business_type: (document.getElementById('qFilterBusiness')?.value || 'gladkaya')
+                    })
+                });
+
+                let data;
+                if (!res.ok) {
+                    let errMsg = `Ошибка сервера (HTTP ${res.status})`;
+                    try {
+                        const errJson = await res.json();
+                        if (errJson && (errJson.detail || errJson.message)) {
+                            errMsg = errJson.detail || errJson.message;
+                        }
+                    } catch (_) {
+                        if (res.status === 504) errMsg = "Таймаут шлюза (504 Gateway Timeout): сервис не ответил за отведенное время.";
+                        else if (res.status === 502) errMsg = "Сервер временно недоступен (502 Bad Gateway).";
+                    }
+                    throw new Error(errMsg);
+                } else {
+                    data = await res.json();
+                }
+
+                const ra = data.result_a || {};
+                const rb = data.result_b || {};
+
+                if (respA) respA.textContent = ra.text || (ra.error ? "❌ Ошибка: " + ra.error : "Пустой ответ");
+                if (latA) latA.textContent = `${ra.elapsed_sec || 0} сек`;
+                if (tokA) tokA.textContent = `${(ra.input_tokens || 0) + (ra.output_tokens || 0)}`;
+                if (costA) costA.textContent = `${ra.cost_rub || 0} ₽`;
+
+                if (respB) respB.textContent = rb.text || (rb.error ? "❌ Ошибка: " + rb.error : "Пустой ответ");
+                if (latB) latB.textContent = `${rb.elapsed_sec || 0} сек`;
+                if (tokB) tokB.textContent = `${(rb.input_tokens || 0) + (rb.output_tokens || 0)}`;
+                if (costB) costB.textContent = `${rb.cost_rub || 0} ₽`;
+
+            } catch (err) {
+                alert("Ошибка Playground: " + err.message);
+                if (respA) respA.textContent = "Ошибка запуска: " + err.message;
+                if (respB) respB.textContent = "Ошибка запуска: " + err.message;
+            } finally {
+                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-play"></i> Сравнить модели'; }
+            }
+        }
+
+        async function runModelsBenchmark() {
+            const modelName = document.getElementById('bmModelSelect')?.value || 'deepseek-v4-flash';
+            const btn = document.getElementById('btnRunBenchmark');
+            const container = document.getElementById('bmResultsContainer');
+            const scoreText = document.getElementById('bmScoreText');
+            const costText = document.getElementById('bmCostText');
+            const casesList = document.getElementById('bmCasesList');
+
+            if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Тестирование (5 кейсов)...'; }
+            if (container) container.style.display = 'block';
+            if (scoreText) { scoreText.textContent = '...'; scoreText.style.color = '#94a3b8'; }
+            if (costText) costText.textContent = '...';
+            if (casesList) casesList.innerHTML = '<div style="color: #94a3b8; padding: 1rem; text-align: center;">⏳ Параллельный прогон 5 контрольных кейсов Киры через ' + modelName + '...</div>';
+
+            try {
+                const res = await fetch('/api/models/evals/benchmark', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        model_name: modelName,
+                        business_type: (document.getElementById('qFilterBusiness')?.value || 'gladkaya')
+                    })
+                });
+
+                let data;
+                if (!res.ok) {
+                    let errMsg = `Ошибка сервера (HTTP ${res.status})`;
+                    try {
+                        const errJson = await res.json();
+                        if (errJson && (errJson.detail || errJson.message)) {
+                            errMsg = errJson.detail || errJson.message;
+                        }
+                    } catch (_) {
+                        if (res.status === 504) errMsg = "Таймаут шлюза (504 Gateway Timeout): экзамен занял слишком много времени.";
+                        else if (res.status === 502) errMsg = "Сервер временно недоступен (502 Bad Gateway).";
+                    }
+                    throw new Error(errMsg);
+                } else {
+                    data = await res.json();
+                }
+
+                if (scoreText) {
+                    scoreText.textContent = `${data.pass_rate_percent}% (${data.passed_cases}/${data.total_cases})`;
+                    scoreText.style.color = data.pass_rate_percent >= 80 ? '#10b981' : (data.pass_rate_percent >= 60 ? '#fbbf24' : '#ef4444');
+                }
+                if (costText) costText.textContent = `~${data.total_cost_rub} ₽`;
+
+                if (casesList && data.details) {
+                    casesList.innerHTML = data.details.map(item => `
+                        <div style="background: rgba(0,0,0,0.3); border-radius: 8px; padding: 0.75rem 1rem; border-left: 4px solid ${item.status === 'PASS' ? '#10b981' : '#ef4444'};">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+                                <strong style="color: #fff; font-size: 0.85rem;">${item.title}</strong>
+                                <span style="font-size: 0.72rem; padding: 1px 7px; border-radius: 4px; font-weight: 700; background: ${item.status === 'PASS' ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)'}; color: ${item.status === 'PASS' ? '#10b981' : '#ef4444'};">
+                                    ${item.status} (${item.elapsed_sec}s, ${item.cost_rub} ₽)
+                                </span>
+                            </div>
+                            <div style="font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.4rem;">❓ Вопрос: ${item.prompt}</div>
+                            <div style="font-size: 0.8rem; color: #cbd5e1; line-height: 1.4; background: rgba(0,0,0,0.2); padding: 0.5rem; border-radius: 6px; white-space: pre-wrap;">${item.response}</div>
+                            ${item.issues && item.issues.length ? `<div style="color: #f87171; font-size: 0.72rem; margin-top: 4px;">⚠️ Замечания: ${item.issues.join(', ')}</div>` : ''}
+                        </div>
+                    `).join('');
+                }
+
+            } catch (err) {
+                if (scoreText) { scoreText.textContent = 'Ошибка'; scoreText.style.color = '#ef4444'; }
+                if (costText) costText.textContent = '—';
+                if (casesList) casesList.innerHTML = `<div style="color: #ef4444; padding: 1rem; font-weight: 500;">❌ Ошибка: ${err.message}</div>`;
+            } finally {
+                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-graduation-cap"></i> Запустить экзамен'; }
+            }
+        }
+
+        async function runLiveEvalsFromUI() {
+            const btn = document.getElementById('qRunEvalsBtn');
+            const targetBiz = (document.getElementById('qFilterBusiness')?.value || 'gladkaya');
+            
+            if (!confirm(`Запустить Live-аттестацию Киры на 36 эталонных тестах (DeepSeek)?\nЭто займет около 15–25 секунд.`)) {
+                return;
+            }
+
+            try {
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Аттестация Киры (36 тестов)...</span>';
+                    btn.style.opacity = '0.75';
+                }
+
+                const res = await fetch(`/api/quality/run-evals?business_type=${targetBiz}`, { method: 'POST' });
+                const data = await res.json();
+                
+                if (!data.ok) {
+                    alert(data.message || "Не удалось запустить аттестацию");
+                    return;
+                }
+
+                // Poll status every 3 seconds
+                const interval = setInterval(async () => {
+                    try {
+                        const statusRes = await fetch('/api/quality/evals-status');
+                        const statusData = await statusRes.json();
+
+                        if (!statusData.is_running) {
+                            clearInterval(interval);
+                            if (btn) {
+                                btn.disabled = false;
+                                btn.innerHTML = '<i class="fas fa-play"></i> <span>Запустить аттестацию (36 тестов)</span>';
+                                btn.style.opacity = '1';
+                            }
+
+                            if (statusData.status === 'success') {
+                                alert(`🎉 Аттестация завершена успешно!\n${statusData.message}`);
+                                if (typeof loadQualityTrends === 'function') {
+                                    loadQualityTrends();
+                                }
+                            } else {
+                                alert(`⚠️ Аттестация завершилась с ошибкой:\n${statusData.message}`);
+                            }
+                        }
+                    } catch (e) {
+                        console.error("Ошибка опроса статуса эвалов:", e);
+                    }
+                }, 3000);
+
+            } catch (err) {
+                alert("Ошибка запуска аттестации: " + err.message);
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fas fa-play"></i> <span>Запустить аттестацию (36 тестов)</span>';
+                    btn.style.opacity = '1';
+                }
+            }
+        }
+
+        window.loadRouterConfiguration = loadRouterConfiguration;
+        window.saveRouterConfiguration = saveRouterConfiguration;
+        window.setPgPreset = setPgPreset;
+        window.runPlaygroundComparison = runPlaygroundComparison;
+        window.runModelsBenchmark = runModelsBenchmark;
+        window.runLiveEvalsFromUI = runLiveEvalsFromUI;
