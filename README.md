@@ -1,4 +1,4 @@
-﻿# 💎 AIDA (AI Dynamic Administrator)
+# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
 ![Version](https://img.shields.io/badge/version-4.30.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
@@ -13,7 +13,22 @@
 
 ## 🌟 Основные возможности
 
-0. **⚡ Двухуровневый Умный Роутинг LLM (DeepSeek-First), Zero Downtime Fallback и AI Playground в CRM**:
+0. **🧬 Технология RSI (Recursive Self-Improvement): 4 Уровня Автономного Самосовершенствования**:
+   * **Уровень 1 (Runtime Self-Reflexion & Cognitive Critic)**:
+     - Оценка черновика ответа модели «на лету» перед отправкой клиенту через `CognitiveCritic` (`core/adk_reflexion.py`).
+     - Защита дерматологической безопасности (контроль кожного барьера при ожогах и сухости, запрет агрессивных пилингов), верификация цен и проверка наличия призыва к действию (CTA).
+   * **Уровень 2 (Auto-Curation Few-Shot базы)**:
+     - Алгоритмическая гигиена динамических обучающих примеров через Jaccard token similarity (`services/few_shot_curator.py`).
+     - Автоматическая дедупликация и разрешение смысловых конфликтов (устаревшие цены и регламенты архивируются в пользу свежих эталонов).
+   * **Уровень 3 (Macro-RSI Meta-Optimizer)**:
+     - Автономный замкнутый цикл (`core/rsi_optimizer.py`): сбор сбоев из продакшена (`store.feedback`) ➔ кластеризация ошибок ➔ генерация точечной мутации промпта ➔ регрессионный бенчмарк `TrajectoryEvaluator` на Golden Dataset ➔ безопасное авто-применение с расчетом unified diff.
+     - **Quality Gate блокировка**: кандидат утверждается только при отсутствии регрессий и скоре $\ge 95\%$.
+   * **Уровень 4 (Безопасность бизнеса и 1-Click Rollback)**:
+     - Версионирование в SQLite (`rsi_iterations`) и файловой истории `prompts/history/`.
+     - REST API (`/api/rsi/trigger-cycle`, `/api/rsi/status`, `/api/rsi/history`, `/api/rsi/rollback/{id}`) и консольная утилита `scripts/run_rsi_cycle.py`.
+     - Мгновенный откат к любой предыдущей версии промпта в 1 клик при обнаружении аномалий.
+
+1. **⚡ Двухуровневый Умный Роутинг LLM (DeepSeek-First), Zero Downtime Fallback и AI Playground в CRM**:
    * **Архитектура «DeepSeek-First»**: основным ядром системы на обоих уровнях остается проверенный, молниеносный (отклик 4-8 сек) и ультра-выгодный **DeepSeek V4 Flash** (**3.36 ₽** ввод / **33.6 ₽** вывод).
    * **Двухуровневый каскад и отказоустойчивость**:
      * **Уровень 1 (Рутина & FAQ)**: Primary = `deepseek-v4-flash` ➡️ Fallback = `qwen3.7-flash` (бесшовный перехват при сетевых сбоях).
