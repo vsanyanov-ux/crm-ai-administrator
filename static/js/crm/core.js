@@ -157,9 +157,9 @@
                 if (navAnalytics) navAnalytics.style.display = '';
 
                 const titleEl = document.querySelector('.logo-text h1');
-                if (titleEl) titleEl.textContent = 'Кабинет AI-Администратора';
+                if (titleEl) titleEl.textContent = 'AIDA • Beauty Platform';
                 const subEl = document.querySelector('.logo-text p');
-                if (subEl) subEl.textContent = 'Омниканальный бот • Записи • Аналитика и LTV';
+                if (subEl) subEl.textContent = 'ИИ-экосистема для косметологов и салонов';
             }
         }
 
