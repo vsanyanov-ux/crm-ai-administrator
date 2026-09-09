@@ -17,7 +17,7 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
     
-    <link rel="stylesheet" href="/static/css/crm.css">
+    <link rel="stylesheet" href="/static/css/crm.css?v=4.30.0">
 </head>
 <body>
     <!-- Login Modal Overlay -->
@@ -42,70 +42,113 @@
             </form>
         </div>
     </div>
-    <div class="container">
-        <!-- Header -->
-        <header>
-            <div class="logo-area">
-                <div class="logo-icon">✨</div>
-                <div class="logo-text">
-                    <h1>Кабинет AI-Администратора</h1>
-                    <p>Омниканальный бот • Записи • Аналитика и LTV</p>
+    <div class="crm-app-layout">
+        <!-- Left Sidebar Navigation -->
+        <aside class="crm-sidebar" id="crmSidebar">
+            <div class="sidebar-header">
+                <div class="logo-area">
+                    <div class="logo-icon">✨</div>
+                    <div class="logo-text">
+                        <h1>Кабинет AI-Админа</h1>
+                        <p>Омниканальный бот • CRM</p>
+                    </div>
                 </div>
-            </div>
-            
-            <div class="header-actions">
-                <!-- Master Profile Badge -->
-                <div id="master-profile-pill" style="display: flex; align-items: center; gap: 6px; padding: 6px 14px; background: rgba(241, 245, 249, 0.9); border: 1px solid #cbd5e1; border-radius: 20px; font-size: 13px; font-weight: 600; color: #1e293b;">
-                    <span style="font-size: 14px;">👤</span>
-                    <span id="master-name-text">Мастер</span>
-                </div>
-
-                <!-- WhatsApp Web Status Indicator -->
-                <div id="wa-status-pill" class="wa-status-pill wa-status-disconnected" onclick="showQrModal()">
-                    <i class="fab fa-whatsapp"></i>
-                    <span id="wa-status-text">WA: Проверка...</span>
-                </div>
-
-                <button class="btn-primary" onclick="openBookingModal()">
-                    <span>+</span> Новая запись
-                </button>
-
-                <button class="btn-logout" onclick="handleLogout()" title="Выйти из панели CRM">
-                    <i class="fas fa-sign-out-alt"></i> Выйти
+                <button class="sidebar-close-btn" id="sidebarCloseBtn" onclick="toggleSidebar(false)" aria-label="Закрыть меню">
+                    <i class="fas fa-times"></i>
                 </button>
             </div>
-        </header>
 
-        <!-- Top Main Navigation Modules -->
-        <div class="main-nav-tabs">
-            <button id="nav-bookings" class="main-nav-tab active" onclick="switchMainTab('bookings')">
-                <i class="fas fa-calendar-alt"></i> Заявки
-            </button>
-            <button id="nav-catalog" class="main-nav-tab" onclick="switchMainTab('catalog')">
-                <i class="fas fa-layer-group"></i> Каталог
-            </button>
-            <button id="nav-clients" class="main-nav-tab" onclick="switchMainTab('clients')">
-                <i class="fas fa-address-book"></i> База клиентов 360°
-            </button>
-            <button id="nav-reactivator" class="main-nav-tab" onclick="switchMainTab('reactivator')">
-                <i class="fas fa-rocket"></i> Рассылки
-            </button>
-            <button id="nav-analytics" class="main-nav-tab" onclick="switchMainTab('analytics')">
-                <i class="fas fa-chart-line"></i> Экономика и ROI
-            </button>
-            <button id="nav-quality" class="main-nav-tab" onclick="switchMainTab('quality')">
-                <i class="fas fa-bullseye"></i> Маховик качества
-            </button>
-            <button id="nav-models" class="main-nav-tab" onclick="switchMainTab('models')">
-                <i class="fas fa-microchip"></i> AI Модели &amp; Роутер
-            </button>
-            <button id="nav-telephony" class="main-nav-tab" onclick="switchMainTab('telephony')">
-                <i class="fas fa-phone-alt"></i> Мост Звонки ➡️ Чат
-            </button>
-            <button id="nav-kb" class="main-nav-tab" onclick="switchMainTab('kb')">
-                <i class="fas fa-book-open"></i> База Знаний &amp; Регламенты
-            </button>
-        </div>
+            <!-- Master Profile Badge in Sidebar -->
+            <div class="sidebar-master-card">
+                <div id="master-profile-pill" class="master-profile-badge">
+                    <span class="master-avatar">👤</span>
+                    <div class="master-details">
+                        <span id="master-name-text" class="master-name">Мастер</span>
+                        <span class="master-status-label"><span class="status-indicator-dot"></span> В сети</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Vertical Navigation Menu -->
+            <nav class="sidebar-nav main-nav-tabs">
+                <div class="nav-section-title">ОСНОВНОЕ</div>
+                <button id="nav-bookings" class="main-nav-tab active" onclick="switchMainTab('bookings')">
+                    <i class="fas fa-calendar-alt"></i> <span>Заявки</span>
+                </button>
+                <button id="nav-catalog" class="main-nav-tab" onclick="switchMainTab('catalog')">
+                    <i class="fas fa-layer-group"></i> <span>Каталог</span>
+                </button>
+                <button id="nav-clients" class="main-nav-tab" onclick="switchMainTab('clients')">
+                    <i class="fas fa-address-book"></i> <span>База клиентов 360°</span>
+                </button>
+                <button id="nav-reactivator" class="main-nav-tab" onclick="switchMainTab('reactivator')">
+                    <i class="fas fa-rocket"></i> <span>Рассылки</span>
+                </button>
+
+                <div class="nav-section-title">АНАЛИТИКА &amp; ИИ</div>
+                <button id="nav-analytics" class="main-nav-tab" onclick="switchMainTab('analytics')">
+                    <i class="fas fa-chart-line"></i> <span>Экономика и ROI</span>
+                </button>
+                <button id="nav-quality" class="main-nav-tab" onclick="switchMainTab('quality')">
+                    <i class="fas fa-bullseye"></i> <span>Маховик качества</span>
+                </button>
+                <button id="nav-models" class="main-nav-tab" onclick="switchMainTab('models')">
+                    <i class="fas fa-microchip"></i> <span>AI Модели &amp; Роутер</span>
+                </button>
+                <button id="nav-telephony" class="main-nav-tab" onclick="switchMainTab('telephony')">
+                    <i class="fas fa-phone-alt"></i> <span>Мост Звонки ➡️ Чат</span>
+                </button>
+                <button id="nav-kb" class="main-nav-tab" onclick="switchMainTab('kb')">
+                    <i class="fas fa-book-open"></i> <span>База Знаний &amp; Регламенты</span>
+                </button>
+            </nav>
+
+            <!-- Sidebar Footer Controls -->
+            <div class="sidebar-footer">
+                <button class="btn-sidebar-secondary" onclick="openOnboardingModal()" title="Методология онбординга и запуска стажёра Киры">
+                    <i class="fas fa-graduation-cap"></i>
+                    <span>Онбординг Киры</span>
+                </button>
+
+                <button class="btn-logout-sidebar" onclick="handleLogout()" title="Выйти из панели CRM">
+                    <i class="fas fa-sign-out-alt"></i>
+                    <span>Выйти</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- Mobile Backdrop Overlay -->
+        <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar(false)"></div>
+
+        <!-- Main Content Area -->
+        <div class="crm-main-area">
+            <!-- Top App Bar -->
+            <header class="main-top-bar">
+                <div class="top-bar-left">
+                    <button class="sidebar-toggle-btn" id="sidebarToggleBtn" onclick="toggleSidebar(true)" aria-label="Открыть меню">
+                        <i class="fas fa-bars"></i>
+                    </button>
+                    <div class="top-bar-title-wrap">
+                        <h2 id="topBarTitle" class="top-bar-title">Заявки</h2>
+                        <span id="topBarSubtitle" class="top-bar-subtitle">Омниканальные бронирования и расписание</span>
+                    </div>
+                </div>
+
+                <div class="top-bar-actions">
+                    <!-- WhatsApp Web Status Indicator -->
+                    <div id="wa-status-pill" class="wa-status-pill wa-status-disconnected" onclick="showQrModal()">
+                        <i class="fab fa-whatsapp"></i>
+                        <span id="wa-status-text">WA: Проверка...</span>
+                    </div>
+
+                    <button class="btn-primary" onclick="openBookingModal()">
+                        <i class="fas fa-plus"></i> <span>Новая запись</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Scrollable Content Body -->
+            <div class="crm-content-container">
 
         <!-- ==================================================================== -->
         <!-- SECTION 1: BOOKINGS & APPOINTMENTS MODULE                           -->
@@ -903,6 +946,9 @@
                     </p>
                 </div>
                 <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                    <button class="btn-secondary" onclick="openOnboardingModal()" title="Фреймворк запуска, 4 этапа и правила наставника" style="background: rgba(167, 139, 250, 0.12); border: 1px solid rgba(167, 139, 250, 0.35); color: #c084fc; font-weight: 600; display: inline-flex; align-items: center; gap: 0.45rem;">
+                        <i class="fas fa-graduation-cap"></i> Онбординг Киры
+                    </button>
                     <button class="btn-primary" style="background: linear-gradient(135deg, #6366f1, #8b5cf6); box-shadow: 0 4px 15px rgba(99, 102, 241, 0.35);" onclick="openEvolutionRoadmapModal()" title="Пошаговый путь и вехи от стажёра до цифрового управляющего">
                         <i class="fas fa-route"></i> Дорожная карта эволюции
                     </button>
@@ -1821,9 +1867,10 @@
                         </div>
                     </div>
                 </div>
-            </div>
         </div>
-    </div>
+            </div> <!-- /crm-content-container -->
+        </div> <!-- /crm-main-area -->
+    </div> <!-- /crm-app-layout -->
 
     <!-- ==================================================================== -->
     <!-- 360 CLIENT DOSSIER MODAL                                             -->
@@ -2296,6 +2343,130 @@
                 </span>
                 <button type="button" class="btn-primary" style="background: linear-gradient(135deg, #6366f1, #8b5cf6); padding: 0.6rem 1.5rem;" onclick="closeEvolutionRoadmapModal()">
                     Понятно, продолжаем обучение!
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- ONBOARDING MODAL: KIRA SMART INTERN & RSI FRAMEWORK                  -->
+    <!-- ==================================================================== -->
+    <div class="modal-overlay" id="onboardingModal" style="align-items: center; justify-content: center; display: none;" onclick="if(event.target === this) closeOnboardingModal()">
+        <div class="modal" style="max-width: 920px; max-height: 90vh; overflow-y: auto; background: #0b0f19; border: 1px solid rgba(167, 139, 250, 0.35); box-shadow: 0 25px 60px rgba(0,0,0,0.75); border-radius: 20px; padding: 1.75rem;">
+            
+            <!-- HEADER -->
+            <div class="modal-header" style="border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 1rem; margin-bottom: 1.25rem;">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 0.6rem;">
+                        <span style="display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, #a78bfa, #6366f1); color: white;">
+                            <i class="fas fa-graduation-cap"></i>
+                        </span>
+                        <h2 style="font-size: 1.35rem; font-family: 'Outfit', sans-serif; margin: 0; color: #f8fafc;">
+                            Фреймворк запуска: Умный стажёр Кира (AIDA)
+                        </h2>
+                    </div>
+                    <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0.35rem 0 0 0;">
+                        Методология безопасного внедрения ИИ-ассистента и памятка наставника
+                    </p>
+                </div>
+                <button class="btn-close" onclick="closeOnboardingModal()" style="font-size: 1.4rem; color: var(--text-muted); background: transparent; border: none; cursor: pointer;">✕</button>
+            </div>
+
+            <!-- IDENTITY & MENTOR MINDSET -->
+            <div style="background: rgba(167, 139, 250, 0.08); border: 1px solid rgba(167, 139, 250, 0.25); border-radius: 14px; padding: 1.1rem 1.35rem; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;">
+                <img src="/static/kira_avatar.jpg" alt="Кира" style="width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 2px solid #a78bfa; flex-shrink: 0;" onerror="this.src='/static/images/default_avatar.png'">
+                <div style="flex: 1; min-width: 260px;">
+                    <div style="font-weight: 700; color: #f8fafc; font-size: 0.95rem; margin-bottom: 0.25rem;">
+                        Роль мастера — мудрый и требовательный наставник
+                    </div>
+                    <div style="font-size: 0.82rem; color: #cbd5e1; line-height: 1.45;">
+                        Вместо сложного программирования нейросети вы принимаете на стажировку смышлёную сотрудницу. В отличие от человека, Кира запоминает каждую поправку с первого раза и навсегда.
+                    </div>
+                </div>
+                <a href="/onboarding" target="_blank" style="padding: 0.55rem 1.15rem; background: linear-gradient(135deg, #a78bfa, #6366f1); border-radius: 10px; color: white; text-decoration: none; font-size: 0.82rem; font-weight: 700; display: inline-flex; align-items: center; gap: 0.4rem; flex-shrink: 0; box-shadow: 0 4px 12px rgba(99,102,241,0.35);">
+                    <span>Полный гайд</span>
+                    <i class="fas fa-external-link-alt" style="font-size: 0.72rem;"></i>
+                </a>
+            </div>
+
+            <!-- 4 PHASES COMPACT GRID -->
+            <div style="margin-bottom: 1.5rem;">
+                <h4 style="font-size: 0.92rem; color: #a78bfa; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.75rem;">
+                    🗺️ 4 Этапа внедрения
+                </h4>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.85rem;">
+                    
+                    <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 0.9rem;">
+                        <div style="color: #38bdf8; font-weight: 700; font-size: 0.82rem; margin-bottom: 0.35rem;">
+                            1. Создание
+                        </div>
+                        <div style="font-size: 0.78rem; color: #cbd5e1; line-height: 1.4;">
+                            Разработчик оцифровывает прайс, регламенты и включает Critic-рантайм и заземление цен.
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 0.9rem;">
+                        <div style="color: #fbbf24; font-weight: 700; font-size: 0.82rem; margin-bottom: 0.35rem;">
+                            2. Наставничество
+                        </div>
+                        <div style="font-size: 0.78rem; color: #cbd5e1; line-height: 1.4;">
+                            Мастер тестирует бота в закрытом чате, ставит 👍/👎 и правит ответы в ЛК в 1 клик.
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 0.9rem;">
+                        <div style="color: #34d399; font-weight: 700; font-size: 0.82rem; margin-bottom: 0.35rem;">
+                            3. Практика (10 гостей)
+                        </div>
+                        <div style="font-size: 0.78rem; color: #cbd5e1; line-height: 1.4;">
+                            Бета-тест на лояльных клиентах. Quality Gate ≥ 85% по 3 столпам + мягкий Handover.
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 0.9rem;">
+                        <div style="color: #c084fc; font-weight: 700; font-size: 0.82rem; margin-bottom: 0.35rem;">
+                            4. Большая жизнь
+                        </div>
+                        <div style="font-size: 0.78rem; color: #cbd5e1; line-height: 1.4;">
+                            Полная автономия 24/7, реактивация базы и ночной цикл самообучения RSI.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4 GOLDEN RULES OF MENTOR -->
+            <div style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.07); border-radius: 14px; padding: 1.1rem; margin-bottom: 1.5rem;">
+                <h4 style="font-size: 0.92rem; color: #fbbf24; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.75rem;">
+                    🛡️ Правила безопасного наставничества
+                </h4>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; font-size: 0.8rem; color: #cbd5e1;">
+                    <div style="display: flex; gap: 0.5rem; align-items: flex-start;">
+                        <i class="fas fa-hammer" style="color: #fbbf24; margin-top: 2px;"></i>
+                        <div><strong>Не бояться ломать:</strong> Задавайте каверзные вопросы на этапе 2, чтобы стажёр был надёжен в бою.</div>
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; align-items: flex-start;">
+                        <i class="fas fa-bullseye" style="color: #38bdf8; margin-top: 2px;"></i>
+                        <div><strong>Принцип одной правки:</strong> Исправьте только неточный факт, RSI сам обновит инструкции.</div>
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; align-items: flex-start;">
+                        <i class="fas fa-phone" style="color: #34d399; margin-top: 2px;"></i>
+                        <div><strong>Право на звонок другу:</strong> При риске или жалобе Кира вежливо позовёт вас в Telegram.</div>
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; align-items: flex-start;">
+                        <i class="fas fa-history" style="color: #c084fc; margin-top: 2px;"></i>
+                        <div><strong>1-Click Rollback:</strong> Вся история версий сохраняется с гарантией отката в 1 клик.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- FOOTER -->
+            <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 1rem; flex-wrap: wrap; gap: 0.75rem;">
+                <a href="/onboarding" target="_blank" style="font-size: 0.82rem; color: #a78bfa; text-decoration: none; display: flex; align-items: center; gap: 0.4rem;">
+                    <i class="fas fa-book-reader"></i>
+                    <span>Открыть интерактивную страницу методологии (онбординг) ↗</span>
+                </a>
+                <button type="button" class="btn-primary" style="background: linear-gradient(135deg, #a78bfa, #6366f1); padding: 0.6rem 1.6rem; font-weight: 600;" onclick="closeOnboardingModal()">
+                    Всё понятно, обучать Киру!
                 </button>
             </div>
         </div>
@@ -2787,17 +2958,17 @@
     <!-- JAVASCRIPT LOGIC                                                     -->
     <!-- ==================================================================== -->
     <!-- CRM JavaScript Modules -->
-    <script src="/static/js/crm/core.js?v=4.29.1"></script>
-    <script src="/static/js/crm/bookings.js?v=4.29.1"></script>
-    <script src="/static/js/crm/calendar.js?v=4.29.1"></script>
-    <script src="/static/js/crm/reactivator.js?v=4.29.1"></script>
-    <script src="/static/js/crm/clients.js?v=4.29.1"></script>
-    <script src="/static/js/crm/analytics.js?v=4.29.1"></script>
-    <script src="/static/js/crm/telephony.js?v=4.29.1"></script>
-    <script src="/static/js/crm/quality.js?v=4.29.1"></script>
-    <script src="/static/js/crm/catalog.js?v=4.29.1"></script>
-    <script src="/static/js/crm/kb.js?v=4.29.1"></script>
-    <script src="/static/js/crm/init.js?v=4.29.1"></script>
+    <script src="/static/js/crm/core.js?v=4.30.0"></script>
+    <script src="/static/js/crm/bookings.js?v=4.30.0"></script>
+    <script src="/static/js/crm/calendar.js?v=4.30.0"></script>
+    <script src="/static/js/crm/reactivator.js?v=4.30.0"></script>
+    <script src="/static/js/crm/clients.js?v=4.30.0"></script>
+    <script src="/static/js/crm/analytics.js?v=4.30.0"></script>
+    <script src="/static/js/crm/telephony.js?v=4.30.0"></script>
+    <script src="/static/js/crm/quality.js?v=4.30.0"></script>
+    <script src="/static/js/crm/catalog.js?v=4.30.0"></script>
+    <script src="/static/js/crm/kb.js?v=4.30.0"></script>
+    <script src="/static/js/crm/init.js?v=4.30.0"></script>
 </body>
 </html>
 

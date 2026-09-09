@@ -75,6 +75,22 @@ async def root_aida():
         )
     return {"message": "AIDA Platform: aida.html не найден в /static/"}
 
+@app.get("/onboarding")
+@app.get("/framework")
+async def root_onboarding():
+    """Интерактивный фреймворк и методология онбординга Киры."""
+    onboarding_path = os.path.join(static_dir, "onboarding.html")
+    if os.path.exists(onboarding_path):
+        return FileResponse(
+            onboarding_path,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0"
+            }
+        )
+    return {"message": "Onboarding Framework: onboarding.html не найден в /static/"}
+
 @app.get("/reactivator")
 async def root_reactivator():
     """Интерфейс реактиватора базы контактов."""

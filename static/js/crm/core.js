@@ -286,6 +286,23 @@
             };
         }
 
+        // --- Sidebar Mobile / Responsive Toggle ---
+        function toggleSidebar(show) {
+            const sidebar = document.getElementById('crmSidebar');
+            const backdrop = document.getElementById('sidebarBackdrop');
+            if (!sidebar) return;
+            const isOpen = sidebar.classList.contains('open');
+            const nextState = (typeof show === 'boolean') ? show : !isOpen;
+            if (nextState) {
+                sidebar.classList.add('open');
+                if (backdrop) backdrop.classList.add('active');
+            } else {
+                sidebar.classList.remove('open');
+                if (backdrop) backdrop.classList.remove('active');
+            }
+        }
+        window.toggleSidebar = toggleSidebar;
+
         // --- Main Navigation Tabs ---
         function switchMainTab(tabName) {
             const fullName = (currentTenantUser?.full_name || '').toLowerCase();
@@ -311,6 +328,29 @@
             const secDiv = document.getElementById(`section-${tabName}`);
             if (navBtn) navBtn.classList.add('active');
             if (secDiv) secDiv.classList.add('active');
+
+            // Update Top Bar titles
+            const tabMeta = {
+                'bookings': { title: 'Заявки', subtitle: 'Омниканальные бронирования и расписание' },
+                'catalog': { title: 'Каталог', subtitle: 'Услуги кабинета и профессиональная косметика' },
+                'clients': { title: 'База клиентов 360°', subtitle: 'Анамнез, профили кожи и история покупок' },
+                'reactivator': { title: 'Умные рассылки', subtitle: 'Автоматическая реактивация спящей базы' },
+                'analytics': { title: 'Экономика и ROI', subtitle: 'Финансовые показатели, когорты и выручка' },
+                'quality': { title: 'Маховик качества', subtitle: 'Quality Gates, аудит диалогов и метрики ИИ' },
+                'models': { title: 'AI Модели & Роутер', subtitle: 'Конфигурация нейросетей и стоимости токенов' },
+                'telephony': { title: 'Мост Звонки ➡️ Чат', subtitle: 'Интеграция входящих вызовов и мессенджеров' },
+                'kb': { title: 'База Знаний & Регламенты', subtitle: 'Инструкции, RAG-поиск и симулятор диалогов' }
+            };
+
+            const titleEl = document.getElementById('topBarTitle');
+            const subEl = document.getElementById('topBarSubtitle');
+            if (titleEl && tabMeta[tabName]) titleEl.textContent = tabMeta[tabName].title;
+            if (subEl && tabMeta[tabName]) subEl.textContent = tabMeta[tabName].subtitle;
+
+            // Auto close mobile sidebar on navigation
+            if (window.innerWidth <= 1024) {
+                toggleSidebar(false);
+            }
 
             if (reactivatorTabPollIntervalId) {
                 clearInterval(reactivatorTabPollIntervalId);
@@ -389,3 +429,38 @@
                 .replace(/\n/g, '\\n')
                 .replace(/\r/g, '');
         }
+
+        // Onboarding Modal Handlers
+        function openOnboardingModal() {
+            const modal = document.getElementById('onboardingModal');
+            if (modal) {
+                modal.classList.add('active');
+                modal.style.display = 'flex';
+            }
+        }
+
+        function closeOnboardingModal() {
+            const modal = document.getElementById('onboardingModal');
+            if (modal) {
+                modal.classList.remove('active');
+                modal.style.display = 'none';
+            }
+        }
+
+        window.openOnboardingModal = openOnboardingModal;
+        window.closeOnboardingModal = closeOnboardingModal;
+
+        // Hash navigation support (e.g. crm.html#quality)
+        window.addEventListener('hashchange', () => {
+            const hash = (window.location.hash || '').replace('#', '');
+            if (hash && document.getElementById(`nav-${hash}`)) {
+                switchMainTab(hash);
+            }
+        });
+        document.addEventListener('DOMContentLoaded', () => {
+            const hash = (window.location.hash || '').replace('#', '');
+            if (hash && document.getElementById(`nav-${hash}`)) {
+                setTimeout(() => switchMainTab(hash), 150);
+            }
+        });
+
