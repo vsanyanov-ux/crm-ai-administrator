@@ -1,0 +1,540 @@
+/**
+ * CRM Module: kb.js
+ * Управление базой знаний, регламентами ИИ, RAG-инспектором и песочницей тестирования
+ */
+
+let allRegulations = [];
+let currentFilter = 'all';
+let currentLoadedFile = null;
+let playgroundSessionId = null;
+
+// ====================================================================
+// SUB-TAB NAVIGATION
+// ====================================================================
+function switchKbSubTab(subTabName, btnEl) {
+    document.querySelectorAll('#kbSubTabs .sub-tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.kb-subtab-content').forEach(pane => {
+        pane.classList.remove('active');
+        pane.style.display = 'none';
+    });
+
+    if (btnEl) btnEl.classList.add('active');
+    const targetPane = document.getElementById(`kb-subtab-${subTabName}`);
+    if (targetPane) {
+        targetPane.classList.add('active');
+        targetPane.style.display = 'block';
+    }
+
+    const businessType = getEffectiveBusinessType();
+
+    if (subTabName === 'regulations') {
+        fetchRegulations(businessType);
+    } else if (subTabName === 'files') {
+        loadKbFiles(businessType);
+    }
+}
+
+function getEffectiveBusinessType() {
+    if (window.currentUser && window.currentUser.business_type) {
+        return window.currentUser.business_type;
+    }
+    const username = (window.currentUser?.username || '').toLowerCase();
+    if (username.includes('forma') || username.includes('potapova')) return 'forma';
+    if (username.includes('gladkaya') || username.includes('myata')) return 'gladkaya';
+    return 'gladkaya';
+}
+
+// ====================================================================
+// 1. REGULATIONS & GUARDRAILS LOGIC
+// ====================================================================
+async function fetchRegulations(businessType) {
+    businessType = businessType || getEffectiveBusinessType();
+    const grid = document.getElementById('kb-regulations-grid');
+    if (!grid) return;
+
+    try {
+        const res = await fetch(`/api/kb/regulations?business_type=${businessType}`);
+        if (!res.ok) throw new Error('Ошибка загрузки регламентов');
+        allRegulations = await res.json();
+        updateRegulationCounters();
+        renderRegulationsGrid();
+    } catch (e) {
+        grid.innerHTML = `
+            <div style="grid-column: 1 / -1; text-align: center; color: #ef4444; padding: 2rem;">
+                <i class="fas fa-exclamation-circle" style="font-size: 24px; margin-bottom: 8px;"></i>
+                <p>${e.message}</p>
+            </div>
+        `;
+    }
+}
+
+function updateRegulationCounters() {
+    const all = allRegulations.length;
+    const critical = allRegulations.filter(r => r.category === 'prohibition' || r.severity === 'critical').length;
+    const booking = allRegulations.filter(r => r.category === 'booking').length;
+    const care = allRegulations.filter(r => r.category === 'care').length;
+    const tov = allRegulations.filter(r => r.category === 'tov').length;
+
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = val;
+    };
+    setVal('kb-count-all', all);
+    setVal('kb-count-critical', critical);
+    setVal('kb-count-booking', booking);
+    setVal('kb-count-care', care);
+    setVal('kb-count-tov', tov);
+}
+
+function filterRegulations(filter, btnEl) {
+    currentFilter = filter;
+    document.querySelectorAll('.kb-filter-chips .kb-chip').forEach(c => c.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+    renderRegulationsGrid();
+}
+
+function renderRegulationsGrid() {
+    const grid = document.getElementById('kb-regulations-grid');
+    if (!grid) return;
+
+    let list = allRegulations;
+    if (currentFilter === 'critical') {
+        list = list.filter(r => r.category === 'prohibition' || r.severity === 'critical');
+    } else if (currentFilter === 'booking') {
+        list = list.filter(r => r.category === 'booking');
+    } else if (currentFilter === 'care') {
+        list = list.filter(r => r.category === 'care');
+    } else if (currentFilter === 'tov') {
+        list = list.filter(r => r.category === 'tov');
+    }
+
+    if (list.length === 0) {
+        grid.innerHTML = `
+            <div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 3rem;">
+                <i class="fas fa-clipboard-check" style="font-size: 32px; opacity: 0.5; margin-bottom: 10px;"></i>
+                <p>Нет регламентов в данной категории</p>
+            </div>
+        `;
+        return;
+    }
+
+    grid.innerHTML = list.map(r => {
+        const isActive = r.is_active === 1;
+        const severityClass = r.severity === 'critical' ? 'badge-critical' : (r.severity === 'warning' ? 'badge-warning' : 'badge-info');
+        const severityLabel = r.severity === 'critical' ? '🛑 Запрет' : (r.severity === 'warning' ? '⚠️ Важно' : 'ℹ️ Стиль');
+        
+        let catIcon = 'fa-shield-alt';
+        if (r.category === 'booking') catIcon = 'fa-calendar-check';
+        if (r.category === 'care') catIcon = 'fa-pump-soap';
+        if (r.category === 'tov') catIcon = 'fa-comment-dots';
+
+        return `
+            <div class="kb-rule-card ${isActive ? 'active' : 'inactive'}">
+                <div class="kb-rule-card-header">
+                    <div class="kb-rule-title-group">
+                        <div class="kb-rule-icon"><i class="fas ${catIcon}"></i></div>
+                        <div>
+                            <div class="kb-rule-title">${escapeHtml(r.title)}</div>
+                            <span class="kb-badge ${severityClass}">${severityLabel}</span>
+                        </div>
+                    </div>
+                    <label class="kb-switch" title="${isActive ? 'Отключить правило' : 'Включить правило'}">
+                        <input type="checkbox" ${isActive ? 'checked' : ''} onchange="toggleRegulationStatus(${r.id})">
+                        <span class="kb-slider"></span>
+                    </label>
+                </div>
+                <div class="kb-rule-body">
+                    ${escapeHtml(r.rule_text)}
+                </div>
+                <div class="kb-rule-footer">
+                    <span class="kb-rule-status">${isActive ? '✅ Влияет на ИИ' : '⏸️ Отключено'}</span>
+                    <div class="kb-rule-actions">
+                        <button class="btn-icon-rule" onclick="editRegulation(${r.id})" title="Редактировать">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button class="btn-icon-rule delete" onclick="deleteRegulation(${r.id})" title="Удалить">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function toggleRegulationStatus(regId) {
+    const businessType = getEffectiveBusinessType();
+    try {
+        const res = await fetch(`/api/kb/regulations/${regId}/toggle?business_type=${businessType}`, {
+            method: 'POST'
+        });
+        if (!res.ok) throw new Error('Не удалось изменить статус правила');
+        const data = await res.json();
+        showToast(`Правило «${data.regulation.title}» ${data.regulation.is_active ? 'включено' : 'отключено'}`);
+        fetchRegulations(businessType);
+    } catch (e) {
+        showToast(e.message, 'error');
+        fetchRegulations(businessType);
+    }
+}
+
+function openCreateRegulationModal() {
+    document.getElementById('kbRegId').value = '';
+    document.getElementById('kbRegModalTitle').textContent = 'Новый регламент / правило';
+    document.getElementById('kbRegName').value = '';
+    document.getElementById('kbRegRuleText').value = '';
+    document.getElementById('kbRegCategory').value = 'prohibition';
+    document.getElementById('kbRegSeverity').value = 'warning';
+    document.getElementById('kbRegulationModal').classList.add('active');
+}
+
+function editRegulation(regId) {
+    const reg = allRegulations.find(r => r.id === regId);
+    if (!reg) return;
+
+    document.getElementById('kbRegId').value = reg.id;
+    document.getElementById('kbRegModalTitle').textContent = 'Редактирование регламента';
+    document.getElementById('kbRegName').value = reg.title;
+    document.getElementById('kbRegRuleText').value = reg.rule_text;
+    document.getElementById('kbRegCategory').value = reg.category;
+    document.getElementById('kbRegSeverity').value = reg.severity;
+    document.getElementById('kbRegulationModal').classList.add('active');
+}
+
+function closeKbRegulationModal() {
+    document.getElementById('kbRegulationModal').classList.remove('active');
+}
+
+async function handleSaveRegulation(e) {
+    e.preventDefault();
+    const businessType = getEffectiveBusinessType();
+    const regId = document.getElementById('kbRegId').value;
+    const title = document.getElementById('kbRegName').value.trim();
+    const rule_text = document.getElementById('kbRegRuleText').value.trim();
+    const category = document.getElementById('kbRegCategory').value;
+    const severity = document.getElementById('kbRegSeverity').value;
+
+    if (!title || !rule_text) {
+        showToast('Заполните название и текст регламента', 'error');
+        return;
+    }
+
+    try {
+        let res;
+        if (regId) {
+            // Update
+            res = await fetch(`/api/kb/regulations/${regId}?business_type=${businessType}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title, rule_text, category, severity })
+            });
+        } else {
+            // Create
+            res = await fetch('/api/kb/regulations', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ business_type: businessType, title, rule_text, category, severity, is_active: 1 })
+            });
+        }
+
+        if (!res.ok) throw new Error('Ошибка сохранения регламента');
+        closeKbRegulationModal();
+        showToast('Регламент успешно сохранен');
+        fetchRegulations(businessType);
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function deleteRegulation(regId) {
+    const reg = allRegulations.find(r => r.id === regId);
+    if (!reg) return;
+    if (!confirm(`Удалить регламент «${reg.title}»?`)) return;
+
+    const businessType = getEffectiveBusinessType();
+    try {
+        const res = await fetch(`/api/kb/regulations/${regId}?business_type=${businessType}`, {
+            method: 'DELETE'
+        });
+        if (!res.ok) throw new Error('Ошибка удаления регламента');
+        showToast('Регламент удален');
+        fetchRegulations(businessType);
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+// ====================================================================
+// 2. KNOWLEDGE BASE FILES & EDITOR LOGIC
+// ====================================================================
+async function loadKbFiles(businessType) {
+    businessType = businessType || getEffectiveBusinessType();
+    const listEl = document.getElementById('kb-files-list');
+    if (!listEl) return;
+
+    listEl.innerHTML = '<div style="padding: 1rem; color: var(--text-muted); font-size: 13px;">Загрузка списка...</div>';
+
+    try {
+        const res = await fetch(`/api/kb/files?business_type=${businessType}`);
+        if (!res.ok) throw new Error('Не удалось загрузить файлы базы знаний');
+        const files = await res.json();
+
+        if (files.length === 0) {
+            listEl.innerHTML = '<div style="padding: 1rem; color: var(--text-muted); font-size: 13px;">Файлы не найдены</div>';
+            return;
+        }
+
+        listEl.innerHTML = files.map((f, idx) => {
+            const kbSize = (f.size / 1024).toFixed(1) + ' КБ';
+            const icon = f.is_prompt ? 'fa-cog' : 'fa-file-alt';
+            return `
+                <div class="kb-file-item ${idx === 0 ? 'selected' : ''}" onclick="selectKbFile('${escapeHtml(f.filename)}', ${f.is_prompt}, this)">
+                    <div class="kb-file-item-icon"><i class="fas ${icon}"></i></div>
+                    <div class="kb-file-item-info">
+                        <div class="kb-file-item-name">${escapeHtml(f.display_name)}</div>
+                        <div class="kb-file-item-size">${kbSize}</div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        // Автоматически выбираем первый файл
+        if (files.length > 0) {
+            selectKbFile(files[0].filename, files[0].is_prompt);
+        }
+    } catch (e) {
+        listEl.innerHTML = `<div style="padding: 1rem; color: #ef4444; font-size: 13px;">${e.message}</div>`;
+    }
+}
+
+async function selectKbFile(filename, isPrompt, el) {
+    if (el) {
+        document.querySelectorAll('.kb-file-item').forEach(item => item.classList.remove('selected'));
+        el.classList.add('selected');
+    }
+
+    const businessType = getEffectiveBusinessType();
+    const editor = document.getElementById('kb-file-editor');
+    const filenameBadge = document.getElementById('kb-current-filename');
+    const sizeBadge = document.getElementById('kb-current-file-size');
+
+    filenameBadge.textContent = 'Загрузка...';
+    editor.value = '';
+
+    try {
+        const res = await fetch(`/api/kb/file?filename=${encodeURIComponent(filename)}&is_prompt=${isPrompt}&business_type=${businessType}`);
+        if (!res.ok) throw new Error('Не удалось прочитать файл');
+        const data = await res.json();
+
+        currentLoadedFile = {
+            filename: data.filename,
+            is_prompt: data.is_prompt,
+            originalContent: data.content
+        };
+
+        filenameBadge.textContent = data.filename + (data.is_prompt ? ' (Системный промпт)' : ' (База знаний)');
+        sizeBadge.textContent = `${data.content.length} симв.`;
+        editor.value = data.content;
+    } catch (e) {
+        filenameBadge.textContent = 'Ошибка загрузки';
+        showToast(e.message, 'error');
+    }
+}
+
+function reloadCurrentKbFile() {
+    if (currentLoadedFile) {
+        selectKbFile(currentLoadedFile.filename, currentLoadedFile.is_prompt);
+        showToast('Изменения сброшены');
+    }
+}
+
+async function saveCurrentKbFile() {
+    if (!currentLoadedFile) {
+        showToast('Файл не выбран', 'error');
+        return;
+    }
+
+    const editor = document.getElementById('kb-file-editor');
+    const newContent = editor.value;
+    const businessType = getEffectiveBusinessType();
+    const saveBtn = document.getElementById('kb-save-file-btn');
+
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Сохранение и индексация...';
+
+    try {
+        const res = await fetch('/api/kb/file', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                filename: currentLoadedFile.filename,
+                content: newContent,
+                is_prompt: currentLoadedFile.is_prompt,
+                business_type: businessType
+            })
+        });
+
+        if (!res.ok) throw new Error('Ошибка записи файла');
+        const result = await res.json();
+        currentLoadedFile.originalContent = newContent;
+        showToast(result.message || 'Файл успешно сохранен и переиндексирован!');
+    } catch (e) {
+        showToast(e.message, 'error');
+    } finally {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<i class="fas fa-save"></i> Сохранить и переиндексировать RAG';
+    }
+}
+
+// ====================================================================
+// 3. RAG INSPECTOR (BM25 SEARCH)
+// ====================================================================
+async function runRagSearch() {
+    const input = document.getElementById('kb-rag-input');
+    const query = (input?.value || '').trim();
+    const resultsContainer = document.getElementById('kb-rag-results');
+    if (!query) {
+        showToast('Введите текст запроса для поиска', 'error');
+        return;
+    }
+
+    const businessType = getEffectiveBusinessType();
+    resultsContainer.innerHTML = '<div style="padding: 2rem; text-align: center; color: var(--text-muted);"><i class="fas fa-spinner fa-spin"></i> Выполняется BM25 поиск...</div>';
+
+    try {
+        const res = await fetch(`/api/kb/search?query=${encodeURIComponent(query)}&business_type=${businessType}`);
+        if (!res.ok) throw new Error('Ошибка RAG-поиска');
+        const data = await res.json();
+        const chunks = data.chunks || [];
+
+        if (chunks.length === 0) {
+            resultsContainer.innerHTML = `
+                <div class="kb-rag-empty">
+                    По запросу «${escapeHtml(query)}» совпадений в базе знаний не найдено.
+                </div>
+            `;
+            return;
+        }
+
+        resultsContainer.innerHTML = chunks.map((c, idx) => {
+            const score = typeof c.score === 'number' ? c.score.toFixed(2) : (c.score || '—');
+            const source = c.source || 'База знаний';
+            return `
+                <div class="kb-rag-chunk-card">
+                    <div class="kb-rag-chunk-header">
+                        <span class="kb-rag-rank">#${idx + 1} Совпадение</span>
+                        <span class="kb-rag-source"><i class="fas fa-file-alt"></i> ${escapeHtml(source)}</span>
+                        <span class="kb-rag-score">BM25 Score: <strong>${score}</strong></span>
+                    </div>
+                    <div class="kb-rag-chunk-text">
+                        ${escapeHtml(c.text)}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    } catch (e) {
+        resultsContainer.innerHTML = `<div style="color: #ef4444; padding: 1.5rem; text-align: center;">${e.message}</div>`;
+    }
+}
+
+// ====================================================================
+// 4. INTERACTIVE PLAYGROUND (SIMULATION)
+// ====================================================================
+async function sendPlaygroundMessage() {
+    const input = document.getElementById('kb-chat-input');
+    const text = (input?.value || '').trim();
+    if (!text) return;
+
+    input.value = '';
+    const messagesBody = document.getElementById('kb-chat-messages');
+
+    // Add user bubble
+    const userBubble = document.createElement('div');
+    userBubble.className = 'kb-chat-bubble user';
+    userBubble.textContent = text;
+    messagesBody.appendChild(userBubble);
+    messagesBody.scrollTop = messagesBody.scrollHeight;
+
+    // Loading bot bubble
+    const botBubble = document.createElement('div');
+    botBubble.className = 'kb-chat-bubble bot';
+    botBubble.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Кира думает...';
+    messagesBody.appendChild(botBubble);
+    messagesBody.scrollTop = messagesBody.scrollHeight;
+
+    const businessType = getEffectiveBusinessType();
+    if (!playgroundSessionId) {
+        playgroundSessionId = 'sim_' + Math.random().toString(36).substring(2, 9);
+    }
+
+    try {
+        const res = await fetch('/api/kb/simulate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                message: text,
+                business_type: businessType,
+                session_id: playgroundSessionId
+            })
+        });
+
+        if (!res.ok) throw new Error('Ошибка генерации ответа');
+        const data = await res.json();
+
+        // Render bot answer
+        botBubble.textContent = data.reply || 'Нет ответа';
+        messagesBody.scrollTop = messagesBody.scrollHeight;
+
+        // Update live metrics pane
+        document.getElementById('sim-metric-latency').textContent = `${data.latency_ms} мс`;
+        document.getElementById('sim-metric-rules').textContent = data.active_rules_count || '0';
+        document.getElementById('sim-metric-order').textContent = data.order_created ? '✅ Да' : '—';
+
+        // Render RAG chunks in inspector
+        const chunksContainer = document.getElementById('kb-sim-rag-chunks');
+        if (chunksContainer) {
+            if (data.rag_chunks && data.rag_chunks.length > 0) {
+                chunksContainer.innerHTML = data.rag_chunks.map((c, i) => `
+                    <div class="sim-chunk-item">
+                        <strong>#${i + 1} (${c.source || 'БЗ'}):</strong> ${escapeHtml(c.text.substring(0, 140))}...
+                    </div>
+                `).join('');
+            } else {
+                chunksContainer.innerHTML = '<div class="text-muted" style="font-size: 12px;">Прямой ответ без RAG</div>';
+            }
+        }
+    } catch (e) {
+        botBubble.innerHTML = `<span style="color: #ef4444;">Ошибка: ${e.message}</span>`;
+    }
+}
+
+function resetPlaygroundChat() {
+    playgroundSessionId = 'sim_' + Math.random().toString(36).substring(2, 9);
+    const messagesBody = document.getElementById('kb-chat-messages');
+    if (messagesBody) {
+        messagesBody.innerHTML = `
+            <div class="kb-chat-bubble bot">
+                Сессия очищена. Напишите любой запрос, чтобы проверить соблюдение регламентов!
+            </div>
+        `;
+    }
+    const chunksContainer = document.getElementById('kb-sim-rag-chunks');
+    if (chunksContainer) {
+        chunksContainer.innerHTML = '<div class="text-muted" style="font-size: 12px;">Фрагменты появятся после отправки сообщения</div>';
+    }
+    document.getElementById('sim-metric-latency').textContent = '—';
+    document.getElementById('sim-metric-rules').textContent = '—';
+    document.getElementById('sim-metric-order').textContent = '—';
+    showToast('История песочницы очищена');
+}
+
+// Utility
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}

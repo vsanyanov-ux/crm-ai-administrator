@@ -102,6 +102,9 @@
             <button id="nav-telephony" class="main-nav-tab" onclick="switchMainTab('telephony')">
                 <i class="fas fa-phone-alt"></i> Мост Звонки ➡️ Чат
             </button>
+            <button id="nav-kb" class="main-nav-tab" onclick="switchMainTab('kb')">
+                <i class="fas fa-book-open"></i> База Знаний &amp; Регламенты
+            </button>
         </div>
 
         <!-- ==================================================================== -->
@@ -1660,6 +1663,166 @@
                 </div>
             </div>
         </div>
+
+        <!-- ==================================================================== -->
+        <!-- SECTION 8: KNOWLEDGE BASE & BUSINESS REGULATIONS MODULE             -->
+        <!-- ==================================================================== -->
+        <div id="section-kb" class="view-section">
+            <!-- Header with sub-tabs & actions -->
+            <div class="kb-header-card">
+                <div class="kb-header-title">
+                    <div class="kb-header-badge"><i class="fas fa-book-open"></i></div>
+                    <div>
+                        <h2>Регламенты, Запреты и База Знаний</h2>
+                        <p>Управление бизнес-правилами, инструкциями ИИ-администратора и RAG-поиском</p>
+                    </div>
+                </div>
+                <div class="kb-header-actions">
+                    <div class="sub-tabs" id="kbSubTabs">
+                        <button class="sub-tab active" onclick="switchKbSubTab('regulations', this)">
+                            <i class="fas fa-shield-alt"></i> Регламенты и Запреты
+                        </button>
+                        <button class="sub-tab" onclick="switchKbSubTab('files', this)">
+                            <i class="fas fa-file-alt"></i> Статьи и Файлы БЗ
+                        </button>
+                        <button class="sub-tab" onclick="switchKbSubTab('rag', this)">
+                            <i class="fas fa-search"></i> RAG-Инспектор
+                        </button>
+                        <button class="sub-tab" onclick="switchKbSubTab('playground', this)">
+                            <i class="fas fa-comments"></i> Песочница
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Subtab 1: Regulations & Guardrails -->
+            <div id="kb-subtab-regulations" class="kb-subtab-content active">
+                <div class="kb-reg-controls">
+                    <div class="kb-filter-chips">
+                        <button class="kb-chip active" onclick="filterRegulations('all', this)">Все (<span id="kb-count-all">0</span>)</button>
+                        <button class="kb-chip" onclick="filterRegulations('critical', this)">🛑 Запреты (<span id="kb-count-critical">0</span>)</button>
+                        <button class="kb-chip" onclick="filterRegulations('booking', this)">📅 Правила записи (<span id="kb-count-booking">0</span>)</button>
+                        <button class="kb-chip" onclick="filterRegulations('care', this)">🧴 Уход и продажа (<span id="kb-count-care">0</span>)</button>
+                        <button class="kb-chip" onclick="filterRegulations('tov', this)">💬 Тон общения (<span id="kb-count-tov">0</span>)</button>
+                    </div>
+                    <button class="btn-primary" onclick="openCreateRegulationModal()">
+                        <i class="fas fa-plus"></i> Добавить регламент
+                    </button>
+                </div>
+                <div id="kb-regulations-grid" class="kb-regulations-grid">
+                    <div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 3rem;">
+                        <i class="fas fa-spinner fa-spin" style="font-size: 24px; margin-bottom: 8px;"></i>
+                        <p>Загрузка регламентов...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Subtab 2: Knowledge Base Files & Markdown Editor -->
+            <div id="kb-subtab-files" class="kb-subtab-content" style="display: none;">
+                <div class="kb-files-layout">
+                    <!-- Left: File List -->
+                    <div class="kb-files-sidebar">
+                        <div class="kb-sidebar-header">
+                            <h4><i class="fas fa-folder"></i> Файлы тенанта</h4>
+                            <button class="btn-icon-refresh" onclick="loadKbFiles()" title="Обновить список">
+                                <i class="fas fa-sync-alt"></i>
+                            </button>
+                        </div>
+                        <div id="kb-files-list" class="kb-files-list">
+                            <div style="padding: 1rem; color: var(--text-muted); font-size: 13px;">Загрузка файлов...</div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Editor -->
+                    <div class="kb-files-editor-pane">
+                        <div class="kb-editor-toolbar">
+                            <div class="kb-editor-file-info">
+                                <span id="kb-current-filename" class="kb-filename-badge">Выберите файл...</span>
+                                <span id="kb-current-file-size" class="kb-filesize-badge"></span>
+                            </div>
+                            <div class="kb-editor-actions">
+                                <button class="btn-secondary" onclick="reloadCurrentKbFile()">
+                                    <i class="fas fa-undo"></i> Сбросить
+                                </button>
+                                <button class="btn-primary" id="kb-save-file-btn" onclick="saveCurrentKbFile()">
+                                    <i class="fas fa-save"></i> Сохранить и переиндексировать RAG
+                                </button>
+                            </div>
+                        </div>
+                        <textarea id="kb-file-editor" class="kb-code-editor" placeholder="Выберите файл слева для редактирования..."></textarea>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Subtab 3: RAG Inspector -->
+            <div id="kb-subtab-rag" class="kb-subtab-content" style="display: none;">
+                <div class="kb-rag-card">
+                    <div class="kb-rag-search-bar">
+                        <input type="text" id="kb-rag-input" placeholder="Введите фразу клиента (например: «можно ли пилинг при беременности?» или «сколько стоит чистка»)..." onkeydown="if(event.key==='Enter') runRagSearch()" />
+                        <button class="btn-primary" onclick="runRagSearch()">
+                            <i class="fas fa-search"></i> Найти в RAG (BM25)
+                        </button>
+                    </div>
+                    <p class="kb-rag-hint">Инспектор показывает, какие именно фрагменты базы знаний и с какими коэффициентами релевантности (BM25 Score) извлекаются и передаются в контекст языковой модели.</p>
+                    <div id="kb-rag-results" class="kb-rag-results">
+                        <div class="kb-rag-empty">Введите вопрос для проверки релевантности базы знаний</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Subtab 4: Interactive Playground -->
+            <div id="kb-subtab-playground" class="kb-subtab-content" style="display: none;">
+                <div class="kb-playground-layout">
+                    <!-- Left: Mini Chat -->
+                    <div class="kb-playground-chat">
+                        <div class="kb-chat-header">
+                            <div class="kb-chat-avatar"><i class="fas fa-robot"></i></div>
+                            <div>
+                                <strong>Кира (Тестовая сессия)</strong>
+                                <div class="kb-chat-status"><span class="dot-online"></span> Готова к проверке правил</div>
+                            </div>
+                            <button class="btn-sm-reset" onclick="resetPlaygroundChat()" title="Очистить диалог">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                        <div id="kb-chat-messages" class="kb-chat-body">
+                            <div class="kb-chat-bubble bot">
+                                Здравствуйте! Я Кира, виртуальный администратор. Напишите любой тестовый запрос (например: «Хочу на пилинг, но я кормлю грудью» или «Запишите на воскресенье»), чтобы проверить соблюдение регламентов.
+                            </div>
+                        </div>
+                        <div class="kb-chat-input-area">
+                            <input type="text" id="kb-chat-input" placeholder="Напишите сообщение Кире..." onkeydown="if(event.key==='Enter') sendPlaygroundMessage()" />
+                            <button class="btn-primary" onclick="sendPlaygroundMessage()">
+                                <i class="fas fa-paper-plane"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Right: Live Inspection -->
+                    <div class="kb-playground-inspector">
+                        <h4><i class="fas fa-microscope"></i> Когнитивный срез ответа</h4>
+                        <div id="kb-sim-metrics" class="kb-sim-metrics">
+                            <div class="sim-metric">
+                                <span class="label">Задержка</span>
+                                <span class="val" id="sim-metric-latency">—</span>
+                            </div>
+                            <div class="sim-metric">
+                                <span class="label">Активных правил</span>
+                                <span class="val" id="sim-metric-rules">—</span>
+                            </div>
+                            <div class="sim-metric">
+                                <span class="label">Заказ сформирован</span>
+                                <span class="val" id="sim-metric-order">—</span>
+                            </div>
+                        </div>
+                        <h5 style="margin-top: 1rem; margin-bottom: 0.5rem; font-size: 13px; color: var(--text-muted);">Использованные фрагменты знаний (RAG):</h5>
+                        <div id="kb-sim-rag-chunks" class="kb-sim-chunks">
+                            <div class="text-muted" style="font-size: 12px;">Фрагменты появятся после отправки сообщения</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- ==================================================================== -->
@@ -2573,6 +2736,54 @@
     </div>
 
     <!-- ==================================================================== -->
+    <!-- MODAL: CREATE / EDIT REGULATION                                      -->
+    <!-- ==================================================================== -->
+    <div class="modal-overlay" id="kbRegulationModal">
+        <div class="modal" style="max-width: 550px;">
+            <div class="modal-header">
+                <h3 id="kbRegModalTitle">Новый регламент / правило</h3>
+                <button class="modal-close" onclick="closeKbRegulationModal()">&times;</button>
+            </div>
+            <form id="kbRegForm" onsubmit="handleSaveRegulation(event)">
+                <input type="hidden" id="kbRegId" value="" />
+                <div class="form-group">
+                    <label>Категория правила</label>
+                    <select id="kbRegCategory" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem; color: white; outline: none;">
+                        <option value="prohibition">🛑 Критический запрет / Противопоказание</option>
+                        <option value="booking">📅 Регламент записи и слотов</option>
+                        <option value="care">🧴 Правила подбора ухода и косметики</option>
+                        <option value="tov">💬 Стиль общения (Tone of Voice)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Уровень строгости</label>
+                    <select id="kbRegSeverity" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem; color: white; outline: none;">
+                        <option value="critical">Критический (Строгий запрет / Taboo)</option>
+                        <option value="warning">Важный (Условие / Перенаправление)</option>
+                        <option value="info">Информационный (Рекомендация / Стиль)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Название регламента</label>
+                    <input type="text" id="kbRegName" placeholder="Например: Запрет ретинола при беременности" required />
+                </div>
+                <div class="form-group">
+                    <label>Формулировка правила для ИИ</label>
+                    <textarea id="kbRegRuleText" rows="4" placeholder="Опишите правило понятным языком: что запрещено делать боту, как нужно реагировать и что отвечать клиенту..." required></textarea>
+                </div>
+                <div style="display: flex; gap: 10px; margin-top: 1.25rem;">
+                    <button type="button" class="btn-secondary" onclick="closeKbRegulationModal()" style="flex: 1; justify-content: center;">
+                        Отмена
+                    </button>
+                    <button type="submit" class="btn-primary" style="flex: 1; justify-content: center;">
+                        Сохранить правило
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================================================================== -->
     <!-- JAVASCRIPT LOGIC                                                     -->
     <!-- ==================================================================== -->
     <!-- CRM JavaScript Modules -->
@@ -2585,6 +2796,7 @@
     <script src="/static/js/crm/telephony.js?v=4.29.1"></script>
     <script src="/static/js/crm/quality.js?v=4.29.1"></script>
     <script src="/static/js/crm/catalog.js?v=4.29.1"></script>
+    <script src="/static/js/crm/kb.js?v=4.29.1"></script>
     <script src="/static/js/crm/init.js?v=4.29.1"></script>
 </body>
 </html>

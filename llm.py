@@ -41,10 +41,28 @@ def load_prompt_from_file(business_type: str) -> str:
             pass
     return ""
 
+def format_regulations_block(business_type: str) -> str:
+    """Формирует динамический блок активных регламентов из Личного Кабинета."""
+    try:
+        from database import get_store
+        store = get_store(business_type)
+        rules = store.regulations.list_regulations(business_type, active_only=True)
+        if not rules:
+            return ""
+        lines = ["\n\n## 🛡️ АКТУАЛЬНЫЕ БИЗНЕС-РЕГЛАМЕНТЫ (ИЗ ЛИЧНОГО КАБИНЕТА):"]
+        for r in rules:
+            sev_icon = "🛑" if r.get("severity") == "critical" else ("⚠️" if r.get("severity") == "warning" else "ℹ️")
+            lines.append(f"- {sev_icon} **{r.get('title')}:** {r.get('rule_text')}")
+        return "\n".join(lines)
+    except Exception as e:
+        logger.debug(f"Could not format dynamic regulations: {e}")
+        return ""
+
+
 def get_system_prompt(business_type: str) -> str:
     """
     Пытается получить промпт из Phoenix Prompt Registry с кэшированием в памяти.
-    Если не удается (или сервис выключен), делает фолбек на локальный файл.
+    Если не удается (или сервис выключен), делает фолбек на локальный файл + динамические регламенты из БД.
     """
     global _prompt_cache, _prompt_cache_time
     now = time.time()
@@ -67,8 +85,11 @@ def get_system_prompt(business_type: str) -> str:
         except Exception as e:
             logger.debug(f"Не удалось получить промпт '{business_type}' из Phoenix Prompt Registry: {e}")
         
-    # Local fallback
+    # Local fallback + Dynamic Regulations from DB
     local_prompt = load_prompt_from_file(business_type)
+    reg_block = format_regulations_block(business_type)
+    if reg_block:
+        local_prompt += reg_block
     _prompt_cache[business_type] = local_prompt
     _prompt_cache_time[business_type] = now
     return local_prompt

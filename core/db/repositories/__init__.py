@@ -7,6 +7,8 @@ from .sessions import SessionsRepository
 from .analytics import AnalyticsRepository
 from .telephony import TelephonyRepository
 from .users import UsersRepository
+from .few_shot import FewShotRepository
+from .regulations import RegulationsRepository
 
 __all__ = [
     "ClientsRepository",
@@ -18,4 +20,6 @@ __all__ = [
     "AnalyticsRepository",
     "TelephonyRepository",
     "UsersRepository",
+    "FewShotRepository",
+    "RegulationsRepository",
 ]

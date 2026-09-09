@@ -346,6 +346,9 @@
             if (tabName === 'models') {
                 if (typeof loadRouterConfiguration === 'function') loadRouterConfiguration();
             }
+            if (tabName === 'kb') {
+                if (typeof fetchRegulations === 'function') fetchRegulations();
+            }
         }
 
         // Helper
