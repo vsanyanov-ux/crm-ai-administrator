@@ -37,13 +37,14 @@ async def start_reminder_service():
     asyncio.create_task(whatsapp_session_monitor_loop(interval_seconds=30))
     logger.info("Фоновый сервис мониторинга сессии WhatsApp запущен.")
 
-from api import admin, orders, chat, telegram, maxbot, whatsapp, auth, telephony, feedback
+from api import admin, orders, chat, telegram, maxbot, whatsapp, auth, telephony, feedback, rsi
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(feedback.router, prefix="/api")
+app.include_router(rsi.router, prefix="/api")
 app.include_router(telegram.router, prefix="/api")
 app.include_router(maxbot.router, prefix="/api")
 app.include_router(whatsapp.router, prefix="/api")

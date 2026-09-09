@@ -16,6 +16,7 @@ from core.db.repositories.telephony import TelephonyRepository
 from core.db.repositories.users import UsersRepository
 from core.db.repositories.feedback import FeedbackRepository
 from core.db.repositories.few_shot import FewShotRepository
+from core.db.repositories.rsi import RSIRepository
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,7 @@ REDIS_URL = os.getenv("REDIS_URL", "")
 class SQLiteStore:
     """
     Фасад хранилища SQLite (ADK Bounded Context).
-    Объединяет репозитории клиентов, записей, заказов, косметики, услуг, сессий, аналитики, телефонии, фидбека и few-shot.
+    Объединяет репозитории клиентов, записей, заказов, косметики, услуг, сессий, аналитики, телефонии, фидбека, few-shot и rsi.
     """
 
     def __init__(self, db_path: str):
@@ -45,6 +46,7 @@ class SQLiteStore:
         self.users = UsersRepository(self.db)
         self.feedback = FeedbackRepository(self.db)
         self.few_shot = FewShotRepository(self.db)
+        self.rsi = RSIRepository(self.db)
 
     def _get_conn(self):
         """Прямой доступ к соединению для обратной совместимости."""

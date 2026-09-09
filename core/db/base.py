@@ -314,6 +314,29 @@ class DatabaseConnection:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_cosmetics_catalog_brand ON cosmetics_catalog(brand)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_cosmetics_catalog_type ON cosmetics_catalog(product_type)")
 
+            # 15. Quality Flywheel: Recursive Self-Improvement (RSI) Iterations
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS rsi_iterations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    business_type TEXT NOT NULL,
+                    iteration_number INTEGER DEFAULT 1,
+                    status TEXT DEFAULT 'pending',
+                    baseline_score REAL DEFAULT 0.0,
+                    candidate_score REAL DEFAULT 0.0,
+                    regressions_count INTEGER DEFAULT 0,
+                    hypothesis TEXT DEFAULT '',
+                    mutation_summary TEXT DEFAULT '',
+                    prompt_diff TEXT DEFAULT '',
+                    previous_prompt_path TEXT DEFAULT '',
+                    active_prompt_path TEXT DEFAULT '',
+                    eval_results_json TEXT DEFAULT '{}',
+                    tenant_id INTEGER DEFAULT 1,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_rsi_biz ON rsi_iterations(business_type)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_rsi_status ON rsi_iterations(status)")
+
             # Миграции отсутствующих колонок (если база старой версии)
             for migration in (
                 "ALTER TABLE cosmetics_catalog ADD COLUMN image_url TEXT DEFAULT ''",

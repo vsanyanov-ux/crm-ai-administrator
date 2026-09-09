@@ -1,5 +1,28 @@
 # История изменений (Changelog)
 
+## [4.30.0] — 2026-09-09
+
+### 🧬 Recursive Self-Improvement (RSI): Замкнутый цикл автономного самосовершенствования агента
+* **Архитектура 4 уровней самосовершенствования**:
+  - **Уровень 1: Runtime Self-Reflexion & Cognitive Critic (`core/adk_reflexion.py`)**:
+    - Оценка черновика ответа модели «на лету» перед отправкой клиенту через класс `CognitiveCritic`.
+    - Проверка медицинской/косметологической безопасности (защита барьера кожи от пилингов при ожогах и сухости), заземление цен и автоматическое добавление Call-to-Action (CTA).
+    - Интеграция в цикл мышления `core/adk_runtime.py`.
+  - **Уровень 2: Auto-Curation Few-Shot базы (`services/few_shot_curator.py`)**:
+    - Алгоритмическая гигиена динамических обучающих примеров (Jaccard token similarity).
+    - Автоматическая дедупликация и разрешение смысловых конфликтов (устаревшие цены и регламенты архивируются в пользу свежих эталонов).
+  - **Уровень 3: Macro-RSI Meta-Optimizer (`core/rsi_optimizer.py`)**:
+    - Автономный цикл: сбор сбоев из продакшена (`store.feedback`) $\to$ кластеризация ошибок $\to$ генерация точечной мутации промпта $\to$ регрессионный бенчмарк `TrajectoryEvaluator` на Golden Dataset $\to$ безопасное авто-применение с расчетом unified diff.
+    - Quality Gate блокировка: кандидат утверждается только при отсутствии регрессий и скоре $\ge 95\%$.
+    - 1-Click Rollback: мгновенный откат к любой сохраненной версии промпта из `prompts/history/`.
+  - **Уровень 4: REST API, SQLite Стор и CLI**:
+    - Таблица `rsi_iterations` в [core/db/base.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/core/db/base.py) и репозиторий [core/db/repositories/rsi.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/core/db/repositories/rsi.py).
+    - REST эндпоинты в [api/rsi.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/api/rsi.py): `POST /api/rsi/trigger-cycle`, `GET /api/rsi/status`, `GET /api/rsi/history`, `POST /api/rsi/rollback/{iteration_id}`, `POST /api/rsi/curate-few-shot`.
+    - Консольная утилита [scripts/run_rsi_cycle.py](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/scripts/run_rsi_cycle.py) с поддержкой флагов `--dry-run`, `--curate-few-shot`, `--rollback`.
+* **Автоматические тесты (`tests/test_rsi_pipeline.py`)**:
+  - Полный набор из 5 юнит-тестов для всех компонентов RSI (100% pass).
+  - Регрессионный сьют ADK & Quality Flywheel (24 tests) пройден без единой регрессии.
+
 ## [4.29.1] — 2026-09-08
 
 ### ⚙️ Кастомизация порога алертинга Quality Gate: Предупреждения при < 85%

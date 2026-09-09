@@ -107,5 +107,17 @@ class ADKAgentRunner:
         # 6. Clean output text for user consumption
         result.reply_text = llm.clean_response_text(raw_reply)
 
+        # 7. Apply ADK Runtime Reflexion (In-Flight Critic & Self-Refine)
+        try:
+            from core.adk_reflexion import apply_runtime_reflexion
+            result.reply_text = apply_runtime_reflexion(
+                draft_response=result.reply_text,
+                user_query=user_message,
+                history=history,
+                business_type=self.business_type
+            )
+        except Exception as ref_err:
+            logger.warning(f"[ADK Runner] Runtime Reflexion error: {ref_err}")
+
         logger.info(f"[ADK Runner] Turn finished in {time.time() - start_time:.2f}s with status={result.status}, order_created={result.order_created}")
         return result
