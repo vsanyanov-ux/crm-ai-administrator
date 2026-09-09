@@ -1,4 +1,4 @@
-# 💎 AIDA (AI Dynamic Administrator)
+﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
 ![Version](https://img.shields.io/badge/version-4.30.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
