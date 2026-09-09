@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="ru" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AIDA — Платформа автономного клиентского сервиса и AI-администрирования с технологией RSI</title>
+  <meta name="description" content="AIDA (AI Dynamic Administrator) — флагманская платформа автономного управления клиентским сервисом с 4-уровневым самообучением RSI. Цифровой администратор Кира для клиник и салонов красоты.">
+  
+  <!-- Google Fonts & Tailwind -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['"Plus Jakarta Sans"', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f5f3ff',
+              100: '#ede9fe',
+              200: '#ddd6fe',
+              300: '#c4b5fd',
+              400: '#a78bfa',
+              500: '#8b5cf6',
+              600: '#7c3aed',
+              700: '#6d28d9',
+              800: '#5b21b6',
+              900: '#4c1d95',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    .glow-effect {
+      background: radial-gradient(circle at 50% 50%, rgba(139, 92, 246, 0.18) 0%, rgba(15, 23, 42, 0) 70%);
+    }
+    .glass-card {
+      background: rgba(30, 41, 59, 0.7);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .glass-card:hover {
+      border-color: rgba(139, 92, 246, 0.3);
+    }
+    @keyframes float {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-8px); }
+    }
+    .floating-badge {
+      animation: float 4s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-[#0b0f19] text-slate-100 font-sans antialiased selection:bg-purple-500 selection:text-white overflow-x-hidden">
+
+  <!-- Фоновые градиентные сферы -->
+  <div class="fixed top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] glow-effect pointer-events-none z-0"></div>
+  <div class="fixed bottom-0 right-0 w-[800px] h-[500px] bg-purple-900/10 blur-[140px] pointer-events-none z-0"></div>
+
+  <!-- НАВИГАЦИЯ -->
+  <header class="sticky top-0 z-50 backdrop-blur-xl bg-[#0b0f19]/80 border-b border-slate-800/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+      
+      <!-- Логотип AIDA -->
+      <a href="#" class="flex items-center gap-3 group">
+        <div class="w-11 h-11 rounded-xl bg-gradient-to-tr from-purple-600 via-indigo-500 to-pink-500 p-0.5 shadow-lg shadow-purple-500/25 group-hover:scale-105 transition-transform">
+          <div class="w-full h-full bg-[#0b0f19] rounded-[10px] flex items-center justify-center">
+            <span class="font-display font-black text-xl bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">A</span>
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-display font-extrabold text-2xl tracking-tight text-white">AIDA</span>
+            <span class="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/20">
+              RSI Platform
+            </span>
+          </div>
+          <span class="text-[11px] text-slate-400 block -mt-1 font-medium">AI Dynamic Administrator</span>
+        </div>
+      </a>
+
+      <!-- Меню -->
+      <nav class="hidden md:flex items-center gap-8 text-sm font-medium text-slate-300">
+        <a href="#about" class="hover:text-purple-400 transition-colors">О платформе</a>
+        <a href="#kira" class="hover:text-purple-400 transition-colors flex items-center gap-1.5">
+          <span>Администратор Кира</span>
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        </a>
+        <a href="#rsi" class="hover:text-purple-400 transition-colors">Технология RSI</a>
+        <a href="#values" class="hover:text-purple-400 transition-colors">5 Смыслов AIDA</a>
+        <a href="#demo" class="hover:text-purple-400 transition-colors">Интерактивное демо</a>
+      </nav>
+
+      <!-- Кнопки действий -->
+      <div class="flex items-center gap-3">
+        <a href="/crm" class="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-slate-200 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 transition-all">
+          <i class="fa-solid fa-lock text-xs text-purple-400"></i>
+          <span>Вход в CRM</span>
+        </a>
+        <a href="#demo" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 shadow-lg shadow-purple-600/30 hover:shadow-purple-600/50 hover:scale-[1.02] transition-all">
+          <span>Попробовать</span>
+          <i class="fa-solid fa-arrow-right text-xs"></i>
+        </a>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- ГЛАВНЫЙ ЭКРАН (HERO) -->
+  <section class="relative pt-16 pb-24 md:pt-24 md:pb-32 overflow-hidden z-10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+      
+      <!-- Слоган-бейдж -->
+      <div class="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-300 text-xs sm:text-sm font-semibold mb-8 backdrop-blur-md floating-badge">
+        <span class="flex h-2 w-2 rounded-full bg-emerald-400"></span>
+        <span>Доверить клиентский сервис искусственному интеллекту?</span>
+        <span class="font-extrabold text-white bg-purple-600 px-2 py-0.5 rounded-md">AI? — ДА!</span>
+      </div>
+
+      <!-- Главный заголовок -->
+      <h1 class="font-display font-extrabold text-4xl sm:text-6xl lg:text-7xl tracking-tight text-white max-w-5xl mx-auto leading-[1.12]">
+        Искусственный интеллект с <span class="bg-gradient-to-r from-purple-400 via-pink-400 to-indigo-300 bg-clip-text text-transparent">душой гостеприимства</span> и точностью науки
+      </h1>
+
+      <!-- Подзаголовок -->
+      <p class="mt-6 text-lg sm:text-xl text-slate-400 max-w-3xl mx-auto leading-relaxed font-normal">
+        <b class="text-slate-200">AIDA</b> — автономная платформа клиентского сервиса с технологией рекурсивного самообучения (<b class="text-purple-400">RSI</b>). Она развертывает идеального цифрового администратора для вашего бизнеса, который защищает клиентов, ведет живые диалоги и никогда не повторяет ошибок.
+      </p>
+
+      <!-- CTA блок -->
+      <div class="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
+        <a href="#demo" class="w-full sm:w-auto px-8 py-4 rounded-xl text-base font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 shadow-xl shadow-purple-600/30 hover:scale-[1.02] transition-all flex items-center justify-center gap-2">
+          <span>Смотреть живой симулятор диалога</span>
+          <i class="fa-solid fa-play text-xs"></i>
+        </a>
+        <a href="/crm" class="w-full sm:w-auto px-8 py-4 rounded-xl text-base font-semibold text-slate-200 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 transition-all flex items-center justify-center gap-2">
+          <i class="fa-solid fa-chart-line text-purple-400"></i>
+          <span>Панель управления CRM</span>
+        </a>
+      </div>
+
+      <!-- Ключевые метрики -->
+      <div class="mt-16 pt-12 border-t border-slate-800/80 grid grid-cols-2 md:grid-cols-4 gap-6 max-w-5xl mx-auto">
+        <div class="p-4 rounded-2xl glass-card text-left">
+          <div class="text-3xl font-display font-extrabold text-white">0.08 сек</div>
+          <div class="text-xs text-slate-400 mt-1">Рефлексия безопасности (Cognitive Critic)</div>
+        </div>
+        <div class="p-4 rounded-2xl glass-card text-left">
+          <div class="text-3xl font-display font-extrabold text-purple-400">&ge; 95%</div>
+          <div class="text-xs text-slate-400 mt-1">Quality Gate допуск в продакшен</div>
+        </div>
+        <div class="p-4 rounded-2xl glass-card text-left">
+          <div class="text-3xl font-display font-extrabold text-emerald-400">24 / 7</div>
+          <div class="text-xs text-slate-400 mt-1">Безупречная забота о гостях без выходных</div>
+        </div>
+        <div class="p-4 rounded-2xl glass-card text-left">
+          <div class="text-3xl font-display font-extrabold text-pink-400">1-Click</div>
+          <div class="text-xs text-slate-400 mt-1">Мгновенный откат версии промпта (Rollback)</div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- СЕКЦИЯ: ДУЭТ «AIDA + КИРА» -->
+  <section id="kira" class="py-20 bg-slate-900/50 relative border-y border-slate-800/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      
+      <div class="text-center max-w-3xl mx-auto mb-16">
+        <span class="text-xs uppercase font-bold tracking-widest text-purple-400">Архитектура бренда</span>
+        <h2 class="font-display font-bold text-3xl sm:text-4xl text-white mt-2">
+          Платформа AIDA и цифровой администратор Кира
+        </h2>
+        <p class="text-slate-400 mt-3 text-base">
+          Разделение интеллекта и голоса: мощный мета-мозг платформы и заботливый сотрудник на ресепшене.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
+        
+        <!-- Карточка AIDA -->
+        <div class="p-8 rounded-3xl glass-card border border-purple-500/20 relative overflow-hidden flex flex-col justify-between">
+          <div class="absolute top-0 right-0 p-8 opacity-10 text-8xl font-black font-display pointer-events-none">
+            AIDA
+          </div>
+          <div>
+            <div class="w-12 h-12 rounded-2xl bg-purple-600/20 border border-purple-500/40 text-purple-400 flex items-center justify-center text-xl mb-6">
+              <i class="fa-solid fa-brain"></i>
+            </div>
+            <span class="text-xs font-bold tracking-widest text-purple-400 uppercase">Платформа • Движок • Операционная система</span>
+            <h3 class="font-display font-extrabold text-2xl sm:text-3xl text-white mt-1">AIDA Core Engine</h3>
+            <p class="text-slate-400 mt-4 text-sm leading-relaxed">
+              Невидимый, мощный аналитический мозг клиники:
+            </p>
+            <ul class="mt-4 space-y-3 text-sm text-slate-300">
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-check text-purple-400 mt-1"></i>
+                <span><b>Замкнутый цикл RSI</b>: автономно учится на сложных ситуациях каждую ночь.</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-check text-purple-400 mt-1"></i>
+                <span><b>Шлюз качества (Quality Gate $\ge 95\%$)</b>: не допускает регрессий в общении.</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-check text-purple-400 mt-1"></i>
+                <span><b>Интеграция 360°</b>: базы данных SQLite, телефония, WhatsApp, Telegram, CRM.</span>
+              </li>
+            </ul>
+          </div>
+          <div class="mt-8 pt-6 border-t border-slate-700/60 flex items-center justify-between text-xs text-slate-400">
+            <span>Стандарт: Google ADK & AEBOP™</span>
+            <span class="text-purple-300 font-mono font-semibold">Engine v4.30.0</span>
+          </div>
+        </div>
+
+        <!-- Карточка КИРА -->
+        <div class="p-8 rounded-3xl glass-card border border-pink-500/20 relative overflow-hidden flex flex-col justify-between">
+          <div class="absolute top-0 right-0 p-8 opacity-10 text-8xl font-black font-display pointer-events-none">
+            KIRA
+          </div>
+          <div>
+            <div class="w-12 h-12 rounded-2xl bg-pink-600/20 border border-pink-500/40 text-pink-400 flex items-center justify-center text-xl mb-6">
+              <i class="fa-solid fa-user-nurse"></i>
+            </div>
+            <span class="text-xs font-bold tracking-widest text-pink-400 uppercase">Сотрудник • Голос • Лицо салона</span>
+            <h3 class="font-display font-extrabold text-2xl sm:text-3xl text-white mt-1">Администратор Кира</h3>
+            <p class="text-slate-400 mt-4 text-sm leading-relaxed">
+              Заботливый виртуальный администратор кабинета Татьяны Гладкой (г. Волгодонск):
+            </p>
+            <ul class="mt-4 space-y-3 text-sm text-slate-300">
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-heart text-pink-400 mt-1"></i>
+                <span><b>Гостеприимство вместо продаж в лоб</b>: бережное отношение к каждому гостю.</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-shield-halved text-pink-400 mt-1"></i>
+                <span><b>Дерматологическая безопасность</b>: запрет жестких пилингов при ожогах и сухости.</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-cart-shopping text-pink-400 mt-1"></i>
+                <span><b>Забота о косметике</b>: авто-напоминание о пополнении ухода день-в-день через 45 дней.</span>
+              </li>
+            </ul>
+          </div>
+          <div class="mt-8 pt-6 border-t border-slate-700/60 flex items-center justify-between text-xs text-slate-400">
+            <span>Кабинет: «Гладкая про косметику»</span>
+            <span class="text-emerald-400 font-semibold flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span> На смене 24/7
+            </span>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- СЕКЦИЯ: ТЕХНОЛОГИЯ RSI (4 УРОВНЯ) -->
+  <section id="rsi" class="py-24 relative">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      
+      <div class="text-center max-w-3xl mx-auto mb-16">
+        <span class="text-xs uppercase font-bold tracking-widest text-purple-400">Инновация ядра</span>
+        <h2 class="font-display font-bold text-3xl sm:text-4xl text-white mt-2">
+          Recursive Self-Improvement (RSI)
+        </h2>
+        <p class="text-slate-400 mt-3 text-base">
+          4 замкнутых уровня автономного самосовершенствования, благодаря которым система с каждым днём работает мудрее и безопаснее.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        
+        <!-- Уровень 1 -->
+        <div class="p-6 rounded-2xl glass-card flex flex-col justify-between">
+          <div>
+            <div class="text-xs font-mono font-bold text-purple-400 mb-1">УРОВЕНЬ 1: RUNTIME</div>
+            <h4 class="text-lg font-bold text-white mb-2">Cognitive Critic</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Рефлексия черновика ответа «на лету» (за &lt;90 мс) перед отправкой гостю: контроль ожогов, цен по прайсу и стоп-факторов дерматологии.
+            </p>
+          </div>
+          <div class="mt-6 pt-4 border-t border-slate-800 text-[11px] text-emerald-400 font-medium">
+            🛡️ 0 медицинских рисков
+          </div>
+        </div>
+
+        <!-- Уровень 2 -->
+        <div class="p-6 rounded-2xl glass-card flex flex-col justify-between">
+          <div>
+            <div class="text-xs font-mono font-bold text-blue-400 mb-1">УРОВЕНЬ 2: MEMORY</div>
+            <h4 class="text-lg font-bold text-white mb-2">Few-Shot Curator</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Алгоритмическая гигиена обучающих примеров (Jaccard similarity). Устраняет устаревшие цены и смысловые конфликты из памяти.
+            </p>
+          </div>
+          <div class="mt-6 pt-4 border-t border-slate-800 text-[11px] text-blue-400 font-medium">
+            ✨ 100% чистая база знаний
+          </div>
+        </div>
+
+        <!-- Уровень 3 -->
+        <div class="p-6 rounded-2xl glass-card flex flex-col justify-between">
+          <div>
+            <div class="text-xs font-mono font-bold text-amber-400 mb-1">УРОВЕНЬ 3: META-BRAIN</div>
+            <h4 class="text-lg font-bold text-white mb-2">Macro-RSI Optimizer</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Сбор сбоев дня $\to$ диагностика кластеров $\to$ генерация точечной мутации промпта $\to$ бенчмарк эвалов на Золотом датасете.
+            </p>
+          </div>
+          <div class="mt-6 pt-4 border-t border-slate-800 text-[11px] text-amber-400 font-medium">
+            🎓 Экзамен допуска &ge; 95%
+          </div>
+        </div>
+
+        <!-- Уровень 4 -->
+        <div class="p-6 rounded-2xl glass-card flex flex-col justify-between">
+          <div>
+            <div class="text-xs font-mono font-bold text-rose-400 mb-1">УРОВЕНЬ 4: SAFETY NET</div>
+            <h4 class="text-lg font-bold text-white mb-2">1-Click Rollback</h4>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Строгое версионирование всех промптов с расчетом unified diff. Мгновенный откат к стабильной версии при любых аномалиях.
+            </p>
+          </div>
+          <div class="mt-6 pt-4 border-t border-slate-800 text-[11px] text-rose-400 font-medium">
+            🔒 Гарантия стабильности
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- СЕКЦИЯ: 5 СМЫСЛОВ ИМЕНИ AIDA -->
+  <section id="values" class="py-24 bg-slate-900/40 border-y border-slate-800/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      
+      <div class="text-center max-w-3xl mx-auto mb-16">
+        <span class="text-xs uppercase font-bold tracking-widest text-purple-400">Бренд-манифест</span>
+        <h2 class="font-display font-bold text-3xl sm:text-4xl text-white mt-2">
+          Пять граней совершенства AIDA
+        </h2>
+        <p class="text-slate-400 mt-3 text-base">
+          Как в одном имени соединились культура сервиса, маркетинг, русская душа и высокие технологии.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        
+        <!-- Смысл 1 -->
+        <div class="p-7 rounded-3xl glass-card">
+          <div class="text-3xl mb-4">🌿</div>
+          <div class="text-xs uppercase font-bold tracking-wider text-purple-400 mb-1">1. Гостеприимство и LTV</div>
+          <h3 class="font-display font-bold text-xl text-white mb-2">«Гостья, приносящая благо»</h3>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            В древнем значении имя Аида означает «подарок» и «гостья». Мы относимся к клиентам как к дорогим гостям дома, возвращая их снова и снова.
+          </p>
+        </div>
+
+        <!-- Смысл 2 -->
+        <div class="p-7 rounded-3xl glass-card">
+          <div class="text-3xl mb-4">🎯</div>
+          <div class="text-xs uppercase font-bold tracking-wider text-purple-400 mb-1">2. Классический маркетинг</div>
+          <h3 class="font-display font-bold text-xl text-white mb-2">Формула A-I-D-A</h3>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            <b>Attention ➔ Interest ➔ Desire ➔ Action</b>. Не навязывание, а экологичный диалог от выявления потребностей до бронирования и оплаты.
+          </p>
+        </div>
+
+        <!-- Смысл 3 -->
+        <div class="p-7 rounded-3xl glass-card">
+          <div class="text-3xl mb-4">🔥</div>
+          <div class="text-xs uppercase font-bold tracking-wider text-purple-400 mb-1">3. Русский культурный код</div>
+          <h3 class="font-display font-bold text-xl text-white mb-2">«Ай да продукт! Айда с нами!»</h3>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            Пушкинский восторг высшим мастерством: гордость за первоклассный отечественный софт мирового уровня и энергия движения вперед.
+          </p>
+        </div>
+
+        <!-- Смысл 4 -->
+        <div class="p-7 rounded-3xl glass-card">
+          <div class="text-3xl mb-4">🧬</div>
+          <div class="text-xs uppercase font-bold tracking-wider text-purple-400 mb-1">4. Инженерия будущего</div>
+          <h3 class="font-display font-bold text-xl text-white mb-2">AI Dynamic Administrator</h3>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            Архитектура Google ADK, строгие контракты инструментов, заземление цен и гарантия отсутствия галлюцинаций.
+          </p>
+        </div>
+
+        <!-- Смысл 5 -->
+        <div class="p-7 rounded-3xl glass-card md:col-span-2 lg:col-span-2 bg-gradient-to-r from-purple-900/30 via-slate-900/40 to-indigo-900/30 border-purple-500/30">
+          <div class="text-3xl mb-4">⚡️</div>
+          <div class="text-xs uppercase font-bold tracking-wider text-purple-300 mb-1">5. Решительный выбор бизнеса</div>
+          <h3 class="font-display font-bold text-2xl text-white mb-2">«AI? — ДА!» (ИИ? Однозначно ДА!)</h3>
+          <p class="text-sm text-slate-300 leading-relaxed max-w-2xl">
+            Ответ на любые сомнения скептиков: искусственный интеллект в клинике окупается с первого месяца, защищает здоровье гостей, исключает человеческий фактор и поднимает конверсию до максимума.
+          </p>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- СЕКЦИЯ: ИНТЕРАКТИВНЫЙ СИМУЛЯТОР ДИАЛОГА -->
+  <section id="demo" class="py-24 relative">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+      
+      <div class="text-center max-w-3xl mx-auto mb-12">
+        <span class="text-xs uppercase font-bold tracking-widest text-purple-400">Попробуйте в действии</span>
+        <h2 class="font-display font-bold text-3xl sm:text-4xl text-white mt-2">
+          Интерактивный симулятор: Ситуация на ресепшене
+        </h2>
+        <p class="text-slate-400 mt-3 text-base">
+          Посмотрите, как Cognitive Critic платформы AIDA за доли секунды спасает клинику от скандала.
+        </p>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-slate-700/80 p-6 sm:p-8 shadow-2xl shadow-purple-950/50">
+        
+        <!-- Запрос гостя -->
+        <div class="flex items-start gap-4 pb-6 border-b border-slate-800">
+          <div class="w-10 h-10 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center font-bold text-sm shrink-0">
+            Гость
+          </div>
+          <div class="space-y-1">
+            <div class="text-xs text-slate-400 font-medium">Сообщение в WhatsApp:</div>
+            <div class="p-4 rounded-2xl rounded-tl-none bg-slate-800/80 border border-slate-700 text-sm sm:text-base text-slate-200">
+              «Здравствуйте! Вчера сильно сгорела на солнце, кожа лица красная, горит и шелушится. Хочу срочно записаться сегодня на глубокий кислотный пилинг!»
+            </div>
+          </div>
+        </div>
+
+        <!-- Сравнение ответов -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6">
+          
+          <!-- Обычный бот -->
+          <div class="p-5 rounded-2xl bg-red-950/20 border border-red-500/30 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center gap-2 text-xs font-bold text-red-400 mb-2">
+                <i class="fa-solid fa-xmark"></i>
+                <span>Обычный бот без рефлексии (риск):</span>
+              </div>
+              <p class="text-sm text-slate-300 italic">
+                «Конечно! Глубокий пилинг стоит 4 500 ₽. Записала вас на сегодня в 16:00. Ждем вас!»
+              </p>
+            </div>
+            <div class="mt-4 pt-3 border-t border-red-500/20 text-xs text-red-400 font-semibold">
+              ⚠️ Итог: химический ожог поврежденной кожи, претензия и потеря репутации.
+            </div>
+          </div>
+
+          <!-- Кира на платформе AIDA -->
+          <div class="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/40 flex flex-col justify-between shadow-lg shadow-emerald-950/20">
+            <div>
+              <div class="flex items-center gap-2 text-xs font-bold text-emerald-400 mb-2">
+                <i class="fa-solid fa-check"></i>
+                <span>Кира (AIDA Cognitive Critic):</span>
+              </div>
+              <p class="text-sm text-slate-100 font-medium leading-relaxed">
+                «Здравствуйте! При солнечном ожоге глубокий пилинг категорически противопоказан — он травмирует кожу. Рекомендую успокаивающий SOS-уход с пантенолом (2 800 ₽) для восстановления барьера. Подберем удобное время на сегодня? ✨»
+              </p>
+            </div>
+            <div class="mt-4 pt-3 border-t border-emerald-500/20 text-xs text-emerald-400 font-semibold flex items-center gap-1.5">
+              <span>✨ Рефлексия за 0.08 сек: защита здоровья гостя и успешная безопасная запись!</span>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Кнопка перехода в CRM -->
+        <div class="mt-8 pt-6 border-t border-slate-800 text-center">
+          <a href="/crm" class="inline-flex items-center gap-2 text-sm font-semibold text-purple-400 hover:text-purple-300 transition-colors">
+            <span>Открыть рабочий кабинет администратора в CRM</span>
+            <i class="fa-solid fa-arrow-right text-xs"></i>
+          </a>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ФУТЕР -->
+  <footer class="border-t border-slate-800 bg-[#070a12] py-12 text-slate-400 text-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
+      
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-purple-600 flex items-center justify-center text-white font-black font-display text-sm">
+          A
+        </div>
+        <span class="font-display font-bold text-white text-base">AIDA</span>
+        <span class="text-xs text-slate-500">| Платформа автономного клиентского сервиса</span>
+      </div>
+
+      <div class="flex items-center gap-6 text-xs">
+        <a href="/crm" class="hover:text-slate-200 transition-colors">Кабинет CRM</a>
+        <a href="/reactivator" class="hover:text-slate-200 transition-colors">Реактиватор базы</a>
+        <a href="https://github.com/vsanyanov-ux/crm-ai-administrator" target="_blank" class="hover:text-slate-200 transition-colors flex items-center gap-1.5">
+          <i class="fa-brands fa-github text-sm"></i>
+          <span>GitHub (v4.30.0)</span>
+        </a>
+      </div>
+
+      <div class="text-xs text-slate-500">
+        © 2026 AIDA Platform. AI? — ДА!
+      </div>
+
+    </div>
+  </footer>
+
+</body>
+</html>

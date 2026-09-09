@@ -60,8 +60,24 @@ if os.path.exists(media_dir):
     app.mount("/media_29036565", StaticFiles(directory=media_dir), name="media_29036565")
 
 @app.get("/")
-async def root():
-    # Используем новый интерфейс реактиватора
+@app.get("/aida")
+async def root_aida():
+    """Главная промо-страница платформы AIDA (AI Dynamic Administrator)."""
+    aida_path = os.path.join(static_dir, "aida.html")
+    if os.path.exists(aida_path):
+        return FileResponse(
+            aida_path,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0"
+            }
+        )
+    return {"message": "AIDA Platform: aida.html не найден в /static/"}
+
+@app.get("/reactivator")
+async def root_reactivator():
+    """Интерфейс реактиватора базы контактов."""
     final_index_path = os.path.join(static_dir, "final_index.html")
     if os.path.exists(final_index_path):
         return FileResponse(
@@ -72,8 +88,6 @@ async def root():
                 "Expires": "0"
             }
         )
-    
-    # Если нового файла нет, используем старый
     index_path = os.path.join(static_dir, "index.html")
     if os.path.exists(index_path):
         return FileResponse(
@@ -84,7 +98,7 @@ async def root():
                 "Expires": "0"
             }
         )
-    return {"message": "Reactivator: API работает, но фронтенд не найден в /static/"}
+    return {"message": "Reactivator: фронтенд не найден в /static/"}
 
 @app.get("/whatsapp/qr")
 async def root_whatsapp_qr():

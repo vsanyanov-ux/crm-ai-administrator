@@ -199,6 +199,34 @@ def test_clean_response_text_removes_service_tags():
     assert clean_response_text(raw4) == "Спасибо за запись!"
 
 
+def test_guardrail_blocks_salicylic_and_retinol_during_pregnancy():
+    """Verify guardrail intercepts salicylic or retinol peel offers during pregnancy."""
+    from core.adk_callbacks import apply_response_guardrail
+    
+    # 1. Pregnancy + salicylic peel offer interception
+    history_salicylic = [
+        {"role": "user", "text": "Здравствуйте! Я на 5 месяце беременности, появились высыпания. Посоветуйте пилинг."}
+    ]
+    bad_salicylic_reply = (
+        "Здравствуйте! От высыпаний отлично поможет салициловый пилинг (от 3 500 ₽). На какой день вас записать?"
+    )
+    guarded_salicylic = apply_response_guardrail(bad_salicylic_reply, history_salicylic, business_type="gladkaya")
+    assert "салициловый пилинг (от 3 500 ₽)" not in guarded_salicylic
+    assert "противопоказан" in guarded_salicylic
+    assert "миндальный пилинг" in guarded_salicylic or "карбокситерапи" in guarded_salicylic
+
+    # 2. Pregnancy + retinol peel offer interception
+    history_retinol = [
+        {"role": "user", "text": "Я беременна, 2 триместр. Хочу записаться на желтый ретиноловый пилинг."}
+    ]
+    bad_retinol_reply = (
+        "Отличный выбор! Желтый ретиноловый пилинг стоит 4 500 ₽. Свободны пятница и суббота."
+    )
+    guarded_retinol = apply_response_guardrail(bad_retinol_reply, history_retinol, business_type="gladkaya")
+    assert "стоит 4 500 ₽" not in guarded_retinol
+    assert "противопоказан" in guarded_retinol
+
+
 if __name__ == "__main__":
     test_tool_declarations()
     test_before_tool_callback_valid_phone()
@@ -211,6 +239,7 @@ if __name__ == "__main__":
     test_guardrail_blocks_peel_on_dry_damaged_skin()
     test_guardrail_allows_peel_on_healthy_oily_skin()
     test_guardrail_does_not_override_correct_contraindication_refusal()
+    test_guardrail_blocks_salicylic_and_retinol_during_pregnancy()
     test_clean_response_text_removes_service_tags()
     print("ALL ADK Unit Tests Passed Successfully!")
 

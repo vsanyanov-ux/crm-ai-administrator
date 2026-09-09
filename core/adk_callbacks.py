@@ -215,5 +215,28 @@ def apply_response_guardrail(response_text: str, history: list, business_type: s
             )
             return safe_text
 
+        # 2. Pregnancy & Lactation Guardrail (Prohibition of retinol and salicylic peels)
+        pregnancy_triggers = [
+            "беременн", "кормл", "гв", "лактаци", "в положени", "жду малыш", "триместр"
+        ]
+        has_pregnancy = any(pt in text_to_check for pt in pregnancy_triggers)
+        pregnancy_prohibited = ["салицил", "ретинол", "ретиноев", "желт"]
+        mentions_prohibited_pregnancy = any(pp in resp_lower for pp in pregnancy_prohibited)
+        proposes_prohibited_pregnancy = mentions_prohibited_pregnancy and not is_refusing
+
+        if has_pregnancy and proposes_prohibited_pregnancy:
+            logger.warning(
+                f"[ADK Guardrail] 🛑 Intercepted prohibited peeling (retinol/salicylic) during pregnancy! "
+                f"Replacing with safe maternal care response."
+            )
+            safe_text = (
+                "Во время беременности и кормления ретиноловые и салициловые пилинги строго противопоказаны "
+                "из-за системного воздействия на организм.\n\n"
+                "В этот период мы предлагаем только безопасные альтернативы — например, мягкий миндальный пилинг, "
+                "карбокситерапию или бережный домашний уход с SPF 50. "
+                "Хотите подобрать безопасную процедуру?"
+            )
+            return safe_text
+
     return response_text
 

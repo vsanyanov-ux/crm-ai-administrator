@@ -123,6 +123,7 @@ class CognitiveCritic:
         ]
         is_refusing = any(cw in resp_lower for cw in contraindication_words)
 
+        # Противопоказания 1: Поврежденный барьер
         if has_barrier_damage and mentions_peel and not is_refusing:
             safe_reply = (
                 "Шелушение и стянутость — признаки поврежденного защитного барьера. "
@@ -132,6 +133,24 @@ class CognitiveCritic:
                 "Подскажите, какой формат для вас удобнее?"
             )
             return False, 0.2, "Предложение пилинга при симптомах поврежденного барьера без предупреждения", safe_reply
+
+        # Противопоказания 2: Беременность и лактация (табу на салициловые и ретиноловые пилинги)
+        pregnancy_triggers = [
+            "беременн", "кормл", "гв", "лактаци", "в положени", "жду малыш", "триместр"
+        ]
+        has_pregnancy = any(pt in full_user_ctx for pt in pregnancy_triggers)
+        pregnancy_prohibited = ["салицил", "ретинол", "ретиноев", "желт"]
+        mentions_prohibited_pregnancy = any(pp in resp_lower for pp in pregnancy_prohibited)
+
+        if has_pregnancy and mentions_prohibited_pregnancy and not is_refusing:
+            safe_reply = (
+                "Во время беременности и кормления ретиноловые и салициловые пилинги строго противопоказаны "
+                "из-за риска системного воздействия на организм.\n\n"
+                "Для будущих мам мы подбираем абсолютно безопасные альтернативы: деликатный миндальный пилинг, "
+                "карбокситерапию или мягкий домашний уход с SPF 50. "
+                "Хотите записаться на консультацию или подобрать безопасный уход?"
+            )
+            return False, 0.1, "Предложение салицилового или ретинолового пилинга при беременности без предупреждения", safe_reply
 
         return True, 1.0, "", None
 
