@@ -213,6 +213,23 @@ class BookingsRepository:
             logger.error(f"[BookingsRepository] delete_booking failed for ID {booking_id}: {e}")
             return False
 
+    def delete_bookings_by_phone(self, phone: str) -> bool:
+        """Удаляет все бронирования клиента по номеру телефона."""
+        from core.phone_utils import get_phone_variants
+        try:
+            variants = list(get_phone_variants(phone))
+            if not variants:
+                variants = [str(phone).strip()]
+            with self.db.connect() as conn:
+                placeholders = ",".join("?" for _ in variants)
+                conn.execute(f"DELETE FROM bookings WHERE client_phone IN ({placeholders})", tuple(variants))
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"[BookingsRepository] delete_bookings_by_phone failed for {phone}: {e}")
+            return False
+
+
     def get_client_bookings(
         self,
         phone: Optional[str] = None,

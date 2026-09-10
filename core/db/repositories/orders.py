@@ -544,8 +544,8 @@ class OrdersRepository:
             else:
                 cursor = conn.execute(
                     """
-                    INSERT INTO orders (business_type, name, phone, address, products_json, descr, status, tenant_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO orders (business_type, name, phone, address, products_json, descr, status, tenant_id, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         order.get("business_type", ""),
@@ -555,7 +555,8 @@ class OrdersRepository:
                         json.dumps(new_products, ensure_ascii=False),
                         order.get("descr", ""),
                         order.get("status", "new"),
-                        tenant_id
+                        tenant_id,
+                        order.get("created_at") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                     )
                 )
                 conn.commit()
@@ -590,7 +591,8 @@ class OrdersRepository:
                         "descr": row["descr"],
                         "status": row["status"],
                         "amount": row["amount"] if "amount" in row.keys() else 0.0,
-                        "source": row["source"] if "source" in row.keys() else "ai_assistant"
+                        "source": row["source"] if "source" in row.keys() else "ai_assistant",
+                        "created_at": row["created_at"] if "created_at" in row.keys() else None
                     })
                 return orders
         except Exception as e:

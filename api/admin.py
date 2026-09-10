@@ -33,7 +33,9 @@ from api.reactivation import (
     generate_personalized_message_salon,
     find_matching_sessions,
     find_target_session,
-    determine_client_status
+    determine_client_status,
+    get_reactivated_phones,
+    DEFAULT_RETENTION_DAYS
 )
 from api.models import router as models_router
 
@@ -68,5 +70,7 @@ __all__ = [
     "generate_personalized_message_salon",
     "find_matching_sessions",
     "find_target_session",
-    "determine_client_status"
+    "determine_client_status",
+    "get_reactivated_phones",
+    "DEFAULT_RETENTION_DAYS"
 ]

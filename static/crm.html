@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AIDA • Beauty Platform | ИИ-экосистема для косметологов и салонов</title>
+    <title>AIDA • RSI Platform | ИИ-экосистема бьюти-бизнеса</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/aida_logo_icon.svg">
     
     <!-- Google Fonts & FontAwesome -->
@@ -18,7 +18,7 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
     
-    <link rel="stylesheet" href="/static/css/crm.css?v=4.31.0">
+    <link rel="stylesheet" href="/static/css/crm.css?v=4.34.0">
 </head>
 <body>
     <!-- Login Modal Overlay -->
@@ -50,8 +50,8 @@
                 <div class="logo-area">
                     <img src="/static/images/aida_logo_icon.svg" alt="AIDA" class="sidebar-logo-img" style="width: 36px; height: 36px; border-radius: 8px; box-shadow: 0 4px 14px rgba(139, 92, 246, 0.3); flex-shrink: 0;" />
                     <div class="logo-text">
-                        <h1>AIDA • Beauty Platform</h1>
-                        <p>ИИ-экосистема для косметологов и салонов</p>
+                        <h1>AIDA • RSI Platform</h1>
+                        <p>ИИ-экосистема бьюти-бизнеса</p>
                     </div>
                 </div>
                 <button class="sidebar-close-btn" id="sidebarCloseBtn" onclick="toggleSidebar(false)" aria-label="Закрыть меню">
@@ -85,6 +85,12 @@
                 <button id="nav-reactivator" class="main-nav-tab" onclick="switchMainTab('reactivator')">
                     <i class="fas fa-rocket"></i> <span>Рассылки</span>
                 </button>
+                <button id="nav-telephony" class="main-nav-tab" onclick="switchMainTab('telephony')">
+                    <i class="fas fa-phone-alt"></i> <span>Мост Звонки ➡️ Чат</span>
+                </button>
+                <button id="nav-kb" class="main-nav-tab" onclick="switchMainTab('kb')">
+                    <i class="fas fa-book-open"></i> <span>База Знаний &amp; Регламенты</span>
+                </button>
 
                 <div class="nav-section-title">АНАЛИТИКА &amp; ИИ</div>
                 <button id="nav-analytics" class="main-nav-tab" onclick="switchMainTab('analytics')">
@@ -95,12 +101,6 @@
                 </button>
                 <button id="nav-models" class="main-nav-tab" onclick="switchMainTab('models')">
                     <i class="fas fa-microchip"></i> <span>AI Модели &amp; Роутер</span>
-                </button>
-                <button id="nav-telephony" class="main-nav-tab" onclick="switchMainTab('telephony')">
-                    <i class="fas fa-phone-alt"></i> <span>Мост Звонки ➡️ Чат</span>
-                </button>
-                <button id="nav-kb" class="main-nav-tab" onclick="switchMainTab('kb')">
-                    <i class="fas fa-book-open"></i> <span>База Знаний &amp; Регламенты</span>
                 </button>
             </nav>
 
@@ -334,9 +334,37 @@
                     <button class="quick-prompt-btn" onclick="setQuickPrompt('procedure')">
                         <i class="fas fa-calendar-check"></i> Напомнить о процедуре
                     </button>
+                    <button class="quick-prompt-btn" style="background: rgba(168, 85, 247, 0.15); border-color: rgba(168, 85, 247, 0.4); color: #d8b4fe;" onclick="composeWithAI()">
+                        <i class="fas fa-magic"></i> ✨ Улучшить с ИИ
+                    </button>
                 </div>
 
-                <textarea id="campaign-prompt" class="campaign-prompt-textarea" placeholder="Введите задачу для рассылки (например: Активировать спящих клиентов, предложить скидку 15% при посещении вдвоем)..."></textarea>
+                <textarea id="campaign-prompt" class="campaign-prompt-textarea" placeholder="Введите или вставьте свой текст для рассылки (например: Привет, {имя}! Дарим скидку 20% на все услуги до конца недели...) или выберите шаблон выше..." oninput="updateDraftTipVisibility()"></textarea>
+
+                <!-- Variable helper chips & options -->
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.4rem; margin-bottom: 0.85rem; font-size: 0.8rem; color: var(--text-muted);">
+                    <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
+                        <span>Вставить:</span>
+                        <button type="button" class="btn-chip-var" onclick="insertVariable('{имя}')" title="Имя клиента" style="background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border-color); border-radius: 6px; padding: 2px 7px; font-size: 0.75rem; font-family: monospace; color: var(--accent-purple-light); cursor: pointer;">+ {имя}</button>
+                        <button type="button" class="btn-chip-var" onclick="insertVariable('{баланс}')" title="Баланс клиента" style="background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border-color); border-radius: 6px; padding: 2px 7px; font-size: 0.75rem; font-family: monospace; color: var(--accent-purple-light); cursor: pointer;">+ {баланс}</button>
+                        <button type="button" class="btn-chip-var" onclick="insertVariable('{процедура}')" title="Прошлая процедура" style="background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border-color); border-radius: 6px; padding: 2px 7px; font-size: 0.75rem; font-family: monospace; color: var(--accent-purple-light); cursor: pointer;">+ {процедура}</button>
+                        <button type="button" class="btn-chip-var" onclick="insertVariable('{крем}')" title="Рекомендованный крем" style="background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border-color); border-radius: 6px; padding: 2px 7px; font-size: 0.75rem; font-family: monospace; color: var(--accent-purple-light); cursor: pointer;">+ {крем}</button>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
+                        <label style="display: flex; align-items: center; gap: 0.35rem; cursor: pointer; user-select: none;">
+                            <input type="checkbox" id="broadcast-opt-name" checked>
+                            <span>По имени ({имя})</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 0.35rem; cursor: pointer; user-select: none;">
+                            <input type="checkbox" id="broadcast-opt-footer" checked>
+                            <span>Подпись и контакты (СТОП)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 0.35rem; cursor: pointer; user-select: none;" title="Отправить текст строго слово в слово без добавления приветствия и подписи">
+                            <input type="checkbox" id="broadcast-opt-raw" onchange="toggleRawMode(this.checked)">
+                            <span style="color: #fbbf24;">100% свой текст (raw)</span>
+                        </label>
+                    </div>
+                </div>
 
                 <div class="campaign-controls-row">
                     <div class="campaign-inputs-group">
@@ -451,10 +479,27 @@
                                 <h3 id="chat-client-name">Клиент</h3>
                                 <p id="chat-client-phone">+79990000000</p>
                             </div>
-                            <div style="display: flex; align-items: center; gap: 0.5rem;">
-                                <span id="chat-ai-status-badge" class="ai-status-indicator ai-status-on">ИИ активен</span>
+                            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                <div class="status-dropdown-wrapper" style="position: relative; display: inline-flex;">
+                                    <span id="chat-ai-status-badge" class="ai-status-indicator ai-status-on" style="cursor: pointer;" onclick="toggleStatusMenu(event)" title="Нажмите для ручной смены статуса">
+                                        ИИ активен <i class="fas fa-caret-down" style="font-size: 0.7rem; margin-left: 3px;"></i>
+                                    </span>
+                                    <div id="chat-status-menu" class="chat-status-menu" style="display: none; position: absolute; top: calc(100% + 6px); right: 0; background: #1e1b2e; border: 1px solid rgba(255,255,255,0.15); border-radius: 10px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); z-index: 100; min-width: 200px; padding: 6px 0;">
+                                        <div style="padding: 4px 12px 6px; font-size: 0.72rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Статус клиента</div>
+                                        <a href="javascript:void(0)" onclick="setManualStatus('active')" style="display: flex; align-items: center; gap: 8px; padding: 7px 14px; font-size: 0.82rem; color: var(--text-color); text-decoration: none;"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent-green);"></span> ИИ Активен</a>
+                                        <a href="javascript:void(0)" onclick="setManualStatus('paused')" style="display: flex; align-items: center; gap: 8px; padding: 7px 14px; font-size: 0.82rem; color: var(--text-color); text-decoration: none;"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent-red);"></span> Пауза ИИ (Ручной)</a>
+                                        <a href="javascript:void(0)" onclick="setManualStatus('reactivated')" style="display: flex; align-items: center; gap: 8px; padding: 7px 14px; font-size: 0.82rem; color: var(--text-color); text-decoration: none;"><span style="width: 8px; height: 8px; border-radius: 50%; background: #c084fc);"></span> Записан</a>
+                                        <a href="javascript:void(0)" onclick="setManualStatus('sleeping')" style="display: flex; align-items: center; gap: 8px; padding: 7px 14px; font-size: 0.82rem; color: var(--text-color); text-decoration: none;"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent-yellow);"></span> Спящий</a>
+                                        <div style="border-top: 1px solid rgba(255,255,255,0.1); margin: 4px 0;"></div>
+                                        <a href="javascript:void(0)" onclick="resetClientStatusOnly()" style="display: flex; align-items: center; gap: 8px; padding: 7px 14px; font-size: 0.82rem; color: #60a5fa; text-decoration: none;"><i class="fas fa-undo"></i> Сбросить статус</a>
+                                        <a href="javascript:void(0)" onclick="resetClientFullHistory()" style="display: flex; align-items: center; gap: 8px; padding: 7px 14px; font-size: 0.82rem; color: #fca5a5; text-decoration: none;"><i class="fas fa-trash-alt"></i> Сбросить историю</a>
+                                    </div>
+                                </div>
                                 <button id="btn-toggle-ai" class="btn-secondary" style="padding: 0.4rem 0.75rem; font-size: 0.8rem;" onclick="toggleAI()">
                                     <i class="fas fa-pause"></i> Пауза ИИ
+                                </button>
+                                <button id="btn-reset-status" class="btn-secondary" style="padding: 0.4rem 0.75rem; font-size: 0.8rem; color: #cbd5e1;" onclick="resetClientStatusOnly()" title="Сбросить статус клиента (снять запись / вернуть в диалог)">
+                                    <i class="fas fa-undo"></i> Сбросить статус
                                 </button>
                             </div>
                         </div>
@@ -465,11 +510,18 @@
                         </div>
 
                         <!-- Draft Tip Box -->
-                        <div id="draft-tip" class="draft-tip-box" style="display: none;">
-                            <span>💡 Есть сгенерированный ИИ-черновик для рассылки</span>
-                            <button class="btn-secondary" style="padding: 0.25rem 0.6rem; font-size: 0.75rem; background: rgba(245, 158, 11, 0.25); color: #fef08a; border-color: rgba(245, 158, 11, 0.4);" onclick="useDraftMessage()">
-                                Вставить
-                            </button>
+                        <div id="draft-tip" class="draft-tip-box" style="display: none; align-items: center; justify-content: space-between; gap: 0.5rem;">
+                            <div style="display: flex; align-items: center; gap: 0.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                <span id="draft-tip-text">💡 Есть сгенерированный черновик для рассылки</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 0.35rem; flex-shrink: 0;">
+                                <button class="btn-secondary" style="padding: 0.25rem 0.65rem; font-size: 0.75rem; background: rgba(245, 158, 11, 0.25); color: #fef08a; border-color: rgba(245, 158, 11, 0.4); font-weight: 600;" onclick="useDraftMessage()">
+                                    Вставить
+                                </button>
+                                <button class="btn-secondary" style="padding: 0.25rem 0.45rem; font-size: 0.75rem; background: rgba(239, 68, 68, 0.15); color: #fca5a5; border-color: rgba(239, 68, 68, 0.3);" onclick="clearClientDraft()" title="Удалить черновик">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
                         </div>
 
                         <!-- Chat Footer -->
@@ -481,12 +533,15 @@
                                 </button>
                             </div>
 
-                            <div class="chat-actions-row">
+                            <div class="chat-actions-row" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
                                 <button class="btn-secondary" style="font-size: 0.8rem; background: rgba(16, 185, 129, 0.15); color: var(--accent-green); border-color: rgba(16, 185, 129, 0.3);" onclick="recordClientBooking()">
                                     <i class="fas fa-calendar-check"></i> Записать клиента
                                 </button>
-                                <button class="btn-secondary" style="font-size: 0.8rem; color: var(--text-muted);" onclick="resetClientStatus()">
-                                    <i class="fas fa-undo"></i> Сбросить историю
+                                <button class="btn-secondary" style="font-size: 0.8rem; background: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.3);" onclick="resetClientStatusOnly()" title="Сбросить статус записи или паузы (переписка сохраняется)">
+                                    <i class="fas fa-undo"></i> Сбросить статус
+                                </button>
+                                <button class="btn-secondary" style="font-size: 0.8rem; color: var(--text-muted);" onclick="resetClientFullHistory()" title="Полностью удалить переписку и сбросить клиента (для тестов)">
+                                    <i class="fas fa-trash-alt"></i> Сбросить историю
                                 </button>
                             </div>
                         </div>
@@ -1292,6 +1347,9 @@
                     <button id="q-subtab-fewshots" class="filter-chip" onclick="switchQualitySubTab('fewshots')">
                         <i class="fas fa-brain"></i> База эталонов Few-Shot <span id="q-subtab-fewshots-count" style="font-size: 0.72rem; padding: 1px 6px; border-radius: 8px; background: rgba(167,139,250,0.2); color: #c4b5fd; margin-left: 4px;">0</span> <span class="active-indicator"></span>
                     </button>
+                    <button id="q-subtab-rsi" class="filter-chip" onclick="switchQualitySubTab('rsi')">
+                        <i class="fas fa-history"></i> Версии &amp; 1-Click Rollback <span id="q-subtab-rsi-count" style="font-size: 0.72rem; padding: 1px 6px; border-radius: 8px; background: rgba(244,63,94,0.2); color: #fda4af; margin-left: 4px;">0</span> <span class="active-indicator"></span>
+                    </button>
                 </div>
 
                 <!-- Filters & Search -->
@@ -1354,6 +1412,42 @@
                         </thead>
                         <tbody id="qualityFewShotTbody">
                             <tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Загрузка базы эталонов...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- SUB-VIEW 3: RSI VERSION HISTORY & 1-CLICK ROLLBACK -->
+            <div id="q-view-rsi" style="display: none; background: var(--glass-bg); border-radius: 16px; border: 1px solid var(--glass-border); padding: 1.25rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 1rem;">
+                    <div>
+                        <h3 style="font-size: 1.1rem; font-weight: 600; color: #fff; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                            <i class="fas fa-shield-alt" style="color: #f43f5e;"></i> История версий промпта и гарантия отката (1-Click Rollback)
+                        </h3>
+                        <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0.35rem 0 0 0;">
+                            Каждая оптимизация промпта сохраняется со снимком до изменений. При любых аномалиях верните стабильную версию ассистента одним нажатием.
+                        </p>
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; align-items: center;">
+                        <button type="button" class="btn-secondary" style="padding: 0.5rem 1rem; font-size: 0.82rem; display: inline-flex; align-items: center; gap: 6px;" onclick="loadRsiHistory()">
+                            <i class="fas fa-sync-alt"></i> Обновить историю
+                        </button>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width: 85px;">Итерация</th>
+                                <th style="width: 130px;">Дата</th>
+                                <th style="width: 130px;">Статус</th>
+                                <th style="width: 140px; text-align: center;">Экзамен допуска</th>
+                                <th>Гипотеза &amp; Внесенное правило</th>
+                                <th style="width: 190px; text-align: right;">Действие</th>
+                            </tr>
+                        </thead>
+                        <tbody id="qualityRsiTbody">
+                            <tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Загрузка истории версий RSI...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -2546,6 +2640,27 @@
         </div>
     </div>
 
+    <!-- RSI Prompt Diff Modal -->
+    <div class="modal-overlay" id="rsiDiffModal" style="align-items: center; justify-content: center; display: none;" onclick="if(event.target === this) closeRsiDiffModal()">
+        <div class="modal" style="max-width: 820px; max-height: 85vh; display: flex; flex-direction: column; background: #0b0f19; border: 1px solid rgba(244, 63, 94, 0.35); box-shadow: 0 25px 60px rgba(0,0,0,0.75); border-radius: 20px; padding: 1.5rem;">
+            <div class="modal-header" style="border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.75rem; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center;">
+                <h2 id="rsiDiffModalTitle" style="font-size: 1.15rem; margin: 0; display: flex; align-items: center; gap: 0.5rem; color: #f8fafc;">
+                    <i class="fas fa-code-branch" style="color: #f43f5e;"></i> Diff изменений промпта
+                </h2>
+                <button class="btn-close" type="button" onclick="closeRsiDiffModal()">✕</button>
+            </div>
+            <div style="margin-bottom: 0.75rem; font-size: 0.82rem; color: var(--text-muted);" id="rsiDiffModalSubtitle">
+                <!-- Subtitle / Hypothesis info -->
+            </div>
+            <div style="flex-grow: 1; overflow-y: auto; background: rgba(0,0,0,0.4); border-radius: 12px; padding: 1rem; border: 1px solid rgba(255,255,255,0.06); max-height: 55vh;">
+                <pre id="rsiDiffModalContent" style="white-space: pre-wrap; word-break: break-word; font-family: 'SFMono-Regular', Consolas, Menlo, monospace; font-size: 0.82rem; color: #e2e8f0; margin: 0; line-height: 1.5;"></pre>
+            </div>
+            <div style="display: flex; justify-content: flex-end; margin-top: 1rem;">
+                <button type="button" class="btn-secondary" onclick="closeRsiDiffModal()">Закрыть</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Create Booking Modal -->
     <div class="modal-overlay" id="bookingModal">
         <div class="modal">
@@ -2959,17 +3074,17 @@
     <!-- JAVASCRIPT LOGIC                                                     -->
     <!-- ==================================================================== -->
     <!-- CRM JavaScript Modules -->
-    <script src="/static/js/crm/core.js?v=4.31.0"></script>
-    <script src="/static/js/crm/bookings.js?v=4.31.0"></script>
-    <script src="/static/js/crm/calendar.js?v=4.31.0"></script>
-    <script src="/static/js/crm/reactivator.js?v=4.31.0"></script>
-    <script src="/static/js/crm/clients.js?v=4.31.0"></script>
-    <script src="/static/js/crm/analytics.js?v=4.31.0"></script>
-    <script src="/static/js/crm/telephony.js?v=4.31.0"></script>
-    <script src="/static/js/crm/quality.js?v=4.31.0"></script>
-    <script src="/static/js/crm/catalog.js?v=4.31.0"></script>
-    <script src="/static/js/crm/kb.js?v=4.31.0"></script>
-    <script src="/static/js/crm/init.js?v=4.31.0"></script>
+    <script src="/static/js/crm/core.js?v=4.34.0"></script>
+    <script src="/static/js/crm/bookings.js?v=4.34.0"></script>
+    <script src="/static/js/crm/calendar.js?v=4.34.0"></script>
+    <script src="/static/js/crm/reactivator.js?v=4.34.0"></script>
+    <script src="/static/js/crm/clients.js?v=4.34.0"></script>
+    <script src="/static/js/crm/analytics.js?v=4.34.0"></script>
+    <script src="/static/js/crm/telephony.js?v=4.34.0"></script>
+    <script src="/static/js/crm/quality.js?v=4.34.0"></script>
+    <script src="/static/js/crm/catalog.js?v=4.34.0"></script>
+    <script src="/static/js/crm/kb.js?v=4.34.0"></script>
+    <script src="/static/js/crm/init.js?v=4.34.0"></script>
 </body>
 </html>
 

@@ -1,0 +1,115 @@
+# -*- coding: utf-8 -*-
+import unittest
+from unittest.mock import patch
+
+from api.reactivation import generate_personalized_message_salon, StartReactivationRequest
+from services.campaign_manager import generate_personal_message, _run_campaign_thread
+
+
+class TestCustomBroadcast(unittest.TestCase):
+
+    def setUp(self):
+        self.client_anna = {
+            "name": "Анна Смирнова",
+            "phone": "79181112233",
+            "balance": "Депозит: 1 500,00 р.",
+            "previous_service": "Комбинированная чистка лица"
+        }
+        self.client_elena = {
+            "name": "Елена",
+            "phone": "79184445566",
+            "balance": "Депозит: 0,00 р.",
+            "previous_service": "Массаж лица"
+        }
+        self.client_noname = {
+            "name": "",
+            "phone": "79187778899",
+            "balance": "Депозит: 0,00 р.",
+            "previous_service": ""
+        }
+
+    def test_custom_text_with_name_variable(self):
+        """Проверяем, что собственный текст пользователя сохраняется и подставляет {имя}."""
+        user_prompt = "Привет, {имя}! У нас освободилось окошко на чистку в пятницу в 15:00 со скидкой 20%!"
+        msg = generate_personalized_message_salon(self.client_anna, prompt=user_prompt)
+        
+        # Проверяем, что текст пользователя остался основой
+        self.assertIn("Привет, Анна! У нас освободилось окошко на чистку в пятницу в 15:00 со скидкой 20%!", msg)
+        # Проверяем наличие подвала со словом СТОП
+        self.assertIn("СТОП", msg)
+
+    def test_custom_text_adaptive_greeting_without_tag(self):
+        """Если тег {имя} не указан, но есть 'Здравствуйте!', имя добавляется к приветствию."""
+        user_prompt = "Здравствуйте! До конца недели дарим подарки каждому клиенту!"
+        msg = generate_personalized_message_salon(self.client_anna, prompt=user_prompt)
+        
+        self.assertIn("Здравствуйте, Анна! До конца недели дарим подарки каждому клиенту!", msg)
+
+    def test_custom_text_prepends_greeting_if_none(self):
+        """Если в тексте нет приветствия вообще, оно добавляется автоматически."""
+        user_prompt = "Спешим сообщить: наш салон открыл запись на праздничные дни!"
+        msg = generate_personalized_message_salon(self.client_elena, prompt=user_prompt)
+        
+        self.assertTrue(msg.startswith("Здравствуйте, Елена! 🌸\n\nСпешим сообщить:"))
+
+    def test_raw_mode_exact_text(self):
+        """В raw_mode отправляется ровно текст пользователя без приветствия и подвала со СТОП."""
+        user_prompt = "Девочки, завтра освободилось время на маникюр в 14:00."
+        msg = generate_personalized_message_salon(self.client_anna, prompt=user_prompt, raw_mode=True)
+        
+        self.assertEqual(msg, "Девочки, завтра освободилось время на маникюр в 14:00.")
+
+    def test_raw_mode_with_variable(self):
+        """В raw_mode переменная {имя} подставляется, но лишние приветствия/подвалы не добавляются."""
+        user_prompt = "Только для тебя, {имя}: спеццена 990 руб."
+        msg = generate_personalized_message_salon(self.client_anna, prompt=user_prompt, raw_mode=True)
+        
+        self.assertEqual(msg, "Только для тебя, Анна: спеццена 990 руб.")
+
+    def test_omit_footer_option(self):
+        """При include_footer=False подвал со словом СТОП не добавляется."""
+        user_prompt = "Здравствуйте, {имя}! Ждем вас на процедуру."
+        msg = generate_personalized_message_salon(self.client_anna, prompt=user_prompt, include_footer=False)
+        
+        self.assertNotIn("Если вы отказываетесь получать сообщения", msg)
+        self.assertIn("Здравствуйте, Анна! Ждем вас на процедуру.", msg)
+
+    def test_variables_substitution(self):
+        """Проверка переменных {баланс} и {процедура}."""
+        user_prompt = "{имя}, у вас на счету {баланс}! Напоминаем про услугу {процедура}."
+        msg = generate_personalized_message_salon(self.client_anna, prompt=user_prompt, raw_mode=True)
+        
+        self.assertIn("Анна, у вас на счету Депозит: 1 500,00 р.!", msg)
+        self.assertIn("Напоминаем про услугу Комбинированная чистка лица.", msg)
+
+    def test_legacy_keyword_promo(self):
+        """Проверка обратной совместимости для кодового слова 'promo'."""
+        msg = generate_personalized_message_salon(self.client_anna, prompt="promo")
+        self.assertIn("Специальное предложение!", msg)
+
+    @patch("services.whatsapp_service.send_whatsapp_message")
+    @patch("services.campaign_manager.load_salon_clients")
+    def test_run_campaign_thread_with_custom_prompt(self, mock_load_clients, mock_send_wa):
+        """Рассылка отправляет именно пользовательский текст с подставленными именами."""
+        mock_load_clients.return_value = [self.client_anna, self.client_elena]
+        mock_send_wa.return_value = {"status": "success"}
+
+        _run_campaign_thread(
+            prompt="Специально для {имя}: весенняя акция!",
+            delay_sec=0.01,
+            limit=0,
+            target_phones=["79181112233", "79184445566"],
+            business_type="gladkaya",
+            raw_mode=True
+        )
+
+        self.assertEqual(mock_send_wa.call_count, 2)
+        call1_text = mock_send_wa.call_args_list[0][0][1]
+        call2_text = mock_send_wa.call_args_list[1][0][1]
+
+        self.assertEqual(call1_text, "Специально для Анна: весенняя акция!")
+        self.assertEqual(call2_text, "Специально для Елена: весенняя акция!")
+
+
+if __name__ == "__main__":
+    unittest.main()

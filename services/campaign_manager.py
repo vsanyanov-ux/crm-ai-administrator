@@ -163,16 +163,42 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
         except Exception as e:
             logger.error(f"Error parsing client CSV {csv_path}: {e}")
 
-    return list(clients_by_phone.values())
+    # Исключаем технические тестовые сущности из рассылки
+    filtered_clients = []
+    excluded_test_phones = {"79001312983", "79001312984", "79001312985", "79001312998", "79001312999"}
+    for c in clients_by_phone.values():
+        name_lower = (c.get("name") or "").lower()
+        norm_p = normalize_phone(c.get("phone", ""))
+        if any(kw in name_lower for kw in ("тестовый", "рескедьюл")):
+            continue
+        if norm_p in excluded_test_phones:
+            continue
+        filtered_clients.append(c)
 
-def generate_personal_message(fio: str, balance_str: str, prompt: str = "", client: dict = None, business_type: str = "gladkaya") -> str:
+    return filtered_clients
+
+def generate_personal_message(
+    fio: str,
+    balance_str: str,
+    prompt: str = "",
+    client: dict = None,
+    business_type: str = "gladkaya",
+    raw_mode: bool = False,
+    include_footer: bool = True
+) -> str:
     from api.admin import generate_personalized_message_salon
     c_dict = client.copy() if client else {}
     if fio:
         c_dict["name"] = fio
     if balance_str:
         c_dict["balance"] = balance_str
-    return generate_personalized_message_salon(c_dict, prompt, business_type=business_type)
+    return generate_personalized_message_salon(
+        c_dict,
+        prompt,
+        business_type=business_type,
+        raw_mode=raw_mode,
+        include_footer=include_footer
+    )
 
 def is_client_in_database(phone: str, business_type: str = None) -> bool:
     if not phone:
@@ -197,7 +223,15 @@ def is_client_in_database(phone: str, business_type: str = None) -> bool:
                 return True
     return False
 
-def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phones: list = None, business_type: str = "gladkaya"):
+def _run_campaign_thread(
+    prompt: str,
+    delay_sec: float,
+    limit: int,
+    target_phones: list = None,
+    business_type: str = "gladkaya",
+    raw_mode: bool = False,
+    include_footer: bool = True
+):
     from services.whatsapp_service import send_whatsapp_message
     from database import get_store
 
@@ -218,6 +252,8 @@ def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phone
         _campaign_state["failed"] = 0
         _campaign_state["logs"] = [f"Запуск рассылки по {len(clients)} контактам (задержка {delay_sec}с)..."]
 
+    user_prompt_clean = (prompt or "").strip()
+
     for idx, client in enumerate(clients, start=1):
         phone = client.get("phone", "").strip()
         name = client.get("name", "Клиент")
@@ -228,16 +264,35 @@ def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phone
         chat_id = f"{norm_phone}@c.us"
         session_id = f"whatsapp_{chat_id}"
 
-        # Получаем сохраненный черновик или генерируем новый
+        # Получаем состояние сессии
         try:
             state = target_store.get_session_state(session_id)
-            message = state.get("reactivation_message", "")
         except Exception:
             state = {}
-            message = ""
 
-        if not message:
-            message = generate_personal_message(name, client.get("balance", ""), prompt=prompt, client=client, business_type=business_type)
+        # Если задан текст/промпт в рассылке — форматируем персонально для клиента на его основе
+        if user_prompt_clean:
+            message = generate_personal_message(
+                name,
+                client.get("balance", ""),
+                prompt=user_prompt_clean,
+                client=client,
+                business_type=business_type,
+                raw_mode=raw_mode,
+                include_footer=include_footer
+            )
+        else:
+            message = state.get("reactivation_message", "")
+            if not message:
+                message = generate_personal_message(
+                    name,
+                    client.get("balance", ""),
+                    prompt="",
+                    client=client,
+                    business_type=business_type,
+                    raw_mode=raw_mode,
+                    include_footer=include_footer
+                )
 
         log_entry = f"[{idx}/{len(clients)}] Отправка для {name} (+{norm_phone})..."
         logger.info(log_entry)
@@ -284,14 +339,22 @@ def _run_campaign_thread(prompt: str, delay_sec: float, limit: int, target_phone
         _campaign_state["is_running"] = False
         _campaign_state["logs"].append(f"Рассылка завершена! Отправлено: {_campaign_state['sent']}, Ошибок: {_campaign_state['failed']}")
 
-def launch_campaign_async(prompt: str = "", delay_sec: float = 60.0, limit: int = 0, target_phones: list = None, business_type: str = "gladkaya") -> dict:
+def launch_campaign_async(
+    prompt: str = "",
+    delay_sec: float = 60.0,
+    limit: int = 0,
+    target_phones: list = None,
+    business_type: str = "gladkaya",
+    raw_mode: bool = False,
+    include_footer: bool = True
+) -> dict:
     with _campaign_lock:
         if _campaign_state["is_running"]:
             return {"status": "error", "message": "Рассылка уже выполняется!"}
 
     t = threading.Thread(
         target=_run_campaign_thread,
-        args=(prompt, delay_sec, limit, target_phones, business_type),
+        args=(prompt, delay_sec, limit, target_phones, business_type, raw_mode, include_footer),
         daemon=True
     )
     t.start()

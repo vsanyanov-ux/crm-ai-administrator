@@ -8,20 +8,25 @@
         // ====================================================================
         let qualityFeedbacks = [];
         let qualityFewShots = [];
+        let qualityRsiIterations = [];
         let qualityActiveSubTab = 'feedbacks';
 
         function switchQualitySubTab(subTab) {
             qualityActiveSubTab = subTab;
             const btnFeedbacks = document.getElementById('q-subtab-feedbacks');
             const btnFewshots = document.getElementById('q-subtab-fewshots');
+            const btnRsi = document.getElementById('q-subtab-rsi');
             const viewFeedbacks = document.getElementById('q-view-feedbacks');
             const viewFewshots = document.getElementById('q-view-fewshots');
+            const viewRsi = document.getElementById('q-view-rsi');
 
             if (btnFeedbacks) btnFeedbacks.classList.remove('active');
             if (btnFewshots) btnFewshots.classList.remove('active');
+            if (btnRsi) btnRsi.classList.remove('active');
 
             if (viewFeedbacks) viewFeedbacks.style.display = 'none';
             if (viewFewshots) viewFewshots.style.display = 'none';
+            if (viewRsi) viewRsi.style.display = 'none';
 
             if (subTab === 'feedbacks') {
                 if (btnFeedbacks) btnFeedbacks.classList.add('active');
@@ -31,6 +36,10 @@
                 if (btnFewshots) btnFewshots.classList.add('active');
                 if (viewFewshots) viewFewshots.style.display = 'block';
                 renderQualityData();
+            } else if (subTab === 'rsi') {
+                if (btnRsi) btnRsi.classList.add('active');
+                if (viewRsi) viewRsi.style.display = 'block';
+                loadRsiHistory();
             }
         }
 
@@ -132,11 +141,12 @@
         async function loadQualityFlywheelData() {
             const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
             try {
-                // Fetch feedbacks, few-shots, and trends in parallel with Promise.allSettled
-                const [resFbResult, resFsResult, resTrResult] = await Promise.allSettled([
+                // Fetch feedbacks, few-shots, trends, and rsi-history in parallel with Promise.allSettled
+                const [resFbResult, resFsResult, resTrResult, resRsiResult] = await Promise.allSettled([
                     fetch(`/api/feedback?business_type=${encodeURIComponent(biz)}&limit=150`),
                     fetch(`/api/few-shot?business_type=${encodeURIComponent(biz)}&limit=150`),
-                    fetch(`/api/quality/trends?business_type=${encodeURIComponent(biz)}`)
+                    fetch(`/api/quality/trends?business_type=${encodeURIComponent(biz)}`),
+                    fetch(`/api/rsi/history?business_type=${encodeURIComponent(biz)}&limit=50`)
                 ]);
 
                 if (resFbResult.status === 'fulfilled' && resFbResult.value.ok) {
@@ -160,6 +170,20 @@
                         renderQualityTrends(dataTr);
                     } catch (errTr) {
                         console.warn('[QualityFlywheel] Trends parse error:', errTr);
+                    }
+                }
+
+                if (resRsiResult.status === 'fulfilled' && resRsiResult.value.ok) {
+                    try {
+                        const dataRsi = await resRsiResult.value.json();
+                        qualityRsiIterations = dataRsi.iterations || [];
+                        const elRsiCount = document.getElementById('q-subtab-rsi-count');
+                        if (elRsiCount) elRsiCount.textContent = qualityRsiIterations.length;
+                        if (qualityActiveSubTab === 'rsi') {
+                            renderQualityRsi();
+                        }
+                    } catch (errRsi) {
+                        console.warn('[QualityFlywheel] RSI history parse error:', errRsi);
                     }
                 }
 
@@ -1382,7 +1406,200 @@
             }
         }
 
+        // ====================================================================
+        // RSI PROMPT ITERATIONS & 1-CLICK ROLLBACK LOGIC
+        // ====================================================================
+        async function loadRsiHistory() {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            const tbody = document.getElementById('qualityRsiTbody');
+            if (tbody) {
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2.5rem;"><i class="fas fa-spinner fa-spin" style="margin-right: 8px;"></i> Загрузка истории версий RSI...</td></tr>`;
+            }
+            try {
+                const res = await fetch(`/api/rsi/history?business_type=${encodeURIComponent(biz)}&limit=50`);
+                if (res.ok) {
+                    const data = await res.json();
+                    qualityRsiIterations = data.iterations || [];
+                    const elRsiCount = document.getElementById('q-subtab-rsi-count');
+                    if (elRsiCount) elRsiCount.textContent = qualityRsiIterations.length;
+                    renderQualityRsi();
+                } else {
+                    if (tbody) tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: #f43f5e; padding: 2rem;">Ошибка загрузки истории версий</td></tr>`;
+                }
+            } catch (e) {
+                console.error('[RSI] Load history error:', e);
+                if (tbody) tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: #f43f5e; padding: 2rem;">Ошибка сети при загрузке истории версий</td></tr>`;
+            }
+        }
+
+        function renderQualityRsi() {
+            const tbody = document.getElementById('qualityRsiTbody');
+            if (!tbody) return;
+
+            if (!qualityRsiIterations || qualityRsiIterations.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 3rem;">
+                            <div style="font-size: 2rem; margin-bottom: 0.5rem; opacity: 0.5;">🧬</div>
+                            <div style="font-weight: 500; color: #cbd5e1;">История оптимизаций пока пуста</div>
+                            <div style="font-size: 0.78rem; margin-top: 0.35rem; color: #94a3b8;">Ночные циклы RSI будут фиксировать каждую проверенную версию промпта здесь.</div>
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            let html = '';
+            qualityRsiIterations.forEach(item => {
+                const iterId = item.id;
+                const iterNum = item.iteration_number || item.id;
+                const dateStr = item.created_at ? new Date(item.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+                
+                // Status badge
+                let statusBadge = '';
+                if (item.status === 'promoted') {
+                    statusBadge = `<span style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.15); color: #34d399; font-size: 0.75rem; font-weight: 600; border: 1px solid rgba(16, 185, 129, 0.3);"><i class="fas fa-check-circle"></i> Активна</span>`;
+                } else if (item.status === 'rolled_back') {
+                    statusBadge = `<span style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: rgba(148, 163, 184, 0.15); color: #94a3b8; font-size: 0.75rem; font-weight: 500; border: 1px solid rgba(148, 163, 184, 0.3);"><i class="fas fa-undo"></i> Откачена</span>`;
+                } else if (item.status === 'rejected') {
+                    statusBadge = `<span style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: rgba(244, 63, 94, 0.15); color: #f43f5e; font-size: 0.75rem; font-weight: 500; border: 1px solid rgba(244, 63, 94, 0.3);"><i class="fas fa-times-circle"></i> Отклонена</span>`;
+                } else if (item.status === 'dry_run') {
+                    statusBadge = `<span style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; font-size: 0.75rem; font-weight: 500; border: 1px solid rgba(56, 189, 248, 0.3);"><i class="fas fa-vial"></i> Тест (Dry-run)</span>`;
+                } else {
+                    statusBadge = `<span style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: rgba(245, 158, 11, 0.15); color: #fbbf24; font-size: 0.75rem; font-weight: 500; border: 1px solid rgba(245, 158, 11, 0.3);"><i class="fas fa-clock"></i> В процессе</span>`;
+                }
+
+                // Score display
+                const baseScore = Math.round((item.baseline_score || 0) * 100);
+                const candScore = Math.round((item.candidate_score || 0) * 100);
+                const regCount = item.regressions_count || 0;
+                let scoreHtml = `<div style="font-weight: 600; font-size: 0.85rem; color: #f8fafc;">${candScore}%</div>`;
+                if (baseScore > 0) {
+                    scoreHtml += `<div style="font-size: 0.72rem; color: var(--text-muted);">${baseScore}% ➔ ${candScore}%</div>`;
+                }
+                if (regCount > 0) {
+                    scoreHtml += `<div style="font-size: 0.7rem; color: #f43f5e;"><i class="fas fa-exclamation-triangle"></i> Регрессий: ${regCount}</div>`;
+                } else if (item.status === 'promoted') {
+                    scoreHtml += `<div style="font-size: 0.7rem; color: #34d399;"><i class="fas fa-shield-alt"></i> Регрессий: 0</div>`;
+                }
+
+                // Summary & Diff button
+                const hypothesis = item.hypothesis ? `<div style="font-weight: 600; font-size: 0.85rem; color: #e2e8f0; margin-bottom: 3px;">${escapeHtml(item.hypothesis)}</div>` : '';
+                const summary = item.mutation_summary ? `<div style="font-size: 0.78rem; color: var(--text-muted); line-height: 1.4;">${escapeHtml(item.mutation_summary)}</div>` : '<div style="font-size: 0.78rem; color: var(--text-muted);">Без описания</div>';
+                const diffBtn = (item.prompt_diff || item.mutation_summary) ? `
+                    <div style="margin-top: 5px;">
+                        <button type="button" class="btn-secondary" style="padding: 2px 8px; font-size: 0.72rem; display: inline-flex; align-items: center; gap: 4px;" onclick="viewRsiDiff(${iterId})">
+                            <i class="fas fa-code-branch"></i> Посмотреть diff изменений
+                        </button>
+                    </div>
+                ` : '';
+
+                // Action: The Rollback Button!
+                let actionHtml = '';
+                if (item.status === 'promoted') {
+                    actionHtml = `
+                        <button type="button" style="background: linear-gradient(135deg, #e11d48, #be123c); color: #ffffff; border: none; border-radius: 8px; padding: 0.45rem 0.85rem; font-size: 0.8rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 3px 10px rgba(225,29,72,0.35); transition: all 0.2s ease;" onmouseover="this.style.opacity='0.9'" onmouseout="this.style.opacity='1'" onclick="triggerRsiRollback(${iterId}, ${iterNum})" title="Откатить системный промпт к состоянию до этой итерации">
+                            <i class="fas fa-undo-alt"></i> 1-Click Rollback
+                        </button>
+                    `;
+                } else if (item.status === 'rolled_back') {
+                    actionHtml = `<span style="font-size: 0.78rem; color: #94a3b8; display: inline-flex; align-items: center; gap: 5px;"><i class="fas fa-history"></i> Версия возвращена</span>`;
+                } else {
+                    actionHtml = `<span style="font-size: 0.78rem; color: var(--text-muted);">Откат не требуется</span>`;
+                }
+
+                html += `
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                        <td style="vertical-align: middle;">
+                            <span style="font-family: monospace; font-size: 0.82rem; font-weight: bold; color: #c4b5fd; background: rgba(167,139,250,0.12); padding: 2px 6px; border-radius: 6px;">#${iterNum}</span>
+                        </td>
+                        <td style="vertical-align: middle; font-size: 0.8rem; color: var(--text-muted);">${dateStr}</td>
+                        <td style="vertical-align: middle;">${statusBadge}</td>
+                        <td style="vertical-align: middle; text-align: center;">${scoreHtml}</td>
+                        <td style="vertical-align: middle; padding: 0.75rem 0.5rem;">
+                            ${hypothesis}
+                            ${summary}
+                            ${diffBtn}
+                        </td>
+                        <td style="vertical-align: middle; text-align: right;">${actionHtml}</td>
+                    </tr>
+                `;
+            });
+
+            tbody.innerHTML = html;
+        }
+
+        async function triggerRsiRollback(iterationId, iterationNumber) {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            const confirmed = confirm(
+                `⏪ Подтверждение 1-Click Rollback:\n\n` +
+                `Вы действительно хотите откатить системный промпт ассистента к версии до итерации #${iterationNumber}?\n\n` +
+                `Рабочий файл будет мгновенно восстановлен из резервной копии без остановки сервиса.`
+            );
+            if (!confirmed) return;
+
+            if (typeof showToast === 'function') {
+                showToast(`⏳ Выполняется откат к предыдущей версии...`, 'info');
+            }
+
+            try {
+                const res = await fetch(`/api/rsi/rollback/${iterationId}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ business_type: biz })
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'success') {
+                    if (typeof showToast === 'function') {
+                        showToast(`✅ ${data.message || 'Промпт успешно возвращен к стабильной версии!'}`, 'success');
+                    } else {
+                        alert(`✅ ${data.message || 'Промпт успешно возвращен к стабильной версии!'}`);
+                    }
+                    await loadRsiHistory();
+                    await loadQualityFlywheelData();
+                } else {
+                    const err = data.detail || 'Не удалось выполнить откат';
+                    if (typeof showToast === 'function') {
+                        showToast(`❌ Ошибка: ${err}`, 'error');
+                    } else {
+                        alert(`❌ Ошибка: ${err}`);
+                    }
+                }
+            } catch (err) {
+                console.error('[RSI Rollback] Network error:', err);
+                if (typeof showToast === 'function') {
+                    showToast('Сетевая ошибка при выполнении отката', 'error');
+                } else {
+                    alert('Сетевая ошибка при выполнении отката');
+                }
+            }
+        }
+
+        function viewRsiDiff(iterationId) {
+            const iter = qualityRsiIterations.find(it => it.id === iterationId);
+            if (!iter) return;
+            const modal = document.getElementById('rsiDiffModal');
+            const title = document.getElementById('rsiDiffModalTitle');
+            const subtitle = document.getElementById('rsiDiffModalSubtitle');
+            const content = document.getElementById('rsiDiffModalContent');
+
+            if (title) title.innerHTML = `<i class="fas fa-code-branch" style="color: #f43f5e;"></i> Изменения в итерации #${iter.iteration_number || iter.id}`;
+            if (subtitle) {
+                subtitle.innerHTML = `<strong>Гипотеза:</strong> ${escapeHtml(iter.hypothesis || '—')}<br><strong>Результат Quality Gate:</strong> ${Math.round((iter.candidate_score || 0) * 100)}% (базовый: ${Math.round((iter.baseline_score || 0) * 100)}%)`;
+            }
+            if (content) {
+                content.textContent = iter.prompt_diff || iter.mutation_summary || 'Diff изменений отсутствует.';
+            }
+            if (modal) modal.style.display = 'flex';
+        }
+
+        function closeRsiDiffModal() {
+            const modal = document.getElementById('rsiDiffModal');
+            if (modal) modal.style.display = 'none';
+        }
+
         // Global exports for CRM
+        window.switchQualitySubTab = switchQualitySubTab;
         window.switchTrendMode = switchTrendMode;
         window.switchTrendView = switchTrendView;
         window.renderQualityTrends = renderQualityTrends;
@@ -1391,6 +1608,11 @@
         window.openEvolutionRoadmapModal = openEvolutionRoadmapModal;
         window.closeEvolutionRoadmapModal = closeEvolutionRoadmapModal;
         window.exportQualityFlywheelDataset = exportQualityFlywheelDataset;
+        window.loadRsiHistory = loadRsiHistory;
+        window.renderQualityRsi = renderQualityRsi;
+        window.triggerRsiRollback = triggerRsiRollback;
+        window.viewRsiDiff = viewRsiDiff;
+        window.closeRsiDiffModal = closeRsiDiffModal;
 
         // Auto-attach direct click event handlers once DOM is ready
         document.addEventListener('DOMContentLoaded', () => {

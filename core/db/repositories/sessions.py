@@ -172,9 +172,15 @@ class SessionsRepository:
         try:
             with self.db.connect() as conn:
                 if tenant_id is not None:
-                    rows = conn.execute("SELECT session_id, session_state_json FROM sessions WHERE tenant_id = ?", (tenant_id,)).fetchall()
+                    rows = conn.execute("SELECT session_id, session_state_json, updated_at FROM sessions WHERE tenant_id = ?", (tenant_id,)).fetchall()
                 else:
-                    rows = conn.execute("SELECT session_id, session_state_json FROM sessions").fetchall()
-                return {row["session_id"]: json.loads(row["session_state_json"]) if row["session_state_json"] else {} for row in rows}
+                    rows = conn.execute("SELECT session_id, session_state_json, updated_at FROM sessions").fetchall()
+                result = {}
+                for row in rows:
+                    st = json.loads(row["session_state_json"]) if row["session_state_json"] else {}
+                    if "updated_at" not in st and "updated_at" in row.keys() and row["updated_at"]:
+                        st["updated_at"] = row["updated_at"]
+                    result[row["session_id"]] = st
+                return result
         except Exception:
             return {}

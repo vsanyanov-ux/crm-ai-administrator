@@ -2,6 +2,7 @@ import os
 import re
 import time
 import logging
+from datetime import datetime, timedelta, date
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -49,6 +50,8 @@ class StartReactivationRequest(BaseModel):
     segment: str = "all"
     prompt: str = ""
     target_phones: Optional[list] = None
+    raw_mode: bool = False
+    include_footer: bool = True
 
 
 class SendMessageRequest(BaseModel):
@@ -75,6 +78,13 @@ class LaunchCampaignRequest(BaseModel):
     limit: int = 0
     target_phones: list = None
     business_type: Optional[str] = None
+    raw_mode: bool = False
+    include_footer: bool = True
+
+
+class AIComposeRequest(BaseModel):
+    prompt: str
+    business_type: Optional[str] = None
 
 
 class AddCosmeticPurchaseRequest(BaseModel):
@@ -86,6 +96,12 @@ class AddCosmeticPurchaseRequest(BaseModel):
     lifecycle_days: int = 45
     notes: str = ""
     tenant_id: int = 1
+
+
+class SetClientStatusRequest(BaseModel):
+    status: str  # "active", "paused", "reactivated", "sleeping"
+    business_type: Optional[str] = None
+
 
 
 # --------------------------------------------------------------------------
@@ -160,21 +176,27 @@ def get_client_cosmetic_data(client: dict):
     return last_cream, suggested_cream, last_procedure
 
 
-def generate_personalized_message_salon(client: dict, prompt: str = "", business_type: str = "gladkaya") -> str:
-    """Генерирует персональное сообщение для рассылки на основе тенанта (Гладкая / Форма / IT-школа)."""
+def generate_personalized_message_salon(
+    client: dict,
+    prompt: str = "",
+    business_type: str = "gladkaya",
+    raw_mode: bool = False,
+    include_footer: bool = True
+) -> str:
+    """
+    Генерирует персональное сообщение для рассылки на основе тенанта (Гладкая / Форма / IT-школа).
+    - Если prompt содержит собственный текст пользователя, он используется как шаблон рассылки.
+    - Поддерживает переменные: {имя}, {name}, {баланс}, {balance}, {процедура}, {procedure}, {крем}, {cream}.
+    - Если переменная {имя} не указана, автоматически адаптирует или добавляет персональное приветствие (если raw_mode=False).
+    - Если include_footer=True и raw_mode=False, добавляет контакты салона и подпись со словом СТОП.
+    """
     b_type = (business_type or "gladkaya").lower()
     name = extract_first_name(client.get("name", ""))
     balance = client.get("balance", "Депозит: 0,00 р.")
     last_cream, suggested_cream, last_procedure = get_client_cosmetic_data(client)
-    
-    prompt_lower = (prompt or "").lower()
-    base_greeting = f"Здравствуйте, {name}! 🌸\n\n"
-    
-    deposit_reminder = ""
-    if has_deposit(balance):
-        deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰\n\n"
+    prev_service = client.get("previous_service") or last_procedure
 
-    # 1. Центр подологии и салон красоты «Форма» Ольги Потаповой
+    # Контакты тенантов для подвала
     if b_type in ("forma", "salon", "potapova", "forma_potapova"):
         contact_footer = (
             "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
@@ -182,42 +204,34 @@ def generate_personalized_message_salon(client: dict, prompt: str = "", business
             "___\n"
             "Если вы отказываетесь получать сообщения, напишите СТОП"
         )
-        
-        # Если промпт пустой и у клиента есть готовое персонализированное сообщение из CSV
-        if not prompt and client.get("message"):
+    elif b_type in ("it_school", "school", "new_generation", "cyberschool"):
+        contact_footer = (
+            "📩 Записаться на бесплатный пробный урок можно прямо в ответном сообщении! 💻\n\n"
+            "📍 Международная КиберШкола KIBERone\n"
+            "___\n"
+            "Если вы отказываетесь получать сообщения, напишите СТОП"
+        )
+    else:
+        contact_footer = (
+            "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
+            "📍 ИП Гладкая | Косметология & Уход за кожей\n"
+            "___\n"
+            "Если вы отказываетесь получать сообщения, напишите СТОП"
+        )
+
+    user_text = (prompt or "").strip()
+
+    # 1. Если текст пустой, проверяем персональное сообщение из базы/CSV или стандартный шаблон
+    if not user_text:
+        if client.get("message"):
             return client["message"]
 
-        if "волос" in prompt_lower or "hair" in prompt_lower or "восстановлен" in prompt_lower:
-            body = (
-                "Августовский БУМ СКИДОК в «Форма»! ❤️🔥\n\n"
-                "🍀 Холодное восстановление волос (1 норма) — 3 400 ₽ + в ПОДАРОК ровный срез и кондиционер для волос 250 мл! 💇‍♀️🎁\n\n"
-                "Количество мест по акции ограничено. Подберем для вас удобное время?\n\n"
-            )
-        elif "кегел" in prompt_lower or "трон" in prompt_lower or "кресло" in prompt_lower:
-            body = (
-                "Специальное предложение от Центра «Форма»! 🪑⚡️\n\n"
-                "🍀 10 посещений трона Кегеля (укрепление мышц тазового дна) — всего 13 000 ₽!\n\n"
-                "Процедура комфортна, проводится в обычной одежде в филиале на ул. Молодёжная, 7. Забронировать курс?\n\n"
-            )
-        elif "маникюр" in prompt_lower or "бров" in prompt_lower or "педикюр" in prompt_lower:
-            body = (
-                "Выгодный комплекс от Центра «Форма»! 💅👁️\n\n"
-                "🍀 Маникюр «все включено» + брови «все включено» — всего 1 999 ₽ (ул. Молодёжная, 7)!\n\n"
-                "Записать вас на удобный день и время?\n\n"
-            )
-        elif "крем" in prompt_lower or "cream" in prompt_lower or "косметик" in prompt_lower:
-            body = (
-                f"Подскажите, пожалуйста, как ваш домашний уход ({last_cream})? Не закончился ли еще флакончик? 🥰\n\n"
-                f"Сейчас в центре «Форма» для домашнего ухода отлично подойдет {suggested_cream}. "
-                "Оно идеально дополняет ваш уход и помогает сохранять результат свежей и красивой кожи! ✨\n\n"
-            )
-        elif "процедур" in prompt_lower or "procedure" in prompt_lower:
-            body = (
-                f"Прошло уже некоторое время с вашей последней процедуры — «{last_procedure}». 💆‍♀️\n\n"
-                "Чтобы сохранить отличный эффект и здоровье, рекомендуем повторить процедуру!\n\n"
-                "В центре «Форма» есть свободные окошки на этой неделе. Подберем для вас время?\n\n"
-            )
-        else:
+        base_greeting = f"Здравствуйте, {name}! 🌸\n\n" if name else "Здравствуйте! 🌸\n\n"
+        deposit_reminder = ""
+        if has_deposit(balance):
+            deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰\n\n"
+
+        if b_type in ("forma", "salon", "potapova", "forma_potapova"):
             body = (
                 "Августовский БУМ СКИДОК И ПОДАРКОВ в «Форма»! ❤️🔥\n\n"
                 "🍀 Холодное восстановление волос (1 норма) — 3 400 ₽ + в ПОДАРОК ровный срез и кондиционер 250 мл! 💇‍♀️🎁\n"
@@ -226,56 +240,119 @@ def generate_personalized_message_salon(client: dict, prompt: str = "", business
                 "🍀 Татуировка по себестоимости — от 3 000 ₽! 🎨\n\n"
                 "☝🏻 Количество мест ограничено!\n\n"
             )
+        elif b_type in ("it_school", "school", "new_generation", "cyberschool"):
+            body = (
+                "Приглашаем вашего ребенка на практический мастер-класс по программированию и цифровому творчеству! 🚀\n\n"
+                "🍀 Создание первой 3D-игры в Roblox / Minecraft 🎮\n"
+                "🍀 Основы искусственного интеллекта и кибербезопасности 🤖\n"
+                "🍀 Бесплатный пробный урок для новых учеников! 🎁\n\n"
+            )
+        else:
+            body = (
+                "Специальное предложение от ИП Гладкая! 🔥\n\n"
+                "🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n"
+                "🍀 Подбор домашнего ухода и консультация косметолога в ПОДАРОК! 🎁\n"
+                "🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\n"
+            )
         return base_greeting + body + deposit_reminder + contact_footer
 
-    # 2. IT-школа
-    elif b_type in ("it_school", "school", "new_generation", "cyberschool"):
-        contact_footer = (
-            "📩 Записаться на бесплатный пробный урок можно прямо в ответном сообщении! 💻\n\n"
-            "📍 Международная КиберШкола KIBERone\n"
-            "___\n"
-            "Если вы отказываетесь получать сообщения, напишите СТОП"
-        )
-        body = (
-            "Приглашаем вашего ребенка на практический мастер-класс по программированию и цифровому творчеству! 🚀\n\n"
-            "🍀 Создание первой 3D-игры в Roblox / Minecraft 🎮\n"
-            "🍀 Основы искусственного интеллекта и кибербезопасности 🤖\n"
-            "🍀 Бесплатный пробный урок для новых учеников! 🎁\n\n"
-        )
+    # 2. Legacy поддержка кодовых слов кнопок (если отправлено строго одно из кодовых слов)
+    prompt_lower = user_text.lower()
+    if prompt_lower in ("promo", "cream", "procedure", "july", "deposit", "discount"):
+        base_greeting = f"Здравствуйте, {name}! 🌸\n\n" if name else "Здравствуйте! 🌸\n\n"
+        deposit_reminder = ""
+        if has_deposit(balance):
+            deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰\n\n"
+
+        if prompt_lower in ("cream", "deposit"):
+            body = (
+                f"Подскажите, пожалуйста, как ваш крем ({last_cream})? Не закончился ли еще флакончик? 🥰\n\n"
+                f"Кстати, сейчас для домашнего ухода отлично подойдет наше новое средство — {suggested_cream}. "
+                f"Оно идеально дополняет ваш уход и помогает сохранять результат гладкой и свежей кожи! ✨\n\n"
+            )
+        elif prompt_lower in ("procedure", "discount"):
+            body = (
+                f"Прошло уже некоторое время с вашей последней процедуры — «{last_procedure}». 💆‍♀️\n\n"
+                f"Чтобы сохранить отличный эффект, упругость и здоровье кожи, рекомендуем повторить процедуру! 🥰\n\n"
+                f"У нас есть свободные окошки на этой неделе. Подберем для вас удобное время?\n\n"
+            )
+        else:
+            body = (
+                "Специальное предложение! 🔥\n\n"
+                "🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n"
+                "🍀 Подбор домашнего ухода и консультация в ПОДАРОК! 🎁\n"
+                "🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\n"
+            )
         return base_greeting + body + deposit_reminder + contact_footer
 
-    # 3. Косметолог Татьяна Гладкая (по умолчанию)
-    contact_footer = (
-        "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
-        "📍 ИП Гладкая | Косметология & Уход за кожей\n"
-        "___\n"
-        "Если вы отказываетесь получать сообщения, напишите СТОП"
-    )
+    # 3. Пользовательский текст рассылки (сохраняем и форматируем текст пользователя)
+    text = user_text
 
-    if "крем" in prompt_lower or "cream" in prompt_lower:
-        body = (
-            f"Подскажите, пожалуйста, как ваш крем ({last_cream})? Не закончился ли еще флакончик? 🥰\n\n"
-            f"Кстати, сейчас для домашнего ухода отлично подойдет наше новое средство — {suggested_cream}. "
-            f"Оно идеально дополняет ваш уход и помогает сохранять результат гладкой и свежей кожи! ✨\n\n"
-        )
-        return base_greeting + body + deposit_reminder + contact_footer
+    # Подстановка переменных
+    client_name_val = name if name else ""
+    vars_map = {
+        "{имя}": client_name_val,
+        "{Имя}": client_name_val,
+        "{name}": client_name_val,
+        "{Name}": client_name_val,
+        "{NAME}": client_name_val,
+        "{{имя}}": client_name_val,
+        "{{name}}": client_name_val,
+        "{клиент}": client_name_val or "дорогой клиент",
+        "{client}": client_name_val or "клиент",
+        "{баланс}": balance,
+        "{Баланс}": balance,
+        "{balance}": balance,
+        "{процедура}": last_procedure or prev_service or "процедура",
+        "{procedure}": last_procedure or prev_service or "процедура",
+        "{услуга}": last_procedure or prev_service or "процедура",
+        "{service}": last_procedure or prev_service or "процедура",
+        "{крем}": suggested_cream or last_cream or "домашний уход",
+        "{cream}": suggested_cream or last_cream or "домашний уход",
+        "{рекомендованный_крем}": suggested_cream or "крем для домашнего ухода",
+        "{прошлый_крем}": last_cream or "домашний уход",
+        "{last_cream}": last_cream or "домашний уход",
+        "{телефон}": client.get("phone", ""),
+        "{phone}": client.get("phone", "")
+    }
 
-    elif "процедур" in prompt_lower or "procedure" in prompt_lower:
-        body = (
-            f"Прошло уже некоторое время с вашей последней процедуры — «{last_procedure}». 💆‍♀️\n\n"
-            f"Чтобы сохранить отличный эффект, упругость и здоровье кожи, рекомендуем повторить процедуру! 🥰\n\n"
-            f"У Татьяны Гладкой есть свободные окошки на этой неделе. Подберем для вас удобное время?\n\n"
-        )
-        return base_greeting + body + deposit_reminder + contact_footer
+    has_explicit_name = any(tag in user_text for tag in ("{имя}", "{Имя}", "{name}", "{Name}", "{NAME}", "{{имя}}", "{{name}}"))
 
-    else:
-        body = (
-            "Специальное предложение от ИП Гладкая! 🔥\n\n"
-            "🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n"
-            "🍀 Подбор домашнего ухода и консультация косметолога в ПОДАРОК! 🎁\n"
-            "🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\n"
-        )
-        return base_greeting + body + deposit_reminder + contact_footer
+    for tag, val in vars_map.items():
+        if tag in text:
+            if tag in ("{имя}", "{Имя}", "{name}", "{Name}", "{NAME}", "{{имя}}", "{{name}}") and not val:
+                # Очищаем лишние запятые перед отсутствующим именем
+                text = text.replace(f", {tag}", "").replace(f",{tag}", "").replace(f" {tag}", "").replace(tag, "")
+            else:
+                text = text.replace(tag, str(val))
+
+    # Если включен raw_mode — возвращаем ровно получившийся текст без изменений
+    if raw_mode:
+        return text.strip()
+
+    # Адаптивное приветствие (если в тексте не было явного тега имени)
+    if not has_explicit_name and name:
+        greeting_pattern = r'^(здравствуйте|добрый день|добрый вечер|доброе утро|привет|доброго времени суток)[!.,\s]*'
+        match = re.match(greeting_pattern, text, flags=re.IGNORECASE)
+        if match:
+            orig_greet = match.group(1)
+            punct = "!" if "!" in match.group(0) else "."
+            text = re.sub(greeting_pattern, f"{orig_greet}, {name}{punct} ", text, count=1, flags=re.IGNORECASE)
+        elif not text.lower().startswith(("уважаем", "дорог", "здравствуй", "привет", "добр")):
+            text = f"Здравствуйте, {name}! 🌸\n\n" + text
+
+    # Напоминание о депозите (если есть депозит и он еще не был упомянут в тексте)
+    if has_deposit(balance) and "{баланс}" not in user_text and "{balance}" not in user_text:
+        if "баланс" not in text.lower() and "депозит" not in text.lower():
+            text += f"\n\n💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰"
+
+    # Добавление подвала контактов (если включено и в тексте еще нет контактов или отписки)
+    if include_footer:
+        lower_res = text.lower()
+        if "стоп" not in lower_res and "записаться" not in lower_res and "📍" not in lower_res:
+            text += "\n\n" + contact_footer
+
+    return text.strip()
 
 
 def find_matching_sessions(phone: str, normalized_phone: str = "", all_sessions: dict = None, target_store = None, states_cache: dict = None) -> list:
@@ -370,7 +447,108 @@ def find_target_session(phone: str, normalized_phone: str = "", all_sessions: di
     return matching[0]
 
 
-def determine_client_status(phone: str, normalized_phone: str, reactivated_phones: set, all_sessions: dict, target_store = None, states_cache: dict = None):
+DEFAULT_RETENTION_DAYS = 45
+DEFAULT_ACTIVE_WINDOW_DAYS = 30
+
+
+def get_reactivated_phones(target_store, retention_days: int = DEFAULT_RETENTION_DAYS) -> set:
+    """
+    Возвращает множество нормализованных номеров телефонов клиентов с актуальными записями.
+    Клиент считается 'Записан' (reactivated), если:
+    1) Есть будущая запись на прием (booking_date >= сегодня)
+    2) Или недавний визит/заказ состоялся не более retention_days назад.
+    Если прошло больше retention_days дней (и нет новых записей) — запись считается завершенной,
+    а клиент автоматически возвращается в статус 'sleeping' (Спит).
+    """
+    now_date = datetime.now().date()
+    active_phones = set()
+
+    # 1. Проверяем бронирования (bookings)
+    try:
+        bookings = target_store.get_all_bookings()
+    except Exception as e:
+        logger.error(f"Error fetching bookings for reactivated phones: {e}")
+        bookings = []
+
+    for b in bookings:
+        status = str(b.get("status") or "").lower().strip()
+        if status in ("cancelled", "canceled", "отменен", "отмена"):
+            continue
+        phone = normalize_phone(b.get("client_phone") or "")
+        if not phone:
+            continue
+
+        b_date_str = str(b.get("booking_date") or "").strip()
+        is_active = False
+        if b_date_str:
+            try:
+                b_date = datetime.strptime(b_date_str[:10], "%Y-%m-%d").date()
+                if b_date >= now_date:
+                    is_active = True
+                elif (now_date - b_date).days <= retention_days:
+                    is_active = True
+            except Exception:
+                is_active = True
+        else:
+            created_str = str(b.get("created_at") or "").strip()
+            if created_str:
+                try:
+                    c_date = datetime.strptime(created_str[:10], "%Y-%m-%d").date()
+                    if (now_date - c_date).days <= retention_days:
+                        is_active = True
+                except Exception:
+                    is_active = True
+            else:
+                is_active = True
+
+        if is_active:
+            active_phones.add(phone)
+
+    # 2. Проверяем заказы (orders)
+    try:
+        orders = target_store.get_all_orders()
+    except Exception as e:
+        logger.error(f"Error fetching orders for reactivated phones: {e}")
+        orders = []
+
+    for o in orders:
+        status = str(o.get("status") or "").lower().strip()
+        if status in ("cancelled", "canceled", "отменен", "отмена"):
+            continue
+        phone = normalize_phone(o.get("phone") or "")
+        if not phone:
+            continue
+
+        if phone in active_phones:
+            continue
+
+        created_str = str(o.get("created_at") or "").strip()
+        is_active = False
+        if created_str:
+            try:
+                c_date = datetime.strptime(created_str[:10], "%Y-%m-%d").date()
+                if (now_date - c_date).days <= retention_days:
+                    is_active = True
+            except Exception:
+                is_active = True
+        else:
+            is_active = True
+
+        if is_active:
+            active_phones.add(phone)
+
+    return active_phones
+
+
+def determine_client_status(
+    phone: str,
+    normalized_phone: str,
+    reactivated_phones: set,
+    all_sessions: dict,
+    target_store = None,
+    states_cache: dict = None,
+    active_window_days: int = DEFAULT_ACTIVE_WINDOW_DAYS
+):
     if target_store is None:
         from database import store as default_store
         target_store = default_store
@@ -395,6 +573,18 @@ def determine_client_status(phone: str, normalized_phone: str, reactivated_phone
         msgs = all_sessions.get(target_session) if all_sessions else None
         messages = msgs if msgs is not None else target_store.get_session_messages(target_session)
         if len(messages) > 0 or (state and "ai_paused" in state):
+            # Проверяем давность активности диалога
+            last_act = (state.get("last_campaign_send") or state.get("updated_at")) if state else None
+            if last_act:
+                try:
+                    if isinstance(last_act, (int, float)):
+                        act_dt = datetime.fromtimestamp(last_act).date()
+                    else:
+                        act_dt = datetime.fromisoformat(str(last_act).replace("Z", "")[:19]).date()
+                    if (datetime.now().date() - act_dt).days > active_window_days:
+                        return "sleeping"
+                except Exception:
+                    pass
             return "active"
             
     return "sleeping"
@@ -459,24 +649,15 @@ def get_primary_notify_info(matching_sessions: list, target_session: str, phone:
 @router.get("/reactivation/clients")
 async def get_reactivation_clients(
     business_type: Optional[str] = None,
+    retention_days: int = Query(DEFAULT_RETENTION_DAYS, ge=1, le=365, description="Период актуальности записи в днях"),
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Возвращает список клиентов для текущего мастера (тенанта) с наложением статусов из изолированной БД."""
+    """Возвращает список клиентов для текущего мастера (тенанта) с наложением статусов из изолированной БД с учетом срока давности."""
     b_type = resolve_business_type(current_user, business_type)
     target_store = get_store(b_type)
     clients = load_salon_clients(business_type=b_type)
     
-    try:
-        orders = target_store.get_all_orders()
-    except Exception as e:
-        logger.error(f"Error fetching orders for {b_type}: {e}")
-        orders = []
-        
-    reactivated_phones = set()
-    for o in orders:
-        phone = normalize_phone(o.get("phone", ""))
-        if phone:
-            reactivated_phones.add(phone)
+    reactivated_phones = get_reactivated_phones(target_store, retention_days=retention_days)
             
     try:
         all_sessions = target_store.get_all_sessions()
@@ -499,9 +680,10 @@ async def get_reactivation_clients(
 @router.get("/reactivation/stats")
 async def get_reactivation_stats(
     business_type: Optional[str] = None,
+    retention_days: int = Query(DEFAULT_RETENTION_DAYS, ge=1, le=365, description="Период актуальности записи в днях"),
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Вычисляет динамическую статистику для активного мастера (тенанта)."""
+    """Вычисляет динамическую статистику для активного мастера (тенанта) с учетом срока давности записей."""
     b_type = resolve_business_type(current_user, business_type)
     target_store = get_store(b_type)
     clients = load_salon_clients(business_type=b_type)
@@ -513,11 +695,7 @@ async def get_reactivation_stats(
         if has_deposit(balance):
             clients_with_deposit += 1
             
-    try:
-        orders = target_store.get_all_orders()
-        reactivated_phones = set(normalize_phone(o.get("phone", "")) for o in orders if o.get("phone"))
-    except Exception:
-        reactivated_phones = set()
+    reactivated_phones = get_reactivated_phones(target_store, retention_days=retention_days)
         
     try:
         all_sessions = target_store.get_all_sessions()
@@ -554,7 +732,8 @@ async def get_reactivation_stats(
         "active": active_count,
         "paused": paused_count,
         "reactivated": reactivated_count,
-        "roi": roi
+        "roi": roi,
+        "retention_days": retention_days
     }
 
 
@@ -580,7 +759,13 @@ async def start_reactivation(
         if not phone:
             continue
             
-        message = generate_personalized_message_salon(client, req.prompt, business_type=b_type)
+        message = generate_personalized_message_salon(
+            client,
+            req.prompt,
+            business_type=b_type,
+            raw_mode=req.raw_mode,
+            include_footer=req.include_footer
+        )
         clean_phone, chat_id, session_id = get_normalized_session(phone)
         try:
             state = target_store.get_session_state(session_id)
@@ -608,6 +793,53 @@ async def start_reactivation(
     }
 
 
+@router.post("/reactivation/ai_compose")
+async def ai_compose_message_endpoint(
+    req: AIComposeRequest,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Генерирует продающий текст для рассылки в WhatsApp с помощью нейросети на основе идеи или задачи пользователя."""
+    b_type = resolve_business_type(current_user, req.business_type)
+    task = (req.prompt or "").strip()
+    if not task:
+        raise HTTPException(status_code=400, detail="Задача для генерации не указана")
+    
+    biz_names = {
+        "forma": "салона красоты и центра подологии «Форма»",
+        "it_school": "детской IT-школы программирования KIBERone",
+        "gladkaya": "кабинета косметологии Татьяны Гладкой"
+    }
+    biz_title = biz_names.get(b_type, "бьюти-салона")
+
+    sys_prompt = (
+        f"Ты опытный копирайтер и маркетолог для {biz_title}.\n"
+        "Твоя задача — написать короткое, теплое, вовлекающее сообщение для WhatsApp рассылки клиентам по запросу пользователя.\n\n"
+        "Правила:\n"
+        "1. Обязательно начни с приветствия: 'Здравствуйте, {имя}! 🌸'\n"
+        "2. Текст должен быть компактным (3-6 предложений), живым, с уместными эмодзи (2-4 штуки).\n"
+        "3. Четко раскрой суть предложения или напоминания из задачи пользователя.\n"
+        "4. В конце добавь мягкий призыв к действию (например: 'Подберем для вас удобное время? Записаться можно прямо в ответном сообщении! ☝🏼').\n"
+        "5. НЕ придумывай вводных слов вроде 'Вот ваше сообщение:'. Верни ТОЛЬКО готовый текст сообщения."
+    )
+
+    try:
+        from llm import call_llm
+        history = [{"role": "user", "text": f"Составь текст рассылки по задаче: {task}"}]
+        llm_resp = call_llm(history, system_prompt=sys_prompt, business_type=b_type)
+        composed_text = llm_resp.text.strip()
+        if composed_text.startswith('"') and composed_text.endswith('"'):
+            composed_text = composed_text[1:-1].strip()
+        return {"status": "success", "text": composed_text}
+    except Exception as e:
+        logger.error(f"Error in ai_compose: {e}")
+        fallback_text = (
+            f"Здравствуйте, {{имя}}! 🌸\n\n"
+            f"У нас отличная новость: {task}!\n\n"
+            f"📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼"
+        )
+        return {"status": "success", "text": fallback_text}
+
+
 @router.get("/reactivation/chat/{phone}")
 async def get_reactivation_chat(
     phone: str,
@@ -628,12 +860,7 @@ async def get_reactivation_chat(
         clean_phone = chat_id.replace("@c.us", "")
 
     try:
-        try:
-            orders = target_store.get_all_orders()
-            reactivated_phones = set(normalize_phone(o.get("phone", "")) for o in orders if o.get("phone"))
-        except Exception:
-            reactivated_phones = set()
-
+        reactivated_phones = get_reactivated_phones(target_store, retention_days=DEFAULT_RETENTION_DAYS)
         status = determine_client_status(phone, norm_phone, reactivated_phones, all_sessions, target_store=target_store)
         is_sleeping = (status == "sleeping")
         
@@ -912,7 +1139,7 @@ async def reset_client_status_and_chat(
     business_type: Optional[str] = None,
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Сбрасывает статус 'записан' и историю переписки клиента для отладки в изолированной БД."""
+    """Сбрасывает статус 'записан' (заказы и брони) и историю переписки клиента для отладки в изолированной БД."""
     b_type = resolve_business_type(current_user, business_type)
     target_store = get_store(b_type)
     clean_phone, chat_id, session_id = get_normalized_session(phone)
@@ -922,6 +1149,8 @@ async def reset_client_status_and_chat(
         for p in set([clean_phone, phone, norm_phone, f"+{norm_phone}" if norm_phone else ""]):
             if p:
                 target_store.delete_orders_by_phone(p)
+                if hasattr(target_store, "delete_bookings_by_phone"):
+                    target_store.delete_bookings_by_phone(p)
         
         if hasattr(target_store, "clear_session_by_phone"):
             target_store.clear_session_by_phone(clean_phone)
@@ -947,6 +1176,137 @@ async def reset_client_status_and_chat(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/reactivation/chat/{phone}/reset_status")
+async def reset_client_status_only(
+    phone: str,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Сбрасывает статус 'записан' (удаляет заказы и брони) и снимает паузу ИИ, сохраняя историю сообщений клиента."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
+    clean_phone, chat_id, session_id = get_normalized_session(phone)
+    norm_phone = normalize_phone(phone)
+    all_sessions = target_store.get_all_sessions()
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
+    if not matching_sessions:
+        matching_sessions = [session_id]
+
+    try:
+        # 1. Удаляем заказы и бронирования, снимая статус 'Записан'
+        for p in set([clean_phone, phone, norm_phone, f"+{norm_phone}" if norm_phone else ""]):
+            if p:
+                target_store.delete_orders_by_phone(p)
+                if hasattr(target_store, "delete_bookings_by_phone"):
+                    target_store.delete_bookings_by_phone(p)
+
+        # 2. Снимаем паузу ИИ во всех сессиях клиента
+        for s_id in matching_sessions:
+            state = target_store.get_session_state(s_id)
+            if state and state.get("ai_paused"):
+                state["ai_paused"] = False
+                state["last_paused_notify_time"] = 0.0
+                target_store.save_session_state(s_id, state)
+
+        logger.info(f"Сброшен статус клиента {clean_phone} ({b_type}) без удаления сообщений")
+        return {"status": "success", "message": "Статус клиента успешно сброшен (история сохранена)"}
+    except Exception as e:
+        logger.error(f"Ошибка при сбросе статуса клиента {phone} ({b_type}): {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/reactivation/chat/{phone}/set_status")
+async def set_client_status(
+    phone: str,
+    req: SetClientStatusRequest,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Устанавливает статус клиента вручную: 'active', 'paused', 'reactivated', 'sleeping'."""
+    b_type = resolve_business_type(current_user, req.business_type)
+    target_store = get_store(b_type)
+    clean_phone, chat_id, session_id = get_normalized_session(phone)
+    norm_phone = normalize_phone(phone)
+    all_sessions = target_store.get_all_sessions()
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
+    if not matching_sessions:
+        matching_sessions = [session_id]
+
+    target_status = (req.status or "").lower().strip()
+    try:
+        if target_status == "reactivated":
+            # Снимаем паузу и создаем запись о реактивации
+            for s_id in matching_sessions:
+                state = target_store.get_session_state(s_id)
+                state["ai_paused"] = False
+                target_store.save_session_state(s_id, state)
+
+            client_name = "Клиент"
+            clients = load_salon_clients(business_type=b_type)
+            for c in clients:
+                if normalize_phone(c.get("phone", "")) == norm_phone:
+                    client_name = c.get("name", "Клиент")
+                    break
+
+            mock_order = {
+                "business_type": b_type,
+                "name": client_name,
+                "phone": norm_phone,
+                "address": "",
+                "products": [],
+                "descr": "Ручная отметка статуса 'Записан'",
+                "status": "Реактивирован (Запись)"
+            }
+            target_store.add_order(mock_order)
+
+        elif target_status == "paused":
+            # Удаляем бронирования и ставим ИИ на паузу
+            for p in set([clean_phone, phone, norm_phone, f"+{norm_phone}" if norm_phone else ""]):
+                if p:
+                    target_store.delete_orders_by_phone(p)
+                    if hasattr(target_store, "delete_bookings_by_phone"):
+                        target_store.delete_bookings_by_phone(p)
+            for s_id in matching_sessions:
+                state = target_store.get_session_state(s_id)
+                state["ai_paused"] = True
+                state["last_paused_notify_time"] = time.time()
+                target_store.save_session_state(s_id, state)
+
+        elif target_status == "active":
+            # Удаляем бронирования и снимаем паузу
+            for p in set([clean_phone, phone, norm_phone, f"+{norm_phone}" if norm_phone else ""]):
+                if p:
+                    target_store.delete_orders_by_phone(p)
+                    if hasattr(target_store, "delete_bookings_by_phone"):
+                        target_store.delete_bookings_by_phone(p)
+            for s_id in matching_sessions:
+                state = target_store.get_session_state(s_id)
+                state["ai_paused"] = False
+                state["last_paused_notify_time"] = 0.0
+                state["updated_at"] = datetime.now().isoformat()
+                target_store.save_session_state(s_id, state)
+
+        elif target_status == "sleeping":
+            # Удаляем заказы/брони, снимаем паузу и переводим в спящий
+            for p in set([clean_phone, phone, norm_phone, f"+{norm_phone}" if norm_phone else ""]):
+                if p:
+                    target_store.delete_orders_by_phone(p)
+                    if hasattr(target_store, "delete_bookings_by_phone"):
+                        target_store.delete_bookings_by_phone(p)
+            for s_id in matching_sessions:
+                state = target_store.get_session_state(s_id)
+                state["ai_paused"] = False
+                state["last_campaign_send"] = 0
+                state["updated_at"] = (datetime.now() - timedelta(days=60)).isoformat()
+                target_store.save_session_state(s_id, state)
+
+        logger.info(f"Статус клиента {clean_phone} ({b_type}) вручную изменен на '{target_status}'")
+        return {"status": "success", "new_status": target_status, "message": f"Статус клиента изменен на '{target_status}'"}
+    except Exception as e:
+        logger.error(f"Ошибка при установке статуса клиента {phone} ({b_type}): {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+
 @router.get("/whatsapp/status", dependencies=[Depends(verify_crm_auth)])
 async def get_whatsapp_status_endpoint():
     """Возвращает статус подключения WhatsApp Web Моста и QR код для автосканирования."""
@@ -967,7 +1327,9 @@ async def launch_reactivation_campaign_endpoint(
         delay_sec=req.delay_sec,
         limit=req.limit,
         target_phones=req.target_phones,
-        business_type=b_type
+        business_type=b_type,
+        raw_mode=req.raw_mode,
+        include_footer=req.include_footer
     )
 
 
@@ -1030,6 +1392,56 @@ async def check_cosmetic_reminders_endpoint(target_date: str = None):
         return {"status": "success", "sent_count": sent_count, "message": f"Отправлено напоминаний: {sent_count}"}
     except Exception as e:
         logger.error(f"Ошибка при проверке напоминаний о косметике: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/reactivation/chat/{phone}/clear_draft")
+async def clear_client_draft(
+    phone: str,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Очищает сохраненный черновик рассылки для конкретного клиента."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
+    norm_phone = normalize_phone(phone)
+    all_sessions = target_store.get_all_sessions()
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
+    if not matching_sessions:
+        clean_phone, chat_id, session_id = get_normalized_session(phone)
+        matching_sessions = [session_id]
+
+    try:
+        for s_id in matching_sessions:
+            state = target_store.get_session_state(s_id)
+            if "reactivation_message" in state:
+                state["reactivation_message"] = ""
+                target_store.save_session_state(s_id, state)
+        return {"status": "success", "message": "Черновик очищен"}
+    except Exception as e:
+        logger.error(f"Error clearing draft for {phone}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/reactivation/clear_all_drafts")
+async def clear_all_drafts_endpoint(
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Очищает все сохраненные черновики рассылки для текущего тенанта."""
+    b_type = resolve_business_type(current_user, business_type)
+    target_store = get_store(b_type)
+    try:
+        states = target_store.get_all_session_states()
+        cleared_count = 0
+        for s_id, state in states.items():
+            if state.get("reactivation_message"):
+                state["reactivation_message"] = ""
+                target_store.save_session_state(s_id, state)
+                cleared_count += 1
+        return {"status": "success", "cleared_count": cleared_count, "message": f"Очищено {cleared_count} черновиков"}
+    except Exception as e:
+        logger.error(f"Error clearing all drafts for {b_type}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 

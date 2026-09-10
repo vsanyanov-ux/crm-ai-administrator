@@ -273,23 +273,37 @@
                 const badge = document.getElementById('chat-ai-status-badge');
                 const btn = document.getElementById('btn-toggle-ai');
 
-                if (data.is_sleeping || data.status === 'sleeping') {
-                    badge.textContent = 'Спящий';
-                    badge.className = 'ai-status-indicator ai-status-sleeping';
-                    btn.style.display = 'none';
-                } else if (isAiPaused) {
-                    badge.textContent = 'Пауза ИИ (Ручной)';
-                    badge.className = 'ai-status-indicator ai-status-off';
-                    btn.style.display = 'inline-flex';
-                    btn.innerHTML = '<i class="fas fa-play"></i> Включить ИИ';
-                } else {
-                    badge.textContent = 'ИИ Активен';
-                    badge.className = 'ai-status-indicator ai-status-on';
-                    btn.style.display = 'inline-flex';
-                    btn.innerHTML = '<i class="fas fa-pause"></i> Пауза ИИ';
+                if (badge) {
+                    if (data.status === 'reactivated') {
+                        badge.innerHTML = 'Записан <i class="fas fa-caret-down" style="font-size: 0.7rem; margin-left: 3px;"></i>';
+                        badge.className = 'ai-status-indicator ai-status-reactivated';
+                        if (btn) {
+                            btn.style.display = 'inline-flex';
+                            btn.innerHTML = isAiPaused ? '<i class="fas fa-play"></i> Включить ИИ' : '<i class="fas fa-pause"></i> Пауза ИИ';
+                        }
+                    } else if (data.is_sleeping || data.status === 'sleeping') {
+                        badge.innerHTML = 'Спящий <i class="fas fa-caret-down" style="font-size: 0.7rem; margin-left: 3px;"></i>';
+                        badge.className = 'ai-status-indicator ai-status-sleeping';
+                        if (btn) btn.style.display = 'none';
+                    } else if (isAiPaused || data.status === 'paused') {
+                        badge.innerHTML = 'Пауза ИИ <i class="fas fa-caret-down" style="font-size: 0.7rem; margin-left: 3px;"></i>';
+                        badge.className = 'ai-status-indicator ai-status-off';
+                        if (btn) {
+                            btn.style.display = 'inline-flex';
+                            btn.innerHTML = '<i class="fas fa-play"></i> Включить ИИ';
+                        }
+                    } else {
+                        badge.innerHTML = 'ИИ Активен <i class="fas fa-caret-down" style="font-size: 0.7rem; margin-left: 3px;"></i>';
+                        badge.className = 'ai-status-indicator ai-status-on';
+                        if (btn) {
+                            btn.style.display = 'inline-flex';
+                            btn.innerHTML = '<i class="fas fa-pause"></i> Пауза ИИ';
+                        }
+                    }
                 }
 
-                document.getElementById('draft-tip').style.display = selectedClientDraft ? 'flex' : 'none';
+
+                updateDraftTipVisibility();
 
                 const container = document.getElementById('chat-history');
                 const isAtBottom = container.scrollHeight - container.clientHeight <= container.scrollTop + 50;
@@ -552,12 +566,116 @@
             el.style.height = newHeight + 'px';
         }
 
+        function buildPersonalizedMessageForClient(clientObj, promptTemplate) {
+            const promptVal = (promptTemplate !== undefined ? promptTemplate : (document.getElementById('campaign-prompt')?.value || '')).trim();
+            const client = clientObj || (allReactivationClients || []).find(c => c.phone === selectedClientPhone) || { name: selectedClientName || 'Клиент', phone: selectedClientPhone };
+            
+            if (!promptVal) {
+                return selectedClientDraft || client.generated_message || '';
+            }
+
+            const rawMode = document.getElementById('broadcast-opt-raw')?.checked || false;
+            const inclFooter = document.getElementById('broadcast-opt-footer')?.checked !== false;
+            const firstName = (client.name || '').trim().split(' ')[0] || 'Клиент';
+            const balance = client.balance || '0 ₽';
+            const lastProcedure = client.last_procedure || client.previous_service || 'процедура';
+            const cream = client.last_cream || 'крем для лица';
+
+            let msg = promptVal
+                .replace(/\{имя\}|\{name\}|\{Имя\}/g, firstName)
+                .replace(/\{баланс\}|\{deposit\}|\{депозит\}/gi, balance)
+                .replace(/\{процедура\}|\{service\}/gi, lastProcedure)
+                .replace(/\{крем\}|\{cream\}/gi, cream);
+
+            if (!rawMode) {
+                const lower = msg.toLowerCase();
+                const hasGreeting = lower.includes('здравствуй') || lower.includes('привет') || lower.includes('добр');
+                if (!hasGreeting) {
+                    msg = `Здравствуйте, ${firstName}! 🌸\n\n` + msg;
+                }
+                if (inclFooter && !lower.includes('стоп')) {
+                    msg += '\n\n📩 Записаться можно прямо в ответном сообщении! ☝🏼\n___\nЕсли вы отказываетесь получать сообщения, напишите СТОП';
+                }
+            }
+            return msg;
+        }
+
+        function updateDraftTipVisibility() {
+            const draftTip = document.getElementById('draft-tip');
+            const tipText = document.getElementById('draft-tip-text');
+            if (!draftTip) return;
+
+            const promptVal = (document.getElementById('campaign-prompt')?.value || '').trim();
+            const firstName = (selectedClientName || '').trim().split(' ')[0] || 'Клиента';
+
+            if (promptVal) {
+                draftTip.style.display = 'flex';
+                if (tipText) {
+                    tipText.innerHTML = `💡 Вставить ваш текст рассылки из Пульта (для <b>${escapeHtml(firstName)}</b>)`;
+                }
+            } else if (selectedClientDraft) {
+                draftTip.style.display = 'flex';
+                if (tipText) {
+                    tipText.textContent = '💡 Есть сохраненный черновик для рассылки';
+                }
+            } else {
+                draftTip.style.display = 'none';
+            }
+        }
+
         function useDraftMessage() {
-            if (selectedClientDraft) {
+            const promptVal = (document.getElementById('campaign-prompt')?.value || '').trim();
+            const client = (allReactivationClients || []).find(c => c.phone === selectedClientPhone) || { name: selectedClientName, phone: selectedClientPhone };
+            
+            let messageToInsert = '';
+            if (promptVal) {
+                messageToInsert = buildPersonalizedMessageForClient(client, promptVal);
+            } else if (selectedClientDraft) {
+                messageToInsert = selectedClientDraft;
+            }
+
+            if (messageToInsert) {
                 const input = document.getElementById('manual-message-input');
-                input.value = selectedClientDraft;
+                input.value = messageToInsert;
                 document.getElementById('draft-tip').style.display = 'none';
                 autoResizeTextarea(input);
+
+                // Опционально обновляем черновик в БД для этого контакта, чтобы при перезагрузке он был актуальным
+                if (selectedClientPhone) {
+                    selectedClientDraft = messageToInsert;
+                    fetch('/api/reactivation/start', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            segment: 'custom',
+                            prompt: promptVal || messageToInsert,
+                            target_phones: [selectedClientPhone],
+                            raw_mode: document.getElementById('broadcast-opt-raw')?.checked || false,
+                            include_footer: document.getElementById('broadcast-opt-footer')?.checked !== false
+                        })
+                    }).catch(e => console.error('Silent draft sync error:', e));
+                }
+            }
+        }
+
+        async function clearClientDraft() {
+            if (!selectedClientPhone) return;
+            try {
+                const res = await fetch(`/api/reactivation/chat/${selectedClientPhone}/clear_draft`, { method: 'POST' });
+                if (res.ok) {
+                    selectedClientDraft = '';
+                    const promptVal = (document.getElementById('campaign-prompt')?.value || '').trim();
+                    if (!promptVal) {
+                        document.getElementById('draft-tip').style.display = 'none';
+                    } else {
+                        updateDraftTipVisibility();
+                    }
+                    if (typeof showToast === 'function') {
+                        showToast('Черновик удален');
+                    }
+                }
+            } catch (e) {
+                console.error('Error clearing draft:', e);
             }
         }
 
@@ -592,28 +710,201 @@
             });
         }
 
-        async function resetClientStatus() {
-            if (!selectedClientPhone || !confirm(`Сбросить статус и переписку для ${selectedClientName}?`)) return;
-            try {
-                const res = await fetch(`/api/reactivation/chat/${encodeURIComponent(selectedClientPhone)}/reset`, {method: 'POST'});
-                if (res.ok) {
-                    fetchReactivationStats();
-                    fetchReactivationClients();
-                    loadChat(selectedClientPhone);
-                }
-            } catch (e) { console.error(e); }
+        function toggleStatusMenu(e) {
+            if (e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            const menu = document.getElementById('chat-status-menu');
+            if (menu) {
+                menu.style.display = (menu.style.display === 'none' || !menu.style.display) ? 'block' : 'none';
+            }
         }
 
+        // Закрытие меню смены статуса при клике вне его области
+        document.addEventListener('click', (e) => {
+            const wrapper = document.querySelector('.status-dropdown-wrapper');
+            const menu = document.getElementById('chat-status-menu');
+            if (menu && menu.style.display === 'block' && wrapper && !wrapper.contains(e.target)) {
+                menu.style.display = 'none';
+            }
+        });
+
+        async function resetClientStatusOnly() {
+            if (!selectedClientPhone) return;
+            const menu = document.getElementById('chat-status-menu');
+            if (menu) menu.style.display = 'none';
+
+            if (!confirm(`Сбросить статус для клиента ${selectedClientName}?\n(Отметка 'Записан' и пауза ИИ будут сняты, история сообщений сохранится)`)) return;
+
+            try {
+                const res = await fetch(`/api/reactivation/chat/${encodeURIComponent(selectedClientPhone)}/reset_status`, {
+                    method: 'POST'
+                });
+                if (res.ok) {
+                    if (typeof showToast === 'function') {
+                        showToast(`✅ Статус для ${selectedClientName} успешно сброшен`);
+                    }
+                    await fetchReactivationStats();
+                    await fetchReactivationClients();
+                    await loadChat(selectedClientPhone);
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    if (typeof showToast === 'function') {
+                        showToast(`Ошибка: ${err.detail || 'Не удалось сбросить статус'}`, 'error');
+                    }
+                }
+            } catch (e) {
+                console.error(e);
+                if (typeof showToast === 'function') {
+                    showToast('Сетевая ошибка при сбросе статуса', 'error');
+                }
+            }
+        }
+
+        async function resetClientFullHistory() {
+            if (!selectedClientPhone) return;
+            const menu = document.getElementById('chat-status-menu');
+            if (menu) menu.style.display = 'none';
+
+            if (!confirm(`⚠️ ВНИМАНИЕ: полностью очистить переписку и сбросить статус для ${selectedClientName}?`)) return;
+
+            try {
+                const res = await fetch(`/api/reactivation/chat/${encodeURIComponent(selectedClientPhone)}/reset`, {
+                    method: 'POST'
+                });
+                if (res.ok) {
+                    if (typeof showToast === 'function') {
+                        showToast(`🗑️ История переписки и статус для ${selectedClientName} полностью очищены`);
+                    }
+                    await fetchReactivationStats();
+                    await fetchReactivationClients();
+                    await loadChat(selectedClientPhone);
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    if (typeof showToast === 'function') {
+                        showToast(`Ошибка: ${err.detail || 'Не удалось очистить историю'}`, 'error');
+                    }
+                }
+            } catch (e) {
+                console.error(e);
+                if (typeof showToast === 'function') {
+                    showToast('Сетевая ошибка при очистке истории', 'error');
+                }
+            }
+        }
+
+        // Совместимость со старыми вызовами
+        async function resetClientStatus() {
+            return resetClientStatusOnly();
+        }
+
+        async function setManualStatus(targetStatus) {
+            if (!selectedClientPhone) return;
+            const menu = document.getElementById('chat-status-menu');
+            if (menu) menu.style.display = 'none';
+
+            try {
+                const res = await fetch(`/api/reactivation/chat/${encodeURIComponent(selectedClientPhone)}/set_status`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: targetStatus })
+                });
+                if (res.ok) {
+                    const statusTitles = {
+                        'active': 'ИИ Активен',
+                        'paused': 'Пауза ИИ (Ручной)',
+                        'reactivated': 'Записан',
+                        'sleeping': 'Спящий'
+                    };
+                    if (typeof showToast === 'function') {
+                        showToast(`Статус клиента изменен на: ${statusTitles[targetStatus] || targetStatus}`);
+                    }
+                    await fetchReactivationStats();
+                    await fetchReactivationClients();
+                    await loadChat(selectedClientPhone);
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    if (typeof showToast === 'function') {
+                        showToast(`Ошибка: ${err.detail || 'Не удалось изменить статус'}`, 'error');
+                    }
+                }
+            } catch (e) {
+                console.error(e);
+                if (typeof showToast === 'function') {
+                    showToast('Сетевая ошибка при смене статуса', 'error');
+                }
+            }
+        }
+
+
         function setQuickPrompt(type) {
-            const prompts = {
-                'promo': 'Специальное предложение от ИП Гладкая: скидка 15% на комплексный уход за кожей лица при записи в этом месяце.',
-                'cream': 'Напомнить о креме: проверить, каким кремом клиент пользовался в последний раз, спросить, не закончился ли он, и предложить другой крем.',
-                'procedure': 'Напомнить о процедуре: посмотреть, какой последней процедурой пользовался человек, и напомнить ему сделать еще раз эту процедуру.',
-                'july': 'Специальное предложение от ИП Гладкая: скидка 15% на комплексный уход за кожей лица при записи в этом месяце.',
-                'deposit': 'Напомнить о креме: проверить, каким кремом клиент пользовался в последний раз, спросить, не закончился ли он, и предложить другой крем.',
-                'discount': 'Напомнить о процедуре: посмотреть, какой последней процедурой пользовался человек, и напомнить ему сделать еще раз эту процедуру.'
+            const currentBiz = (window.currentUser && window.currentUser.business_type) || 'gladkaya';
+            const isForma = currentBiz === 'forma' || currentBiz === 'potapova';
+            
+            const templates = {
+                'promo': isForma 
+                    ? `Здравствуйте, {имя}! 🌸\n\nАвгустовский БУМ СКИДОК И ПОДАРКОВ в «Форма»! ❤️🔥\n🍀 Холодное восстановление волос (1 норма) — 3 400 ₽ + в ПОДАРОК ровный срез и кондиционер 250 мл! 💇‍♀️🎁\n🍀 10 посещений трона Кегеля — 13 000 ₽! 🪑⚡️\n🍀 Маникюр «все включено» + брови «все включено» — 1 999 ₽ (ул. Молодёжная, 7)! 💅👁️\n\nКоличество мест ограничено. Подберем для вас удобное время?`
+                    : `Здравствуйте, {имя}! 🌸\n\nСпециальное предложение от ИП Гладкая! 🔥\n🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n🍀 Подбор домашнего ухода и консультация косметолога в ПОДАРОК! 🎁\n🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\nЗаписаться или задать вопрос можно прямо в ответном сообщении! ☝🏼`,
+                'cream': `Здравствуйте, {имя}! 🌸\n\nПодскажите, пожалуйста, как ваш крем ({крем})? Не закончился ли еще флакончик? 🥰\nСейчас для домашнего ухода отлично подойдет наше новое средство, которое идеально дополняет уход и помогает сохранять свежесть кожи! ✨\n\nПодберем для вас крем на этот сезон?`,
+                'procedure': `Здравствуйте, {имя}! 🌸\n\nПрошло уже некоторое время с вашей последней процедуры — «{процедура}». 💆‍♀️\nЧтобы сохранить отличный эффект, упругость и здоровье кожи, рекомендуем повторить процедуру! 🥰\n\nУ нас есть свободные окошки на этой неделе. Подберем для вас удобное время?`
             };
-            document.getElementById('campaign-prompt').value = prompts[type] || '';
+
+            const textarea = document.getElementById('campaign-prompt');
+            textarea.value = templates[type] || '';
+            textarea.focus();
+            autoResizeTextarea(textarea);
+        }
+
+        function insertVariable(varTag) {
+            const textarea = document.getElementById('campaign-prompt');
+            const start = textarea.selectionStart || textarea.value.length;
+            const end = textarea.selectionEnd || textarea.value.length;
+            const val = textarea.value;
+            textarea.value = val.substring(0, start) + varTag + val.substring(end);
+            textarea.focus();
+            textarea.selectionStart = textarea.selectionEnd = start + varTag.length;
+            autoResizeTextarea(textarea);
+        }
+
+        function toggleRawMode(isRaw) {
+            const nameCb = document.getElementById('broadcast-opt-name');
+            const footerCb = document.getElementById('broadcast-opt-footer');
+            if (isRaw) {
+                if (nameCb) nameCb.checked = false;
+                if (footerCb) footerCb.checked = false;
+            } else {
+                if (nameCb) nameCb.checked = true;
+                if (footerCb) footerCb.checked = true;
+            }
+        }
+
+        async function composeWithAI() {
+            const textarea = document.getElementById('campaign-prompt');
+            const currentVal = textarea.value.trim();
+            const idea = prompt("Опишите задачу или тему рассылки (например: скидка 20% на маникюр в пятницу):", currentVal);
+            if (!idea) return;
+
+            document.getElementById('terminal-section').style.display = 'block';
+            addLog('✨ Нейросеть составляет продающий текст для WhatsApp рассылки...', 'system');
+
+            try {
+                const res = await fetch('/api/reactivation/ai_compose', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({prompt: idea})
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    textarea.value = data.text;
+                    autoResizeTextarea(textarea);
+                    addLog('✨ Текст успешно составлен и помещен в поле! Вы можете отредактировать его.', 'success');
+                } else {
+                    addLog('Не удалось составить текст через ИИ.', 'error');
+                }
+            } catch (e) {
+                addLog(`Ошибка составления текста ИИ: ${e.message}`, 'error');
+            }
         }
 
         function launchCampaign() {
@@ -629,9 +920,28 @@
                     previewNames += `<br><span style="color: var(--text-muted); font-size: 0.8rem;">... и ещё ${selectedClients.length - 5} контактов</span>`;
                 }
 
+                // Превью сформированного сообщения для первого получателя
+                const promptVal = document.getElementById('campaign-prompt').value.trim();
+                const isRaw = document.getElementById('broadcast-opt-raw')?.checked || false;
+                const inclFooter = document.getElementById('broadcast-opt-footer')?.checked !== false;
+                const firstName = selectedClients[0]?.name ? selectedClients[0].name.split(' ')[0] : 'Клиент';
+                
+                let previewMsg = promptVal;
+                if (!previewMsg) {
+                    previewMsg = selectedClients[0]?.generated_message || selectedClientDraft || '(Стандартная акция салона)';
+                } else {
+                    previewMsg = previewMsg.replace(/\{имя\}|\{name\}|\{Имя\}/g, firstName);
+                    if (!isRaw && !previewMsg.toLowerCase().includes('здравствуй') && !previewMsg.toLowerCase().includes('привет') && !previewMsg.toLowerCase().includes('добр')) {
+                        previewMsg = `Здравствуйте, ${firstName}! 🌸\n\n` + previewMsg;
+                    }
+                    if (!isRaw && inclFooter && !previewMsg.toLowerCase().includes('стоп')) {
+                        previewMsg += '\n\n📩 Записаться можно прямо в ответном сообщении! ☝🏼\n___\nЕсли вы отказываетесь получать сообщения, напишите СТОП';
+                    }
+                }
+
                 titleEl.innerHTML = `<i class="fab fa-whatsapp" style="color: #25D366;"></i> Подтверждение рассылки`;
                 bodyEl.innerHTML = `
-                    <div style="background: rgba(37, 211, 102, 0.1); border: 1px solid rgba(37, 211, 102, 0.3); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; text-align: left;">
+                    <div style="background: rgba(37, 211, 102, 0.1); border: 1px solid rgba(37, 211, 102, 0.3); border-radius: 10px; padding: 1rem; margin-bottom: 0.85rem; text-align: left;">
                         <div style="font-weight: 700; color: #4ade80; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.4rem;">
                             <i class="fas fa-check-circle"></i> Выбрано получателей: ${count}
                         </div>
@@ -639,8 +949,16 @@
                             ${previewNames}
                         </div>
                     </div>
+                    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.85rem; margin-bottom: 1rem; text-align: left;">
+                        <div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent-purple-light); margin-bottom: 0.4rem; font-weight: 600;">
+                            💬 Превью сообщения для первого клиента (${escapeHtml(firstName)}):
+                        </div>
+                        <div style="font-size: 0.85rem; color: #e2e8f0; white-space: pre-wrap; line-height: 1.45; max-height: 120px; overflow-y: auto; font-family: inherit;">
+                            ${escapeHtml(previewMsg)}
+                        </div>
+                    </div>
                     <p style="color: var(--text-muted); font-size: 0.92rem; margin-bottom: 0.5rem;">
-                        Рассылка будет выполнена <strong>только по этим ${count} выбранным контактам</strong>.
+                        Рассылка будет отправлена <strong>по этим ${count} выбранным контактам</strong>.
                     </p>
                 `;
                 confirmBtn.style.display = 'inline-flex';
@@ -678,6 +996,8 @@
         async function confirmLaunchCampaign() {
             closeLaunchCampaignModal();
             const prompt = document.getElementById('campaign-prompt').value;
+            const isRaw = document.getElementById('broadcast-opt-raw')?.checked || false;
+            const inclFooter = document.getElementById('broadcast-opt-footer')?.checked !== false;
             const delay = parseFloat(document.getElementById('campaign-delay').value) || 6.0;
             const limit = parseInt(document.getElementById('campaign-limit').value) || 0;
             const target_phones = Array.from(selectedBroadcastPhones);
@@ -698,7 +1018,9 @@
                         prompt,
                         delay_sec: delay,
                         limit,
-                        target_phones
+                        target_phones,
+                        raw_mode: isRaw,
+                        include_footer: inclFooter
                     })
                 });
                 if (res.ok) {
@@ -738,26 +1060,37 @@
 
         async function startCampaign() {
             const prompt = document.getElementById('campaign-prompt').value;
+            const isRaw = document.getElementById('broadcast-opt-raw')?.checked || false;
+            const inclFooter = document.getElementById('broadcast-opt-footer')?.checked !== false;
             const target_phones = selectedBroadcastPhones.size > 0 ? Array.from(selectedBroadcastPhones) : null;
             document.getElementById('terminal-section').style.display = 'block';
             
             if (target_phones) {
-                addLog(`Генерация черновиков для выбранных ${target_phones.length} контактов...`, 'system');
+                addLog(`Генерация черновиков для выбранных ${target_phones.length} контактов по вашему тексту...`, 'system');
             } else {
-                addLog('Генерация черновиков сообщений для всей базы...', 'system');
+                addLog('Генерация черновиков сообщений для всей базы по вашему тексту...', 'system');
             }
 
             try {
                 const res = await fetch('/api/reactivation/start', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({segment: 'all', prompt, target_phones})
+                    body: JSON.stringify({
+                        segment: 'all',
+                        prompt,
+                        target_phones,
+                        raw_mode: isRaw,
+                        include_footer: inclFooter
+                    })
                 });
                 if (res.ok) {
                     const data = await res.json();
-                    addLog(`Сгенерированы черновики для ${data.clients_processed} клиентов!`, 'success');
+                    addLog(`Сгенерированы черновики для ${data.clients_processed} клиентов на основе вашего текста!`, 'success');
                     fetchReactivationStats();
                     fetchReactivationClients();
+                    if (selectedClientPhone) {
+                        loadChat(selectedClientPhone);
+                    }
                 }
             } catch (e) { addLog(`Ошибка: ${e.message}`, 'error'); }
         }

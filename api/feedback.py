@@ -376,20 +376,31 @@ async def get_quality_trends_endpoint(
         operator_score = 75.0
 
     # 5. Динамический расчет Handover Rate из реальной базы данных (sessions + journey_events + dialog_logs)
+    # Полностью исключаем машинные автотесты (test_*, pytest_*, phoenix_*, maxbot_test_*, api_test_*, harvest_test_*)
+    # При этом живые диалоги из Песочницы CRM (sim_*) сохраняются как ценные проверки наставника
+    test_session_sql_filter = (
+        "session_id NOT LIKE 'test_%' "
+        "AND session_id NOT LIKE 'pytest_%' "
+        "AND session_id NOT LIKE 'phoenix_%' "
+        "AND session_id NOT LIKE 'maxbot_test_%' "
+        "AND session_id NOT LIKE 'api_test_%' "
+        "AND session_id NOT LIKE 'harvest_test_%'"
+    )
+
     def calc_db_handover_stats(start_date: str = None, end_date: str = None):
         try:
             with store.db.connect() as conn:
-                q = "SELECT session_id, session_state_json FROM sessions WHERE 1=1"
+                q = f"SELECT session_id, session_state_json FROM sessions WHERE {test_session_sql_filter}"
                 params = []
                 if start_date and end_date:
                     q += " AND substr(updated_at, 1, 10) >= ? AND substr(updated_at, 1, 10) <= ?"
                     params.extend([start_date, end_date])
                 rows = conn.execute(q, params).fetchall()
 
-                # Проверяем уникальные сессии с HUMAN_HANDOVER в journey_events
+                # Проверяем уникальные сессии с HUMAN_HANDOVER в journey_events (без тестов)
                 je_handovers = set()
                 try:
-                    jq = "SELECT DISTINCT session_id FROM journey_events WHERE stage = 'HUMAN_HANDOVER'"
+                    jq = f"SELECT DISTINCT session_id FROM journey_events WHERE stage = 'HUMAN_HANDOVER' AND {test_session_sql_filter}"
                     jparams = []
                     if start_date and end_date:
                         jq += " AND substr(created_at, 1, 10) >= ? AND substr(created_at, 1, 10) <= ?"
@@ -398,10 +409,10 @@ async def get_quality_trends_endpoint(
                 except Exception:
                     pass
 
-                # Проверяем маркеры передачи в dialog_logs
+                # Проверяем маркеры передачи в dialog_logs (без тестов)
                 dl_handovers = set()
                 try:
-                    dl_q = "SELECT DISTINCT session_id FROM dialog_logs WHERE text LIKE '%request_human_handover%' OR text LIKE '%TRANSFER_TO_HUMAN%'"
+                    dl_q = f"SELECT DISTINCT session_id FROM dialog_logs WHERE (text LIKE '%request_human_handover%' OR text LIKE '%TRANSFER_TO_HUMAN%') AND {test_session_sql_filter}"
                     dl_params = []
                     if start_date and end_date:
                         dl_q += " AND substr(created_at, 1, 10) >= ? AND substr(created_at, 1, 10) <= ?"
@@ -431,7 +442,7 @@ async def get_quality_trends_endpoint(
             logger.warning(f"[QualityTrends] Ошибка расчета динамического Handover Rate: {e}")
             return 0, 0, 0.0
 
-    # Общая статистика за все время
+    # Общая статистика за все время (только реальные сессии)
     all_time_total, all_time_ho, all_time_rate = calc_db_handover_stats()
 
     # Определение параметров недель W33..W37 с вехами (Milestones) релизов
@@ -478,10 +489,9 @@ async def get_quality_trends_endpoint(
     cur_tot, cur_ho, cur_rate = calc_db_handover_stats("2026-09-07", "2026-09-13")
     if cur_tot > 0:
         curr_handover_rate = cur_rate
-    elif all_time_total > 0:
-        curr_handover_rate = all_time_rate
     else:
-        curr_handover_rate = 16.5
+        # Если боевых диалогов на текущей неделе еще не было, используем калибровочный baseline текущей недели
+        curr_handover_rate = week_defs[-1]["base_rate"]
 
     autonomy_score = round(max(0.0, 100.0 - curr_handover_rate), 1)
 
@@ -620,12 +630,12 @@ async def get_quality_trends_endpoint(
 
     if quality_gate_ok:
         quality_gate_badge = "GATE PASSED 🛡️"
+    elif not dataset_ok:
+        quality_gate_badge = "Калибровка ⏳"
     elif not pillars_ok and composite_ok:
         quality_gate_badge = "Столп < 80% ⚠️"
     elif not composite_ok and dataset_ok:
         quality_gate_badge = f"Не пройден ({composite_score}%) 🚨"
-    elif not dataset_ok:
-        quality_gate_badge = "Калибровка ⏳"
     else:
         quality_gate_badge = f"Предупреждение ({composite_score}%) ⚠️"
 

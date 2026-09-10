@@ -194,6 +194,10 @@ class SQLiteStore:
     def delete_booking(self, booking_id: int) -> bool:
         return self.bookings.delete_booking(booking_id)
 
+    def delete_bookings_by_phone(self, phone: str) -> bool:
+        return self.bookings.delete_bookings_by_phone(phone)
+
+
     # --- Делегирование методов Cosmetics ---
     def add_cosmetic_purchase(self, client_name: str, client_phone: str, product_name: str, product_type: str = "cream", purchase_date: str = None, lifecycle_days: int = 45, client_id: int = None, notes: str = "", tenant_id: int = 1) -> int:
         return self.cosmetics.add_cosmetic_purchase(client_name, client_phone, product_name, product_type, purchase_date, lifecycle_days, client_id, notes, tenant_id)

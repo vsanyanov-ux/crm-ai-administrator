@@ -974,8 +974,21 @@
                     </div>
 
                     <div class="control-group">
-                        <label for="campaign-prompt">Промпт/Инструкция рассылки (опционально):</label>
-                        <textarea id="campaign-prompt" placeholder="Инструкция для генерации персональных сообщений. Если пусто, используется стандартная акция августа центра «Форма»..."></textarea>
+                        <label for="campaign-prompt">Текст или шаблон рассылки:</label>
+                        <textarea id="campaign-prompt" placeholder="Введите или вставьте свой текст (например: Привет, {имя}! Дарим скидку 20%...) или выберите шаблон выше..." oninput="updateDraftTipVisibility()"></textarea>
+                        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 12px; color: #888;">
+                            <div style="display: flex; gap: 4px; align-items: center;">
+                                <span>Вставить:</span>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="insertVariable('{имя}')" style="padding: 2px 6px; font-size: 11px;">+ {имя}</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="insertVariable('{баланс}')" style="padding: 2px 6px; font-size: 11px;">+ {баланс}</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="insertVariable('{процедура}')" style="padding: 2px 6px; font-size: 11px;">+ {процедура}</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="insertVariable('{крем}')" style="padding: 2px 6px; font-size: 11px;">+ {крем}</button>
+                            </div>
+                            <label style="cursor: pointer; display: flex; align-items: center; gap: 4px;">
+                                <input type="checkbox" id="broadcast-opt-raw">
+                                <span>100% свой текст (без подписи)</span>
+                            </label>
+                        </div>
                     </div>
 
                     <div class="control-group" style="display: flex; gap: 15px; margin-bottom: 15px;">
@@ -1108,11 +1121,16 @@
                     <!-- Input Area -->
                     <div class="chat-input-area">
                         <!-- Draft Message Tip -->
-                        <div class="draft-tip" id="draft-tip" style="display: none;">
-                            <div class="draft-text">
-                                <strong>Черновик рассылки готов к отправке</strong>
+                        <div class="draft-tip" id="draft-tip" style="display: none; justify-content: space-between; align-items: center; gap: 8px;">
+                            <div class="draft-text" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                <strong id="draft-tip-text">Черновик рассылки готов к отправке</strong>
                             </div>
-                            <button class="btn-use-draft" onclick="useDraftMessage()">Вставить</button>
+                            <div style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;">
+                                <button class="btn-use-draft" onclick="useDraftMessage()">Вставить</button>
+                                <button class="btn-secondary" style="padding: 4px 8px; font-size: 11px; background: rgba(239, 68, 68, 0.15); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 4px; cursor: pointer;" onclick="clearClientDraft()" title="Удалить черновик">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
                         </div>
 
                         <textarea id="manual-message-input" placeholder="Наберите сообщение для отправки в WhatsApp..." oninput="autoResizeTextarea(this)"></textarea>
@@ -1472,13 +1490,8 @@
                     toggleBtn.innerHTML = '<i class="fas fa-pause"></i> Пауза ИИ';
                 }
 
-                // Show Draft Message tip if draft exists
-                const draftTip = document.getElementById('draft-tip');
-                if (selectedClientDraft) {
-                    draftTip.style.display = 'flex';
-                } else {
-                    draftTip.style.display = 'none';
-                }
+                // Show Draft Message tip if draft or campaign prompt exists
+                updateDraftTipVisibility();
 
                 // Render conversation history
                 const chatHistoryContainer = document.getElementById('chat-history');
@@ -1817,13 +1830,112 @@
             el.style.height = newHeight + 'px';
         }
 
+        function buildPersonalizedMessageForClient(clientObj, promptTemplate) {
+            const promptVal = (promptTemplate !== undefined ? promptTemplate : (document.getElementById('campaign-prompt')?.value || '')).trim();
+            const client = clientObj || (allClients || []).find(c => c.phone === selectedClientPhone) || { name: selectedClientName || 'Клиент', phone: selectedClientPhone };
+            
+            if (!promptVal) {
+                return selectedClientDraft || client.generated_message || '';
+            }
+
+            const rawMode = document.getElementById('broadcast-opt-raw')?.checked || false;
+            const firstName = (client.name || '').trim().split(' ')[0] || 'Клиент';
+            const balance = client.balance || '0 ₽';
+            const lastProcedure = client.last_procedure || client.previous_service || 'процедура';
+            const cream = client.last_cream || 'крем для лица';
+
+            let msg = promptVal
+                .replace(/\{имя\}|\{name\}|\{Имя\}/g, firstName)
+                .replace(/\{баланс\}|\{deposit\}|\{депозит\}/gi, balance)
+                .replace(/\{процедура\}|\{service\}/gi, lastProcedure)
+                .replace(/\{крем\}|\{cream\}/gi, cream);
+
+            if (!rawMode) {
+                const lower = msg.toLowerCase();
+                const hasGreeting = lower.includes('здравствуй') || lower.includes('привет') || lower.includes('добр');
+                if (!hasGreeting) {
+                    msg = `Здравствуйте, ${firstName}! 🌸\n\n` + msg;
+                }
+                if (!lower.includes('стоп')) {
+                    msg += '\n\n📩 Записаться можно прямо в ответном сообщении! ☝🏼\n___\nЕсли вы отказываетесь получать сообщения, напишите СТОП';
+                }
+            }
+            return msg;
+        }
+
+        function updateDraftTipVisibility() {
+            const draftTip = document.getElementById('draft-tip');
+            const tipText = document.getElementById('draft-tip-text');
+            if (!draftTip) return;
+
+            const promptVal = (document.getElementById('campaign-prompt')?.value || '').trim();
+            const firstName = (selectedClientName || '').trim().split(' ')[0] || 'Клиента';
+
+            if (promptVal) {
+                draftTip.style.display = 'flex';
+                if (tipText) {
+                    tipText.innerHTML = `💡 Вставить ваш текст рассылки из Пульта (для <b>${firstName}</b>)`;
+                }
+            } else if (selectedClientDraft) {
+                draftTip.style.display = 'flex';
+                if (tipText) {
+                    tipText.textContent = '💡 Есть сохраненный черновик для рассылки';
+                }
+            } else {
+                draftTip.style.display = 'none';
+            }
+        }
+
         // Use Draft Message
         function useDraftMessage() {
-            if (selectedClientDraft) {
+            const promptVal = (document.getElementById('campaign-prompt')?.value || '').trim();
+            const client = (allClients || []).find(c => c.phone === selectedClientPhone) || { name: selectedClientName, phone: selectedClientPhone };
+            
+            let messageToInsert = '';
+            if (promptVal) {
+                messageToInsert = buildPersonalizedMessageForClient(client, promptVal);
+            } else if (selectedClientDraft) {
+                messageToInsert = selectedClientDraft;
+            }
+
+            if (messageToInsert) {
                 const messageInput = document.getElementById('manual-message-input');
-                messageInput.value = selectedClientDraft;
+                messageInput.value = messageToInsert;
                 document.getElementById('draft-tip').style.display = 'none';
                 autoResizeTextarea(messageInput);
+
+                if (selectedClientPhone) {
+                    selectedClientDraft = messageToInsert;
+                    fetch('/api/reactivation/start', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            segment: 'custom',
+                            prompt: promptVal || messageToInsert,
+                            target_phones: [selectedClientPhone],
+                            raw_mode: document.getElementById('broadcast-opt-raw')?.checked || false
+                        })
+                    }).catch(e => console.error('Silent draft sync error:', e));
+                }
+            }
+        }
+
+        async function clearClientDraft() {
+            if (!selectedClientPhone) return;
+            try {
+                const res = await fetch(`/api/reactivation/chat/${selectedClientPhone}/clear_draft`, { method: 'POST' });
+                if (res.ok) {
+                    selectedClientDraft = '';
+                    const promptVal = (document.getElementById('campaign-prompt')?.value || '').trim();
+                    if (!promptVal) {
+                        document.getElementById('draft-tip').style.display = 'none';
+                    } else {
+                        updateDraftTipVisibility();
+                    }
+                    addLog('Черновик удален', 'system');
+                }
+            } catch (e) {
+                console.error('Error clearing draft:', e);
             }
         }
 
@@ -1866,17 +1978,24 @@
             }
         }
 
+        function insertVariable(varTag) {
+            const textarea = document.getElementById('campaign-prompt');
+            const start = textarea.selectionStart || textarea.value.length;
+            const end = textarea.selectionEnd || textarea.value.length;
+            const val = textarea.value;
+            textarea.value = val.substring(0, start) + varTag + val.substring(end);
+            textarea.focus();
+            textarea.selectionStart = textarea.selectionEnd = start + varTag.length;
+        }
+
         // Templates configuration
         function setQuickPrompt(type) {
-            const prompts = {
-                'promo': 'Специальное предложение от ИП Гладкая: скидка 15% на комплексный уход за кожей лица при записи в этом месяце.',
-                'cream': 'Напомнить о креме: проверить, каким кремом клиент пользовался в последний раз, спросить, не закончился ли он, и предложить другой крем.',
-                'procedure': 'Напомнить о процедуре: посмотреть, какой последней процедурой пользовался человек, и напомнить ему сделать еще раз эту процедуру.',
-                'july': 'Специальное предложение от ИП Гладкая: скидка 15% на комплексный уход за кожей лица при записи в этом месяце.',
-                'deposit': 'Напомнить о креме: проверить, каким кремом клиент пользовался в последний раз, спросить, не закончился ли он, и предложить другой крем.',
-                'discount': 'Напомнить о процедуре: посмотреть, какой последней процедурой пользовался человек, и напомнить ему сделать еще раз эту процедуру.'
+            const templates = {
+                'promo': 'Здравствуйте, {имя}! 🌸\n\nСпециальное предложение от ИП Гладкая! 🔥\n🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n🍀 Подбор домашнего ухода и консультация косметолога в ПОДАРОК! 🎁\n\nЗаписаться или задать вопрос можно прямо в ответном сообщении! ☝🏼',
+                'cream': 'Здравствуйте, {имя}! 🌸\n\nПодскажите, пожалуйста, как ваш крем ({крем})? Не закончился ли еще флакончик? 🥰\nСейчас отлично подойдет наше новое средство, которое идеально дополняет уход! ✨\n\nПодберем для вас крем на этот сезон?',
+                'procedure': 'Здравствуйте, {имя}! 🌸\n\nПрошло уже некоторое время с вашей последней процедуры — «{процедура}». 💆‍♀️\nЧтобы сохранить отличный эффект, рекомендуем повторить процедуру! 🥰\n\nПодберем для вас удобное время?'
             };
-            document.getElementById('campaign-prompt').value = prompts[type] || '';
+            document.getElementById('campaign-prompt').value = templates[type] || '';
         }
 
         // Start Campaign Generation (Draft messages creation)
@@ -1891,9 +2010,10 @@
             document.getElementById('terminal-section').style.display = 'block';
 
             const terminal = document.getElementById('terminal-body');
-            terminal.innerHTML = '<div class="terminal-row system">> Инициализация генерации черновиков...</div>';
+            terminal.innerHTML = '<div class="terminal-row system">> Инициализация генерации черновиков по вашему тексту...</div>';
 
             const promptText = document.getElementById('campaign-prompt').value;
+            const isRaw = document.getElementById('broadcast-opt-raw')?.checked || false;
 
             try {
                 const response = await fetch('/api/reactivation/start', {
@@ -1903,14 +2023,15 @@
                     },
                     body: JSON.stringify({
                         segment: 'all',
-                        prompt: promptText
+                        prompt: promptText,
+                        raw_mode: isRaw
                     })
                 });
 
                 if (!response.ok) throw new Error('Не удалось запустить генерацию');
                 const data = await response.json();
 
-                addLog(`Успешно сгенерированы черновики для ${data.clients_processed} клиентов!`, 'success');
+                addLog(`Успешно сгенерированы черновики для ${data.clients_processed} клиентов на основе вашего текста!`, 'success');
                 addLog('Теперь вы можете выбрать любого клиента из списка и нажать "Вставить" в панели чата, чтобы отправить сгенерированное сообщение, либо скачать общий JSON файл.', 'success');
 
                 await refreshData();
@@ -2083,6 +2204,8 @@
             document.getElementById('terminal-section').style.display = 'block';
             addLog(`Инициализация целевой рассылки по ${target_phones.length} контактам (пауза: ${delaySec}с)...`, 'system');
 
+            const isRaw = document.getElementById('broadcast-opt-raw')?.checked || false;
+
             try {
                 const res = await fetch('/api/reactivation/launch', {
                     method: 'POST',
@@ -2091,7 +2214,8 @@
                         prompt: promptText,
                         delay_sec: delaySec,
                         limit: limitVal,
-                        target_phones: target_phones
+                        target_phones: target_phones,
+                        raw_mode: isRaw
                     })
                 });
                 if (!res.ok) throw new Error('Не удалось запустить рассылку');

@@ -348,6 +348,7 @@ class DatabaseConnection:
                 "ALTER TABLE bookings ADD COLUMN source TEXT DEFAULT 'ai_assistant'",
                 "ALTER TABLE orders ADD COLUMN amount REAL DEFAULT 0.0",
                 "ALTER TABLE orders ADD COLUMN source TEXT DEFAULT 'ai_assistant'",
+                "ALTER TABLE orders ADD COLUMN created_at TIMESTAMP",
                 "ALTER TABLE sessions ADD COLUMN tenant_id INTEGER DEFAULT 1",
                 "ALTER TABLE orders ADD COLUMN tenant_id INTEGER DEFAULT 1",
                 "ALTER TABLE clients ADD COLUMN tenant_id INTEGER DEFAULT 1",

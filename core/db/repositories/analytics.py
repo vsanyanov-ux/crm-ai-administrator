@@ -35,8 +35,16 @@ class AnalyticsRepository:
 
                 all_bookings = [dict(r) for r in conn.execute(query_bookings, params).fetchall()]
 
-                # 2. Сессии (диалоги) за месяц
-                query_sessions = "SELECT COUNT(*) as count FROM sessions WHERE updated_at LIKE ?"
+                # 2. Сессии (диалоги) за месяц (только реальные клиенты, исключая тесты)
+                test_filter = (
+                    "session_id NOT LIKE 'test_%' "
+                    "AND session_id NOT LIKE 'pytest_%' "
+                    "AND session_id NOT LIKE 'phoenix_%' "
+                    "AND session_id NOT LIKE 'maxbot_test_%' "
+                    "AND session_id NOT LIKE 'api_test_%' "
+                    "AND session_id NOT LIKE 'harvest_test_%'"
+                )
+                query_sessions = f"SELECT COUNT(*) as count FROM sessions WHERE updated_at LIKE ? AND {test_filter}"
                 session_params = [f"{month}%"]
                 if tenant_id is not None:
                     query_sessions += " AND tenant_id = ?"
@@ -148,7 +156,15 @@ class AnalyticsRepository:
 
         try:
             with self.db.connect() as conn:
-                query = "SELECT * FROM journey_events WHERE created_at LIKE ?"
+                test_filter = (
+                    "session_id NOT LIKE 'test_%' "
+                    "AND session_id NOT LIKE 'pytest_%' "
+                    "AND session_id NOT LIKE 'phoenix_%' "
+                    "AND session_id NOT LIKE 'maxbot_test_%' "
+                    "AND session_id NOT LIKE 'api_test_%' "
+                    "AND session_id NOT LIKE 'harvest_test_%'"
+                )
+                query = f"SELECT * FROM journey_events WHERE created_at LIKE ? AND {test_filter}"
                 params = [f"{month}%"]
                 if tenant_id is not None:
                     query += " AND tenant_id = ?"
@@ -171,7 +187,7 @@ class AnalyticsRepository:
                 total_sessions_count = len(session_stages)
                 
                 if total_sessions_count == 0:
-                    sess_rows = conn.execute("SELECT session_id, session_state_json FROM sessions WHERE updated_at LIKE ?", (f"{month}%",)).fetchall()
+                    sess_rows = conn.execute(f"SELECT session_id, session_state_json FROM sessions WHERE updated_at LIKE ? AND {test_filter}", (f"{month}%",)).fetchall()
                     for r in sess_rows:
                         s_id = r["session_id"]
                         state_val = json.loads(r["session_state_json"]) if r["session_state_json"] else {}
