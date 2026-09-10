@@ -42,17 +42,36 @@ def load_prompt_from_file(business_type: str) -> str:
     return ""
 
 def format_regulations_block(business_type: str) -> str:
-    """Формирует динамический блок активных регламентов из Личного Кабинета."""
+    """Формирует динамический блок активных регламентов и SOP из Личного Кабинета."""
     try:
         from database import get_store
         store = get_store(business_type)
         rules = store.regulations.list_regulations(business_type, active_only=True)
         if not rules:
             return ""
-        lines = ["\n\n## 🛡️ АКТУАЛЬНЫЕ БИЗНЕС-РЕГЛАМЕНТЫ (ИЗ ЛИЧНОГО КАБИНЕТА):"]
-        for r in rules:
+
+        # Разделяем на стандартные регламенты и пошаговые SOP (Скрипты продаж)
+        sop_rules = [r for r in rules if r.get("category") == "sop"]
+        standard_rules = [r for r in rules if r.get("category") != "sop"]
+
+        lines = [
+            "\n\n## 🛡️ АКТУАЛЬНЫЕ БИЗНЕС-РЕГЛАМЕНТЫ (ИЗ ЛИЧНОГО КАБИНЕТА CRM):",
+            "> ⚠️ **ВНИМАНИЕ:** Правила ниже имеют АБСОЛЮТНЫЙ ПРИОРИТЕТ (OVERRIDE). Если любое правило из данного блока отличается от базовых инструкций (например, горизонт записи, стоп-факторы или скрипты) — БЕЗОГОВОРОЧНО следовать правилу из этого блока!\n"
+        ]
+
+        # 1. Сначала стандартные регламенты и запреты
+        for r in standard_rules:
             sev_icon = "🛑" if r.get("severity") == "critical" else ("⚠️" if r.get("severity") == "warning" else "ℹ️")
             lines.append(f"- {sev_icon} **{r.get('title')}:** {r.get('rule_text')}")
+
+        # 2. Затем пошаговые SOP и скрипты доведения до записи
+        if sop_rules:
+            lines.append("\n### 🎯 ПОШАГОВЫЕ СТАНДАРТЫ И SOP ДОВЕДЕНИЯ ДО ЗАПИСИ (ИЗ ЛК):")
+            lines.append("> 💡 При запросе клиентом соответствующей услуги или процедуры СТРОГО вести диалог по этапам указанного SOP:\n")
+            for r in sop_rules:
+                lines.append(f"#### 📌 {r.get('title')}:")
+                lines.append(f"{r.get('rule_text')}\n")
+
         return "\n".join(lines)
     except Exception as e:
         logger.debug(f"Could not format dynamic regulations: {e}")
@@ -88,7 +107,9 @@ def get_system_prompt(business_type: str) -> str:
     # Local fallback + Dynamic Regulations from DB
     local_prompt = load_prompt_from_file(business_type)
     reg_block = format_regulations_block(business_type)
-    if reg_block:
+    if "{regulations_block}" in local_prompt:
+        local_prompt = local_prompt.replace("{regulations_block}", reg_block)
+    elif reg_block:
         local_prompt += reg_block
     _prompt_cache[business_type] = local_prompt
     _prompt_cache_time[business_type] = now

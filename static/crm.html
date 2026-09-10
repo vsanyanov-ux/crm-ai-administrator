@@ -18,7 +18,7 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
     
-    <link rel="stylesheet" href="/static/css/crm.css?v=4.34.0">
+    <link rel="stylesheet" href="/static/css/crm.css?v=4.35.0">
 </head>
 <body>
     <!-- Login Modal Overlay -->
@@ -1841,6 +1841,7 @@
                 <div class="kb-reg-controls">
                     <div class="kb-filter-chips">
                         <button class="kb-chip active" onclick="filterRegulations('all', this)">Все (<span id="kb-count-all">0</span>)</button>
+                        <button class="kb-chip" onclick="filterRegulations('sop', this)">🎯 Скрипты продаж / SOP (<span id="kb-count-sop">0</span>)</button>
                         <button class="kb-chip" onclick="filterRegulations('critical', this)">🛑 Запреты (<span id="kb-count-critical">0</span>)</button>
                         <button class="kb-chip" onclick="filterRegulations('booking', this)">📅 Правила записи (<span id="kb-count-booking">0</span>)</button>
                         <button class="kb-chip" onclick="filterRegulations('care', this)">🧴 Уход и продажа (<span id="kb-count-care">0</span>)</button>
@@ -3035,7 +3036,8 @@
                 <input type="hidden" id="kbRegId" value="" />
                 <div class="form-group">
                     <label>Категория правила</label>
-                    <select id="kbRegCategory" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem; color: white; outline: none;">
+                    <select id="kbRegCategory" onchange="handleKbCategoryChange(this.value)" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem; color: white; outline: none;">
+                        <option value="sop">🎯 Скрипт продаж и SOP доведения до записи</option>
                         <option value="prohibition">🛑 Критический запрет / Противопоказание</option>
                         <option value="booking">📅 Регламент записи и слотов</option>
                         <option value="care">🧴 Правила подбора ухода и косметики</option>
@@ -3045,18 +3047,35 @@
                 <div class="form-group">
                     <label>Уровень строгости</label>
                     <select id="kbRegSeverity" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem; color: white; outline: none;">
+                        <option value="warning">Важный (Обязательный сценарий / Workflow)</option>
                         <option value="critical">Критический (Строгий запрет / Taboo)</option>
-                        <option value="warning">Важный (Условие / Перенаправление)</option>
                         <option value="info">Информационный (Рекомендация / Стиль)</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label>Название регламента</label>
-                    <input type="text" id="kbRegName" placeholder="Например: Запрет ретинола при беременности" required />
+                    <label>Название регламента или SOP</label>
+                    <input type="text" id="kbRegName" placeholder="Например: SOP: Запись на пилинг" required />
                 </div>
-                <div class="form-group">
+
+                <!-- SOP STEP PILLS BUILDER -->
+                <div id="kbSopStepsContainer" class="form-group" style="display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem;">
+                        <label style="margin-bottom: 0; font-weight: 600; color: #d8b4fe; display: flex; align-items: center; gap: 6px;">
+                            <i class="fas fa-list-ol"></i> Шаги процедуры (SOP Воронка)
+                        </label>
+                        <button type="button" class="btn-secondary" onclick="addSopStep()" style="padding: 0.3rem 0.75rem; font-size: 0.78rem; border-radius: 8px; background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.35); color: #d8b4fe;">
+                            <i class="fas fa-plus"></i> Добавить шаг
+                        </button>
+                    </div>
+                    <div id="kbSopStepsList" style="display: flex; flex-direction: column; gap: 0.75rem; max-height: 380px; overflow-y: auto; padding-right: 4px;">
+                        <!-- Dynamic Step Pills injected by JS -->
+                    </div>
+                </div>
+
+                <!-- STANDARD MONOLITHIC TEXTAREA (FOR NON-SOP) -->
+                <div id="kbStandardRuleContainer" class="form-group">
                     <label>Формулировка правила для ИИ</label>
-                    <textarea id="kbRegRuleText" rows="4" placeholder="Опишите правило понятным языком: что запрещено делать боту, как нужно реагировать и что отвечать клиенту..." required></textarea>
+                    <textarea id="kbRegRuleText" rows="5" placeholder="Опишите правило понятным языком: как реагировать и что отвечать клиенту..."></textarea>
                 </div>
                 <div style="display: flex; gap: 10px; margin-top: 1.25rem;">
                     <button type="button" class="btn-secondary" onclick="closeKbRegulationModal()" style="flex: 1; justify-content: center;">
@@ -3074,17 +3093,17 @@
     <!-- JAVASCRIPT LOGIC                                                     -->
     <!-- ==================================================================== -->
     <!-- CRM JavaScript Modules -->
-    <script src="/static/js/crm/core.js?v=4.34.0"></script>
-    <script src="/static/js/crm/bookings.js?v=4.34.0"></script>
-    <script src="/static/js/crm/calendar.js?v=4.34.0"></script>
-    <script src="/static/js/crm/reactivator.js?v=4.34.0"></script>
-    <script src="/static/js/crm/clients.js?v=4.34.0"></script>
-    <script src="/static/js/crm/analytics.js?v=4.34.0"></script>
-    <script src="/static/js/crm/telephony.js?v=4.34.0"></script>
-    <script src="/static/js/crm/quality.js?v=4.34.0"></script>
-    <script src="/static/js/crm/catalog.js?v=4.34.0"></script>
-    <script src="/static/js/crm/kb.js?v=4.34.0"></script>
-    <script src="/static/js/crm/init.js?v=4.34.0"></script>
+    <script src="/static/js/crm/core.js?v=4.35.0"></script>
+    <script src="/static/js/crm/bookings.js?v=4.35.0"></script>
+    <script src="/static/js/crm/calendar.js?v=4.35.0"></script>
+    <script src="/static/js/crm/reactivator.js?v=4.35.0"></script>
+    <script src="/static/js/crm/clients.js?v=4.35.0"></script>
+    <script src="/static/js/crm/analytics.js?v=4.35.0"></script>
+    <script src="/static/js/crm/telephony.js?v=4.35.0"></script>
+    <script src="/static/js/crm/quality.js?v=4.35.0"></script>
+    <script src="/static/js/crm/catalog.js?v=4.35.0"></script>
+    <script src="/static/js/crm/kb.js?v=4.35.0"></script>
+    <script src="/static/js/crm/init.js?v=4.35.0"></script>
 </body>
 </html>
 

@@ -4,18 +4,18 @@ import shutil
 
 def render():
     edge_bin = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-    art_dir = r'C:\Users\vanya\.gemini\antigravity\brain\04aa657e-5a84-4c90-8256-60840ebeff96'
-    os.makedirs(art_dir, exist_ok=True)
+    base_dir = os.path.dirname(os.path.abspath(__file__))
 
     tasks = [
+        ('one_pager_bot_capabilities.html', 'ai_bot_capabilities_one_pager.pdf', 'ai_bot_capabilities_one_pager.png'),
         ('one_pager_work_sim.html', 'why_work_sim_benefits.pdf', 'why_work_sim_benefits.png'),
         ('one_pager_minimal.html', 'why_work_sim_minimal.pdf', 'why_work_sim_minimal.png')
     ]
 
     for html_file, pdf_file, png_file in tasks:
-        html_path = os.path.abspath(html_file).replace('\\', '/')
-        pdf_path = os.path.abspath(pdf_file)
-        png_path = os.path.abspath(png_file)
+        html_path = os.path.join(base_dir, html_file).replace('\\', '/')
+        pdf_path = os.path.join(base_dir, pdf_file)
+        png_path = os.path.join(base_dir, png_file)
 
         print(f"Rendering {html_file} -> {pdf_file}...")
         cmd_pdf = [
@@ -41,11 +41,7 @@ def render():
         ]
         subprocess.run(cmd_png, capture_output=True)
 
-        # Copy to artifact folder
-        shutil.copy2(pdf_path, os.path.join(art_dir, pdf_file))
-        shutil.copy2(png_path, os.path.join(art_dir, png_file))
-        shutil.copy2(os.path.abspath(html_file), os.path.join(art_dir, html_file))
-        print(f"Done {html_file}! Saved & copied to artifacts.")
+        print(f"Done {html_file}! Saved {pdf_file} and {png_file}.")
 
 if __name__ == '__main__':
     render()

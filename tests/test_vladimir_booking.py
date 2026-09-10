@@ -228,7 +228,7 @@ def test_validate_booking_date_range_unit():
     now_dt = datetime.now()
     past_dt = now_dt - timedelta(days=5)
     future_dt = now_dt + timedelta(days=2)
-    far_future_dt = now_dt + timedelta(days=100)
+    far_future_dt = now_dt + timedelta(days=250)
     months_ru = {
         1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня",
         7: "июля", 8: "августа", 9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"
@@ -240,14 +240,20 @@ def test_validate_booking_date_range_unit():
     assert is_valid is False
     assert "уже прошла" in err_msg.lower() or "прошедшие" in err_msg.lower()
 
-    # Проверка будущей даты в пределах горизонта
+    # Проверка будущей даты в пределах горизонта (2 дня)
     future_str = f"{future_dt.day} {months_ru[future_dt.month]} в 14:00"
     is_valid_future, _, _ = validate_booking_date_range(future_str)
     assert is_valid_future is True
 
-    # Проверка даты на год вперед (> 45 дней)
+    # Проверка даты на 60 дней вперед (входит в горизонт 6 месяцев для gladkaya)
+    future_60_dt = now_dt + timedelta(days=60)
+    future_60_str = f"{future_60_dt.year}-{future_60_dt.month:02d}-{future_60_dt.day:02d} в 10:00"
+    is_valid_60, _, _ = validate_booking_date_range(future_60_str, business_type="gladkaya")
+    assert is_valid_60 is True
+
+    # Проверка даты на год вперед (> 180 дней)
     far_str = f"{far_future_dt.year}-{far_future_dt.month:02d}-{far_future_dt.day:02d} в 10:00"
-    is_valid_far, far_err, _ = validate_booking_date_range(far_str)
+    is_valid_far, far_err, _ = validate_booking_date_range(far_str, business_type="gladkaya")
     assert is_valid_far is False
     assert "слишком далеко" in far_err.lower() or "год вперед" in far_err.lower()
 

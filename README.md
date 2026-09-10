@@ -1,7 +1,7 @@
 ﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.32.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.33.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
@@ -23,14 +23,20 @@
    * **4 правила наставника**: «Не бояться ломать», «Принцип одного исправления», «Право на звонок наставнику», «Гарантия отката (1-Click Rollback)».
    * Интерактивная страница доступна по адресу [`/onboarding`](https://156-67-63-13.nip.io/onboarding) и через модальное окно прямо из панели CRM.
 
-1. **🧭 Корпоративный интерфейс CRM 2.0 (Collapsible Sidebar & Enterprise Top Bar)**:
+1. **🎯 Интерактивные SOP (Скрипты продаж) и Модульная База Знаний с «Таблетками» Шагов (`#kb`)**:
+   * **Пошаговый конструктор процедурных стандартов (SOP)**: в разделе «База знаний ➔ Регламенты» монолитный текст заменен на эргономичные «таблетки» шагов (`Шаг 1`, `Шаг 2`, `Шаг 3`...).
+   * **Динамическое добавление и удаление шагов**: настраивайте воронки продаж и протоколы любой длины прямо из CRM.
+   * **Высший приоритет в LLM (OVERRIDE)**: правила и SOP из ЛК подставляются в системный промпт с абсолютным приоритетом и мгновенным сбросом кэша при редактировании.
+   * **Динамический горизонт записи**: автоматическое извлечение горизонта бронирования из регламентов (до 6 месяцев / 180 дней).
+
+2. **🧭 Корпоративный интерфейс CRM 2.0 (Collapsible Sidebar & Enterprise Top Bar)**:
    * Эргономичная боковая панель (`.crm-sidebar`) с группировкой по доменам (Операционка, Автоматизация, Аналитика и ИИ, Настройки).
    * Динамический Top Bar (`#topBarTitle`, `#topBarSubtitle`) с индикаторами онлайн-статуса и быстрыми действиями.
    * Адаптивный мобильный Drawer с затемнением (Backdrop) для планшетов и смартфонов.
    * Прямая глубокая навигация по URL Hash (`#bookings`, `#catalog`, `#clients`, `#quality`, `#kb`, etc.).
    * Встроенная панель «База Знаний & Регламенты» (`#kb`): просмотр регламентов клиники, прайса косметики и живой симулятор диалогов прямо в CRM.
 
-2. **🌐 Официальный промо-лендинг AIDA Platform (`/`, `/aida`)**:
+3. **🌐 Официальный промо-лендинг AIDA Platform (`/`, `/aida`)**:
    * Презентация возможностей платформы: воронка AIDA, 4 уровня RSI, безопасность и интеграции.
    * Интеграция Brand DNA и Когнитивного компаса Киры в системный промпт.
 

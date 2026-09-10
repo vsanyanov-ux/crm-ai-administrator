@@ -13,7 +13,8 @@ from core.utils import (
     is_human_handover_requested,
     resolve_date_from_trial_time,
     validate_booking_date_range,
-    detect_past_or_invalid_date_in_text
+    detect_past_or_invalid_date_in_text,
+    get_booking_horizon_info
 )
 from core.phone_utils import normalize_phone, is_valid_phone, is_dummy_phone, format_display_phone
 from database import store, get_store
@@ -835,7 +836,12 @@ async def process_dialog_turn(
 
         # 8.3. Guardrail: Если клиент упомянул прошедшую дату или дату за пределами горизонта (на год вперед),
         # а ассистент не предупредил об этом и согласился на невалидную дату
-        is_invalid_date, date_reason, matched_date_phrase = detect_past_or_invalid_date_in_text(user_message)
+        max_horizon_days, horizon_desc = get_booking_horizon_info(business_type)
+        is_invalid_date, date_reason, matched_date_phrase = detect_past_or_invalid_date_in_text(
+            user_message,
+            max_days_ahead=max_horizon_days,
+            business_type=business_type
+        )
         if is_invalid_date and matched_date_phrase:
             reply_lower = cleaned_reply.lower()
             is_bot_aware = any(kw in reply_lower for kw in ("прошл", "уже", "сегодня", "на год вперед", "ближайш", "горизонт", "не ведет"))
@@ -850,7 +856,7 @@ async def process_dialog_turn(
                 if date_reason == "past":
                     fb_text = f"<system_feedback>Внимание: Клиент попросил записать его на дату, которая уже прошла ({matched_date_phrase}, сегодня {today_str}). Запись на прошедшие даты и на год вперед не ведется! Категорически запрещено соглашаться на эту дату или подтверждать запись. Пожалуйста, вежливо объясните клиенту, что {matched_date_phrase} уже прошло, и предложите записаться на актуальные ближайшие свободные дни и время.</system_feedback>"
                 else:
-                    fb_text = f"<system_feedback>Внимание: Клиент попросил записать его на дату слишком далеко в будущем ({matched_date_phrase}). Запись на год вперед не ведется (горизонт записи — строго ближайшие даты/недели). Пожалуйста, вежливо объясните это клиенту и предложите выбрать ближайшую дату.</system_feedback>"
+                    fb_text = f"<system_feedback>Внимание: Клиент попросил записать его на дату слишком далеко в будущем ({matched_date_phrase}). Запись на год вперед не ведется (горизонт записи — до {horizon_desc}). Пожалуйста, вежливо объясните это клиенту и предложите выбрать дату в пределах допустимого горизонта.</system_feedback>"
 
                 if session_messages:
                     session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."

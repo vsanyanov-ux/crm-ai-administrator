@@ -76,7 +76,7 @@ async def get_kb_files(business_type: str = "gladkaya"):
             "display_name": f"⚙️ Системный промпт ({prompt_filename})"
         })
         
-    # 2. Сканируем файлы базы знаний тенанта
+    # 2. Сканируем файлы базы знаний тенанта (строгая изоляция по папке бизнеса)
     tenant_kb_dir = os.path.join(KB_DIR, norm_bt)
     if os.path.exists(tenant_kb_dir):
         for f in sorted(os.listdir(tenant_kb_dir)):
@@ -91,22 +91,6 @@ async def get_kb_files(business_type: str = "gladkaya"):
                     "display_name": f"📄 {f}"
                 })
 
-    # Также сканируем корневую директорию KB_DIR
-    if os.path.exists(KB_DIR):
-        for f in sorted(os.listdir(KB_DIR)):
-            if os.path.isfile(os.path.join(KB_DIR, f)) and f.lower().endswith((".txt", ".md")):
-                # Проверяем, относится ли к бизнесу
-                fn_lower = f.lower()
-                if (norm_bt in fn_lower) or (norm_bt == "forma" and "salon" in fn_lower):
-                    file_path = os.path.join(KB_DIR, f)
-                    files_list.append({
-                        "filename": f,
-                        "rel_path": f,
-                        "size": os.path.getsize(file_path),
-                        "is_prompt": False,
-                        "display_name": f"📄 {f}"
-                    })
-                    
     return files_list
 
 

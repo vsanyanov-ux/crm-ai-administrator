@@ -121,7 +121,39 @@ def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> s
     return result
 
 
-def validate_booking_date_range(trial_time: str, max_days_ahead: int = 45) -> tuple[bool, str, str | None]:
+def get_booking_horizon_info(business_type: str = "gladkaya") -> tuple[int, str]:
+    """
+    Извлекает горизонт записи из активных регламентов в CRM.
+    Возвращает (max_days_ahead, human_description).
+    Например: (180, "6 месяцев") или (28, "2–4 недели").
+    Фолбек: (180, "6 месяцев").
+    """
+    import re
+    try:
+        from core.db import get_store
+        store = get_store(business_type)
+        rules = store.regulations.list_regulations(business_type, active_only=True)
+        for r in rules:
+            text = f"{r.get('title', '')} {r.get('rule_text', '')}".lower()
+            if "горизонт" in text or "запис" in text:
+                m_months = re.search(r"(\d+)\s*(?:месяц|мес)", text)
+                if m_months:
+                    months = int(m_months.group(1))
+                    return months * 30, f"{months} мес."
+                m_weeks = re.search(r"(?:(\d+)\s*[–\-]\s*)?(\d+)\s*(?:недел)", text)
+                if m_weeks:
+                    weeks = int(m_weeks.group(2))
+                    return weeks * 7, f"{m_weeks.group(0)}"
+                m_days = re.search(r"(\d+)\s*(?:дней|дня|день)", text)
+                if m_days:
+                    days = int(m_days.group(1))
+                    return days, f"{days} дн."
+    except Exception as e:
+        logger.debug(f"[Utils] Error reading booking horizon: {e}")
+    return 180, "6 месяцев"
+
+
+def validate_booking_date_range(trial_time: str, max_days_ahead: int | None = None, business_type: str = "gladkaya") -> tuple[bool, str, str | None]:
     """
     Проверяет, является ли дата записи актуальной:
     - Дата не должна быть в прошлом относительно текущей даты (datetime.now()).
@@ -141,6 +173,11 @@ def validate_booking_date_range(trial_time: str, max_days_ahead: int = 45) -> tu
         dt = datetime.strptime(resolved_date, "%Y-%m-%d").date()
         today = get_msk_now().date()
         
+        if max_days_ahead is None:
+            max_days_ahead, horizon_desc = get_booking_horizon_info(business_type)
+        else:
+            horizon_desc = f"{max_days_ahead} дней"
+        
         if dt < today:
             months_ru = {
                 1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня",
@@ -151,7 +188,7 @@ def validate_booking_date_range(trial_time: str, max_days_ahead: int = 45) -> tu
             return False, f"Указанная дата ({passed_str}) уже прошла (сегодня {today_str}). Запись на прошедшие даты невозможна.", resolved_date
             
         if dt > today + timedelta(days=max_days_ahead):
-            return False, f"Указанная дата ({resolved_date}) находится слишком далеко в будущем (более {max_days_ahead} дней). Запись на год вперед не ведется, запись открыта только на ближайшие даты.", resolved_date
+            return False, f"Указанная дата ({resolved_date}) находится слишком далеко в будущем (горизонт записи — {horizon_desc}). Запись на год вперед не ведется, запись открыта только на ближайшие даты.", resolved_date
             
         return True, "OK", resolved_date
     except Exception as e:
@@ -159,7 +196,7 @@ def validate_booking_date_range(trial_time: str, max_days_ahead: int = 45) -> tu
         return True, "OK", resolved_date
 
 
-def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int = 45) -> tuple[bool, str | None, str | None]:
+def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int | None = None, business_type: str = "gladkaya") -> tuple[bool, str | None, str | None]:
     """
     Сканирует текст пользователя или ассистента на наличие указания прошедших дат 
     (например, '12 августа' при текущей дате 28 августа) или дат слишком далеко в будущем.
@@ -173,6 +210,9 @@ def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int = 45) -> 
     text_lower = text.lower()
     now = get_msk_now()
     today = now.date()
+    
+    if max_days_ahead is None:
+        max_days_ahead, _ = get_booking_horizon_info(business_type)
     
     months_map = {
         "янв": 1, "фев": 2, "мар": 3, "апр": 4, "май": 5, "мая": 5,

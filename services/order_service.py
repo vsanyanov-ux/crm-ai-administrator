@@ -163,11 +163,11 @@ def validate_order_data(order_data: dict, business_type: str) -> tuple[bool, str
             except ValueError:
                 return False, rule.get("error_msg", f"Поле {field} должно быть числом.")
                 
-    # Календарная валидация даты записи (прошедшие даты / даты более чем на 45 дней вперед)
+    # Календарная валидация даты записи (прошедшие даты / даты за пределами горизонта из регламентов)
     from core.utils import validate_booking_date_range
     time_val = order_data.get("booking_time") or order_data.get("trial_time")
     if time_val:
-        is_date_valid, date_err, _ = validate_booking_date_range(str(time_val))
+        is_date_valid, date_err, _ = validate_booking_date_range(str(time_val), business_type=business_type)
         if not is_date_valid:
             return False, date_err
 

@@ -134,14 +134,17 @@
                 if (navReactivator) navReactivator.style.display = '';
                 if (navAnalytics) navAnalytics.style.display = '';
 
-                // Адаптируем заголовок кабинета под Центр «Форма»
+                // Единый заголовок платформы AIDA • RSI Platform
                 const titleEl = document.querySelector('.logo-text h1');
-                if (titleEl) titleEl.textContent = 'Центр «Форма» • AI-Администратор';
+                if (titleEl) titleEl.textContent = 'AIDA • RSI Platform';
                 const subEl = document.querySelector('.logo-text p');
-                if (subEl) subEl.textContent = 'База клиентов 360° • Рассылки и Реактивация • Экономика';
+                if (subEl) subEl.textContent = 'ИИ-экосистема бьюти-бизнеса';
 
-                // Всегда переключаем на Базу клиентов 360° для Формы
-                switchMainTab('clients');
+                // Переключаем на Базу клиентов, только если была активна скрытая для Формы вкладка
+                const activeTab = document.querySelector('.main-nav-tab.active');
+                if (!activeTab || ['nav-catalog', 'nav-services', 'nav-cosmetics', 'nav-telephony', 'nav-quality', 'nav-models'].includes(activeTab?.id)) {
+                    switchMainTab('clients');
+                }
             } else {
                 document.body.classList.remove('tenant-forma');
 

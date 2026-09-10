@@ -70,6 +70,7 @@ async function fetchRegulations(businessType) {
 
 function updateRegulationCounters() {
     const all = allRegulations.length;
+    const sop = allRegulations.filter(r => r.category === 'sop').length;
     const critical = allRegulations.filter(r => r.category === 'prohibition' || r.severity === 'critical').length;
     const booking = allRegulations.filter(r => r.category === 'booking').length;
     const care = allRegulations.filter(r => r.category === 'care').length;
@@ -80,6 +81,7 @@ function updateRegulationCounters() {
         if (el) el.textContent = val;
     };
     setVal('kb-count-all', all);
+    setVal('kb-count-sop', sop);
     setVal('kb-count-critical', critical);
     setVal('kb-count-booking', booking);
     setVal('kb-count-care', care);
@@ -98,7 +100,9 @@ function renderRegulationsGrid() {
     if (!grid) return;
 
     let list = allRegulations;
-    if (currentFilter === 'critical') {
+    if (currentFilter === 'sop') {
+        list = list.filter(r => r.category === 'sop');
+    } else if (currentFilter === 'critical') {
         list = list.filter(r => r.category === 'prohibition' || r.severity === 'critical');
     } else if (currentFilter === 'booking') {
         list = list.filter(r => r.category === 'booking');
@@ -120,13 +124,14 @@ function renderRegulationsGrid() {
 
     grid.innerHTML = list.map(r => {
         const isActive = r.is_active === 1;
-        const severityClass = r.severity === 'critical' ? 'badge-critical' : (r.severity === 'warning' ? 'badge-warning' : 'badge-info');
-        const severityLabel = r.severity === 'critical' ? '🛑 Запрет' : (r.severity === 'warning' ? '⚠️ Важно' : 'ℹ️ Стиль');
+        const severityClass = r.category === 'sop' ? 'badge-sop' : (r.severity === 'critical' ? 'badge-critical' : (r.severity === 'warning' ? 'badge-warning' : 'badge-info'));
+        const severityLabel = r.category === 'sop' ? '🎯 SOP Скрипт' : (r.severity === 'critical' ? '🛑 Запрет' : (r.severity === 'warning' ? '⚠️ Важно' : 'ℹ️ Стиль'));
         
         let catIcon = 'fa-shield-alt';
-        if (r.category === 'booking') catIcon = 'fa-calendar-check';
-        if (r.category === 'care') catIcon = 'fa-pump-soap';
-        if (r.category === 'tov') catIcon = 'fa-comment-dots';
+        if (r.category === 'sop') catIcon = 'fa-route';
+        else if (r.category === 'booking') catIcon = 'fa-calendar-check';
+        else if (r.category === 'care') catIcon = 'fa-pump-soap';
+        else if (r.category === 'tov') catIcon = 'fa-comment-dots';
 
         return `
             <div class="kb-rule-card ${isActive ? 'active' : 'inactive'}">
@@ -144,7 +149,7 @@ function renderRegulationsGrid() {
                     </label>
                 </div>
                 <div class="kb-rule-body">
-                    ${escapeHtml(r.rule_text)}
+                    ${r.category === 'sop' ? renderSopCardBody(r.rule_text) : escapeHtml(r.rule_text)}
                 </div>
                 <div class="kb-rule-footer">
                     <span class="kb-rule-status">${isActive ? '✅ Влияет на ИИ' : '⏸️ Отключено'}</span>
@@ -160,6 +165,93 @@ function renderRegulationsGrid() {
             </div>
         `;
     }).join('');
+}
+
+function parseSopSteps(text) {
+    if (!text) return [];
+    // Пытаемся разбить по шаблону "1. ...", "2. ...", или по переносам строк
+    const regex = /(?:^|\n)\s*(\d+)[\.\)]\s*([^\n]+(?:\n(?!\s*\d+[\.\)]).*)*)/g;
+    let match;
+    const steps = [];
+    while ((match = regex.exec(text)) !== null) {
+        steps.push(match[2].trim());
+    }
+    if (steps.length === 0) {
+        // Если нумерации не было, бьем по непустым строкам
+        return text.split('\n').map(s => s.trim()).filter(Boolean);
+    }
+    return steps;
+}
+
+function renderSopCardBody(ruleText) {
+    const steps = parseSopSteps(ruleText);
+    if (!steps || steps.length === 0) {
+        return escapeHtml(ruleText);
+    }
+    return `
+        <div class="kb-sop-steps-card">
+            ${steps.map((step, idx) => `
+                <div class="kb-sop-step-item">
+                    <span class="kb-sop-step-badge">Шаг ${idx + 1}</span>
+                    <span class="kb-sop-step-text">${escapeHtml(step)}</span>
+                </div>
+            `).join('')}
+        </div>
+    `;
+}
+
+// ====================================================================
+// SOP STEP PILLS IN MODAL
+// ====================================================================
+let currentSopSteps = [];
+
+function renderSopStepsInModal() {
+    const listEl = document.getElementById('kbSopStepsList');
+    if (!listEl) return;
+    if (currentSopSteps.length === 0) {
+        currentSopSteps = [
+            'КВАЛИФИКАЦИЯ: уточнить жалобу и проверить состояние барьера кожи (стянутость, шелушение).',
+            'ПРЕЗЕНТАЦИЯ: предложить процедуру (от 3 500 ₽) и объяснить пользу без реабилитации.',
+            'ВЫБОР БЕЗ ВЫБОРА: предложить 2 конкретных слота на выбор (например: чт 11:30 или сб 14:00).',
+            'ФИКСАЦИЯ: зафиксировать контакты и дать памятку подготовки к процедуре.'
+        ];
+    }
+
+    listEl.innerHTML = currentSopSteps.map((stepText, idx) => `
+        <div class="sop-step-pill-row" data-step-idx="${idx}">
+            <div class="sop-pill-header">Шаг ${idx + 1}</div>
+            <textarea class="sop-pill-textarea" rows="2" placeholder="Что делается на этом шаге..." oninput="updateSopStep(${idx}, this.value)">${escapeHtml(stepText)}</textarea>
+            <button type="button" class="btn-remove-step" onclick="removeSopStep(${idx})" title="Удалить шаг" ${currentSopSteps.length <= 1 ? 'disabled style="opacity:0.3;cursor:not-allowed;"' : ''}>
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+    `).join('');
+}
+
+function addSopStep(text = '') {
+    currentSopSteps.push(text);
+    renderSopStepsInModal();
+    // Scroll to bottom
+    const listEl = document.getElementById('kbSopStepsList');
+    if (listEl) listEl.scrollTop = listEl.scrollHeight;
+}
+
+function removeSopStep(idx) {
+    if (currentSopSteps.length <= 1) return;
+    currentSopSteps.splice(idx, 1);
+    renderSopStepsInModal();
+}
+
+function updateSopStep(idx, val) {
+    currentSopSteps[idx] = val;
+}
+
+function getCompiledSopText() {
+    return currentSopSteps
+        .map(s => s.trim())
+        .filter(Boolean)
+        .map((s, idx) => `${idx + 1}. ${s}`)
+        .join('\n');
 }
 
 async function toggleRegulationStatus(regId) {
@@ -178,13 +270,45 @@ async function toggleRegulationStatus(regId) {
     }
 }
 
+function handleKbCategoryChange(cat) {
+    const nameInput = document.getElementById('kbRegName');
+    const standardContainer = document.getElementById('kbStandardRuleContainer');
+    const sopContainer = document.getElementById('kbSopStepsContainer');
+    const severityInput = document.getElementById('kbRegSeverity');
+    
+    if (cat === 'sop') {
+        if (!nameInput.value) nameInput.placeholder = 'Например: SOP: Запись на пилинг';
+        if (sopContainer) sopContainer.style.display = 'block';
+        if (standardContainer) standardContainer.style.display = 'none';
+        severityInput.value = 'warning';
+        renderSopStepsInModal();
+    } else {
+        if (sopContainer) sopContainer.style.display = 'none';
+        if (standardContainer) standardContainer.style.display = 'block';
+        const textInput = document.getElementById('kbRegRuleText');
+        if (cat === 'prohibition') {
+            if (!nameInput.value) nameInput.placeholder = 'Например: Запрет ретинола при беременности';
+            if (textInput) textInput.placeholder = 'Опишите строгий запрет: что категорически запрещено предлагать клиенту...';
+            severityInput.value = 'critical';
+        } else if (cat === 'booking') {
+            if (!nameInput.value) nameInput.placeholder = 'Например: Горизонт записи на 6 месяцев';
+            if (textInput) textInput.placeholder = 'Опишите правило работы с календарем, датами и слотами...';
+            severityInput.value = 'warning';
+        } else {
+            if (textInput) textInput.placeholder = 'Опишите правило понятным языком: как реагировать и что отвечать клиенту...';
+        }
+    }
+}
+
 function openCreateRegulationModal() {
     document.getElementById('kbRegId').value = '';
-    document.getElementById('kbRegModalTitle').textContent = 'Новый регламент / правило';
+    document.getElementById('kbRegModalTitle').textContent = 'Новый регламент или SOP';
     document.getElementById('kbRegName').value = '';
     document.getElementById('kbRegRuleText').value = '';
-    document.getElementById('kbRegCategory').value = 'prohibition';
+    document.getElementById('kbRegCategory').value = 'sop';
     document.getElementById('kbRegSeverity').value = 'warning';
+    currentSopSteps = [];
+    handleKbCategoryChange('sop');
     document.getElementById('kbRegulationModal').classList.add('active');
 }
 
@@ -193,11 +317,22 @@ function editRegulation(regId) {
     if (!reg) return;
 
     document.getElementById('kbRegId').value = reg.id;
-    document.getElementById('kbRegModalTitle').textContent = 'Редактирование регламента';
+    document.getElementById('kbRegModalTitle').textContent = reg.category === 'sop' ? 'Редактирование SOP сценария' : 'Редактирование регламента';
     document.getElementById('kbRegName').value = reg.title;
     document.getElementById('kbRegRuleText').value = reg.rule_text;
     document.getElementById('kbRegCategory').value = reg.category;
     document.getElementById('kbRegSeverity').value = reg.severity;
+
+    if (reg.category === 'sop') {
+        currentSopSteps = parseSopSteps(reg.rule_text);
+        if (currentSopSteps.length === 0 && reg.rule_text) {
+            currentSopSteps = [reg.rule_text];
+        }
+    } else {
+        currentSopSteps = [];
+    }
+
+    handleKbCategoryChange(reg.category);
     document.getElementById('kbRegulationModal').classList.add('active');
 }
 
@@ -210,12 +345,18 @@ async function handleSaveRegulation(e) {
     const businessType = getEffectiveBusinessType();
     const regId = document.getElementById('kbRegId').value;
     const title = document.getElementById('kbRegName').value.trim();
-    const rule_text = document.getElementById('kbRegRuleText').value.trim();
     const category = document.getElementById('kbRegCategory').value;
     const severity = document.getElementById('kbRegSeverity').value;
 
+    let rule_text = '';
+    if (category === 'sop') {
+        rule_text = getCompiledSopText();
+    } else {
+        rule_text = document.getElementById('kbRegRuleText').value.trim();
+    }
+
     if (!title || !rule_text) {
-        showToast('Заполните название и текст регламента', 'error');
+        showToast('Заполните название и содержание шагов регламента', 'error');
         return;
     }
 

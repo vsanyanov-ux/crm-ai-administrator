@@ -119,17 +119,17 @@ def load_local_kb():
     logger.info(f"Indexing knowledge base from local path: {KB_DIR}")
     for root, _, files in os.walk(KB_DIR):
         rel_dir = os.path.relpath(root, KB_DIR)
+        # Индексируем только файлы из подпапок тенантов (пропускаем корень KB_DIR и conversations)
+        if rel_dir == "." or rel_dir.startswith("conversations"):
+            continue
+
+        folder_name = rel_dir.split(os.sep)[0]
+        b_type = normalize_business_type(folder_name)
+
         for filename in files:
             if filename.lower().endswith((".txt", ".md")):
                 file_path = os.path.join(root, filename)
-                display_name = filename if rel_dir == "." else os.path.join(rel_dir, filename)
-                
-                # Определяем бизнес-тип по имени клиентской подпапки
-                if rel_dir != ".":
-                    folder_name = rel_dir.split(os.sep)[0]
-                    b_type = normalize_business_type(folder_name)
-                else:
-                    b_type = get_business_type_from_filename(filename)
+                display_name = os.path.join(rel_dir, filename)
                 
                 try:
                     with open(file_path, "r", encoding="utf-8") as f:
