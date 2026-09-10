@@ -1486,10 +1486,10 @@
                 // Summary & Diff button
                 const hypothesis = item.hypothesis ? `<div style="font-weight: 600; font-size: 0.85rem; color: #e2e8f0; margin-bottom: 3px;">${escapeHtml(item.hypothesis)}</div>` : '';
                 const summary = item.mutation_summary ? `<div style="font-size: 0.78rem; color: var(--text-muted); line-height: 1.4;">${escapeHtml(item.mutation_summary)}</div>` : '<div style="font-size: 0.78rem; color: var(--text-muted);">Без описания</div>';
-                const diffBtn = (item.prompt_diff || item.mutation_summary) ? `
+                const diffBtn = (item.prompt_diff || item.mutation_summary || item.hypothesis) ? `
                     <div style="margin-top: 5px;">
-                        <button type="button" class="btn-secondary" style="padding: 2px 8px; font-size: 0.72rem; display: inline-flex; align-items: center; gap: 4px;" onclick="viewRsiDiff(${iterId})">
-                            <i class="fas fa-code-branch"></i> Посмотреть diff изменений
+                        <button type="button" class="btn-secondary" style="padding: 3px 8px; font-size: 0.74rem; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; border-color: rgba(244, 63, 94, 0.35); color: #fda4af;" onclick="viewRsiDiff(${iterId})">
+                            <i class="fas fa-code-branch" style="color: #f43f5e;"></i> Посмотреть diff изменений
                         </button>
                     </div>
                 ` : '';
@@ -1576,26 +1576,75 @@
         }
 
         function viewRsiDiff(iterationId) {
-            const iter = qualityRsiIterations.find(it => it.id === iterationId);
-            if (!iter) return;
+            const iter = qualityRsiIterations.find(it => it.id === iterationId || it.id == iterationId);
             const modal = document.getElementById('rsiDiffModal');
+            if (!modal) {
+                console.error('[RSI] Modal #rsiDiffModal not found');
+                return;
+            }
             const title = document.getElementById('rsiDiffModalTitle');
             const subtitle = document.getElementById('rsiDiffModalSubtitle');
             const content = document.getElementById('rsiDiffModalContent');
 
-            if (title) title.innerHTML = `<i class="fas fa-code-branch" style="color: #f43f5e;"></i> Изменения в итерации #${iter.iteration_number || iter.id}`;
+            if (!iter) {
+                if (title) title.innerHTML = `<i class="fas fa-code-branch" style="color: #f43f5e;"></i> Изменения в итерации #${iterationId}`;
+                if (content) content.innerHTML = '<div style="color: #f87171; padding: 1rem; text-align: center;">Итерация не найдена в истории.</div>';
+                modal.classList.add('active');
+                return;
+            }
+
+            const iterNum = iter.iteration_number || iter.id;
+            if (title) {
+                title.innerHTML = `<i class="fas fa-code-branch" style="color: #f43f5e;"></i> Diff изменений • Итерация #${iterNum}`;
+            }
+
             if (subtitle) {
-                subtitle.innerHTML = `<strong>Гипотеза:</strong> ${escapeHtml(iter.hypothesis || '—')}<br><strong>Результат Quality Gate:</strong> ${Math.round((iter.candidate_score || 0) * 100)}% (базовый: ${Math.round((iter.baseline_score || 0) * 100)}%)`;
+                const baseScore = Math.round((iter.baseline_score || 0) * 100);
+                const candScore = Math.round((iter.candidate_score || 0) * 100);
+                subtitle.innerHTML = `
+                    <div style="display: flex; flex-direction: column; gap: 4px; background: rgba(255,255,255,0.02); padding: 0.75rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.05);">
+                        <div><strong style="color: #cbd5e1;">Гипотеза:</strong> ${escapeHtml(iter.hypothesis || '—')}</div>
+                        <div style="font-size: 0.78rem; color: #94a3b8;"><strong style="color: #cbd5e1;">Экзамен допуска (Quality Gate):</strong> ${candScore}% (до мутации: ${baseScore}%, регрессий: ${iter.regressions_count || 0})</div>
+                        ${iter.previous_prompt_path ? `<div style="font-size: 0.72rem; color: #64748b; font-family: monospace;">Архив бэкапа: ${escapeHtml(iter.previous_prompt_path)}</div>` : ''}
+                    </div>
+                `;
             }
+
             if (content) {
-                content.textContent = iter.prompt_diff || iter.mutation_summary || 'Diff изменений отсутствует.';
+                if (iter.prompt_diff && iter.prompt_diff.trim()) {
+                    const lines = iter.prompt_diff.split('\n');
+                    const coloredLines = lines.map(line => {
+                        const escaped = escapeHtml(line);
+                        if (line.startsWith('+') && !line.startsWith('+++')) {
+                            return `<span style="color: #4ade80; background: rgba(74, 222, 128, 0.1); display: block; padding: 1px 4px; border-radius: 2px;">${escaped}</span>`;
+                        } else if (line.startsWith('-') && !line.startsWith('---')) {
+                            return `<span style="color: #f87171; background: rgba(248, 113, 113, 0.1); display: block; padding: 1px 4px; border-radius: 2px;">${escaped}</span>`;
+                        } else if (line.startsWith('@@')) {
+                            return `<span style="color: #38bdf8; font-weight: bold; display: block; padding: 2px 4px;">${escaped}</span>`;
+                        }
+                        return `<span style="color: #cbd5e1; display: block; padding: 1px 4px;">${escaped}</span>`;
+                    }).join('');
+                    content.innerHTML = coloredLines;
+                } else if (iter.mutation_summary) {
+                    content.innerHTML = `
+                        <div style="padding: 0.5rem; color: #cbd5e1;">
+                            <div style="font-size: 0.85rem; font-weight: 600; color: #38bdf8; margin-bottom: 0.5rem;"><i class="fas fa-info-circle"></i> Сводка внесенного правила (Mutation Summary):</div>
+                            <div style="font-size: 0.82rem; line-height: 1.6; background: rgba(255,255,255,0.03); padding: 0.75rem; border-radius: 8px; border-left: 3px solid #38bdf8;">
+                                ${escapeHtml(iter.mutation_summary)}
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    content.innerHTML = '<div style="color: var(--text-muted); padding: 1rem; text-align: center;">Текстовый diff изменений для этой тестовой итерации отсутствует.</div>';
+                }
             }
-            if (modal) modal.style.display = 'flex';
+
+            modal.classList.add('active');
         }
 
         function closeRsiDiffModal() {
             const modal = document.getElementById('rsiDiffModal');
-            if (modal) modal.style.display = 'none';
+            if (modal) modal.classList.remove('active');
         }
 
         // Global exports for CRM
