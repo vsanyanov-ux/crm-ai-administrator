@@ -1,7 +1,7 @@
 ﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.31.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.32.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
@@ -44,10 +44,11 @@
    * **Уровень 3 (Macro-RSI Meta-Optimizer)**:
      - Автономный замкнутый цикл (`core/rsi_optimizer.py`): сбор сбоев из продакшена (`store.feedback`) ➔ кластеризация ошибок ➔ генерация точечной мутации промпта ➔ регрессионный бенчмарк `TrajectoryEvaluator` на Golden Dataset ➔ безопасное авто-применение с расчетом unified diff.
      - **Quality Gate блокировка**: кандидат утверждается только при отсутствии регрессий и скоре $\ge 95\%$.
-   * **Уровень 4 (Безопасность бизнеса и 1-Click Rollback)**:
-     - Версионирование в SQLite (`rsi_iterations`) и файловой истории `prompts/history/`.
-     - REST API (`/api/rsi/trigger-cycle`, `/api/rsi/status`, `/api/rsi/history`, `/api/rsi/rollback/{id}`) и консольная утилита `scripts/run_rsi_cycle.py`.
-     - Мгновенный откат к любой предыдущей версии промпта в 1 клик при обнаружении аномалий.
+    * **Уровень 4 (Безопасность бизнеса и 1-Click Rollback в CRM)**:
+      - **Интерфейс в CRM Dashboard**: подвкладка **«Версии & 1-Click Rollback»** в модуле «Маховик качества» с динамическим счетчиком и историей всех итераций.
+      - **Гарантия отката в 1 клик**: мгновенный откат системного промпта из бэкапа по нажатию кнопки «⏪ 1-Click Rollback» без остановки диалогов и без работы в терминале.
+      - **Интерактивный Diff-просмотр**: модальное окно с подсветкой синтаксиса унифицированного diff (`+` добавления, `-` удаления) и анализом внесенных правил.
+      - **Стор и REST API**: версионирование в SQLite (`rsi_iterations`), хранилище бэкапов `prompts/history/`, эндпоинты в `api/rsi.py` и консольная утилита `scripts/run_rsi_cycle.py`.
 
 1. **⚡ Двухуровневый Умный Роутинг LLM (DeepSeek-First), Zero Downtime Fallback и AI Playground в CRM**:
    * **Архитектура «DeepSeek-First»**: основным ядром системы на обоих уровнях остается проверенный, молниеносный (отклик 4-8 сек) и ультра-выгодный **DeepSeek V4 Flash** (**3.36 ₽** ввод / **33.6 ₽** вывод).
