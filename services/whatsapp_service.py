@@ -264,6 +264,42 @@ def get_whatsapp_bridge_status() -> dict:
     _last_bridge_check_ts = now
     return result
 
+
+async def async_get_whatsapp_bridge_status() -> dict:
+    """
+    Асинхронно возвращает состояние WhatsApp Web моста через httpx.AsyncClient (не блокируя Event Loop).
+    Кэширует ответ на 3 секунды.
+    """
+    global _last_bridge_status, _last_bridge_check_ts
+    now = time.time()
+    if _last_bridge_status and (now - _last_bridge_check_ts < 3.0):
+        return _last_bridge_status
+
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=1.0) as client:
+            res = await client.get(f"{BRIDGE_URL}/status")
+            if res.status_code == 200:
+                data = res.json()
+                data["provider"] = "whatsapp-web"
+                _last_bridge_status = data
+                _last_bridge_check_ts = now
+                return data
+    except Exception as e:
+        logger.debug(f"Не удалось связаться с WhatsApp Bridge по адресу {BRIDGE_URL}: {e}")
+
+    result = {
+        "provider": "mock",
+        "status": "DISCONNECTED",
+        "authenticated": False,
+        "qr": None,
+        "message": "Мост WhatsApp Web не запущен. Для запуска выполните `npm start` в папке `whatsapp_bridge`."
+    }
+    _last_bridge_status = result
+    _last_bridge_check_ts = now
+    return result
+
+
 def reset_whatsapp_bridge_session() -> dict:
     """
     Отправляет команду на сброс авторизации (logout) в WhatsApp Web bridge
@@ -280,6 +316,58 @@ def reset_whatsapp_bridge_session() -> dict:
     except Exception as e:
         logger.warning(f"Не удалось отправить команду сброса сессии в мост {BRIDGE_URL}: {e}")
     return {"status": "error", "message": f"Мост WhatsApp недоступен по адресу {BRIDGE_URL}"}
+
+
+async def async_reset_whatsapp_bridge_session() -> dict:
+    """
+    Асинхронно отправляет команду на сброс авторизации (logout) в WhatsApp Web bridge через httpx.AsyncClient.
+    """
+    global _last_bridge_status, _last_bridge_check_ts, _current_session_status, _was_authenticated
+    _last_bridge_status = None
+    _last_bridge_check_ts = 0.0
+    _current_session_status = "INITIALIZING"
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            res = await client.post(f"{BRIDGE_URL}/logout", json={"reason": "Manual web reconnect"})
+            if res.status_code == 200:
+                return {"status": "ok", "message": "Сессия сброшена. Генерация нового QR-кода..."}
+    except Exception as e:
+        logger.warning(f"Не удалось асинхронно отправить команду сброса сессии в мост {BRIDGE_URL}: {e}")
+    return {"status": "error", "message": f"Мост WhatsApp недоступен по адресу {BRIDGE_URL}"}
+
+
+async def async_restart_whatsapp_bridge() -> dict:
+    """
+    Асинхронно отправляет команду на перезапуск процесса моста WhatsApp через httpx.AsyncClient.
+    """
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            res = await client.post(f"{BRIDGE_URL}/restart", json={"reason": "Manual web restart"})
+            if res.status_code == 200:
+                return {"status": "ok", "message": "Перезапуск моста инициирован"}
+    except Exception as e:
+        logger.warning(f"Не удалось асинхронно отправить команду перезапуска в мост: {e}")
+    return {"status": "error", "message": "Мост WhatsApp недоступен"}
+
+
+async def async_download_whatsapp_media(download_url: str, timeout: float = 15.0) -> bytes | None:
+    """
+    Асинхронно скачивает медиафайл (аудиосообщение, фото) по URL через httpx.AsyncClient.
+    """
+    if not download_url:
+        return None
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            res = await client.get(download_url)
+            if res.status_code == 200:
+                return res.content
+    except Exception as e:
+        logger.error(f"[WhatsApp Media] Ошибка асинхронного скачивания медиа {download_url}: {e}")
+    return None
+
 
 def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = ""):
     """

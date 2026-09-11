@@ -5,7 +5,6 @@ from opentelemetry import trace as otel_trace
 import logging
 import time
 import threading
-import requests
 
 from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import HTMLResponse
@@ -16,7 +15,14 @@ from agent_manager import agent_manager
 from llm import call_yandex_gpt, extract_order_json, extract_cancel_json, clean_response_text, trim_history_by_tokens
 from rag_search import get_kb_context
 
-from services.whatsapp_service import send_whatsapp_message, is_recent_bot_message
+from services.whatsapp_service import (
+    send_whatsapp_message,
+    async_send_whatsapp_message,
+    is_recent_bot_message,
+    async_download_whatsapp_media,
+    async_get_whatsapp_bridge_status,
+    async_restart_whatsapp_bridge,
+)
 from services.telegram_service import send_telegram_message
 from services.dialog_engine import process_dialog_turn
 from services.crm_service import get_crm_connector
@@ -120,12 +126,7 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
             except Exception as b64_err:
                 logger.error(f"[WhatsApp STT] Ошибка декодирования base64 аудио: {b64_err}")
         elif download_url:
-            try:
-                r = requests.get(download_url, timeout=15)
-                if r.status_code == 200:
-                    audio_bytes = r.content
-            except Exception as dl_err:
-                logger.error(f"[WhatsApp STT] Ошибка скачивания аудио по URL {download_url}: {dl_err}")
+            audio_bytes = await async_download_whatsapp_media(download_url)
                 
         if audio_bytes:
             from services.stt_service import transcribe_audio
@@ -165,12 +166,7 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
             except Exception as b64_err:
                 logger.error(f"[WhatsApp Vision] Ошибка декодирования base64 изображения: {b64_err}")
         elif download_url:
-            try:
-                r = requests.get(download_url, timeout=15)
-                if r.status_code == 200:
-                    image_bytes = r.content
-            except Exception as dl_err:
-                logger.error(f"[WhatsApp Vision] Ошибка скачивания фото по URL {download_url}: {dl_err}")
+            image_bytes = await async_download_whatsapp_media(download_url)
 
         if image_bytes:
             from services.vision_service import describe_cosmetics_image
@@ -1157,8 +1153,7 @@ async def get_whatsapp_status_route():
     """
     Возвращает статус подключения WhatsApp и активный QR-код.
     """
-    from services.whatsapp_service import get_whatsapp_bridge_status
-    return get_whatsapp_bridge_status()
+    return await async_get_whatsapp_bridge_status()
 
 
 @router.post("/whatsapp/restart-bridge")
@@ -1167,14 +1162,7 @@ async def restart_whatsapp_bridge_route():
     """
     Запрашивает перезапуск сессии WhatsApp Bridge.
     """
-    from services.whatsapp_service import BRIDGE_URL
-    try:
-        res = requests.post(f"{BRIDGE_URL}/restart", json={"reason": "Manual web restart"}, timeout=2.0)
-        if res.status_code == 200:
-            return {"status": "ok", "message": "Перезапуск моста инициирован"}
-    except Exception as e:
-        logger.warning(f"Не удалось отправить команду перезапуска в мост: {e}")
-    return {"status": "error", "message": "Мост WhatsApp недоступен"}
+    return await async_restart_whatsapp_bridge()
 
 
 @router.post("/whatsapp/reset-session")

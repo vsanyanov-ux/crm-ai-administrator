@@ -6,12 +6,12 @@
 
 ### Один клик деплой
 ```powershell
-.\deploy_vps.ps1
+.\deploy\deploy_vps.ps1
 ```
 
 ### С кастомными параметрами
 ```powershell
-.\deploy_vps.ps1 -SshUser root -SshHost your-domain.com -DestDir /app/your-app
+.\deploy\deploy_vps.ps1 -SshUser root -SshHost your-domain.com -DestDir /app/your-app
 ```
 
 ## Что делает скрипт
@@ -71,7 +71,7 @@ cat ~/.ssh/id_rsa.pub | ssh root@156-67-63-13.nip.io "mkdir -p ~/.ssh && cat >> 
 ```bash
 # .git/hooks/pre-push
 #!/bin/sh
-pwsh -ExecutionPolicy Bypass -File deploy_vps.ps1
+pwsh -ExecutionPolicy Bypass -File deploy/deploy_vps.ps1
 ```
 
 ### Планировщик (Cron на VPS)

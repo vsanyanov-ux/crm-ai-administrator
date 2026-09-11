@@ -9,13 +9,15 @@ from openpyxl.utils import get_column_letter
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
-PROJECT_ROOT = Path(r"c:\Users\vanya\Antigravity Projects\Corporate\AI Admin")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MEDIA_DIR = PROJECT_ROOT / "media_29036565" / "2026-09-07"
+ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
 THUMB_DIR = MEDIA_DIR / "excel_thumbs"
 THUMB_DIR.mkdir(parents=True, exist_ok=True)
+ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
 
 EXCEL_FILES = [
-    PROJECT_ROOT / "cosmetics_september_7.xlsx",
+    ARTIFACTS_DIR / "cosmetics_september_7.xlsx",
     MEDIA_DIR / "cosmetics_september_7.xlsx"
 ]
 

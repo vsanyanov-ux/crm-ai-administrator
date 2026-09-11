@@ -22,14 +22,16 @@ if (-not $CommitMessage) {
 }
 
 $releaseDate = Get-Date -Format "yyyy-MM-dd"
+$ProjectRoot = (Resolve-Path "$PSScriptRoot\..").Path
+Set-Location $ProjectRoot
 
 Write-Host "Creating release $Version ($releaseDate)..." -ForegroundColor Green
 
 # 0. Pre-Release Regression Quality Gate (agents-cli eval)
 if (-not $SkipEvals) {
     Write-Host "Running Pre-Release Regression Quality Gate (agents-cli eval)..." -ForegroundColor Yellow
-    $pyExe = if (Test-Path ".venv/Scripts/python.exe") { ".venv/Scripts/python.exe" } else { "python" }
-    & $pyExe evals/run_regression_evals.py --mock --threshold 85
+    $pyExe = if (Test-Path "$ProjectRoot\.venv\Scripts\python.exe") { "$ProjectRoot\.venv\Scripts\python.exe" } else { "python" }
+    & $pyExe "$ProjectRoot\evals\run_regression_evals.py" --mock --threshold 85
     if ($LASTEXITCODE -ne 0) {
         Write-Host "🚨 Release blocked! Regression tests failed. Fix errors or run with -SkipEvals for emergency hotfixes." -ForegroundColor Red
         exit 1
@@ -40,7 +42,7 @@ if (-not $SkipEvals) {
 }
 
 # 1. Update README.md version
-$readmePath = "README.md"
+$readmePath = Join-Path $ProjectRoot "README.md"
 if (Test-Path $readmePath) {
     $readmeContent = [System.IO.File]::ReadAllText($readmePath, [System.Text.Encoding]::UTF8)
     if ($readmeContent -match "version-([\d\.]+)-blue") {

@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Зачем бьюти-мастеру отдельный рабочий номер и ИИ-администратор</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      min-height: 100%;
+      margin: 0;
+      padding: 0;
+      background: #f8fafc;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #1e293b;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    
+    .page-container {
+      width: 1000px;
+      min-height: 1414px;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 44px 50px 38px 50px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.06);
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+      }
+      .page-container {
+        width: 210mm;
+        height: 297mm;
+        min-height: 297mm;
+        margin: 0;
+        padding: 12mm 14mm 10mm 14mm;
+        box-shadow: none;
+      }
+    }
+
+    /* Ambient glow elements */
+    .glow-1 {
+      position: absolute;
+      top: -120px;
+      right: -100px;
+      width: 450px;
+      height: 450px;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.12) 0%, rgba(6, 182, 212, 0.05) 50%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .glow-2 {
+      position: absolute;
+      bottom: -100px;
+      left: -100px;
+      width: 420px;
+      height: 420px;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.08) 0%, rgba(244, 63, 94, 0.05) 50%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    /* HEADER */
+    .header {
+      border-bottom: 2px solid #f1f5f9;
+      padding-bottom: 18px;
+      position: relative;
+      z-index: 1;
+    }
+    .badge-top {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: linear-gradient(135deg, #ecfdf5, #d1fae5);
+      color: #065f46;
+      font-size: 13px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.9px;
+      padding: 6px 14px;
+      border-radius: 20px;
+      border: 1px solid #a7f3d0;
+      margin-bottom: 12px;
+    }
+    .header h1 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 32px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.22;
+      letter-spacing: -0.6px;
+    }
+    .header h1 span {
+      background: linear-gradient(135deg, #059669 0%, #0284c7 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .header p {
+      font-size: 16px;
+      color: #64748b;
+      margin-top: 6px;
+      font-weight: 500;
+      line-height: 1.4;
+    }
+
+    /* SECTION 1: COMPARISON GRID (ДО vs ПОСЛЕ) */
+    .comparison-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-top: 20px;
+      position: relative;
+      z-index: 1;
+    }
+    .card {
+      border-radius: 16px;
+      padding: 20px 22px;
+      position: relative;
+    }
+    .card-red {
+      background: #fff8f8;
+      border: 1.5px solid #fecaca;
+    }
+    .card-green {
+      background: #f0fdf4;
+      border: 1.5px solid #86efac;
+      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.09);
+    }
+    .card-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 18px;
+      font-weight: 800;
+      margin-bottom: 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px dashed rgba(0, 0, 0, 0.08);
+    }
+    .card-red .card-title { color: #991b1b; }
+    .card-green .card-title { color: #166534; }
+
+    .list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .list li {
+      font-size: 13.8px;
+      line-height: 1.42;
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+    }
+    .card-red .list li { color: #374151; }
+    .card-green .list li { color: #1f2937; }
+
+    .icon-cross {
+      flex-shrink: 0;
+      width: 22px;
+      height: 22px;
+      background: #fee2e2;
+      color: #dc2626;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 800;
+      margin-top: 1px;
+    }
+    .icon-check {
+      flex-shrink: 0;
+      width: 22px;
+      height: 22px;
+      background: #dcfce7;
+      color: #16a34a;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-weight: 800;
+      margin-top: 1px;
+    }
+
+    /* SECTION 2: TOP 4 REASONS (PILLARS) */
+    .pillars-section {
+      margin-top: 18px;
+      position: relative;
+      z-index: 1;
+    }
+    .section-headline {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 18px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pillars-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .pillar-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      transition: all 0.2s;
+    }
+    .pillar-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      flex-shrink: 0;
+    }
+    .pillar-1 .pillar-icon { background: #e0e7ff; color: #4338ca; }
+    .pillar-2 .pillar-icon { background: #fef3c7; color: #b45309; }
+    .pillar-3 .pillar-icon { background: #dbeafe; color: #1d4ed8; }
+    .pillar-4 .pillar-icon { background: #fce7f3; color: #be185d; }
+
+    .pillar-text h4 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 15px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 3px;
+    }
+    .pillar-text p {
+      font-size: 13px;
+      color: #64748b;
+      line-height: 1.38;
+    }
+
+    /* SECTION 3: IPHONE & ESIM HOW IT WORKS */
+    .tech-box {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-radius: 18px;
+      padding: 18px 22px;
+      color: #ffffff;
+      margin-top: 18px;
+      position: relative;
+      z-index: 1;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.2);
+    }
+    .tech-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .tech-header h3 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 17px;
+      font-weight: 800;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .tech-badge {
+      background: rgba(16, 185, 129, 0.22);
+      color: #34d399;
+      border: 1px solid rgba(52, 211, 153, 0.4);
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+    .tech-steps {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 12px;
+    }
+    .step-item {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .step-num {
+      font-size: 11px;
+      font-weight: 800;
+      color: #38bdf8;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 3px;
+    }
+    .step-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #ffffff;
+      margin-bottom: 4px;
+    }
+    .step-desc {
+      font-size: 12px;
+      color: #94a3b8;
+      line-height: 1.35;
+    }
+
+    /* FOOTER SUMMARY / CTA */
+    .footer-summary {
+      background: #f8fafc;
+      border: 1.5px dashed #cbd5e1;
+      border-radius: 14px;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-top: 18px;
+      position: relative;
+      z-index: 1;
+    }
+    .summary-text h4 {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-bottom: 2px;
+    }
+    .summary-text p {
+      font-size: 13px;
+      color: #475569;
+    }
+    .cta-pill {
+      background: linear-gradient(135deg, #059669 0%, #0d9488 100%);
+      color: #ffffff;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 14px;
+      font-weight: 800;
+      padding: 10px 20px;
+      border-radius: 10px;
+      text-align: center;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(5, 150, 105, 0.3);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="page-container">
+    <div class="glow-1"></div>
+    <div class="glow-2"></div>
+
+    <!-- HEADER -->
+    <div class="header">
+      <div class="badge-top">✨ Премиальный стандарт автоматизации кабинета</div>
+      <h1>Зачем бьюти-мастеру <span>отдельный рабочий номер</span> и ИИ?</h1>
+      <p>Как разделить работу и личную жизнь, навсегда забыть о ночных переписках и удвоить продажи без второго смартфона</p>
+    </div>
+
+    <!-- COMPARISON TABLE / CARDS -->
+    <div class="comparison-grid">
+      <!-- RED CARD: ONE PERSONAL NUMBER -->
+      <div class="card card-red">
+        <div class="card-title">
+          <span>❌</span> Один личный номер (Хаос и стресс)
+        </div>
+        <ul class="list">
+          <li>
+            <div class="icon-cross">✕</div>
+            <div><strong>Сообщения 24/7 без отдыха:</strong> Клиенты пишут в 23:30, во время обеда и в законные выходные дни.</div>
+          </li>
+          <li>
+            <div class="icon-cross">✕</div>
+            <div><strong>Смешивание контекстов:</strong> Семья, подруги и клиенты в одной куче. Высокий риск неловких автоответов бота близким.</div>
+          </li>
+          <li>
+            <div class="icon-cross">✕</div>
+            <div><strong>«Hands-on» барьер:</strong> На процедуре руки в перчатках — клиент ждет часами и уходит на запись к конкурентам.</div>
+          </li>
+          <li>
+            <div class="icon-cross">✕</div>
+            <div><strong>Засорение базы:</strong> Личные чаты, доставки и спам летят в рабочую CRM и портят статистику.</div>
+          </li>
+        </ul>
+      </div>
+
+      <!-- GREEN CARD: SEPARATE WORK NUMBER + AI -->
+      <div class="card card-green">
+        <div class="card-title">
+          <span>💎</span> Рабочий номер + ИИ (Порядок и свобода)
+        </div>
+        <ul class="list">
+          <li>
+            <div class="icon-check">✓</div>
+            <div><strong>100% личная приватность:</strong> В личном WhatsApp — только семья и друзья. Никаких рабочих уведомлений и тревог.</div>
+          </li>
+          <li>
+            <div class="icon-check">✓</div>
+            <div><strong>Прием каждый день:</strong> Запись и консультации ведутся ежедневно без выходных по предварительной записи.</div>
+          </li>
+          <li>
+            <div class="icon-check">✓</div>
+            <div><strong>Мгновенный отклик за 3 секунды:</strong> ИИ консультирует по косметике и записывает, пока вы работаете в кресле.</div>
+          </li>
+          <li>
+            <div class="icon-check">✓</div>
+            <div><strong>Авто-продажи домашнего ухода:</strong> Бот через 45–60 дней заботливо напоминает клиентам обновить сыворотку или крем.</div>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 4 CORE VALUE PILLARS -->
+    <div class="pillars-section">
+      <div class="section-headline">
+        <span>🏆</span> 4 главных результата для эксперта и бизнеса:
+      </div>
+      <div class="pillars-grid">
+        <div class="pillar-box pillar-1">
+          <div class="pillar-icon">🧘‍♀️</div>
+          <div class="pillar-text">
+            <h4>Душевный покой и крепкий сон</h4>
+            <p>Вы больше не вздрагиваете от уведомлений. Работа изолирована в рабочем приложении, а личная жизнь — в личном.</p>
+          </div>
+        </div>
+        <div class="pillar-box pillar-2">
+          <div class="pillar-icon">⚡️</div>
+          <div class="pillar-text">
+            <h4>0 потерянных клиентов</h4>
+            <p>Каждый клиент получает экспертную консультацию моментально — даже ночью, в праздники или во время сложных пилингов.</p>
+          </div>
+        </div>
+        <div class="pillar-box pillar-3">
+          <div class="pillar-icon">🔒</div>
+          <div class="pillar-text">
+            <h4>Чистая CRM-база без спама</h4>
+            <p>В карточках клиентов хранятся только реальные гости, их тип кожи, история визитов и купленный домашний уход.</p>
+          </div>
+        </div>
+        <div class="pillar-box pillar-4">
+          <div class="pillar-icon">📈</div>
+          <div class="pillar-text">
+            <h4>Капитализация и ценность бренда</h4>
+            <p>Рабочий номер принадлежит кабинету. При отпуске или масштабировании база остается оцифрованным активом бизнеса.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- IPHONE & ESIM HOW IT WORKS -->
+    <div class="tech-box">
+      <div class="tech-header">
+        <h3>📱 «У меня iPhone, нужен ли второй телефон?» — Нет! Всё работает на одном iPhone</h3>
+        <div class="tech-badge">0 ₽ затрат на устройство</div>
+      </div>
+      <div class="tech-steps">
+        <div class="step-item">
+          <div class="step-num">Шаг 1 • 2 минуты</div>
+          <div class="step-title">Выпуск eSIM</div>
+          <div class="step-desc">Оформляется в приложении Т-Банка, МТС или МегаФона в 2 клика (от ~150 ₽/мес).</div>
+        </div>
+        <div class="step-item">
+          <div class="step-num">Шаг 2 • 1 минута</div>
+          <div class="step-title">WhatsApp Business</div>
+          <div class="step-desc">Бесплатно ставится из App Store рядом с обычным WhatsApp. 2 отдельных приложения на 1 экране.</div>
+        </div>
+        <div class="step-item">
+          <div class="step-num">Шаг 3 • 30 секунд</div>
+          <div class="step-title">Подключение ИИ</div>
+          <div class="step-desc">Сканируем QR-код шлюза — и цифровой администратор начинает приносить записи 24/7!</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FOOTER SUMMARY & CTA -->
+    <div class="footer-summary">
+      <div class="summary-text">
+        <h4>Итог: Ваше мастерство в кабинете + автоматический сервис и продажи 24/7</h4>
+        <p>Вы занимаетесь красотой и здоровьем клиентов — цифровой администратор берет на себя всю рутину.</p>
+      </div>
+      <div class="cta-pill">Готово к запуску 🚀</div>
+    </div>
+  </div>
+
+</body>
+</html>

@@ -550,9 +550,6 @@ def run_gladkaya_evaluation():
     output_path = Path(__file__).resolve().parent / "eval_results_gladkaya.json"
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(report_data, f, ensure_ascii=False, indent=2)
-    # Also save in working dir if different
-    with open("eval_results_gladkaya.json", "w", encoding="utf-8") as f:
-        json.dump(report_data, f, ensure_ascii=False, indent=2)
 
     print(f"Detailed results saved to {output_path}", flush=True)
 

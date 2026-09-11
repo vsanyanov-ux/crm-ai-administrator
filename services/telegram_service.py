@@ -260,4 +260,144 @@ async def async_notify_admins_telegram(text: str, reply_markup: dict = None, bus
     return sent
 
 
+async def async_download_telegram_file(token: str, file_id: str) -> bytes | None:
+    """
+    Асинхронно скачивает файл из Telegram API по file_id через httpx.AsyncClient (не блокируя Event Loop).
+    """
+    if not token or not file_id:
+        return None
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            file_info_url = f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}"
+            res = await client.get(file_info_url)
+            if res.status_code == 200:
+                file_path = res.json().get("result", {}).get("file_path")
+                if file_path:
+                    download_url = f"https://api.telegram.org/file/bot{token}/{file_path}"
+                    dl_res = await client.get(download_url)
+                    if dl_res.status_code == 200:
+                        return dl_res.content
+    except Exception as e:
+        logger.error(f"[Telegram Media] Ошибка асинхронного скачивания файла {file_id}: {e}")
+    return None
 
+
+async def async_answer_callback_query(
+    token: str,
+    query_id: str,
+    text: str = None,
+    show_alert: bool = False
+) -> bool:
+    """
+    Асинхронно отвечает на callback_query через httpx.AsyncClient.
+    """
+    if not token or not query_id:
+        return False
+    import httpx
+    url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
+    payload = {"callback_query_id": query_id}
+    if text:
+        payload["text"] = text
+    if show_alert:
+        payload["show_alert"] = True
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            res = await client.post(url, json=payload)
+            return res.status_code == 200
+    except Exception as e:
+        logger.error(f"[Telegram Callback] Ошибка асинхронного ответа на callback_query: {e}")
+        return False
+
+
+def answer_callback_query(
+    token: str,
+    query_id: str,
+    text: str = None,
+    show_alert: bool = False
+) -> bool:
+    """
+    Синхронно отвечает на callback_query через httpx.
+    """
+    if not token or not query_id:
+        return False
+    import httpx
+    url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
+    payload = {"callback_query_id": query_id}
+    if text:
+        payload["text"] = text
+    if show_alert:
+        payload["show_alert"] = True
+
+    try:
+        res = httpx.post(url, json=payload, timeout=5.0)
+        return res.status_code == 200
+    except Exception as e:
+        logger.error(f"[Telegram Callback] Ошибка ответа на callback_query: {e}")
+        return False
+
+
+async def async_edit_telegram_message_text(
+    token: str,
+    chat_id: int | str,
+    message_id: int,
+    text: str,
+    parse_mode: str = "HTML",
+    reply_markup: dict = None
+) -> bool:
+    """
+    Асинхронно редактирует текст сообщения в Telegram через httpx.AsyncClient.
+    """
+    if not token or not chat_id or not message_id:
+        return False
+    import httpx
+    url = f"https://api.telegram.org/bot{token}/editMessageText"
+    payload = {
+        "chat_id": chat_id,
+        "message_id": message_id,
+        "text": text,
+        "parse_mode": parse_mode
+    }
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            res = await client.post(url, json=payload)
+            return res.status_code == 200
+    except Exception as e:
+        logger.error(f"[Telegram Edit] Ошибка асинхронного редактирования сообщения: {e}")
+        return False
+
+
+def edit_telegram_message_text(
+    token: str,
+    chat_id: int | str,
+    message_id: int,
+    text: str,
+    parse_mode: str = "HTML",
+    reply_markup: dict = None
+) -> bool:
+    """
+    Синхронно редактирует текст сообщения в Telegram через httpx.
+    """
+    if not token or not chat_id or not message_id:
+        return False
+    import httpx
+    url = f"https://api.telegram.org/bot{token}/editMessageText"
+    payload = {
+        "chat_id": chat_id,
+        "message_id": message_id,
+        "text": text,
+        "parse_mode": parse_mode
+    }
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup
+
+    try:
+        res = httpx.post(url, json=payload, timeout=5.0)
+        return res.status_code == 200
+    except Exception as e:
+        logger.error(f"[Telegram Edit] Ошибка редактирования сообщения: {e}")
+        return False

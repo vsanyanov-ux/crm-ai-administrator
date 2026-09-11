@@ -7,15 +7,17 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+$ProjectRoot = (Resolve-Path "$PSScriptRoot\..").Path
+
 Write-Output "=== Starting VPS Deployment ==="
 Write-Output "Target: ${SshUser}@${SshHost}:${DestDir}"
 
 # 0. Pre-Deploy Quality Gate: Regression Testing
 if (-not $SkipEvals) {
     Write-Host "🛡️ Quality Gate: Running pre-deploy regression tests (Adjudge / Evals)..." -ForegroundColor Cyan
-    $pyExe = if (Test-Path "$PSScriptRoot\.venv\Scripts\python.exe") { "$PSScriptRoot\.venv\Scripts\python.exe" } else { "python" }
+    $pyExe = if (Test-Path "$ProjectRoot\.venv\Scripts\python.exe") { "$ProjectRoot\.venv\Scripts\python.exe" } else { "python" }
     
-    & $pyExe "$PSScriptRoot\evals\run_regression_evals.py" --mock --threshold 85
+    & $pyExe "$ProjectRoot\evals\run_regression_evals.py" --mock --threshold 85
     if ($LASTEXITCODE -ne 0) {
         Write-Host "🚨 DEPLOYMENT BLOCKED! Regression tests failed." -ForegroundColor Red
         Write-Host "Fix issues or use 'deploy_vps.ps1 -SkipEvals' for emergency deployment." -ForegroundColor Yellow
@@ -26,7 +28,7 @@ if (-not $SkipEvals) {
     Write-Host "⚠️ Skipping regression tests (-SkipEvals flag active)..." -ForegroundColor Yellow
 }
 
-$tempZip = Join-Path $PSScriptRoot "deploy_temp.zip"
+$tempZip = Join-Path $ProjectRoot "deploy_temp.zip"
 if (Test-Path $tempZip) { Remove-Item $tempZip -Force }
 
 # 1. Gather files to include (excluding large/local/sensitive files)
@@ -51,8 +53,8 @@ $excludePatterns = @(
     "^\.env$"
 )
 
-$files = Get-ChildItem -Path $PSScriptRoot -Recurse | Where-Object {
-    $relativePath = $_.FullName.Substring($PSScriptRoot.Length + 1)
+$files = Get-ChildItem -Path $ProjectRoot -Recurse | Where-Object {
+    $relativePath = $_.FullName.Substring($ProjectRoot.Length + 1)
     $exclude = $false
     foreach ($pattern in $excludePatterns) {
         if ($relativePath -match $pattern) {
@@ -64,13 +66,13 @@ $files = Get-ChildItem -Path $PSScriptRoot -Recurse | Where-Object {
 }
 
 # Create temp staging folder to compress files from correct relative paths
-$stagingDir = Join-Path $PSScriptRoot "deploy_staging"
+$stagingDir = Join-Path $ProjectRoot "deploy_staging"
 if (Test-Path $stagingDir) { Remove-Item $stagingDir -Recurse -Force }
 New-Item -ItemType Directory -Path $stagingDir | Out-Null
 
 Write-Output "Staging files..."
 foreach ($file in $files) {
-    $relPath = $file.FullName.Substring($PSScriptRoot.Length + 1)
+    $relPath = $file.FullName.Substring($ProjectRoot.Length + 1)
     $destFile = Join-Path $stagingDir $relPath
     $parentDir = Split-Path $destFile -Parent
     if (-not (Test-Path $parentDir)) {

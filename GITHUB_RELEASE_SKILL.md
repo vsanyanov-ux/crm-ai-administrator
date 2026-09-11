@@ -2,18 +2,18 @@
 
 ## Как использовать
 
-### Базовая версия (`create_release.ps1`)
+### Базовая версия (`deploy/create_release.ps1`)
 
 Простой скрипт для создания релиза:
 
 ```powershell
-.\create_release.ps1 -Version "2.7.3"
+.\deploy\create_release.ps1 -Version "2.7.3"
 ```
 
 Или с кастомными параметрами:
 
 ```powershell
-.\create_release.ps1 -Version "2.7.3" -ReleaseTitle "Release v2.7.3" -CommitMessage "release: v2.7.3 - description"
+.\deploy\create_release.ps1 -Version "2.7.3" -ReleaseTitle "Release v2.7.3" -CommitMessage "release: v2.7.3 - description"
 ```
 
 ### Расширенная версия (`create_release_advanced.ps1`)

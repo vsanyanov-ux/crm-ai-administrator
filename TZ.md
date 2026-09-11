@@ -329,5 +329,5 @@ CREATE TABLE bookings (
 ## 🚀 9. Регламент развертывания (Deployment)
 
 * **Целевая среда:** Linux VPS (Ubuntu 22.04+).
-* **Скрипт автоматического обновления:** [`deploy_vps.ps1`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/deploy_vps.ps1).
+* **Скрипт автоматического обновления:** [`deploy/deploy_vps.ps1`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/deploy/deploy_vps.ps1).
 * **Конфигурация контейнеров:** [`docker-compose.yml`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/docker-compose.yml) (FastAPI Backend + Node.js WhatsApp Bridge + Nginx Reverse Proxy).

@@ -2,7 +2,6 @@ import os
 import uuid
 from metrics import get_tracer, observe, propagate_attributes
 import logging
-import requests
 import tempfile
 import time
 import threading
@@ -21,7 +20,12 @@ from rag_search import get_kb_context
 from services.slots_service import get_multiple_free_slots, get_upcoming_saturday_str
 from services.chat_service import check_and_process_slot_request, check_booking_slot_availability, update_session_state
 from services.order_service import validate_order_data, normalize_order_keys, resolve_real_phone, is_valid_phone, cancel_booking_by_ai
-from services.telegram_service import send_telegram_message
+from services.telegram_service import (
+    send_telegram_message,
+    async_download_telegram_file,
+    answer_callback_query,
+    edit_telegram_message_text,
+)
 from services.dialog_engine import process_dialog_turn
 
 logger = logging.getLogger("ai_admin")
@@ -68,18 +72,7 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                 file_id = voice.get("file_id")
                 audio_bytes = None
                 if token and file_id:
-                    try:
-                        file_info_url = f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}"
-                        res = requests.get(file_info_url, timeout=10)
-                        if res.status_code == 200:
-                            file_path = res.json().get("result", {}).get("file_path")
-                            if file_path:
-                                download_url = f"https://api.telegram.org/file/bot{token}/{file_path}"
-                                dl_res = requests.get(download_url, timeout=15)
-                                if dl_res.status_code == 200:
-                                    audio_bytes = dl_res.content
-                    except Exception as tg_err:
-                        logger.error(f"[Telegram STT] Ошибка загрузки голосового сообщения: {tg_err}")
+                    audio_bytes = await async_download_telegram_file(token, file_id)
 
                 if audio_bytes:
                     from services.stt_service import transcribe_audio
@@ -109,18 +102,7 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                 file_id = photo[-1].get("file_id") if isinstance(photo, list) and photo else None
                 image_bytes = None
                 if token and file_id:
-                    try:
-                        file_info_url = f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}"
-                        res = requests.get(file_info_url, timeout=10)
-                        if res.status_code == 200:
-                            file_path = res.json().get("result", {}).get("file_path")
-                            if file_path:
-                                download_url = f"https://api.telegram.org/file/bot{token}/{file_path}"
-                                dl_res = requests.get(download_url, timeout=15)
-                                if dl_res.status_code == 200:
-                                    image_bytes = dl_res.content
-                    except Exception as tg_err:
-                        logger.error(f"[Telegram Vision] Ошибка загрузки фотографии: {tg_err}")
+                    image_bytes = await async_download_telegram_file(token, file_id)
 
                 if image_bytes:
                     from services.vision_service import describe_cosmetics_image
@@ -278,11 +260,7 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
             session_state = {}
             
         # Отвечаем на callback_query, чтобы убрать часики на кнопке в Telegram
-        ans_url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
-        try:
-            requests.post(ans_url, json={"callback_query_id": query_id, "text": "🤖 ИИ-ассистент снова включен!"}, timeout=5)
-        except Exception as e:
-            logger.error(f"Ошибка ответа на callback_query: {e}")
+        answer_callback_query(token, query_id, text="🤖 ИИ-ассистент снова включен!")
             
         # Обновляем сообщение в Telegram, убирая кнопку и добавляя статус
         orig_text = message.get("text", "")
@@ -290,18 +268,7 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         if "🟢 ИИ-ассистент успешно включен обратно" not in new_text:
             new_text += "\n\n🟢 <b>ИИ-ассистент успешно включен обратно.</b>"
             
-        edit_url = f"https://api.telegram.org/bot{token}/editMessageText"
-        try:
-            # Отправляем пустой reply_markup чтобы убрать кнопку
-            requests.post(edit_url, json={
-                "chat_id": chat_id,
-                "message_id": message_id,
-                "text": new_text,
-                "parse_mode": "HTML",
-                "reply_markup": {"inline_keyboard": []}
-            }, timeout=5)
-        except Exception as e:
-            logger.error(f"Ошибка редактирования сообщения в Telegram: {e}")
+        edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup={"inline_keyboard": []})
             
         # Запускаем фоновую задачу для автоответа на последнее неотвеченное сообщение клиента
         from api.whatsapp import trigger_whatsapp_reply
@@ -333,11 +300,7 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         else:
             alert_msg = f"🔴 Статус WhatsApp: {status_name}"
             
-        ans_url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
-        try:
-            requests.post(ans_url, json={"callback_query_id": query_id, "text": alert_msg, "show_alert": True}, timeout=5)
-        except Exception as e:
-            logger.error(f"Ошибка ответа на wa_check_status callback: {e}")
+        answer_callback_query(token, query_id, text=alert_msg, show_alert=True)
 
     elif data.startswith("unpause_tg_") or data.startswith("unpause_te_"):
         tg_chat_id = data.replace("unpause_tg_", "").replace("unpause_te_", "")
@@ -360,11 +323,7 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
             session_state = {}
             
         # Отвечаем на callback_query, чтобы убрать часики на кнопке в Telegram
-        ans_url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
-        try:
-            requests.post(ans_url, json={"callback_query_id": query_id, "text": "🤖 ИИ-ассистент снова включен для Telegram!"}, timeout=5)
-        except Exception as e:
-            logger.error(f"Ошибка ответа на callback_query: {e}")
+        answer_callback_query(token, query_id, text="🤖 ИИ-ассистент снова включен для Telegram!")
             
         # Обновляем сообщение в Telegram, убирая кнопку и добавляя статус
         orig_text = message.get("text", "")
@@ -372,17 +331,7 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         if "🟢 ИИ-ассистент успешно включен обратно" not in new_text:
             new_text += "\n\n🟢 <b>ИИ-ассистент успешно включен обратно.</b>"
             
-        edit_url = f"https://api.telegram.org/bot{token}/editMessageText"
-        try:
-            requests.post(edit_url, json={
-                "chat_id": chat_id,
-                "message_id": message_id,
-                "text": new_text,
-                "parse_mode": "HTML",
-                "reply_markup": {"inline_keyboard": []}
-            }, timeout=5)
-        except Exception as e:
-            logger.error(f"Ошибка редактирования сообщения в Telegram: {e}")
+        edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup={"inline_keyboard": []})
 
         # Запускаем фоновую задачу для автоответа на последнее сообщение клиента в Telegram
         try:
@@ -412,11 +361,7 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
             session_state = {}
             
         # Отвечаем на callback_query, чтобы убрать часики на кнопке в Telegram
-        ans_url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
-        try:
-            requests.post(ans_url, json={"callback_query_id": query_id, "text": "🤖 ИИ-ассистент снова включен для MAX Bot!"}, timeout=5)
-        except Exception as e:
-            logger.error(f"Ошибка ответа на callback_query MAX Bot: {e}")
+        answer_callback_query(token, query_id, text="🤖 ИИ-ассистент снова включен для MAX Bot!")
             
         # Обновляем сообщение в Telegram, убирая кнопку и добавляя статус
         orig_text = message.get("text", "")
@@ -424,17 +369,7 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         if "🟢 ИИ-ассистент успешно включен обратно" not in new_text:
             new_text += "\n\n🟢 <b>ИИ-ассистент успешно включен обратно.</b>"
             
-        edit_url = f"https://api.telegram.org/bot{token}/editMessageText"
-        try:
-            requests.post(edit_url, json={
-                "chat_id": chat_id,
-                "message_id": message_id,
-                "text": new_text,
-                "parse_mode": "HTML",
-                "reply_markup": {"inline_keyboard": []}
-            }, timeout=5)
-        except Exception as e:
-            logger.error(f"Ошибка редактирования сообщения в Telegram для MAX Bot: {e}")
+        edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup={"inline_keyboard": []})
 
         # Запускаем фоновую задачу для автоответа на последнее сообщение клиента в MAX Bot
         from api.maxbot import trigger_maxbot_reply

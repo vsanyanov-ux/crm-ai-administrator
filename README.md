@@ -1,7 +1,7 @@
-# 💎 AIDA (AI Dynamic Administrator)
+﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.34.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.35.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
@@ -13,7 +13,13 @@
 
 ## 🌟 Основные возможности
 
-0. **👁️ Мультимодальный Vision Pipeline: Распознавание косметики по фото в WhatsApp и Telegram (`services/vision_service.py`)**:
+0. **🏗️ Модульная архитектура, неблокирующий Async I/O и мульти-тенантность (`core/tenant.py`, `services/`)**:
+   * **Абсолютная изоляция филиалов**: строгая типизация тенантов (`BusinessTenant`), исключающая утечки данных между клиниками и бизнесами.
+   * **Защита главного потока FastAPI**: ликвидация блокирующего синхронного I/O (`requests`), внедрение `httpx.AsyncClient` для обработки медиафайлов и поллинга мостов без микрофризов event loop.
+   * **Тонкие контроллеры и сервисный слой**: декомпозиция монолитных роутеров с выносом аналитики и воронки реактивации в специализированные микросервисы (`services/reactivation_service.py`).
+   * **100% покрытие бизнес-тестами**: автоматизированный прогон 18 сквозных бизнес-процессов на каждом релизе.
+
+1. **👁️ Мультимодальный Vision Pipeline: Распознавание косметики по фото в WhatsApp и Telegram (`services/vision_service.py`)**:
    * **Анализ фото флаконов «на лету»**: клиентки могут присылать фотографии своих баночек/флаконов прямо в чат и спрашивать «Подойдет ли мне это средство?».
    * **Каскад Vision LLM**: первичная сверхбыстрая обработка через `deepseek-v4-flash-vision-exp` с автоматическим бесшовным фолбеком на `gpt-4o-mini`.
    * **Полноразмерная расшифровка WhatsApp**: дешифровка оригиналов медиа через внутренний стек WhatsApp Web (`WAWebDownloadManager`) без сжатия в миниатюры.
@@ -216,6 +222,7 @@
 │   └── run_phoenix_evals.py    # Эксперименты Arize Phoenix
 ├── deploy/               # Скрипты и конфигурации деплоя
 │   ├── deploy_vps.ps1    # Скрипт быстрого деплоя на VPS
+│   ├── create_release.ps1# Автоматизация выпуска релизов и версионирования
 │   ├── backup.sh         # Скрипт резервного копирования
 │   └── crm-nginx.conf    # Конфигурация Nginx
 ├── knowledge_base/       # Мульти-арендная база знаний (RAG)

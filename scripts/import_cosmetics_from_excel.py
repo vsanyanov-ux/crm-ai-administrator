@@ -8,7 +8,9 @@ if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-EXCEL_PATH = PROJECT_ROOT / "cosmetics_september_7.xlsx"
+EXCEL_PATH = PROJECT_ROOT / "artifacts" / "cosmetics_september_7.xlsx"
+if not EXCEL_PATH.exists():
+    EXCEL_PATH = PROJECT_ROOT / "media_29036565" / "2026-09-07" / "cosmetics_september_7.xlsx"
 DB_PATH = PROJECT_ROOT / "gladkaya.db"
 
 def import_cosmetics(excel_file: Path, db_file: Path, business_type: str = "gladkaya", tenant_id: int = 1):

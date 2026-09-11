@@ -3,7 +3,7 @@
 Pre-Release Regression Evals & Quality Gate Runner
 ==================================================
 Runs canonical Google `agents-cli eval` datasets and trajectory evaluations.
-Used by `create_release.ps1` and CI/CD pipelines to block releases on regressions.
+Used by `deploy/create_release.ps1` and CI/CD pipelines to block releases on regressions.
 
 Usage:
   python evals/run_regression_evals.py --mock --threshold 95
