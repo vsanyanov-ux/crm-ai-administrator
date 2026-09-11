@@ -264,6 +264,23 @@ def get_whatsapp_bridge_status() -> dict:
     _last_bridge_check_ts = now
     return result
 
+def reset_whatsapp_bridge_session() -> dict:
+    """
+    Отправляет команду на сброс авторизации (logout) в WhatsApp Web bridge
+    для привязки нового аккаунта или переподключения.
+    """
+    global _last_bridge_status, _last_bridge_check_ts, _current_session_status, _was_authenticated
+    _last_bridge_status = None
+    _last_bridge_check_ts = 0.0
+    _current_session_status = "INITIALIZING"
+    try:
+        res = requests.post(f"{BRIDGE_URL}/logout", json={"reason": "Manual web reconnect"}, timeout=5.0)
+        if res.status_code == 200:
+            return {"status": "ok", "message": "Сессия сброшена. Генерация нового QR-кода..."}
+    except Exception as e:
+        logger.warning(f"Не удалось отправить команду сброса сессии в мост {BRIDGE_URL}: {e}")
+    return {"status": "error", "message": f"Мост WhatsApp недоступен по адресу {BRIDGE_URL}"}
+
 def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = ""):
     """
     Оповещает администратора в Telegram, если сообщение клиенту не удалось доставить из-за отвала WhatsApp.

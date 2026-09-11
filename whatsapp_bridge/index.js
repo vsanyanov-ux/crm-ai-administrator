@@ -637,6 +637,53 @@ async function restartClient(reason = 'Manual / Watchdog') {
     await startClient();
 }
 
+async function logoutClient(reason = 'Manual Logout / Reset') {
+    if (isRestarting) {
+        console.log(`[WhatsApp Bridge] Restart/Logout already in progress. Ignoring request (${reason}).`);
+        return;
+    }
+    console.log(`[WhatsApp Bridge] 🚪 Initiating client logout & session wipe. Reason: ${reason}`);
+    isRestarting = true;
+    clientStatus = 'INITIALIZING';
+    currentQrDataUrl = null;
+    currentQrRaw = null;
+
+    try {
+        if (client) {
+            try {
+                await Promise.race([
+                    client.logout().catch(() => {}),
+                    new Promise((resolve) => setTimeout(resolve, 3000))
+                ]);
+            } catch (e) {
+                console.warn('[WhatsApp Bridge] Error during client.logout():', e.message);
+            }
+            try {
+                await Promise.race([
+                    client.destroy().catch(() => {}),
+                    new Promise((resolve) => setTimeout(resolve, 3000))
+                ]);
+            } catch (e) {}
+            client = null;
+        }
+    } catch (err) {
+        console.warn('[WhatsApp Bridge] Logout cleanup error:', err.message);
+    }
+
+    // Completely wipe ./.wwebjs_auth directory so old tokens/session are discarded
+    try {
+        if (fs.existsSync('./.wwebjs_auth')) {
+            fs.rmSync('./.wwebjs_auth', { recursive: true, force: true });
+            console.log('[WhatsApp Bridge] Successfully wiped .wwebjs_auth directory');
+        }
+    } catch (err) {
+        console.error('[WhatsApp Bridge] Failed to wipe .wwebjs_auth:', err.message);
+    }
+
+    isRestarting = false;
+    await startClient();
+}
+
 // ── ACTIVE WATCHDOG & HEALTH MONITOR ──────────────────────────────────────────
 async function checkClientHealth() {
     if (clientStatus !== 'READY') {
@@ -732,6 +779,18 @@ app.post('/restart', async (req, res) => {
     const reason = req.body && req.body.reason ? req.body.reason : 'Manual API call';
     restartClient(reason);
     res.json({ status: 'ok', message: `Restart scheduled with reason: ${reason}` });
+});
+
+app.post('/logout', async (req, res) => {
+    const reason = req.body && req.body.reason ? req.body.reason : 'Manual logout';
+    logoutClient(reason);
+    res.json({ status: 'ok', message: `Logout & reset scheduled: ${reason}` });
+});
+
+app.post('/reset', async (req, res) => {
+    const reason = req.body && req.body.reason ? req.body.reason : 'Manual reset';
+    logoutClient(reason);
+    res.json({ status: 'ok', message: `Session reset scheduled: ${reason}` });
 });
 
 app.post('/send-message', async (req, res) => {

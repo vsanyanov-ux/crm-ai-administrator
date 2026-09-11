@@ -2110,20 +2110,41 @@
                     badge.style.borderColor = 'rgba(0, 184, 148, 0.4)';
                     badge.style.color = '#00b894';
                     btnConnect.style.display = 'none';
-                    closeQrModal();
+                    if (document.getElementById('qr-modal').style.display === 'flex') {
+                        qrContainer.innerHTML = `
+                            <div style="padding: 10px; text-align: center;">
+                                <i class="fas fa-check-circle" style="color: #00b894; font-size: 48px; margin-bottom: 12px; display: block;"></i>
+                                <h4 style="color: white; margin-bottom: 6px;">WhatsApp подключен</h4>
+                                <p style="color: #b2bec3; font-size: 13px; margin-bottom: 16px;">Сессия активна</p>
+                                <button class="btn btn-secondary" style="font-size: 12px;" onclick="resetWhatsAppInLegacyModal()">
+                                    <i class="fas fa-sync-alt"></i> Переподключить
+                                </button>
+                            </div>
+                        `;
+                    }
                 } else {
                     badge.innerHTML = '<i class="fas fa-circle" style="color: #ff7675; font-size: 8px;"></i> WhatsApp отключен';
                     badge.style.borderColor = 'rgba(255, 118, 117, 0.4)';
                     badge.style.color = '#ff7675';
                     btnConnect.style.display = 'inline-flex';
 
-                    if (data.qr_code && document.getElementById('qr-modal').style.display === 'flex') {
-                        qrContainer.innerHTML = `<img src="${data.qr_code}" alt="WhatsApp QR Code" style="max-width: 250px; border-radius: 8px; border: 4px solid white;">`;
+                    if ((data.qr || data.qr_code) && document.getElementById('qr-modal').style.display === 'flex') {
+                        qrContainer.innerHTML = `<img src="${data.qr || data.qr_code}" alt="WhatsApp QR Code" style="max-width: 250px; border-radius: 8px; border: 4px solid white;">`;
                     }
                 }
             } catch (e) {
                 console.error('Error checking WhatsApp status:', e);
             }
+        }
+
+        async function resetWhatsAppInLegacyModal() {
+            if (!confirm('Переподключить WhatsApp?')) return;
+            const qrContainer = document.getElementById('qr-container');
+            if (qrContainer) qrContainer.innerHTML = '<i class="fas fa-spinner fa-spin fa-3x" style="color:#a29bfe;"></i><p style="margin-top:10px;color:#b2bec3;">Сброс сессии...</p>';
+            try {
+                await fetch('/api/whatsapp/reset-session', { method: 'POST' });
+                setTimeout(checkWhatsAppStatus, 2000);
+            } catch (e) { console.error(e); }
         }
 
         function showQrModal() {

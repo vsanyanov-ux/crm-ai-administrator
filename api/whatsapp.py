@@ -982,6 +982,9 @@ async def whatsapp_qr_page():
         </div>
 
         <div class="actions">
+            <button class="btn btn-secondary" onclick="resetSession()" id="resetBtn" style="color: #d29922; border-color: rgba(210, 153, 34, 0.4);">
+                <i class="fas fa-unlink"></i> Переподключить (Новый QR)
+            </button>
             <button class="btn btn-secondary" onclick="restartBridge()" id="restartBtn">
                 <i class="fas fa-redo"></i> Перезапустить мост
             </button>
@@ -1046,6 +1049,24 @@ async def whatsapp_qr_page():
             }
         }
 
+        async function resetSession() {
+            if (!confirm('Сбросить привязку WhatsApp и сгенерировать новый QR-код?')) return;
+            const btn = document.getElementById('resetBtn');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Сброс...';
+            try {
+                await fetch('/api/whatsapp/reset-session', { method: 'POST' });
+                setTimeout(updateStatus, 1500);
+            } catch (e) {
+                console.error(e);
+            } finally {
+                setTimeout(() => {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fas fa-unlink"></i> Переподключить (Новый QR)';
+                }, 4000);
+            }
+        }
+
         async function restartBridge() {
             const btn = document.getElementById('restartBtn');
             btn.disabled = true;
@@ -1095,3 +1116,16 @@ async def restart_whatsapp_bridge_route():
     except Exception as e:
         logger.warning(f"Не удалось отправить команду перезапуска в мост: {e}")
     return {"status": "error", "message": "Мост WhatsApp недоступен"}
+
+
+@router.post("/whatsapp/reset-session")
+@router.post("/api/whatsapp/reset-session")
+@router.post("/whatsapp/logout")
+@router.post("/api/whatsapp/logout")
+async def reset_whatsapp_session_route():
+    """
+    Сбрасывает сессию WhatsApp Web, удаляет привязку и форсирует генерацию нового QR-кода.
+    """
+    from services.whatsapp_service import reset_whatsapp_bridge_session
+    return reset_whatsapp_bridge_session()
+

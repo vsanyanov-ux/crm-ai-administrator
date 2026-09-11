@@ -2785,20 +2785,22 @@
 
     <!-- WhatsApp QR Modal -->
     <div class="modal-overlay" id="qrModal">
-        <div class="modal" style="text-align: center;">
+        <div class="modal" style="text-align: center; max-width: 440px;">
             <div class="modal-header">
-                <h2>Подключение WhatsApp</h2>
+                <h2 id="qrModalTitle"><i class="fab fa-whatsapp" style="color: #25D366; margin-right: 6px;"></i> Подключение WhatsApp</h2>
                 <button class="btn-close" onclick="closeQrModal()">✕</button>
             </div>
-            <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1rem;">
+            <p id="qrModalSubtitle" style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1rem;">
                 Отсканируйте QR-код в мобильном приложении WhatsApp (Связанные устройства)
             </p>
             <div id="qr-container" style="display: flex; justify-content: center; align-items: center; min-height: 250px;">
-                <p style="color: var(--text-muted);">Загрузка QR-кода...</p>
+                <p style="color: var(--text-muted);"><i class="fas fa-spinner fa-spin" style="margin-right: 8px;"></i> Загрузка статуса WhatsApp...</p>
             </div>
-            <button class="btn-secondary" style="margin-top: 1rem; width: 100%; justify-content: center;" onclick="checkWhatsAppStatus()">
-                <i class="fas fa-sync-alt"></i> Обновить статус
-            </button>
+            <div id="qrModalActions" style="margin-top: 1rem;">
+                <button class="btn-secondary" style="width: 100%; justify-content: center;" onclick="checkWhatsAppStatus(true)">
+                    <i class="fas fa-sync-alt"></i> Обновить статус
+                </button>
+            </div>
         </div>
     </div>
 
@@ -3096,7 +3098,7 @@
     <script src="/static/js/crm/core.js?v=4.35.0"></script>
     <script src="/static/js/crm/bookings.js?v=4.35.0"></script>
     <script src="/static/js/crm/calendar.js?v=4.35.0"></script>
-    <script src="/static/js/crm/reactivator.js?v=4.35.0"></script>
+    <script src="/static/js/crm/reactivator.js?v=4.36.0"></script>
     <script src="/static/js/crm/clients.js?v=4.35.0"></script>
     <script src="/static/js/crm/analytics.js?v=4.35.0"></script>
     <script src="/static/js/crm/telephony.js?v=4.35.0"></script>
