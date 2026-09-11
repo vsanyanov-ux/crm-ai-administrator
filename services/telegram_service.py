@@ -1,3 +1,5 @@
+import os
+import sys
 import logging
 import re
 import requests
@@ -7,6 +9,15 @@ import asyncio
 from core.config import get_telegram_token
 
 logger = logging.getLogger("ai_admin")
+
+def is_test_environment() -> bool:
+    """Проверяет, запущен ли код в режиме автотестов / сьютов / CI/CD."""
+    return bool(
+        os.environ.get("ENV") == "test"
+        or os.environ.get("TESTING") == "1"
+        or os.environ.get("PYTEST_CURRENT_TEST")
+        or "pytest" in sys.modules
+    )
 
 def markdown_to_html(text: str) -> str:
     """
@@ -62,6 +73,10 @@ async def async_send_telegram_message(
     """
     Асинхронно отправляет текстовое сообщение в Telegram через httpx.AsyncClient.
     """
+    if is_test_environment():
+        logger.debug(f"[TEST MODE] Пропуск отправки Telegram в chat_id {chat_id}: {text[:80]}...")
+        return True
+
     token = get_telegram_token(business_type)
     if not token or "your_telegram" in token:
         logger.warning(f"[MOCK] Telegram Token для {business_type} отсутствует. Имитируем отправку сообщения в chat_id {chat_id}: {text}")
@@ -109,6 +124,10 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
     """
     Отправляет текстовое сообщение в Telegram через Bot API с повторными попытками.
     """
+    if is_test_environment():
+        logger.debug(f"[TEST MODE] Пропуск отправки Telegram в chat_id {chat_id}: {text[:80]}...")
+        return
+
     token = get_telegram_token(business_type)
     if not token or "your_telegram" in token:
         logger.warning(f"[MOCK] Telegram Token для {business_type} отсутствует. Имитируем отправку сообщения в chat_id {chat_id}: {text}")

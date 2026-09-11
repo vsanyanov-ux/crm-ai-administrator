@@ -5,6 +5,7 @@ RUN echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99no-check-
     echo 'Acquire::Check-Date "false";' >> /etc/apt/apt.conf.d/99no-check-valid-until && \
     apt-get update && apt-get install -y \
     chromium \
+    git \
     fonts-ipafont-gothic \
     fonts-wqy-zenhei \
     fonts-thai-tlwg \

@@ -501,3 +501,28 @@ async def test_whatsapp_lid_handover_notification(monkeypatch):
     assert "+7 (900) 131-29-82" in tg_text, f"Telegram notification must resolve Vladimir's phone: {tg_text}"
 
 
+def test_cosmetics_percentage_not_detected_as_past_date():
+    """
+    Проверяет, что проценты и концентрации из состава косметики (3.8%, 0.1%, 1.9%)
+    не определяются как прошедшая дата (например, 3.8 -> 3 августа).
+    """
+    from core.utils import detect_past_or_invalid_date_in_text
+    
+    # 1. Текст с описанием шампуня и процентами
+    text = "[Клиент прислал фото средства:\nБренд: Клиар\nНазвание: Легкость от корней\nАктивные компоненты: Гиалурон 3.8% + чайное дерево 0.1%, витамины B3, C 1.9%]\nВопрос клиента: Мне этот шампунь можно применять ежедневно?"
+    is_invalid, reason, matched = detect_past_or_invalid_date_in_text(text)
+    assert is_invalid is False, f"Unexpected invalid date triggered: {reason}, {matched}"
+    
+    # 2. Обычный вопрос клиента с дозировками
+    text2 = "Тут гиалурон 3.8% и еще 0.5 мл. Подскажите, пушатся волосы?"
+    is_invalid2, reason2, matched2 = detect_past_or_invalid_date_in_text(text2)
+    assert is_invalid2 is False, f"Unexpected invalid date triggered: {reason2}, {matched2}"
+    
+    # 3. Реальная прошедшая дата всё еще должна определяться
+    text3 = "Запишите меня на 3 августа"
+    is_invalid3, reason3, matched3 = detect_past_or_invalid_date_in_text(text3)
+    assert is_invalid3 is True
+    assert reason3 == "past"
+
+
+

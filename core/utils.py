@@ -201,6 +201,7 @@ def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int | None = 
     Сканирует текст пользователя или ассистента на наличие указания прошедших дат 
     (например, '12 августа' при текущей дате 28 августа) или дат слишком далеко в будущем.
     Возвращает (is_invalid, reason, matched_phrase), где reason: 'past' | 'far_future'.
+    Игнорирует проценты, дозировки (например, '3.8%', '0.1%'), десятичные дроби и блоки [Клиент прислал фото...].
     """
     import re
     
@@ -208,6 +209,12 @@ def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int | None = 
         return False, None, None
         
     text_lower = text.lower()
+    
+    # Исключаем технический блок описания фото от Vision, чтобы не триггериться на состав/проценты с этикеток
+    clean_text = re.sub(r"\[клиент прислал фото.*?\]", "", text_lower, flags=re.DOTALL).strip()
+    if not clean_text:
+        clean_text = text_lower
+
     now = get_msk_now()
     today = now.date()
     
@@ -219,12 +226,12 @@ def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int | None = 
         "июн": 6, "июл": 7, "авг": 8, "сен": 9, "окт": 10, "ноя": 11, "дек": 12
     }
     
-    # 1. Поиск '12 августа', '12 авг'
-    m_month = re.search(r"\b(\d{1,2})\s+([а-яё]+)\b", text_lower)
+    # 1. Поиск словесных дат '12 августа', '12 авг'
+    m_month = re.search(r"\b(\d{1,2})\s+([а-яё]+)\b", clean_text)
     if m_month:
         day = int(m_month.group(1))
         month_word = m_month.group(2)[:3]
-        if month_word in months_map:
+        if month_word in months_map and 1 <= day <= 31:
             month = months_map[month_word]
             try:
                 dt = datetime(now.year, month, day).date()
@@ -235,12 +242,17 @@ def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int | None = 
             except ValueError:
                 pass
                 
-    # 2. Поиск цифровых дат '12.08', '12.08.2026', '12/08'
-    m_dot = re.search(r"\b(\d{1,2})[\.\/](\d{1,2})(?:[\.\/](\d{4}))?\b", text_lower)
+    # 2. Поиск строго цифровых дат '12.08', '12.08.2026', '12/08'
+    # Исключаем проценты (3.8%), дозировки (мл, мг, г, %), и десятичные дроби
+    m_dot = re.search(r"(?<![\d\w])(0?[1-9]|[12]\d|3[01])[\.\/](0?[1-9]|1[0-2])(?:\.((?:20)?\d{2}))?(?![\d%млгрктыс])\b", clean_text)
     if m_dot:
         day = int(m_dot.group(1))
         month = int(m_dot.group(2))
-        year = int(m_dot.group(3)) if m_dot.group(3) else now.year
+        raw_year = m_dot.group(3)
+        if raw_year:
+            year = int(raw_year) if len(raw_year) == 4 else int(f"20{raw_year}")
+        else:
+            year = now.year
         try:
             dt = datetime(year, month, day).date()
             if dt < today:

@@ -359,6 +359,10 @@
                 clearInterval(reactivatorTabPollIntervalId);
                 reactivatorTabPollIntervalId = null;
             }
+            if (chatPollIntervalId) {
+                clearInterval(chatPollIntervalId);
+                chatPollIntervalId = null;
+            }
 
             if (tabName === 'bookings') fetchBookings();
             if (tabName === 'catalog') {

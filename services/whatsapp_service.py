@@ -352,6 +352,30 @@ async def async_restart_whatsapp_bridge() -> dict:
     return {"status": "error", "message": "Мост WhatsApp недоступен"}
 
 
+async def async_request_whatsapp_pairing_code(phone_number: str) -> dict:
+    """
+    Асинхронно запрашивает 8-значный код привязки устройства WhatsApp по номеру телефона.
+    """
+    import httpx
+    clean_num = re.sub(r"[^0-9]", "", str(phone_number))
+    if not clean_num:
+        return {"status": "error", "message": "Номер телефона не передан"}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            res = await client.post(f"{BRIDGE_URL}/request-code?phone={clean_num}", json={"phoneNumber": clean_num})
+            if res.status_code == 200:
+                return res.json()
+            else:
+                try:
+                    err_json = res.json()
+                    return {"status": "error", "message": err_json.get("message", res.text)}
+                except Exception:
+                    return {"status": "error", "message": res.text}
+    except Exception as e:
+        logger.error(f"[WhatsApp Pair Code] Ошибка запроса кода для {clean_num}: {e}")
+        return {"status": "error", "message": f"Ошибка соединения с мостом: {e}"}
+
+
 async def async_download_whatsapp_media(download_url: str, timeout: float = 15.0) -> bytes | None:
     """
     Асинхронно скачивает медиафайл (аудиосообщение, фото) по URL через httpx.AsyncClient.
@@ -481,3 +505,179 @@ def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
     # 3. MOCK ПРОВАЙДЕР (Симуляция для тестов без ключей/моста)
     logger.info(f"[MOCK WhatsApp] Имитация отправки в chat_id {chat_id}: {text}")
     return {"status": "mock", "chatId": chat_id}
+
+
+def normalize_whatsapp_chat_id(chat_id: str | None) -> str:
+    """
+    Приводит chat_id к каноническому формату WhatsApp:
+    - LID-аккаунты (например, 75179... или @lid, или длина без домена > 13) -> @lid
+    - Обычные номера телефонов -> 79XXXXXXXXX@c.us
+    """
+    if not chat_id:
+        return ""
+    chat_id_str = str(chat_id).strip()
+    digits_part = chat_id_str.split("@")[0]
+    if chat_id_str.endswith("@lid") or digits_part.startswith("75179") or len(digits_part) > 13:
+        return f"{digits_part}@lid"
+    return f"{digits_part}@c.us"
+
+
+def is_whatsapp_status_or_story(update: dict) -> bool:
+    """
+    Проверяет, является ли вебхук событием сторис/статуса WhatsApp, которое боту следует игнорировать.
+    """
+    sender_data = update.get("senderData", {}) or {}
+    raw_chat_id = str(sender_data.get("chatId") or update.get("chatId") or "")
+    sender_id = str(sender_data.get("sender") or "")
+    message_data = update.get("messageData", {}) or {}
+    type_message = message_data.get("typeMessage") or ""
+
+    is_status_event = (
+        "status@broadcast" in raw_chat_id or
+        "status@broadcast" in sender_id or
+        raw_chat_id.endswith("@broadcast") or
+        type_message in ("statusMessage", "status_v3") or
+        update.get("isStatus") is True or
+        message_data.get("isStatus") is True or
+        message_data.get("isStatusV3") is True
+    )
+
+    quoted_msg = message_data.get("quotedMessage") or {}
+    is_quoted_status = (
+        quoted_msg.get("isStatus") is True or
+        quoted_msg.get("isStatusV3") is True or
+        "status@broadcast" in str(quoted_msg.get("chatId", "")) or
+        "status@broadcast" in str(quoted_msg.get("sender", ""))
+    )
+
+    return bool(is_status_event or is_quoted_status)
+
+
+def extract_whatsapp_message_text(update: dict) -> str:
+    """
+    Извлекает обычный текст сообщения из вебхука WhatsApp.
+    """
+    message_data = update.get("messageData", {}) or {}
+    type_message = message_data.get("typeMessage") or ""
+    if type_message == "textMessage":
+        return message_data.get("textMessageData", {}).get("textMessage", "").strip()
+    elif type_message == "extendedTextMessage":
+        return message_data.get("extendedTextMessageData", {}).get("text", "").strip()
+    return ""
+
+
+async def process_whatsapp_media_message(update: dict, chat_id: str, session_id: str) -> tuple[str, dict | None]:
+    """
+    Обрабатывает аудио/фото сообщения (STT / Vision) или извлекает текст.
+    Возвращает (extracted_text, early_return_response).
+    Если early_return_response не None, обработка вебхука должна немедленно завершиться этим ответом.
+    """
+    from database import store
+
+    message_data = update.get("messageData", {}) or {}
+    type_message = message_data.get("typeMessage") or ""
+
+    is_audio_msg = (
+        type_message in ("audioMessage", "voiceMessage", "ptt", "audio") or
+        bool(message_data.get("audioMessageData")) or
+        (type_message == "fileMessage" and "audio" in str(message_data.get("fileMessageData", {}).get("mimeType", "")).lower())
+    )
+    is_image_msg = (
+        type_message in ("imageMessage", "image", "photo") or
+        bool(message_data.get("imageMessageData")) or
+        (type_message == "fileMessage" and "image" in str(message_data.get("fileMessageData", {}).get("mimeType", "")).lower())
+    )
+
+    if is_audio_msg:
+        audio_container = message_data.get("audioMessageData") or message_data.get("fileMessageData") or {}
+        base64_data = audio_container.get("base64Data") or message_data.get("base64Data")
+        download_url = audio_container.get("downloadUrl") or message_data.get("downloadUrl")
+        mime_type = audio_container.get("mimeType") or audio_container.get("mimetype") or "audio/ogg; codecs=opus"
+
+        audio_bytes = None
+        if base64_data:
+            try:
+                import base64
+                audio_bytes = base64.b64decode(base64_data)
+            except Exception as b64_err:
+                logger.error(f"[WhatsApp STT] Ошибка декодирования base64 аудио: {b64_err}")
+        elif download_url:
+            audio_bytes = await async_download_whatsapp_media(download_url)
+
+        if audio_bytes:
+            from services.stt_service import transcribe_audio
+            logger.info(f"[WhatsApp STT] Распознавание голосового сообщения для {chat_id} (размер: {len(audio_bytes)} байт)...")
+            transcribed = transcribe_audio(audio_bytes, mime_type=mime_type)
+            if transcribed and transcribed.strip():
+                text = transcribed.strip()
+                logger.info(f"🎤 [WhatsApp STT] Успешно распознано голосовое от {chat_id}: '{text}'")
+                return text, None
+            else:
+                logger.warning(f"[WhatsApp STT] Не удалось распознать голосовое от {chat_id} (тишина или ошибка STT).")
+                fallback_reply = "🎤 К сожалению, не удалось разобрать голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом, и я с радостью помогу вам!"
+                await async_send_whatsapp_message(chat_id, fallback_reply)
+                session_messages = store.get_session_messages(session_id)
+                session_messages.append({"role": "user", "text": "[Неразборчивое голосовое сообщение]"})
+                session_messages.append({"role": "assistant", "text": fallback_reply})
+                store.save_session_messages(session_id, session_messages)
+                return "", {"status": "ok", "reason": "unrecognized_voice_notified"}
+        else:
+            logger.warning(f"[WhatsApp STT] Аудиоданные отсутствуют в сообщении от {chat_id}.")
+            fallback_reply = "🎤 К сожалению, не удалось загрузить голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом!"
+            await async_send_whatsapp_message(chat_id, fallback_reply)
+            return "", {"status": "ok", "reason": "audio_download_failed"}
+
+    elif is_image_msg:
+        image_container = message_data.get("imageMessageData") or message_data.get("fileMessageData") or {}
+        base64_data = image_container.get("base64Data") or message_data.get("base64Data")
+        download_url = image_container.get("downloadUrl") or message_data.get("downloadUrl")
+        mime_type = image_container.get("mimeType") or image_container.get("mimetype") or "image/jpeg"
+        caption = image_container.get("caption", "").strip() or message_data.get("caption", "").strip() or message_data.get("textMessageData", {}).get("textMessage", "").strip()
+
+        image_bytes = None
+        if base64_data:
+            try:
+                import base64
+                image_bytes = base64.b64decode(base64_data)
+            except Exception as b64_err:
+                logger.error(f"[WhatsApp Vision] Ошибка декодирования base64 изображения: {b64_err}")
+        elif download_url:
+            image_bytes = await async_download_whatsapp_media(download_url)
+
+        if image_bytes:
+            from services.vision_service import describe_cosmetics_image
+            logger.info(f"[WhatsApp Vision] Распознавание фото для {chat_id} (размер: {len(image_bytes)} байт)...")
+            cosmetics_info = describe_cosmetics_image(image_bytes, mime_type=mime_type)
+            if cosmetics_info and cosmetics_info.strip():
+                if caption:
+                    text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nВопрос клиента: {caption}"
+                else:
+                    text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nКлиент интересуется: «Подскажите, пожалуйста, подойдет ли мне это средство и как его правильно применять в моем уходе?»"
+                logger.info(f"📸 [WhatsApp Vision] Успешно распознано средство от {chat_id}")
+                return text, None
+            else:
+                logger.warning(f"[WhatsApp Vision] Не удалось распознать косметику на фото от {chat_id}")
+                if caption:
+                    text = f"[Клиент прикрепил фото косметического средства, но этикетку разобрать не удалось]\nВопрос клиента: {caption}"
+                    return text, None
+                else:
+                    fallback_reply = "📸 К сожалению, не удалось четко рассмотреть этикетку на фото. Пожалуйста, пришлите более четкий снимок флакона с названием или напишите название средства текстом, и я с радостью подскажу!"
+                    await async_send_whatsapp_message(chat_id, fallback_reply)
+                    session_messages = store.get_session_messages(session_id)
+                    session_messages.append({"role": "user", "text": "[Неразборчивое фото средства]"})
+                    session_messages.append({"role": "assistant", "text": fallback_reply})
+                    store.save_session_messages(session_id, session_messages)
+                    return "", {"status": "ok", "reason": "unrecognized_photo_notified"}
+        else:
+            if caption:
+                return caption, None
+            else:
+                logger.warning(f"[WhatsApp Vision] Изображение отсутствует или не загрузилось от {chat_id}.")
+                fallback_reply = "📸 К сожалению, не удалось загрузить фотографию. Пожалуйста, напишите ваш вопрос или название средства текстом!"
+                await async_send_whatsapp_message(chat_id, fallback_reply)
+                return "", {"status": "ok", "reason": "photo_download_failed"}
+
+    # Текстовое сообщение
+    text = extract_whatsapp_message_text(update)
+    return text, None
+

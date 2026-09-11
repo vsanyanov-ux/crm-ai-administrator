@@ -1,3 +1,4 @@
+import os
 import logging
 from metrics import get_tracer
 
@@ -391,36 +392,45 @@ class LocalCRMConnector(BaseCRMConnector):
             logger.info(f"Сессия {session_id}. Заказ #{order_id} (новый={is_new}) успешно сохранен в базе '{business_type}'.")
 
             # 3. Отправка карточки заказа в Telegram мастеру/администраторам
-            try:
-                from services.telegram_service import notify_admins_telegram
-                from core.phone_utils import format_display_phone
-                disp_phone = format_display_phone(phone, phone) if phone else "Не указан"
-                amount_str = f"{raw_amount:,.0f} ₽".replace(",", " ") if raw_amount else "Уточняется"
-                
-                if is_new:
-                    header = f"🛍 <b>Новый заказ / Заявка в CRM (#{order_id})!</b>"
-                else:
-                    header = f"🔄 <b>Уточнение к заявке (#{order_id})!</b>"
+            skip_notify = False
+            if extra_info and (extra_info.get("skip_notify") or extra_info.get("is_test")):
+                skip_notify = True
+            if order_data.get("skip_notify") or order_data.get("is_test"):
+                skip_notify = True
+            if os.environ.get("ENV") == "test" or os.environ.get("TESTING") == "1" or os.environ.get("PYTEST_CURRENT_TEST"):
+                skip_notify = True
 
-                notify_text = (
-                    f"{header}\n\n"
-                    f"👤 <b>Клиент:</b> {client_name}\n"
-                    f"📞 <b>Телефон:</b> {disp_phone}\n"
-                    f"📦 <b>Товар / Услуга:</b> {service}\n"
-                    f"⏰ <b>Время / Дата:</b> {booking_time or 'Не указано'}\n"
-                    f"📍 <b>Способ получения / Адрес:</b> {address}\n"
-                    f"💰 <b>Сумма:</b> {amount_str}\n"
-                )
-                if descr_clean and descr_clean != f"Товар/Услуга: {service}":
-                    notify_text += f"📝 <b>Примечания:</b> {descr_clean}\n"
+            if not skip_notify:
+                try:
+                    from services.telegram_service import notify_admins_telegram
+                    from core.phone_utils import format_display_phone
+                    disp_phone = format_display_phone(phone, phone) if phone else "Не указан"
+                    amount_str = f"{raw_amount:,.0f} ₽".replace(",", " ") if raw_amount else "Уточняется"
                     
-                notify_admins_telegram(
-                    text=notify_text,
-                    business_type=business_type or "gladkaya"
-                )
-                logger.info(f"Сессия {session_id}. Telegram-уведомление (новый={is_new}) о заказе #{order_id} отправлено администраторам.")
-            except Exception as tg_err:
-                logger.error(f"Не удалось отправить уведомление о заказе в Telegram: {tg_err}")
+                    if is_new:
+                        header = f"🛍 <b>Новый заказ / Заявка в CRM (#{order_id})!</b>"
+                    else:
+                        header = f"🔄 <b>Уточнение к заявке (#{order_id})!</b>"
+
+                    notify_text = (
+                        f"{header}\n\n"
+                        f"👤 <b>Клиент:</b> {client_name}\n"
+                        f"📞 <b>Телефон:</b> {disp_phone}\n"
+                        f"📦 <b>Товар / Услуга:</b> {service}\n"
+                        f"⏰ <b>Время / Дата:</b> {booking_time or 'Не указано'}\n"
+                        f"📍 <b>Способ получения / Адрес:</b> {address}\n"
+                        f"💰 <b>Сумма:</b> {amount_str}\n"
+                    )
+                    if descr_clean and descr_clean != f"Товар/Услуга: {service}":
+                        notify_text += f"📝 <b>Примечания:</b> {descr_clean}\n"
+                        
+                    notify_admins_telegram(
+                        text=notify_text,
+                        business_type=business_type or "gladkaya"
+                    )
+                    logger.info(f"Сессия {session_id}. Telegram-уведомление (новый={is_new}) о заказе #{order_id} отправлено администраторам.")
+                except Exception as tg_err:
+                    logger.error(f"Не удалось отправить уведомление о заказе в Telegram: {tg_err}")
 
             return {
                 "result": "success",

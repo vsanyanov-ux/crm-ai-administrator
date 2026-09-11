@@ -1,9 +1,10 @@
 import os
 import logging
 import sqlite3
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.templating import Jinja2Templates
 
 from core.utils import setup_ipv4_only
 import llm
@@ -54,6 +55,9 @@ app.include_router(telephony.router, prefix="/api")
 static_dir = os.path.join(os.path.dirname(__file__), "static")
 if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir, html=True), name="static")
+
+templates_dir = os.path.join(os.path.dirname(__file__), "templates")
+templates = Jinja2Templates(directory=templates_dir) if os.path.exists(templates_dir) else None
 
 media_dir = os.path.join(os.path.dirname(__file__), "media_29036565")
 if os.path.exists(media_dir):
@@ -123,7 +127,17 @@ async def root_whatsapp_qr():
 
 @app.get("/crm")
 @app.get("/dashboard")
-async def crm_dashboard():
+async def crm_dashboard(request: Request):
+    if templates and os.path.exists(os.path.join(templates_dir, "crm", "layout.html")):
+        return templates.TemplateResponse(
+            "crm/layout.html",
+            {"request": request},
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0"
+            }
+        )
     crm_path = os.path.join(static_dir, "crm.html")
     if os.path.exists(crm_path):
         return FileResponse(
@@ -134,7 +148,25 @@ async def crm_dashboard():
                 "Expires": "0"
             }
         )
-    return {"message": "CRMDashboard: crm.html не найден в /static/"}
+    return {"message": "CRMDashboard: шаблоны не найдены в /templates/crm/"}
+
+@app.get("/legal")
+@app.get("/privacy")
+@app.get("/offer")
+async def legal_offer_page():
+    """Публичная оферта и политика обработки персональных данных (152-ФЗ)."""
+    legal_path = os.path.join(static_dir, "legal.html")
+    if os.path.exists(legal_path):
+        return FileResponse(
+            legal_path,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0"
+            }
+        )
+    return {"message": "Legal page: legal.html не найден в /static/"}
+
 
 
 @app.get("/healthz")

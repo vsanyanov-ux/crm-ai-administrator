@@ -606,6 +606,13 @@ class OrdersRepository:
             conn.execute("INSERT OR REPLACE INTO sqlite_sequence (name, seq) VALUES ('orders', 1000)")
             conn.commit()
 
+    def delete_order(self, order_id: int) -> bool:
+        """Удаляет заказ по ID."""
+        with self.db.connect() as conn:
+            cur = conn.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
     def delete_orders_by_phone(self, phone: str):
         """Удаляет все заказы клиента по номеру телефона."""
         variants = list(get_phone_variants(phone))

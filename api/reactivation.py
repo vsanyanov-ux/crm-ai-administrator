@@ -299,12 +299,6 @@ async def set_client_status(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/whatsapp/status", dependencies=[Depends(verify_crm_auth)])
-async def get_whatsapp_status_endpoint():
-    """Возвращает статус подключения WhatsApp Web Моста и QR код для автосканирования."""
-    from services.whatsapp_service import get_whatsapp_bridge_status
-    return get_whatsapp_bridge_status()
-
 
 @router.post("/reactivation/launch")
 async def launch_reactivation_campaign_endpoint(

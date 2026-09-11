@@ -16,6 +16,7 @@ let client = null;
 let clientStatus = 'INITIALIZING'; // INITIALIZING, QR_READY, AUTHENTICATED, READY, DISCONNECTED, RESTARTING
 let currentQrDataUrl = null;
 let currentQrRaw = null;
+let currentPairingCode = null;
 let lastHealthyTimestamp = Date.now();
 let consecutiveHealthFailures = 0;
 let isRestarting = false;
@@ -92,23 +93,40 @@ function createClient() {
         authStrategy: new LocalAuth({ dataPath: './.wwebjs_auth' }),
         authTimeoutMs: 600000,
         qrMaxRetries: 0,
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
         webVersionCache: {
-            type: 'remote',
-            remotePath: 'https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/2.3000.1018944887-alpha.html',
+            type: 'none'
         },
         puppeteer: {
             headless: true,
             executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+            ignoreDefaultArgs: ['--enable-automation'],
             args: [
                 '--no-sandbox',
                 '--disable-setuid-sandbox',
                 '--disable-dev-shm-usage',
-                '--disable-accelerated-2d-canvas',
                 '--no-first-run',
+                '--no-zygote',
                 '--disable-gpu',
-                '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+                '--disable-blink-features=AutomationControlled'
             ]
+        },
+        evalOnNewDoc: () => {
+            try {
+                Object.defineProperty(Object.getPrototypeOf(navigator), 'webdriver', { get: () => undefined });
+                delete Navigator.prototype.webdriver;
+                Object.defineProperty(navigator, 'platform', { get: () => 'Win32' });
+                window.chrome = { runtime: {}, app: {}, cs: {} };
+            } catch (e) {}
         }
+    });
+
+    newClient.on('loading_screen', (percent, message) => {
+        console.log(`[WhatsApp Bridge] Loading screen: ${percent}% - ${message}`);
+    });
+
+    newClient.on('change_state', (state) => {
+        console.log(`[WhatsApp Bridge] State changed: ${state}`);
     });
 
     newClient.on('qr', async (qr) => {
@@ -116,6 +134,7 @@ function createClient() {
         qrcodeTerminal.generate(qr, { small: true });
         
         currentQrRaw = qr;
+        currentPairingCode = null;
         clientStatus = 'QR_READY';
         
         try {
@@ -132,11 +151,22 @@ function createClient() {
         });
     });
 
+    newClient.on('code', (code) => {
+        console.log('[WhatsApp Bridge] Received 8-digit pairing code:', code);
+        currentPairingCode = code;
+        sendBridgeEvent('sessionStatusChanged', {
+            status: 'CODE_READY',
+            code: code,
+            message: `Код привязки WhatsApp: ${code}`
+        });
+    });
+
     newClient.on('authenticated', () => {
         console.log('[WhatsApp Bridge] Client authenticated successfully!');
         clientStatus = 'AUTHENTICATED';
         currentQrDataUrl = null;
         currentQrRaw = null;
+        currentPairingCode = null;
         lastHealthyTimestamp = Date.now();
         consecutiveHealthFailures = 0;
         sendBridgeEvent('sessionStatusChanged', {
@@ -665,7 +695,29 @@ async function startClient() {
     try {
         await destroyCurrentClient();
         client = createClient();
-        await client.initialize();
+        
+        // Listen to initialization
+        client.initialize().catch(err => {
+            console.error('[WhatsApp Bridge] client.initialize() rejected:', err.message);
+        });
+
+        // As soon as pupPage is ready, attach console and error logging
+        const checkPageInterval = setInterval(() => {
+            if (client && client.pupPage && !client.pupPage.isClosed()) {
+                clearInterval(checkPageInterval);
+                console.log('[WhatsApp Bridge] Attaching console and pageerror listeners to WhatsApp Web pupPage...');
+                client.pupPage.on('console', msg => {
+                    const text = msg.text();
+                    if (msg.type() === 'error' || text.includes('Pairing') || text.includes('Link') || text.includes('Socket') || text.includes('Auth') || text.includes('fail') || text.includes('error')) {
+                        console.log(`[Browser Console ${msg.type().toUpperCase()}] ${text}`);
+                    }
+                });
+                client.pupPage.on('pageerror', err => {
+                    console.error('[Browser PageError]', err.message);
+                });
+            }
+        }, 300);
+        setTimeout(() => clearInterval(checkPageInterval), 30000);
     } catch (err) {
         console.error('[WhatsApp Bridge] Failed to initialize WhatsApp client:', err.message);
         clientStatus = 'DISCONNECTED';
@@ -816,6 +868,7 @@ app.get('/status', (req, res) => {
         authenticated: clientStatus === 'READY' || clientStatus === 'AUTHENTICATED',
         qr: currentQrDataUrl,
         raw_qr: currentQrRaw,
+        pairing_code: currentPairingCode,
         phone: client && client.info && client.info.wid ? client.info.wid.user : null,
         is_responsive: consecutiveHealthFailures === 0 && (clientStatus === 'READY' || clientStatus === 'AUTHENTICATED'),
         last_healthy_seconds_ago: Math.round((Date.now() - lastHealthyTimestamp) / 1000)
@@ -825,8 +878,75 @@ app.get('/status', (req, res) => {
 app.get('/qr', (req, res) => {
     res.json({
         qr: currentQrDataUrl,
+        pairing_code: currentPairingCode,
         status: clientStatus
     });
+});
+
+app.all('/request-code', async (req, res) => {
+    let rawPhone = '';
+    if (req.body && typeof req.body === 'object') {
+        rawPhone = req.body.phoneNumber || req.body.phone || req.body.number || '';
+    }
+    if (!rawPhone && req.query) {
+        rawPhone = req.query.phone || req.query.phoneNumber || req.query.number || '';
+    }
+    if (!rawPhone) {
+        return res.status(400).json({ status: 'error', message: 'Missing phoneNumber' });
+    }
+    const cleanNumber = rawPhone.toString().replace(/[^0-9]/g, '');
+    if (cleanNumber.length < 10 || cleanNumber.length > 15) {
+        return res.status(400).json({ status: 'error', message: 'Некорректный номер телефона (ожидается 11 цифр, например 79XXXXXXXXX)' });
+    }
+    if (!client || !client.pupPage || client.pupPage.isClosed()) {
+        return res.status(503).json({ status: 'error', message: 'WhatsApp Bridge не готов' });
+    }
+    try {
+        console.log(`[WhatsApp Bridge] Requesting 8-digit pairing code for: ${cleanNumber}`);
+        const debugInfo = await client.pupPage.evaluate(() => {
+            return {
+                hasAuthStore: typeof window.AuthStore !== 'undefined',
+                hasPairingUtils: Boolean(window.AuthStore && window.AuthStore.PairingCodeLinkUtils),
+                socketExists: Boolean(window.require && window.require('WAWebSocketModel')),
+                readyState: document.readyState
+            };
+        }).catch(e => ({ evalError: e.message }));
+        console.log('[WhatsApp Bridge] AuthStore State before requestPairingCode:', JSON.stringify(debugInfo));
+
+        const code = await client.pupPage.evaluate(async (phoneNumber) => {
+            try {
+                if (!window.AuthStore) {
+                    throw new Error('window.AuthStore is undefined');
+                }
+                while (!window.AuthStore.PairingCodeLinkUtils) {
+                    await new Promise(r => setTimeout(r, 250));
+                }
+                window.AuthStore.PairingCodeLinkUtils.setPairingType('ALT_DEVICE_LINKING');
+                await window.AuthStore.PairingCodeLinkUtils.initializeAltDeviceLinking();
+                const res = await window.AuthStore.PairingCodeLinkUtils.startAltLinkingFlow(phoneNumber, true);
+                return { ok: true, code: res };
+            } catch (err) {
+                return {
+                    ok: false,
+                    error: err && err.message ? err.message : String(err),
+                    stack: err && err.stack ? err.stack : null,
+                    raw: typeof err === 'object' ? JSON.stringify(err) : String(err)
+                };
+            }
+        }, cleanNumber);
+
+        if (!code.ok) {
+            console.error('[WhatsApp Bridge] Detailed Pairing Error in browser:', code);
+            return res.status(500).json({ status: 'error', message: code.error || 'Failed to startAltLinkingFlow', details: code });
+        }
+
+        currentPairingCode = code.code;
+        console.log(`[WhatsApp Bridge] Successfully received pairing code: ${code.code}`);
+        return res.json({ status: 'ok', code: code.code });
+    } catch (err) {
+        console.error('[WhatsApp Bridge] Error requesting pairing code:', err);
+        return res.status(500).json({ status: 'error', message: err.message || String(err), stack: err.stack });
+    }
 });
 
 app.post('/restart', async (req, res) => {

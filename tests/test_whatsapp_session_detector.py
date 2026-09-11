@@ -140,6 +140,7 @@ class TestWhatsAppSessionDetector:
         from core.config import get_admin_telegram_chat_ids
         
         monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID", "504826449, 987654321")
+        monkeypatch.setenv("TELEGRAM_ALERT_CHAT_IDS", "")
         
         admin_ids = get_admin_telegram_chat_ids()
         assert 504826449 in admin_ids

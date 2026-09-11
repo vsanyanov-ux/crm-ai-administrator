@@ -111,11 +111,18 @@ def test_create_booking_crm_routing():
         "phone": "79998887766",
         "service": "Пилинг лица",
         "booking_time": "12:00",
-        "descr": "Тестовая заявка коннектора"
+        "descr": "Тестовая заявка коннектора",
+        "skip_notify": True
     }
-    res = connector.send_lead(order_data, business_type="gladkaya", session_id="test_routing_sess")
+    res = connector.send_lead(order_data, business_type="gladkaya", session_id="test_routing_sess", extra_info={"skip_notify": True})
     assert res.get("result") == "success"
     assert "order_id" in res
+    order_id = res.get("order_id")
+    if order_id:
+        gladkaya_store.delete_order(order_id)
+    c = gladkaya_store.clients.get_client_by_phone("79998887766")
+    if c:
+        gladkaya_store.delete_client(c["id"])
 
 
 # ==============================================================================

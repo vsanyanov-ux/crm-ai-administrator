@@ -114,6 +114,9 @@ class SQLiteStore:
     def clear_orders(self):
         return self.orders.clear_orders()
 
+    def delete_order(self, order_id: int) -> bool:
+        return self.orders.delete_order(order_id)
+
     def delete_orders_by_phone(self, phone: str):
         return self.orders.delete_orders_by_phone(phone)
 
