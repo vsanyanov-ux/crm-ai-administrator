@@ -8,14 +8,14 @@ from database import get_store
 PROJECT_ROOT = Path(r"c:\Users\vanya\Antigravity Projects\Corporate\AI Admin")
 EXCEL_PATH = PROJECT_ROOT / "cosmetics_september_7.xlsx"
 
-def test_excel_file_exists_and_has_22_products():
+def test_excel_file_exists_and_has_37_products():
     import openpyxl
     assert EXCEL_PATH.exists(), "Excel file must exist"
     wb = openpyxl.load_workbook(str(EXCEL_PATH), data_only=True)
     ws = wb.active
     rows = [r for r in ws.iter_rows(values_only=True) if r and r[0] is not None]
-    # 1 header row + 22 product rows = 23 rows
-    assert len(rows) == 23, f"Expected 23 rows (1 header + 22 items), got {len(rows)}"
+    # 1 header row + 37 product rows = 38 rows
+    assert len(rows) == 38, f"Expected 38 rows (1 header + 37 items), got {len(rows)}"
     
     header = rows[0]
     assert "Бренд" in header
@@ -34,9 +34,9 @@ def test_upload_excel_endpoint_api():
     assert resp.status_code == 200, f"Upload failed: {resp.text}"
     data = resp.json()
     assert data["status"] == "success"
-    assert data["total"] == 22
+    assert data["total"] == 37
 
-def test_cosmetics_catalog_contains_angiopharm_with_photos():
+def test_cosmetics_catalog_contains_all_brands_with_photos():
     store = get_store("gladkaya")
     catalog = store.cosmetics.get_catalog(business_type="gladkaya", brand="ANGIOPHARM")
     assert len(catalog) >= 22
@@ -45,6 +45,20 @@ def test_cosmetics_catalog_contains_angiopharm_with_photos():
     for item in catalog:
         assert item["price"] > 0
         assert "photo_" in item["image_url"] or item["image_url"].startswith("/media")
+
+    factology_items = store.cosmetics.get_catalog(business_type="gladkaya", brand="Factology")
+    assert len(factology_items) >= 1
+    cream = next((i for i in factology_items if "FC014" in i["name"] or "FC 014" in i.get("code", "") or "Базовый крем" in i["name"]), None)
+    assert cream is not None
+    assert cream["price"] == 2550.0
+    assert "photo_24" in cream["image_url"]
+
+    vh_items = store.cosmetics.get_catalog(business_type="gladkaya", brand="Virgin Hair")
+    assert len(vh_items) >= 14
+    vh_shampoo = next((i for i in vh_items if "Легкость жизни" in i["name"]), None)
+    assert vh_shampoo is not None
+    assert vh_shampoo["price"] == 1759.0
+    assert "photo_23" in vh_shampoo["image_url"]
         
 def test_static_media_serving():
     client = TestClient(app)

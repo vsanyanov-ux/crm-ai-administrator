@@ -90,6 +90,11 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
         bool(message_data.get("audioMessageData")) or
         (type_message == "fileMessage" and "audio" in str(message_data.get("fileMessageData", {}).get("mimeType", "")).lower())
     )
+    is_image_msg = (
+        type_message in ("imageMessage", "image", "photo") or
+        bool(message_data.get("imageMessageData")) or
+        (type_message == "fileMessage" and "image" in str(message_data.get("fileMessageData", {}).get("mimeType", "")).lower())
+    )
 
     business_type = os.getenv("WHATSAPP_BUSINESS_TYPE", "gladkaya")
     session_id = f"whatsapp_{chat_id}"
@@ -143,6 +148,60 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
             fallback_reply = "🎤 К сожалению, не удалось загрузить голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом!"
             send_whatsapp_message(chat_id, fallback_reply)
             return {"status": "ok", "reason": "audio_download_failed"}
+
+    elif is_image_msg:
+        # Извлекаем изображение (base64 или downloadUrl) и подпись (caption)
+        image_container = message_data.get("imageMessageData") or message_data.get("fileMessageData") or {}
+        base64_data = image_container.get("base64Data") or message_data.get("base64Data")
+        download_url = image_container.get("downloadUrl") or message_data.get("downloadUrl")
+        mime_type = image_container.get("mimeType") or image_container.get("mimetype") or "image/jpeg"
+        caption = image_container.get("caption", "").strip() or message_data.get("caption", "").strip() or message_data.get("textMessageData", {}).get("textMessage", "").strip()
+
+        image_bytes = None
+        if base64_data:
+            try:
+                import base64
+                image_bytes = base64.b64decode(base64_data)
+            except Exception as b64_err:
+                logger.error(f"[WhatsApp Vision] Ошибка декодирования base64 изображения: {b64_err}")
+        elif download_url:
+            try:
+                r = requests.get(download_url, timeout=15)
+                if r.status_code == 200:
+                    image_bytes = r.content
+            except Exception as dl_err:
+                logger.error(f"[WhatsApp Vision] Ошибка скачивания фото по URL {download_url}: {dl_err}")
+
+        if image_bytes:
+            from services.vision_service import describe_cosmetics_image
+            logger.info(f"[WhatsApp Vision] Распознавание фото для {chat_id} (размер: {len(image_bytes)} байт)...")
+            cosmetics_info = describe_cosmetics_image(image_bytes, mime_type=mime_type)
+            if cosmetics_info and cosmetics_info.strip():
+                if caption:
+                    text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nВопрос клиента: {caption}"
+                else:
+                    text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nКлиент интересуется: «Подскажите, пожалуйста, подойдет ли мне это средство и как его правильно применять в моем уходе?»"
+                logger.info(f"📸 [WhatsApp Vision] Успешно распознано средство от {chat_id}")
+            else:
+                logger.warning(f"[WhatsApp Vision] Не удалось распознать косметику на фото от {chat_id}")
+                if caption:
+                    text = f"[Клиент прикрепил фото косметического средства, но этикетку разобрать не удалось]\nВопрос клиента: {caption}"
+                else:
+                    fallback_reply = "📸 К сожалению, не удалось четко рассмотреть этикетку на фото. Пожалуйста, пришлите более четкий снимок флакона с названием или напишите название средства текстом, и я с радостью подскажу!"
+                    send_whatsapp_message(chat_id, fallback_reply)
+                    session_messages = store.get_session_messages(session_id)
+                    session_messages.append({"role": "user", "text": "[Неразборчивое фото средства]"})
+                    session_messages.append({"role": "assistant", "text": fallback_reply})
+                    store.save_session_messages(session_id, session_messages)
+                    return {"status": "ok", "reason": "unrecognized_photo_notified"}
+        else:
+            if caption:
+                text = caption
+            else:
+                logger.warning(f"[WhatsApp Vision] Изображение отсутствует или не загрузилось от {chat_id}.")
+                fallback_reply = "📸 К сожалению, не удалось загрузить фотографию. Пожалуйста, напишите ваш вопрос или название средства текстом!"
+                send_whatsapp_message(chat_id, fallback_reply)
+                return {"status": "ok", "reason": "photo_download_failed"}
         
     if not text:
         logger.info(f"Сообщение от WhatsApp {chat_id} не содержит текста (тип: {type_message}). Игнорируем.")

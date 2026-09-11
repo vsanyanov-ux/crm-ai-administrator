@@ -51,8 +51,10 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
     first_name = from_user.get("first_name", "Клиент")
     text = message.get("text", "").strip()
     voice = message.get("voice")
+    photo = message.get("photo")
+    caption = message.get("caption", "").strip()
     
-    if not text and not voice:
+    if not text and not voice and not photo:
         return {"status": "ignored"}
         
     session_id = f"tg_{business_type}_{chat_id}"
@@ -100,6 +102,57 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                         business_type=business_type
                     )
                     return {"status": "ok", "reason": "download_failed"}
+
+            elif photo:
+                token = get_telegram_token(business_type)
+                # В Telegram массив photo содержит объекты PhotoSize по возрастанию разрешения
+                file_id = photo[-1].get("file_id") if isinstance(photo, list) and photo else None
+                image_bytes = None
+                if token and file_id:
+                    try:
+                        file_info_url = f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}"
+                        res = requests.get(file_info_url, timeout=10)
+                        if res.status_code == 200:
+                            file_path = res.json().get("result", {}).get("file_path")
+                            if file_path:
+                                download_url = f"https://api.telegram.org/file/bot{token}/{file_path}"
+                                dl_res = requests.get(download_url, timeout=15)
+                                if dl_res.status_code == 200:
+                                    image_bytes = dl_res.content
+                    except Exception as tg_err:
+                        logger.error(f"[Telegram Vision] Ошибка загрузки фотографии: {tg_err}")
+
+                if image_bytes:
+                    from services.vision_service import describe_cosmetics_image
+                    logger.info(f"[Telegram Vision] Распознавание фото для chat_id={chat_id} (размер: {len(image_bytes)} байт)...")
+                    cosmetics_info = describe_cosmetics_image(image_bytes)
+                    if cosmetics_info and cosmetics_info.strip():
+                        if caption:
+                            text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nВопрос клиента: {caption}"
+                        else:
+                            text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nКлиент интересуется: «Подскажите, пожалуйста, подойдет ли мне это средство и как его правильно применять в моем уходе?»"
+                        logger.info(f"📸 [Telegram Vision] Успешно распознано средство для {chat_id}")
+                    else:
+                        logger.warning(f"[Telegram Vision] Не удалось распознать фото для {chat_id}")
+                        if caption:
+                            text = f"[Клиент прикрепил фото косметического средства, но этикетку разобрать не удалось]\nВопрос клиента: {caption}"
+                        else:
+                            send_telegram_message(
+                                chat_id,
+                                "📸 К сожалению, не удалось четко рассмотреть этикетку на фото. Пожалуйста, пришлите более четкий снимок флакона с названием или напишите название средства текстом, и я с радостью подскажу!",
+                                business_type=business_type
+                            )
+                            return {"status": "ok", "reason": "unrecognized_photo_notified"}
+                else:
+                    if caption:
+                        text = caption
+                    else:
+                        send_telegram_message(
+                            chat_id,
+                            "📸 К сожалению, не удалось загрузить фотографию. Пожалуйста, напишите ваш вопрос или название средства текстом!",
+                            business_type=business_type
+                        )
+                        return {"status": "ok", "reason": "download_failed"}
 
             agent = agent_manager.get_agent(business_type)
 

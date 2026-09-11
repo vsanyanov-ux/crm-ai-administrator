@@ -1,11 +1,11 @@
-﻿# 💎 AIDA (AI Dynamic Administrator)
+# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.33.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.34.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
-Платформа разворачивает и обучает индивидуальных цифровых сотрудников клиники (в продакшене — заботливый виртуальный администратор **Кира**), которые ведут живые продажи по классической воронке **AIDA** (*Attention ➔ Interest ➔ Desire ➔ Action*), управляют записями, контролируют медицинскую безопасность процедур и никогда не повторяют ошибок благодаря 4-уровневой когнитивной рефлексии.
+Платформа разворачивает и обучает индивидуальных цифровых сотрудников клиники (в продакшене — заботливый виртуальный администратор **Кира**), которые ведут живые продажи по классической воронке **AIDA** (*Attention ➔ Interest ➔ Desire ➔ Action*), распознают фотографии косметических средств клиенток, управляют записями, контролируют медицинскую безопасность процедур и никогда не повторяют ошибок благодаря 4-уровневой когнитивной рефлексии.
 
 **🚀 Статус**: Проект в коммерческом продакшене! Развернут на продуктовом VPS — работает напрямую без промежуточных прокси с высокой отказоустойчивостью.
 
@@ -13,7 +13,13 @@
 
 ## 🌟 Основные возможности
 
-0. **🎓 Интерактивный онбординг Киры и методология цифрового стажёра (`/onboarding`, `/framework`)**:
+0. **👁️ Мультимодальный Vision Pipeline: Распознавание косметики по фото в WhatsApp и Telegram (`services/vision_service.py`)**:
+   * **Анализ фото флаконов «на лету»**: клиентки могут присылать фотографии своих баночек/флаконов прямо в чат и спрашивать «Подойдет ли мне это средство?».
+   * **Каскад Vision LLM**: первичная сверхбыстрая обработка через `deepseek-v4-flash-vision-exp` с автоматическим бесшовным фолбеком на `gpt-4o-mini`.
+   * **Полноразмерная расшифровка WhatsApp**: дешифровка оригиналов медиа через внутренний стек WhatsApp Web (`WAWebDownloadManager`) без сжатия в миниатюры.
+   * **Экспертный разбор состава**: Кира детально анализирует активы средства, дает дерматологические рекомендации и сопоставляет с наличием сертифицированных позиций в клинике.
+
+1. **🎓 Интерактивный онбординг Киры и методология цифрового стажёра (`/onboarding`, `/framework`)**:
    * **Психологический комфорт и контроль для собственника**: Кира позиционируется как заботливый стажёр на испытательном сроке, развивающийся под чутким руководством мастера.
    * **4 этапа онбординга**:
      1. *Этап 01 (15 мин)*: Загрузка ДНК клиники, ценностей, регламентов и прайса косметики.

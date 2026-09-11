@@ -1,0 +1,30 @@
+[
+  {
+    "counter": 1,
+    "wrapper_idx": 4,
+    "tile_idx": 0,
+    "wrapper_text": "2550\n06:10 PM",
+    "viewer_png": "extra_01_viewer.png",
+    "saved_webp": "extra_01.webp",
+    "modal_text": "",
+    "modal_imgs": [
+      "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not6FgDoan2ZPrrFESEJ4IpEnYEm7_3tgrVpa9UOktckz6-lVzsyQysV3DaVqjHCp2E&expires=1789205464767",
+      "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotwXa0bXaIxfboimz7dEBw8EJJfdu4lGIJSf_aNY25EGC-lVzsyQysV3DaVqjHCp2E&expires=1789207350602",
+      "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2NotfDkz84SGdoFJHI_SJScdeHL6WXk0UCE2gZzg5MTGwWy-lVzsyQysV3DaVqjHCp2E&expires=1789209793861",
+      "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not6FgDoan2ZPrrFESEJ4IpEnYEm7_3tgrVpa9UOktckz6-lVzsyQysV3DaVqjHCp2E&expires=1789205464767"
+    ]
+  },
+  {
+    "counter": 2,
+    "wrapper_idx": 5,
+    "tile_idx": 0,
+    "wrapper_text": "05:43 PM",
+    "viewer_png": "extra_02_viewer.png",
+    "saved_webp": "extra_02.webp",
+    "modal_text": "",
+    "modal_imgs": [
+      "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not0NJBEF58HOm-HLCKznRyicM5XrDvrCmBtcB9jWsMxl2-lVzsyQysV3DaVqjHCp2E&expires=1789220576484",
+      "https://i.oneme.ru/i?r=BUE2sh_eZW7g8kugOdIm2Not0NJBEF58HOm-HLCKznRyicM5XrDvrCmBtcB9jWsMxl2-lVzsyQysV3DaVqjHCp2E&expires=1789220576484"
+    ]
+  }
+]

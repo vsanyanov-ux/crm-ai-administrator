@@ -356,169 +356,212 @@ function createClient() {
             }
 
             const isAudio = msg.type === 'ptt' || msg.type === 'audio' || msg.type === 'voice' || (msg._data && (msg._data.type === 'ptt' || msg._data.type === 'audio'));
+            const isImage = msg.type === 'image' || (msg.hasMedia && msg.type !== 'ptt' && msg.type !== 'audio') || (msg._data && msg._data.type === 'image');
             let audioData = null;
-            if (isAudio) {
-                const mediaMeta = {
-                    id: msg.id ? msg.id.id : '',
-                    serialized: msg.id ? (msg.id._serialized || msg.id.id) : '',
-                    remote: msg.id ? msg.id.remote : '',
-                    directPath: msg.directPath || (msg._data && msg._data.directPath) || '',
-                    encFilehash: msg.encFilehash || (msg._data && msg._data.encFilehash) || '',
-                    filehash: msg.filehash || (msg._data && msg._data.filehash) || '',
-                    mediaKey: msg.mediaKey || (msg._data && msg._data.mediaKey) || '',
-                    mediaKeyTimestamp: msg.mediaKeyTimestamp || (msg._data && msg._data.mediaKeyTimestamp) || '',
-                    type: msg.type || (msg._data && msg._data.type) || 'ptt',
-                    mimetype: msg.mimetype || (msg._data && msg._data.mimetype) || 'audio/ogg; codecs=opus'
-                };
+            let imageData = null;
 
-                console.log(`[WhatsApp Bridge] Detected audio/ptt message ${mediaMeta.serialized} (directPath=${Boolean(mediaMeta.directPath)}, mediaKey=${Boolean(mediaMeta.mediaKey)}). Downloading media...`);
-                for (let attempt = 1; attempt <= 4; attempt++) {
-                    try {
-                        let evalRes = null;
-                        if (newClient.pupPage) {
-                            evalRes = await newClient.pupPage.evaluate(async (meta) => {
-                                try {
-                                    // 1. Direct decryption via WAWebDownloadManager
-                                    if (meta.directPath && meta.mediaKey) {
-                                        try {
-                                            const downloadMgr = (window.require && window.require('WAWebDownloadManager') && window.require('WAWebDownloadManager').downloadManager) ||
-                                                                (window.Store && window.Store.DownloadManager);
-                                            if (downloadMgr && typeof downloadMgr.downloadAndMaybeDecrypt === 'function') {
-                                                const mockQpl = { addAnnotations: () => mockQpl, addPoint: () => mockQpl };
-                                                const decryptedMedia = await downloadMgr.downloadAndMaybeDecrypt({
-                                                    directPath: meta.directPath,
-                                                    encFilehash: meta.encFilehash,
-                                                    filehash: meta.filehash,
-                                                    mediaKey: meta.mediaKey,
-                                                    mediaKeyTimestamp: meta.mediaKeyTimestamp,
-                                                    type: meta.type || 'ptt',
-                                                    signal: new AbortController().signal,
-                                                    downloadQpl: mockQpl,
-                                                });
-                                                if (decryptedMedia) {
-                                                    const bytes = new Uint8Array(decryptedMedia);
-                                                    let binary = '';
-                                                    for (let i = 0; i < bytes.byteLength; i++) {
-                                                        binary += String.fromCharCode(bytes[i]);
+            if (isAudio || isImage) {
+                const mediaType = isAudio ? 'audio' : 'image';
+                const defaultMime = isAudio ? 'audio/ogg; codecs=opus' : 'image/jpeg';
+                const defaultFilename = isAudio ? 'voice.ogg' : 'image.jpg';
+
+                const msgIdSerialized = (msg.id && typeof msg.id === 'object') ? (msg.id._serialized || msg.id.id) : (msg.id || '');
+                const msgIdPlain = (msg.id && typeof msg.id === 'object') ? (msg.id.id || msg.id._serialized) : (msg.id || '');
+                const msgRemote = (msg.id && typeof msg.id === 'object') ? (msg.id.remote || '') : '';
+
+                    const mediaMeta = {
+                        id: msgIdPlain,
+                        serialized: msgIdSerialized,
+                        remote: msgRemote,
+                        directPath: msg.directPath || (msg._data && msg._data.directPath) || '',
+                        encFilehash: msg.encFilehash || (msg._data && msg._data.encFilehash) || '',
+                        filehash: msg.filehash || (msg._data && msg._data.filehash) || '',
+                        mediaKey: msg.mediaKey || (msg._data && msg._data.mediaKey) || '',
+                        mediaKeyTimestamp: msg.mediaKeyTimestamp || (msg._data && msg._data.mediaKeyTimestamp) || '',
+                        type: msg.type || (msg._data && msg._data.type) || (isAudio ? 'ptt' : 'image'),
+                        mimetype: msg.mimetype || (msg._data && msg._data.mimetype) || defaultMime,
+                        isAudio: Boolean(isAudio),
+                        isImage: Boolean(isImage)
+                    };
+
+                    console.log(`[WhatsApp Bridge] Detected ${mediaType} message ${mediaMeta.serialized || mediaMeta.id} (directPath=${Boolean(mediaMeta.directPath)}, mediaKey=${Boolean(mediaMeta.mediaKey)}). Downloading media...`);
+                    for (let attempt = 1; attempt <= 4; attempt++) {
+                        try {
+                            let evalRes = null;
+                            if (newClient.pupPage) {
+                                evalRes = await newClient.pupPage.evaluate(async (meta) => {
+                                    try {
+                                        // 1. Direct decryption via WAWebDownloadManager
+                                        if (meta.directPath && meta.mediaKey) {
+                                            try {
+                                                const downloadMgr = (window.require && window.require('WAWebDownloadManager') && window.require('WAWebDownloadManager').downloadManager) ||
+                                                                    (window.Store && window.Store.DownloadManager);
+                                                if (downloadMgr && typeof downloadMgr.downloadAndMaybeDecrypt === 'function') {
+                                                    const mockQpl = { addAnnotations: () => mockQpl, addPoint: () => mockQpl };
+                                                    const decryptedMedia = await downloadMgr.downloadAndMaybeDecrypt({
+                                                        directPath: meta.directPath,
+                                                        encFilehash: meta.encFilehash,
+                                                        filehash: meta.filehash,
+                                                        mediaKey: meta.mediaKey,
+                                                        mediaKeyTimestamp: meta.mediaKeyTimestamp,
+                                                        type: meta.type || (meta.isAudio ? 'ptt' : 'image'),
+                                                        signal: new AbortController().signal,
+                                                        downloadQpl: mockQpl,
+                                                    });
+                                                    if (decryptedMedia) {
+                                                        const bytes = new Uint8Array(decryptedMedia);
+                                                        let binary = '';
+                                                        for (let i = 0; i < bytes.byteLength; i++) {
+                                                            binary += String.fromCharCode(bytes[i]);
+                                                        }
+                                                        return {
+                                                            data: btoa(binary),
+                                                            mimetype: meta.mimetype || (meta.isAudio ? 'audio/ogg; codecs=opus' : 'image/jpeg'),
+                                                            filename: meta.isAudio ? 'voice.ogg' : 'image.jpg'
+                                                        };
                                                     }
-                                                    return {
-                                                        data: btoa(binary),
-                                                        mimetype: meta.mimetype || 'audio/ogg; codecs=opus',
-                                                        filename: 'voice.ogg'
-                                                    };
                                                 }
-                                            }
-                                        } catch (dErr) {}
-                                    }
-
-                                    // 2. Search in collections/store
-                                    let m = null;
-                                    if (window.require) {
-                                        try {
-                                            const Coll = window.require('WAWebCollections');
-                                            if (Coll && Coll.Msg) {
-                                                m = Coll.Msg.get(meta.serialized) || Coll.Msg.get(meta.id);
-                                                if (!m && Coll.Msg.models) {
-                                                    m = Coll.Msg.models.find(x => x && x.id && (x.id._serialized === meta.serialized || x.id.id === meta.id));
-                                                }
-                                            }
-                                        } catch (e) {}
-                                    }
-                                    if (!m && window.Store) {
-                                        if (window.Store.Msg) {
-                                            m = window.Store.Msg.get(meta.serialized) || window.Store.Msg.get(meta.id);
-                                            if (!m && window.Store.Msg.models) {
-                                                m = window.Store.Msg.models.find(x => x && x.id && (x.id._serialized === meta.serialized || x.id.id === meta.id));
-                                            }
+                                            } catch (dErr) {}
                                         }
-                                        if (!m && window.Store.Chat && window.Store.Chat.models) {
-                                            for (const c of window.Store.Chat.models) {
-                                                if (c.msgs && c.msgs.models) {
-                                                    const found = c.msgs.models.find(x => x && x.id && (x.id._serialized === meta.serialized || x.id.id === meta.id));
-                                                    if (found) { m = found; break; }
+
+                                        // 2. Search in collections/store
+                                        let m = null;
+                                        if (window.require) {
+                                            try {
+                                                const Coll = window.require('WAWebCollections');
+                                                if (Coll && Coll.Msg) {
+                                                    m = Coll.Msg.get(meta.serialized) || Coll.Msg.get(meta.id);
+                                                    if (!m && Coll.Msg.models) {
+                                                        m = Coll.Msg.models.find(x => x && x.id && (x.id._serialized === meta.serialized || x.id.id === meta.id));
+                                                    }
+                                                }
+                                            } catch (e) {}
+                                        }
+                                        if (!m && window.Store) {
+                                            if (window.Store.Msg) {
+                                                m = window.Store.Msg.get(meta.serialized) || window.Store.Msg.get(meta.id);
+                                                if (!m && window.Store.Msg.models) {
+                                                    m = window.Store.Msg.models.find(x => x && x.id && (x.id._serialized === meta.serialized || x.id.id === meta.id));
+                                                }
+                                            }
+                                            if (!m && window.Store.Chat && window.Store.Chat.models) {
+                                                for (const c of window.Store.Chat.models) {
+                                                    if (c.msgs && c.msgs.models) {
+                                                        const found = c.msgs.models.find(x => x && x.id && (x.id._serialized === meta.serialized || x.id.id === meta.id));
+                                                        if (found) { m = found; break; }
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    if (m && m.mediaData) {
-                                        if (m.mediaData.mediaStage !== 'RESOLVED') {
-                                            if (typeof m.downloadMedia === 'function') {
-                                                try { await m.downloadMedia({ downloadEvenIfExpensive: true, rmrReason: 1 }); } catch (e) {}
+                                        if (m && m.mediaData) {
+                                            if (m.mediaData.mediaStage !== 'RESOLVED') {
+                                                if (typeof m.downloadMedia === 'function') {
+                                                    try { await m.downloadMedia({ downloadEvenIfExpensive: true, rmrReason: 1 }); } catch (e) {}
+                                                }
+                                                if (typeof m.mediaData.downloadMedia === 'function') {
+                                                    try { await m.mediaData.downloadMedia({ downloadEvenIfExpensive: true, rmrReason: 1 }); } catch (e) {}
+                                                }
                                             }
-                                            if (typeof m.mediaData.downloadMedia === 'function') {
-                                                try { await m.mediaData.downloadMedia({ downloadEvenIfExpensive: true, rmrReason: 1 }); } catch (e) {}
+
+                                            const blobUrl = m.mediaData.renderableUrl || m.mediaData._renderableUrl ||
+                                                            (m.mediaData.mediaBlob && m.mediaData.mediaBlob._blob ? URL.createObjectURL(m.mediaData.mediaBlob._blob) : null);
+                                            if (blobUrl) {
+                                                const resp = await fetch(blobUrl);
+                                                const buf = await resp.arrayBuffer();
+                                                const bytes = new Uint8Array(buf);
+                                                let binary = '';
+                                                for (let i = 0; i < bytes.byteLength; i++) {
+                                                    binary += String.fromCharCode(bytes[i]);
+                                                }
+                                                return {
+                                                    data: btoa(binary),
+                                                    mimetype: m.mimetype || m.mediaData.mimetype || (meta.isAudio ? 'audio/ogg; codecs=opus' : 'image/jpeg'),
+                                                    filename: meta.isAudio ? 'voice.ogg' : 'image.jpg'
+                                                };
+                                            }
+
+                                            if (meta.isImage && m.mediaData.preview && typeof m.mediaData.preview === 'string' && m.mediaData.preview.length > 500) {
+                                                return {
+                                                    data: m.mediaData.preview,
+                                                    mimetype: 'image/jpeg',
+                                                    filename: 'image.jpg'
+                                                };
                                             }
                                         }
 
-                                        const blobUrl = m.mediaData.renderableUrl || m.mediaData._renderableUrl ||
-                                                        (m.mediaData.mediaBlob && m.mediaData.mediaBlob._blob ? URL.createObjectURL(m.mediaData.mediaBlob._blob) : null);
-                                        if (blobUrl) {
-                                            const resp = await fetch(blobUrl);
-                                            const buf = await resp.arrayBuffer();
-                                            const bytes = new Uint8Array(buf);
-                                            let binary = '';
-                                            for (let i = 0; i < bytes.byteLength; i++) {
-                                                binary += String.fromCharCode(bytes[i]);
-                                            }
-                                            return {
-                                                data: btoa(binary),
-                                                mimetype: m.mimetype || m.mediaData.mimetype || 'audio/ogg; codecs=opus',
-                                                filename: 'voice.ogg'
-                                            };
+                                        // 3. Fallback to window.WWebJS.downloadMedia
+                                        if (window.WWebJS && typeof window.WWebJS.downloadMedia === 'function') {
+                                            const res = await window.WWebJS.downloadMedia(meta.serialized || meta.id);
+                                            if (res && res.data) return res;
                                         }
-                                    }
 
-                                    // 3. Fallback to window.WWebJS.downloadMedia
-                                    if (window.WWebJS && typeof window.WWebJS.downloadMedia === 'function') {
-                                        const res = await window.WWebJS.downloadMedia(meta.serialized || meta.id);
-                                        if (res && res.data) return res;
+                                        return { error: 'no_media_data', hasDirectPath: Boolean(meta.directPath), hasMediaKey: Boolean(meta.mediaKey) };
+                                    } catch (innerErr) {
+                                        return { error: String(innerErr) };
                                     }
+                                }, mediaMeta);
+                            }
 
-                                    return { error: 'no_media_data', hasDirectPath: Boolean(meta.directPath), hasMediaKey: Boolean(meta.mediaKey) };
-                                } catch (innerErr) {
-                                    return { error: String(innerErr) };
+                            if (evalRes && evalRes.data) {
+                                const downloadedObj = {
+                                    data: evalRes.data,
+                                    mimetype: evalRes.mimetype || defaultMime,
+                                    filename: evalRes.filename || defaultFilename
+                                };
+                                if (isAudio) {
+                                    audioData = downloadedObj;
+                                } else {
+                                    imageData = downloadedObj;
                                 }
-                            }, mediaMeta);
-                        }
+                                console.log(`[WhatsApp Bridge] Successfully downloaded ${mediaType} media on attempt ${attempt} (${downloadedObj.mimetype}, ~${Math.round(downloadedObj.data.length * 0.75 / 1024)} KB)`);
+                                break;
+                            } else if (evalRes && evalRes.error) {
+                                console.warn(`[WhatsApp Bridge] Attempt ${attempt} ${mediaType} download result:`, evalRes.error);
+                            }
 
-                        if (evalRes && evalRes.data) {
-                            audioData = {
-                                data: evalRes.data,
-                                mimetype: evalRes.mimetype || 'audio/ogg; codecs=opus',
-                                filename: evalRes.filename || 'voice.ogg'
-                            };
-                            console.log(`[WhatsApp Bridge] Successfully downloaded audio media on attempt ${attempt} (${audioData.mimetype}, ~${Math.round(audioData.data.length * 0.75 / 1024)} KB)`);
-                            break;
-                        } else if (evalRes && evalRes.error) {
-                            console.warn(`[WhatsApp Bridge] Attempt ${attempt} download result:`, evalRes.error);
-                        }
-
-                        // Fallback to msg.downloadMedia()
-                        if (!audioData && typeof msg.downloadMedia === 'function') {
-                            try {
-                                const directMedia = await msg.downloadMedia();
-                                if (directMedia && directMedia.data) {
-                                    audioData = {
-                                        data: directMedia.data,
-                                        mimetype: directMedia.mimetype || 'audio/ogg; codecs=opus',
-                                        filename: directMedia.filename || 'voice.ogg'
-                                    };
-                                    console.log(`[WhatsApp Bridge] Successfully downloaded audio media via direct downloadMedia on attempt ${attempt}`);
-                                    break;
+                            // Fallback to msg.downloadMedia()
+                            if (typeof msg.downloadMedia === 'function') {
+                                try {
+                                    const directMedia = await msg.downloadMedia();
+                                    if (directMedia && directMedia.data) {
+                                        const downloadedObj = {
+                                            data: directMedia.data,
+                                            mimetype: directMedia.mimetype || defaultMime,
+                                            filename: directMedia.filename || defaultFilename
+                                        };
+                                        if (isAudio) {
+                                            audioData = downloadedObj;
+                                        } else {
+                                            imageData = downloadedObj;
+                                        }
+                                        console.log(`[WhatsApp Bridge] Successfully downloaded ${mediaType} media via direct downloadMedia on attempt ${attempt}`);
+                                        break;
+                                    }
+                                } catch (dmErr) {
+                                    console.warn(`[WhatsApp Bridge] Attempt ${attempt} direct downloadMedia error:`, dmErr.message || String(dmErr));
                                 }
-                            } catch (dmErr) {}
+                            }
+                        } catch (mErr) {
+                            console.warn(`[WhatsApp Bridge] Attempt ${attempt} exception:`, mErr.message || String(mErr));
                         }
-                    } catch (mErr) {
-                        console.warn(`[WhatsApp Bridge] Attempt ${attempt} exception:`, mErr.message);
+                        if (attempt < 4) {
+                            await new Promise(resolve => setTimeout(resolve, 800));
+                        }
                     }
-                    if (attempt < 4) {
-                        await new Promise(resolve => setTimeout(resolve, 800));
+
+                    // Fallback: если полное фото высокого разрешения не удалось скачать через браузер, используем превью
+                    if (isImage && !imageData && msg._data && typeof msg._data.body === 'string' && (msg._data.body.startsWith('/9j/') || msg._data.body.length > 500)) {
+                        imageData = {
+                            data: msg._data.body,
+                            mimetype: msg.mimetype || (msg._data && msg._data.mimetype) || 'image/jpeg',
+                            filename: 'image.jpg'
+                        };
+                        console.log(`[WhatsApp Bridge] Fallback to preview thumbnail from msg._data.body (~${Math.round(imageData.data.length * 0.75 / 1024)} KB)`);
                     }
                 }
-            }
 
-            console.log(`[WhatsApp Bridge] ${isOutgoing ? 'Outgoing' : 'Incoming'} ${isAudio ? 'audio' : 'text'} message for ${targetChatId}: ${msg.body || (isAudio ? '[Audio/Voice]' : '')}`);
+            console.log(`[WhatsApp Bridge] ${isOutgoing ? 'Outgoing' : 'Incoming'} ${isAudio ? 'audio' : (imageData ? 'image' : 'text')} message for ${targetChatId}: ${msg.body || (isAudio ? '[Audio/Voice]' : (imageData ? '[Image]' : ''))}`);
 
             const payload = {
                 typeWebhook: typeWebhook,
@@ -537,10 +580,16 @@ function createClient() {
                     senderContactName: isOutgoing ? 'Оператор' : (contactPushName || (msg._data && msg._data.notifyName ? msg._data.notifyName : 'Клиент'))
                 },
                 messageData: {
-                    typeMessage: isAudio ? 'audioMessage' : 'textMessage',
+                    typeMessage: isAudio ? 'audioMessage' : (imageData ? 'imageMessage' : 'textMessage'),
                     textMessageData: {
                         textMessage: msg.body || ''
                     },
+                    imageMessageData: imageData ? {
+                        base64Data: imageData.data,
+                        mimeType: imageData.mimetype,
+                        caption: msg.body || '',
+                        fileName: imageData.filename
+                    } : null,
                     audioMessageData: audioData ? {
                         base64Data: audioData.data,
                         mimeType: audioData.mimetype,
@@ -551,7 +600,12 @@ function createClient() {
                         base64Data: audioData.data,
                         mimeType: audioData.mimetype,
                         fileName: audioData.filename
-                    } : null
+                    } : (imageData ? {
+                        downloadUrl: null,
+                        base64Data: imageData.data,
+                        mimeType: imageData.mimetype,
+                        fileName: imageData.filename
+                    } : null)
                 }
             };
 
