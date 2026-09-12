@@ -27,10 +27,19 @@ Set-Location $ProjectRoot
 
 Write-Host "Creating release $Version ($releaseDate)..." -ForegroundColor Green
 
-# 0. Pre-Release Regression Quality Gate (agents-cli eval)
+# 0. Pre-Release Regression Quality Gate & System Doctor
 if (-not $SkipEvals) {
-    Write-Host "Running Pre-Release Regression Quality Gate (agents-cli eval)..." -ForegroundColor Yellow
     $pyExe = if (Test-Path "$ProjectRoot\.venv\Scripts\python.exe") { "$ProjectRoot\.venv\Scripts\python.exe" } else { "python" }
+    
+    Write-Host "🩺 Running Pre-Release System Doctor Diagnostics..." -ForegroundColor Cyan
+    & $pyExe -m core.doctor --strict
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "🚨 Release blocked! System Doctor reported critical errors." -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "✅ System Doctor passed! Proceeding with regression evals..." -ForegroundColor Green
+
+    Write-Host "Running Pre-Release Regression Quality Gate (agents-cli eval)..." -ForegroundColor Yellow
     & $pyExe "$ProjectRoot\evals\run_regression_evals.py" --mock --threshold 85
     if ($LASTEXITCODE -ne 0) {
         Write-Host "🚨 Release blocked! Regression tests failed. Fix errors or run with -SkipEvals for emergency hotfixes." -ForegroundColor Red

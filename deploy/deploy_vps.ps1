@@ -12,11 +12,20 @@ $ProjectRoot = (Resolve-Path "$PSScriptRoot\..").Path
 Write-Output "=== Starting VPS Deployment ==="
 Write-Output "Target: ${SshUser}@${SshHost}:${DestDir}"
 
-# 0. Pre-Deploy Quality Gate: Regression Testing
+# 0. Pre-Deploy Quality Gate: Regression Testing & System Doctor
 if (-not $SkipEvals) {
-    Write-Host "🛡️ Quality Gate: Running pre-deploy regression tests (Adjudge / Evals)..." -ForegroundColor Cyan
     $pyExe = if (Test-Path "$ProjectRoot\.venv\Scripts\python.exe") { "$ProjectRoot\.venv\Scripts\python.exe" } else { "python" }
     
+    Write-Host "🩺 Quality Gate: Running Pre-Deploy System Doctor Diagnostics..." -ForegroundColor Cyan
+    & $pyExe -m core.doctor --strict
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "🚨 DEPLOYMENT BLOCKED! System Doctor reported critical errors." -ForegroundColor Red
+        Write-Host "Fix issues or use 'deploy_vps.ps1 -SkipEvals' for emergency deployment." -ForegroundColor Yellow
+        exit 1
+    }
+    Write-Host "✅ System Doctor passed! Proceeding to regression tests..." -ForegroundColor Green
+
+    Write-Host "🛡️ Quality Gate: Running pre-deploy regression tests (Adjudge / Evals)..." -ForegroundColor Cyan
     & $pyExe "$ProjectRoot\evals\run_regression_evals.py" --mock --threshold 85
     if ($LASTEXITCODE -ne 0) {
         Write-Host "🚨 DEPLOYMENT BLOCKED! Regression tests failed." -ForegroundColor Red

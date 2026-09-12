@@ -128,8 +128,12 @@
                         <div style="padding: 12px; background: #ffffff; border-radius: 16px; box-shadow: 0 4px 24px rgba(0,0,0,0.5); margin-bottom: 14px;">
                             <img src="${data.qr}" alt="WhatsApp QR Code" style="width: 220px; height: 220px; display: block;" />
                         </div>
-                        <div style="display: flex; align-items: center; gap: 8px; color: #94a3b8; font-size: 0.82rem; margin-bottom: 14px;">
+                        <div style="display: flex; align-items: center; gap: 8px; color: #94a3b8; font-size: 0.82rem; margin-bottom: 10px;">
                             <i class="fas fa-circle-notch fa-spin" style="color: #3b82f6;"></i> Ожидание сканирования камерой...
+                        </div>
+                        <div style="background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.3); border-radius: 10px; padding: 8px 12px; margin-bottom: 14px; font-size: 0.8rem; color: #fef3c7; text-align: center; line-height: 1.4; width: 100%;">
+                            <i class="fas fa-shield-alt" style="color: #fbbf24; margin-right: 4px;"></i>
+                            <b>Обязательно:</b> на телефоне должен быть активен <b>платный VPN</b> (например, <b>Browsec</b>) для стабильной сессии
                         </div>
                         <div style="display: flex; gap: 8px; width: 100%;">
                             <button class="btn-secondary" onclick="checkWhatsAppStatus(true)" style="flex: 1; justify-content: center; font-size: 0.85rem;">

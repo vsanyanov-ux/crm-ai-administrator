@@ -52,3 +52,7 @@ scratch/
 # Node.js
 node_modules/
 
+# Экспортные файлы
+exports/
+static/exports/
+

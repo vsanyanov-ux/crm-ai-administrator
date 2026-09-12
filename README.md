@@ -1,7 +1,7 @@
 ﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.36.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.37.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
@@ -9,11 +9,20 @@
 
 **🚀 Статус**: Проект в коммерческом продакшене! Развернут на продуктовом VPS — работает напрямую без промежуточных прокси с высокой отказоустойчивостью.
 
+> 🩺 **Экспресс-диагностика здоровья (System Doctor):**
+> Для проверки целостности баз SQLite, шлюза WhatsApp, отпечатка браузера и внешних API запустите:
+> `python -m core.doctor` (или `python -m core.doctor --strict` для CI/CD).
+
 ---
 
 ## 🌟 Основные возможности
 
-0. **⚡ Модульная архитектура, серверный рендеринг Jinja2 и файлы < 70 КБ (`templates/crm/`, `core/db/`, `static/js/crm/`)**:
+0. **🛡️ Превентивная самодиагностика (System Doctor) и Antifragile Red Team (`core/doctor.py`, `evals/red_team_adversarial.py`)**:
+   * **Экспресс-сканер здоровья (`core/doctor.py`)**: мгновенная проверка 4 баз данных SQLite (`PRAGMA integrity_check`), статуса режима WAL, отклика шлюза WhatsApp (Windows 10 Chrome fingerprint, сокеты Meta, lock-файлы) и внешних провайдеров (DeepSeek, Telegram).
+   * **Автоматический барьер в деплое (`deploy/deploy_vps.ps1`)**: интеграция `core.doctor --strict` в Pre-Deploy Quality Gate — автоматическая блокировка деплоя при обнаружении повреждений БД или критических сбоев.
+   * **Стресс-сьют Red Team (`evals/red_team_adversarial.py`)**: автоматизированные атаки (Prompt Injections, попытки взлома ролевой модели, газолайтинг дат, 25 параллельных потоков SQLite).
+
+1. **⚡ Модульная архитектура, серверный рендеринг Jinja2 и файлы < 70 КБ (`templates/crm/`, `core/db/`, `static/js/crm/`)**:
    * **Чистая кодовая база без монолитов**: 0 файлов исходного кода > 70 КБ в проекте.
    * **Модульные Jinja2-шаблоны**: разделение монолитной CRM-панели на 15 независимых шаблонов (секции и модалки) с серверным рендерингом за ~1 мс.
    * **Компонентные скрипты и стили**: модульные CSS-агрегаторы (`crm_base.css`, `crm_reactivator.css`, `crm_kb.css`) и разделение клиентской логики на независимые подсистемы (`reactivator_chat.js`, `whatsapp_modal.js`, `quality_trends.js`, `quality_rsi.js`).
@@ -29,7 +38,7 @@
 1. **🎓 Интерактивный онбординг Киры и методология цифрового стажёра (`/onboarding`, `/framework`)**:
    * **Психологический комфорт и контроль для собственника**: Кира позиционируется как заботливый стажёр на испытательном сроке, развивающийся под чутким руководством мастера.
    * **4 этапа онбординга**:
-     1. *Этап 01 (15 мин)*: Загрузка ДНК клиники, ценностей, регламентов и прайса косметики.
+     1. *Этап 01 (15 мин)*: Загрузка ДНК клиники, регламентов, прайса и привязка телефона к Аида (обязательное условие: на телефоне должен быть активен платный VPN, например Browsec, для исключения обрывов).
      2. *Этап 02 (Песочница)*: Закрытый симулятор диалогов для отработки каверзных вопросов без риска для реальных клиентов.
      3. *Этап 03 (Бета-тест на 10 гостях)*: Тестирование в боевых условиях под строгим контролем Composite Quality Gate (≥ 85%) и мгновенной передачей диалога мастеру (Handover).
      4. *Этап 04 (Полный прод 24/7)*: Круглосуточная автономия, моментальный ответ лидам за 10 сек и ночное самообучение (RSI).
