@@ -175,12 +175,17 @@ class RSIOptimizer:
         backup_path = it.get("previous_prompt_path")
         active_path = it.get("active_prompt_path") or str(PROMPTS_DIR / f"{self.business_type}.md")
 
-        if not backup_path or not Path(backup_path).exists():
-            logger.error(f"[RSI Rollback] Файл резервной копии не найден: {backup_path}")
-            return False
+        # Resilient path resolution (supports cross-platform Windows <-> Linux VPS)
+        target_backup = Path(backup_path) if backup_path else None
+        if not target_backup or not target_backup.exists():
+            if backup_path and (HISTORY_DIR / Path(backup_path).name).exists():
+                target_backup = HISTORY_DIR / Path(backup_path).name
+            else:
+                logger.error(f"[RSI Rollback] Файл резервной копии не найден: {backup_path}")
+                return False
 
         # Восстанавливаем файл
-        shutil.copyfile(backup_path, active_path)
+        shutil.copyfile(str(target_backup), active_path)
         self.store.rsi.update_iteration_result(
             iteration_id=iteration_id,
             status="rolled_back",

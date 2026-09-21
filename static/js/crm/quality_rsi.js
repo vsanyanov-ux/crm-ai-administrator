@@ -172,6 +172,88 @@
             }
         }
 
+        async function triggerManualRsiCycle() {
+            const biz = document.getElementById('qFilterBusiness')?.value || 'gladkaya';
+            const btn = document.getElementById('btnTriggerRsi');
+
+            const isTestRun = confirm(
+                `⚡ Запуск автономного цикла оптимизации RSI (${biz.toUpperCase()}):\n\n` +
+                `• Нажмите [OK] для безопасного ТЕСТОВОГО прогона (Dry-run) без изменения рабочего промпта.\n` +
+                `• Нажмите [Отмена], чтобы перейти к боевому внедрению (Auto-Promote).`
+            );
+
+            let autoApply = false;
+            let dryRun = true;
+
+            if (!isTestRun) {
+                const wantPromote = confirm(
+                    `🚀 Вы выбрали режим БОЕВОГО АВТО-ВНЕДРЕНИЯ:\n\n` +
+                    `Если новая формулировка пройдет Quality Gate (Score >= 95%, 0 регрессий), системный промпт ${biz} будет автоматически обновлен с созданием снимка бэкапа.\n\n` +
+                    `Запустить цикл с авто-внедрением?`
+                );
+                if (!wantPromote) return;
+                autoApply = true;
+                dryRun = false;
+            }
+
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> <span>Оптимизация...</span>`;
+            }
+
+            if (typeof showToast === 'function') {
+                showToast(`🧬 Запущен цикл RSI: анализ ошибок, синтез мутации и экзамен допуска...`, 'info');
+            }
+
+            try {
+                const res = await fetch('/api/rsi/trigger-cycle', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        business_type: biz,
+                        auto_apply: autoApply,
+                        dry_run: dryRun,
+                        threshold: 0.95
+                    })
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'success') {
+                    const st = data.rsi_status || 'ok';
+                    const score = Math.round((data.candidate_score || 0) * 100);
+                    const msg = `Итерация #${data.iteration_id || ''} [${st}]. Экзамен допуска: ${score}%. ${data.message || ''}`;
+                    if (typeof showToast === 'function') {
+                        showToast(msg, st === 'promoted' ? 'success' : 'info');
+                    } else {
+                        alert(msg);
+                    }
+                    await loadRsiHistory();
+                    if (typeof loadQualityFlywheelData === 'function') {
+                        await loadQualityFlywheelData();
+                    }
+                } else {
+                    const err = data.detail || data.message || 'Ошибка цикла RSI';
+                    if (typeof showToast === 'function') {
+                        showToast(`❌ Ошибка: ${err}`, 'error');
+                    } else {
+                        alert(`❌ Ошибка: ${err}`);
+                    }
+                }
+            } catch (err) {
+                console.error('[RSI Cycle] Network error:', err);
+                if (typeof showToast === 'function') {
+                    showToast('Сетевая ошибка при выполнении цикла RSI', 'error');
+                } else {
+                    alert('Сетевая ошибка при выполнении цикла RSI');
+                }
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                }
+            }
+        }
+
         function viewRsiDiff(iterationId) {
             const iter = qualityRsiIterations.find(it => it.id === iterationId || it.id == iterationId);
             const modal = document.getElementById('rsiDiffModal');
@@ -255,6 +337,7 @@
         window.closeEvolutionRoadmapModal = closeEvolutionRoadmapModal;
         window.exportQualityFlywheelDataset = exportQualityFlywheelDataset;
         window.loadRsiHistory = loadRsiHistory;
+        window.triggerManualRsiCycle = triggerManualRsiCycle;
         window.renderQualityRsi = renderQualityRsi;
         window.triggerRsiRollback = triggerRsiRollback;
         window.viewRsiDiff = viewRsiDiff;

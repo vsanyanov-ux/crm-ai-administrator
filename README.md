@@ -1,13 +1,13 @@
-# 💎 AIDA (AI Dynamic Administrator)
+﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.38.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.39.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aida--platform.ru-success)](https://aida-platform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
 Платформа разворачивает и обучает индивидуальных цифровых сотрудников клиники (в продакшене — заботливый виртуальный администратор **Кира**), которые ведут живые продажи по классической воронке **AIDA** (*Attention ➔ Interest ➔ Desire ➔ Action*), распознают фотографии косметических средств клиенток, управляют записями, контролируют медицинскую безопасность процедур и никогда не повторяют ошибок благодаря 4-уровневой когнитивной рефлексии.
 
-**🚀 Статус**: Проект в коммерческом продакшене! Развернут на продуктовом VPS — работает напрямую без промежуточных прокси с высокой отказоустойчивостью.
+**🚀 Статус**: Проект в коммерческом продакшене на собственном домене **[https://aida-platform.ru](https://aida-platform.ru)** (зеркало `aidaplatform.ru`)! Развернут на продуктовом VPS с автоматическими Let's Encrypt SSL-сертификатами и высокой отказоустойчивостью.
 
 > 🩺 **Экспресс-диагностика здоровья (System Doctor):**
 > Для проверки целостности баз SQLite, шлюза WhatsApp, отпечатка браузера и внешних API запустите:
@@ -17,7 +17,14 @@
 
 ## 🌟 Основные возможности
 
-0. **🎯 Умное определение имени клиента и нормализация падежей (`core/fio_utils.py`, `static/js/crm/fio_utils.js`)**:
+0. **🌐 Официальный домен `aida-platform.ru` и Правовая архитектура 152-ФЗ / 38-ФЗ (`LEGAL_OFFER_AND_PRIVACY_POLICY.md`, `static/legal.html`)**:
+   * **Собственный брендовый домен**: полный переезд сервиса на `https://aida-platform.ru` с поддержкой HTTPS и зеркала `aidaplatform.ru`.
+   * **Мульти-тенантная Публичная Оферта и Политика ПДн**: четкое юридическое разделение ответственности (Специалист/Клиника — *Оператор ПДн*, Платформа AIDA — *Технический обработчик по поручению*).
+   * **Автоматический акцепт в WhatsApp**: Кира в конце подтверждения каждой брони органично прикрепляет ссылку `https://aida-platform.ru/legal` без навязчивого спама и без необходимости бизнес-профиля WhatsApp.
+   * **Публичные веб-эндпоинты**: `/legal`, `/privacy`, `/offer` для удобного ознакомления клиентов в один клик.
+
+1. **🎯 Умное определение имени клиента и нормализация падежей (`core/fio_utils.py`, `static/js/crm/fio_utils.js`)**:
+
    * **Автоматическое приведение к именительному падежу**: функция `normalize_to_nominative()` преобразует падежные формы («Иванова Татьяны» ➔ «Татьяна», «Смирнова Сергея» ➔ «Сергей», «Любви» ➔ «Любовь»).
    * **Поддержка любого порядка слов**: алгоритм безошибочно разделяет имя и фамилию при порядке «Фамилия Имя» или «Имя Фамилия», исключая обращение по фамилии.
    * **Словарь 300+ имён и защита женских имён на `-ина`**: приоритетная валидация имён (Полина, Марина, Сабина, Дарина) над суффиксами фамилий.
@@ -56,7 +63,7 @@
      3. *Этап 03 (Бета-тест на 10 гостях)*: Тестирование в боевых условиях под строгим контролем Composite Quality Gate (≥ 85%) и мгновенной передачей диалога мастеру (Handover).
      4. *Этап 04 (Полный прод 24/7)*: Круглосуточная автономия, моментальный ответ лидам за 10 сек и ночное самообучение (RSI).
    * **4 правила наставника**: «Не бояться ломать», «Принцип одного исправления», «Право на звонок наставнику», «Гарантия отката (1-Click Rollback)».
-   * Интерактивная страница доступна по адресу [`/onboarding`](https://156-67-63-13.nip.io/onboarding) и через модальное окно прямо из панели CRM.
+   * Интерактивная страница доступна по адресу [`/onboarding`](https://aida-platform.ru/onboarding) и через модальное окно прямо из панели CRM.
 
 7. **🎯 Интерактивные SOP (Скрипты продаж) и Модульная База Знаний с «Таблетками» Шагов (`#kb`)**:
    * **Пошаговый конструктор процедурных стандартов (SOP)**: в разделе «База знаний ➔ Регламенты» монолитный текст заменен на эргономичные «таблетки» шагов (`Шаг 1`, `Шаг 2`, `Шаг 3`...).

@@ -439,9 +439,12 @@
                             Каждая оптимизация промпта сохраняется со снимком до изменений. При любых аномалиях верните стабильную версию ассистента одним нажатием.
                         </p>
                     </div>
-                    <div style="display: flex; gap: 0.5rem; align-items: center;">
+                    <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
                         <button type="button" class="btn-secondary" style="padding: 0.5rem 1rem; font-size: 0.82rem; display: inline-flex; align-items: center; gap: 6px;" onclick="loadRsiHistory()">
                             <i class="fas fa-sync-alt"></i> Обновить историю
+                        </button>
+                        <button type="button" id="btnTriggerRsi" class="btn-primary" style="padding: 0.5rem 1rem; font-size: 0.82rem; display: inline-flex; align-items: center; gap: 6px; background: linear-gradient(135deg, #10b981, #059669); border: none; box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);" onclick="triggerManualRsiCycle()">
+                            <i class="fas fa-bolt"></i> <span>Запустить оптимизацию (RSI)</span>
                         </button>
                     </div>
                 </div>

@@ -1,7 +1,8 @@
 param(
     [string]$SshUser = "root",
-    [string]$SshHost = "156-67-63-13.nip.io", # Automatically derived from crm-nginx.conf
+    [string]$SshHost = "aida-platform.ru", # Primary platform domain
     [string]$DestDir = "/app/crm-backend",
+
     [switch]$SkipEvals
 )
 
@@ -116,7 +117,12 @@ docker compose exec -T web python scripts/import_cosmetics_from_excel.py || true
 
 ssh -o StrictHostKeyChecking=no "${SshUser}@${SshHost}" $remoteCommands
 
-# 5. Clean up local zip
+# 5. Synchronize RSI version history and prompt backups to VPS SQLite
+Write-Output "Synchronizing RSI prompt version history to VPS..."
+$pyExe = if (Test-Path "$ProjectRoot\.venv\Scripts\python.exe") { "$ProjectRoot\.venv\Scripts\python.exe" } else { "python" }
+& $pyExe "$ProjectRoot\scripts\sync_rsi_to_vps.py"
+
+# 6. Clean up local zip
 if (Test-Path $tempZip) { Remove-Item $tempZip -Force }
 
 Write-Output "=== Deployment Successfully Completed! ==="
