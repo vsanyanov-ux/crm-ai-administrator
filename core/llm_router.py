@@ -157,7 +157,7 @@ def execute_model_request(
     try:
         timeout_config = httpx.Timeout(timeout_sec, connect=20.0, read=timeout_sec, write=20.0)
         with httpx.Client(timeout=timeout_config) as client:
-            resp = client.post(url, headers=headers, json=body)
+            resp = client.post(url, headers=headers, json=body, timeout=timeout_config)
             elapsed_sec = round(time.perf_counter() - start_t, 3)
 
             if resp.status_code == 200:

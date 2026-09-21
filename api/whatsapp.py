@@ -683,8 +683,8 @@ async def request_whatsapp_code_route(request: Request):
     payload = {}
     try:
         payload = await request.json()
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"JSON payload отсутствует или не распарсен в request-code: {e}")
     phone_number = (
         payload.get("phone")
         or payload.get("phoneNumber")

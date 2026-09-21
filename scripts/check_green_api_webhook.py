@@ -16,7 +16,7 @@ print(f"🔍 Диагностика Green-API (Instance ID: {id_instance})...\n"
 # 1. Проверка состояния инстанса
 state_url = f"https://api.green-api.com/waInstance{id_instance}/getStateInstance/{token_instance}"
 try:
-    with urllib.request.urlopen(state_url) as resp:
+    with urllib.request.urlopen(state_url, timeout=10.0) as resp:
         state_data = json.loads(resp.read().decode('utf-8'))
         print(f"📱 Статус авторизации (getStateInstance): {state_data.get('stateInstance')}")
 except Exception as e:
@@ -25,7 +25,7 @@ except Exception as e:
 # 2. Проверка настроек вебхука
 settings_url = f"https://api.green-api.com/waInstance{id_instance}/getSettings/{token_instance}"
 try:
-    with urllib.request.urlopen(settings_url) as resp:
+    with urllib.request.urlopen(settings_url, timeout=10.0) as resp:
         settings = json.loads(resp.read().decode('utf-8'))
         print(f"\n⚙️ Текущие настройки (getSettings):")
         print(f"  • webhookUrl: {settings.get('webhookUrl')}")

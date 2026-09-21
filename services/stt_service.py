@@ -53,8 +53,8 @@ def convert_audio_to_ogg_opus(audio_bytes: bytes, source_ext: str = ".tmp") -> b
             if p and os.path.exists(p):
                 try:
                     os.remove(p)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug(f"[STT] Временный файл {p} не удален: {e}")
 
 
 def transcribe_audio_aitunnel(audio_bytes: bytes, mime_type: str = "") -> str | None:

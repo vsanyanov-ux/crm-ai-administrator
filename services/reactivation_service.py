@@ -105,114 +105,131 @@ def generate_personalized_message_salon(
     prompt: str = "",
     business_type: str = "gladkaya",
     raw_mode: bool = False,
-    include_footer: bool = True
+    include_footer: bool = True,
+    include_name: bool = True
 ) -> str:
     """
     Генерирует персональное сообщение для рассылки на основе тенанта (Гладкая / Форма / IT-школа).
     - Если prompt содержит собственный текст пользователя, он используется как шаблон рассылки.
     - Поддерживает переменные: {имя}, {name}, {баланс}, {balance}, {процедура}, {procedure}, {крем}, {cream}.
-    - Если переменная {имя} не указана, автоматически адаптирует или добавляет персональное приветствие (если raw_mode=False).
+    - Если include_name=True, интеллектуально извлекает имя клиента и адаптирует приветствие.
+    - Если include_name=False, убирает обращение по имени и оставляет нейтральное приветствие.
     - Если include_footer=True и raw_mode=False, добавляет контакты салона и подпись со словом СТОП.
     """
     b_type = (business_type or "gladkaya").lower()
-    name = extract_first_name(client.get("name", ""))
+    raw_extracted_name = extract_first_name(client.get("name", ""))
+    if isinstance(client, dict):
+        client["first_name"] = raw_extracted_name
+    name = raw_extracted_name if include_name else ""
     balance = client.get("balance", "Депозит: 0,00 р.")
     last_cream, suggested_cream, last_procedure = get_client_cosmetic_data(client)
     prev_service = client.get("previous_service") or last_procedure
 
-    # Контакты тенантов для подвала
+    contact_footer = _get_tenant_contact_footer(b_type)
+    user_text = (prompt or "").strip()
+
+    if not user_text:
+        return _generate_default_salon_message(b_type, name, balance, contact_footer, client.get("message"))
+
+    prompt_lower = user_text.lower()
+    if prompt_lower in ("promo", "cream", "procedure", "july", "deposit", "discount"):
+        return _generate_legacy_code_salon_message(prompt_lower, name, balance, last_cream, suggested_cream, last_procedure, contact_footer)
+
+    text = _substitute_salon_template_vars(user_text, client, name, balance, last_cream, suggested_cream, last_procedure, prev_service)
+
+    if raw_mode:
+        return text.strip()
+
+    return _apply_salon_greeting_and_extras(text, user_text, name, balance, include_footer, contact_footer)
+
+
+def _get_tenant_contact_footer(b_type: str) -> str:
     if b_type in ("forma", "salon", "potapova", "forma_potapova"):
-        contact_footer = (
+        return (
             "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
             "📍 Центр красоты и подологии «Форма» | г. Волгодонск, ул. Молодёжная, 7 и Ленина, 111\n"
             "___\n"
             "Если вы отказываетесь получать сообщения, напишите СТОП"
         )
     elif b_type in ("it_school", "school", "new_generation", "cyberschool"):
-        contact_footer = (
+        return (
             "📩 Записаться на бесплатный пробный урок можно прямо в ответном сообщении! 💻\n\n"
             "📍 Международная КиберШкола KIBERone\n"
             "___\n"
             "Если вы отказываетесь получать сообщения, напишите СТОП"
         )
-    else:
-        contact_footer = (
-            "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
-            "📍 ИП Гладкая | Косметология & Уход за кожей\n"
-            "___\n"
-            "Если вы отказываетесь получать сообщения, напишите СТОП"
+    return (
+        "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
+        "📍 ИП Гладкая | Косметология & Уход за кожей\n"
+        "___\n"
+        "Если вы отказываетесь получать сообщения, напишите СТОП"
+    )
+
+
+def _generate_default_salon_message(b_type: str, name: str, balance: str, contact_footer: str, client_message: str = None) -> str:
+    if client_message:
+        return client_message
+
+    base_greeting = f"Здравствуйте, {name}! 🌸\n\n" if name else "Здравствуйте! 🌸\n\n"
+    deposit_reminder = ""
+    if has_deposit(balance):
+        deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰\n\n"
+
+    if b_type in ("forma", "salon", "potapova", "forma_potapova"):
+        body = (
+            "Сентябрьский сезон обновления в «Форме»! ❤️✨\n\n"
+            "🍀 Холодное восстановление волос — 3 400 ₽ + в ПОДАРОК ровный срез и кондиционер 250 мл! 💇‍♀️🎁\n"
+            "🍀 Осеннее комбо: Маникюр «все включено» + брови — 1 999 ₽! 💅👁️\n"
+            "🍀 Курс из 10 посещений трона Кегеля — 13 000 ₽ (ул. Молодёжная, 7)! 🪑⚡️\n"
+            "🍀 Здоровье стоп к осени: комплексный подологический педикюр! 🦶\n\n"
+            "☝🏻 Количество свободных окошек ограничено!\n\n"
         )
+    elif b_type in ("it_school", "school", "new_generation", "cyberschool"):
+        body = (
+            "Приглашаем вашего ребенка на практический мастер-класс по программированию и цифровому творчеству! 🚀\n\n"
+            "🍀 Создание первой 3D-игры в Roblox / Minecraft 🎮\n"
+            "🍀 Основы искусственного интеллекта и кибербезопасности 🤖\n"
+            "🍀 Бесплатный пробный урок для новых учеников! 🎁\n\n"
+        )
+    else:
+        body = (
+            "Специальное предложение от ИП Гладкая! 🔥\n\n"
+            "🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n"
+            "🍀 Подбор домашнего ухода и консультация косметолога в ПОДАРОК! 🎁\n"
+            "🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\n"
+        )
+    return base_greeting + body + deposit_reminder + contact_footer
 
-    user_text = (prompt or "").strip()
 
-    # 1. Если текст пустой, проверяем персональное сообщение из базы/CSV или стандартный шаблон
-    if not user_text:
-        if client.get("message"):
-            return client["message"]
+def _generate_legacy_code_salon_message(prompt_lower: str, name: str, balance: str, last_cream: str, suggested_cream: str, last_procedure: str, contact_footer: str) -> str:
+    base_greeting = f"Здравствуйте, {name}! 🌸\n\n" if name else "Здравствуйте! 🌸\n\n"
+    deposit_reminder = ""
+    if has_deposit(balance):
+        deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰\n\n"
 
-        base_greeting = f"Здравствуйте, {name}! 🌸\n\n" if name else "Здравствуйте! 🌸\n\n"
-        deposit_reminder = ""
-        if has_deposit(balance):
-            deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰\n\n"
+    if prompt_lower in ("cream", "deposit"):
+        body = (
+            f"Подскажите, пожалуйста, как ваш крем ({last_cream})? Не закончился ли еще флакончик? 🥰\n\n"
+            f"Кстати, сейчас для домашнего ухода отлично подойдет наше новое средство — {suggested_cream}. "
+            f"Оно идеально дополняет ваш уход и помогает сохранять результат гладкой и свежей кожи! ✨\n\n"
+        )
+    elif prompt_lower in ("procedure", "discount"):
+        body = (
+            f"Прошло уже некоторое время с вашей последней процедуры — «{last_procedure}». 💆‍♀️\n\n"
+            f"Чтобы сохранить отличный эффект, упругость и здоровье кожи, рекомендуем повторить процедуру! 🥰\n\n"
+            f"У нас есть свободные окошки на этой неделе. Подберем для вас удобное время?\n\n"
+        )
+    else:
+        body = (
+            "Специальное предложение! 🔥\n\n"
+            "🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n"
+            "🍀 Подбор домашнего ухода и консультация в ПОДАРОК! 🎁\n"
+            "🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\n"
+        )
+    return base_greeting + body + deposit_reminder + contact_footer
 
-        if b_type in ("forma", "salon", "potapova", "forma_potapova"):
-            body = (
-                "Сентябрьский сезон обновления в «Форме»! ❤️✨\n\n"
-                "🍀 Холодное восстановление волос — 3 400 ₽ + в ПОДАРОК ровный срез и кондиционер 250 мл! 💇‍♀️🎁\n"
-                "🍀 Осеннее комбо: Маникюр «все включено» + брови — 1 999 ₽! 💅👁️\n"
-                "🍀 Курс из 10 посещений трона Кегеля — 13 000 ₽ (ул. Молодёжная, 7)! 🪑⚡️\n"
-                "🍀 Здоровье стоп к осени: комплексный подологический педикюр! 🦶\n\n"
-                "☝🏻 Количество свободных окошек ограничено!\n\n"
-            )
-        elif b_type in ("it_school", "school", "new_generation", "cyberschool"):
-            body = (
-                "Приглашаем вашего ребенка на практический мастер-класс по программированию и цифровому творчеству! 🚀\n\n"
-                "🍀 Создание первой 3D-игры в Roblox / Minecraft 🎮\n"
-                "🍀 Основы искусственного интеллекта и кибербезопасности 🤖\n"
-                "🍀 Бесплатный пробный урок для новых учеников! 🎁\n\n"
-            )
-        else:
-            body = (
-                "Специальное предложение от ИП Гладкая! 🔥\n\n"
-                "🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n"
-                "🍀 Подбор домашнего ухода и консультация косметолога в ПОДАРОК! 🎁\n"
-                "🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\n"
-            )
-        return base_greeting + body + deposit_reminder + contact_footer
 
-    # 2. Legacy поддержка кодовых слов кнопок (если отправлено строго одно из кодовых слов)
-    prompt_lower = user_text.lower()
-    if prompt_lower in ("promo", "cream", "procedure", "july", "deposit", "discount"):
-        base_greeting = f"Здравствуйте, {name}! 🌸\n\n" if name else "Здравствуйте! 🌸\n\n"
-        deposit_reminder = ""
-        if has_deposit(balance):
-            deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰\n\n"
-
-        if prompt_lower in ("cream", "deposit"):
-            body = (
-                f"Подскажите, пожалуйста, как ваш крем ({last_cream})? Не закончился ли еще флакончик? 🥰\n\n"
-                f"Кстати, сейчас для домашнего ухода отлично подойдет наше новое средство — {suggested_cream}. "
-                f"Оно идеально дополняет ваш уход и помогает сохранять результат гладкой и свежей кожи! ✨\n\n"
-            )
-        elif prompt_lower in ("procedure", "discount"):
-            body = (
-                f"Прошло уже некоторое время с вашей последней процедуры — «{last_procedure}». 💆‍♀️\n\n"
-                f"Чтобы сохранить отличный эффект, упругость и здоровье кожи, рекомендуем повторить процедуру! 🥰\n\n"
-                f"У нас есть свободные окошки на этой неделе. Подберем для вас удобное время?\n\n"
-            )
-        else:
-            body = (
-                "Специальное предложение! 🔥\n\n"
-                "🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n"
-                "🍀 Подбор домашнего ухода и консультация в ПОДАРОК! 🎁\n"
-                "🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\n"
-            )
-        return base_greeting + body + deposit_reminder + contact_footer
-
-    # 3. Пользовательский текст рассылки (сохраняем и форматируем текст пользователя)
-    text = user_text
-
-    # Подстановка переменных
+def _substitute_salon_template_vars(user_text: str, client: dict, name: str, balance: str, last_cream: str, suggested_cream: str, last_procedure: str, prev_service: str) -> str:
     client_name_val = name if name else ""
     vars_map = {
         "{имя}": client_name_val,
@@ -240,37 +257,35 @@ def generate_personalized_message_salon(
         "{phone}": client.get("phone", "")
     }
 
-    has_explicit_name = any(tag in user_text for tag in ("{имя}", "{Имя}", "{name}", "{Name}", "{NAME}", "{{имя}}", "{{name}}"))
-
+    text = user_text
     for tag, val in vars_map.items():
         if tag in text:
             if tag in ("{имя}", "{Имя}", "{name}", "{Name}", "{NAME}", "{{имя}}", "{{name}}") and not val:
-                # Очищаем лишние запятые перед отсутствующим именем
                 text = text.replace(f", {tag}", "").replace(f",{tag}", "").replace(f" {tag}", "").replace(tag, "")
             else:
                 text = text.replace(tag, str(val))
+    return text
 
-    # Если включен raw_mode — возвращаем ровно получившийся текст без изменений
-    if raw_mode:
-        return text.strip()
 
-    # Адаптивное приветствие (если в тексте не было явного тега имени)
-    if not has_explicit_name and name:
+def _apply_salon_greeting_and_extras(text: str, user_text: str, name: str, balance: str, include_footer: bool, contact_footer: str) -> str:
+    has_explicit_name = any(tag in user_text for tag in ("{имя}", "{Имя}", "{name}", "{Name}", "{NAME}", "{{имя}}", "{{name}}"))
+    if not has_explicit_name:
         greeting_pattern = r'^(здравствуйте|добрый день|добрый вечер|доброе утро|привет|доброго времени суток)[!.,\s]*'
         match = re.match(greeting_pattern, text, flags=re.IGNORECASE)
         if match:
             orig_greet = match.group(1)
             punct = "!" if "!" in match.group(0) else "."
-            text = re.sub(greeting_pattern, f"{orig_greet}, {name}{punct} ", text, count=1, flags=re.IGNORECASE)
+            if name:
+                text = re.sub(greeting_pattern, f"{orig_greet}, {name}{punct} ", text, count=1, flags=re.IGNORECASE)
+            else:
+                text = re.sub(greeting_pattern, f"{orig_greet}{punct} ", text, count=1, flags=re.IGNORECASE)
         elif not text.lower().startswith(("уважаем", "дорог", "здравствуй", "привет", "добр")):
-            text = f"Здравствуйте, {name}! 🌸\n\n" + text
+            text = (f"Здравствуйте, {name}! 🌸\n\n" if name else "Здравствуйте! 🌸\n\n") + text
 
-    # Напоминание о депозите (если есть депозит и он еще не был упомянут в тексте)
     if has_deposit(balance) and "{баланс}" not in user_text and "{balance}" not in user_text:
         if "баланс" not in text.lower() and "депозит" not in text.lower():
             text += f"\n\n💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰"
 
-    # Добавление подвала контактов (если включено и в тексте еще нет контактов или отписки)
     if include_footer:
         lower_res = text.lower()
         if "стоп" not in lower_res and "записаться" not in lower_res and "📍" not in lower_res:
@@ -337,8 +352,8 @@ def find_matching_sessions(
                         is_match = True
                     elif phone_str and (phone_str == st_phone or phone_str == st_chat):
                         is_match = True
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"[Reactivation] Ошибка матчинга сессии {s_id}: {e}")
 
         if is_match and s_id not in matching:
             matching.append(s_id)
@@ -521,8 +536,8 @@ def determine_client_status(
                         act_dt = datetime.fromisoformat(str(last_act).replace("Z", "")[:19]).date()
                     if (datetime.now().date() - act_dt).days > active_window_days:
                         return "sleeping"
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug(f"[Reactivation] Ошибка парсинга даты активности {last_act}: {e}")
             return "active"
             
     return "sleeping"
@@ -610,6 +625,8 @@ def get_reactivation_clients_list(b_type: str, retention_days: int = DEFAULT_RET
         if not phone:
             continue
         normalized_phone = normalize_phone(phone)
+        if not client.get("first_name"):
+            client["first_name"] = extract_first_name(client.get("name", ""))
         client["status"] = determine_client_status(
             phone, normalized_phone, reactivated_phones, all_sessions, target_store=target_store, states_cache=states_cache
         )
@@ -679,11 +696,12 @@ def start_reactivation_drafts(
     segment: str = "all",
     target_phones: Optional[List[str]] = None,
     raw_mode: bool = False,
-    include_footer: bool = True
+    include_footer: bool = True,
+    include_name: bool = True
 ) -> Dict[str, Any]:
     """Генерирует черновики сообщений для клиентов и сохраняет их в базе данных."""
     target_store = get_store(b_type)
-    logger.info(f"Запуск генерации сообщений для бизнеса '{b_type}' ('{segment}'), промпт: '{prompt}'")
+    logger.info(f"Запуск генерации сообщений для бизнеса '{b_type}' ('{segment}'), промпт: '{prompt}', include_name={include_name}")
     clients = load_salon_clients(business_type=b_type)
     if target_phones:
         target_norm = set(normalize_phone(p) for p in target_phones if p)
@@ -702,7 +720,8 @@ def start_reactivation_drafts(
             prompt,
             business_type=b_type,
             raw_mode=raw_mode,
-            include_footer=include_footer
+            include_footer=include_footer,
+            include_name=include_name
         )
         clean_phone, chat_id, session_id = get_normalized_session(phone)
         try:
@@ -717,6 +736,7 @@ def start_reactivation_drafts(
         prev_serv = client.get("previous_service") or ("Салон «Форма»" if b_type == "forma" else "Консультация косметолога")
         reactivated_clients.append({
             "name": client.get("name", ""),
+            "first_name": client.get("first_name") or extract_first_name(client.get("name", "")),
             "phone": phone,
             "balance": client.get("balance", ""),
             "previous_service": prev_serv,

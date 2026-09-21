@@ -70,8 +70,8 @@ def check_and_send_cosmetic_reminders(target_date: str = None) -> int:
             if state and state.get("ai_paused"):
                 logger.info(f"[CosmeticReminder] Пропуск {raw_phone}: диалог на паузе у оператора")
                 continue
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"[CosmeticReminder] Ошибка проверки состояния сессии {session_id}: {e}")
 
         message_text = get_personalized_cosmetic_reminder_text(
             client_name=client_name,

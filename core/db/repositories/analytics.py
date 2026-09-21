@@ -141,6 +141,61 @@ class AnalyticsRepository:
             logger.error(f"[AnalyticsRepository] record_journey_event failed: {e}")
             return False
 
+    def _build_funnel_steps(self, total_sessions_count: int, count_reached) -> tuple[list, list, dict | None]:
+        services_steps = [
+            {"id": "GREETING", "name": "1. Первое касание", "count": total_sessions_count},
+            {"id": "NEEDS_DISCOVERY", "name": "2. Квалификация", "count": max(count_reached("NEEDS_DISCOVERY"), count_reached("SERVICE_SELECTION"), count_reached("SLOT_SELECTION"), count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
+            {"id": "SERVICE_SELECTION", "name": "3. Подбор услуги", "count": max(count_reached("SERVICE_SELECTION"), count_reached("SLOT_SELECTION"), count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
+            {"id": "SLOT_SELECTION", "name": "4. Выбор слота", "count": max(count_reached("SLOT_SELECTION"), count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
+            {"id": "CONTACT_COLLECTION", "name": "5. Сбор контактов", "count": max(count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
+            {"id": "BOOKING_CONFIRMED", "name": "6. Запись в CRM", "count": count_reached("BOOKING_CONFIRMED")}
+        ]
+        cosmetics_steps = [
+            {"id": "GREETING", "name": "1. Первое касание", "count": total_sessions_count},
+            {"id": "NEEDS_DISCOVERY", "name": "2. Квалификация", "count": max(count_reached("NEEDS_DISCOVERY"), count_reached("PRODUCT_CONSULTATION"), count_reached("PRODUCT_OFFER"), count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
+            {"id": "PRODUCT_CONSULTATION", "name": "3. Диагностика кожи", "count": max(count_reached("PRODUCT_CONSULTATION"), count_reached("PRODUCT_OFFER"), count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
+            {"id": "PRODUCT_OFFER", "name": "4. Подбор крема", "count": max(count_reached("PRODUCT_OFFER"), count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
+            {"id": "DELIVERY_AND_CONTACTS", "name": "5. Доставка и телефон", "count": max(count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
+            {"id": "ORDER_CONFIRMED", "name": "6. Оформлен заказ", "count": count_reached("ORDER_CONFIRMED")}
+        ]
+
+        def calculate_funnel_metrics(steps: list) -> list:
+            for i, step in enumerate(steps):
+                prev_cnt = steps[i - 1]["count"] if i > 0 else step["count"]
+                step["conversion_from_prev"] = round((step["count"] / prev_cnt * 100.0), 1) if prev_cnt > 0 else 0.0
+                step["drop_off_count"] = max(0, prev_cnt - step["count"]) if i > 0 else 0
+                step["drop_off_rate"] = round((step["drop_off_count"] / prev_cnt * 100.0), 1) if prev_cnt > 0 and i > 0 else 0.0
+            return steps
+
+        s_steps = calculate_funnel_metrics(services_steps)
+        c_steps = calculate_funnel_metrics(cosmetics_steps)
+        all_dropoffs = [
+            {"branch": "Процедуры", "step": s["name"], "rate": s["drop_off_rate"], "count": s["drop_off_count"]}
+            for s in s_steps[1:]
+        ] + [
+            {"branch": "Косметика", "step": s["name"], "rate": s["drop_off_rate"], "count": s["drop_off_count"]}
+            for s in c_steps[1:]
+        ]
+        all_dropoffs.sort(key=lambda x: (x["count"], x["rate"]), reverse=True)
+        top_dropoff = all_dropoffs[0] if all_dropoffs and all_dropoffs[0]["count"] > 0 else None
+        return s_steps, c_steps, top_dropoff
+
+    def _calc_revenue_split(self, conn, month: str) -> dict:
+        b_rows = conn.execute(
+            "SELECT amount, status FROM bookings WHERE (booking_date LIKE ? OR created_at LIKE ?)",
+            [f"{month}%", f"{month}%"]
+        ).fetchall()
+        rev_services = sum(float(r["amount"] or 0.0) for r in b_rows if str(r["status"]).lower() in ("completed", "confirmed", "оплачено", "завершен"))
+
+        o_rows = conn.execute("SELECT amount, status FROM orders WHERE 1=1").fetchall()
+        rev_cosmetics = sum(float(r["amount"] or 0.0) for r in o_rows if str(r["status"]).lower() in ("completed", "paid", "готово", "доставлен"))
+
+        return {
+            "services": rev_services,
+            "cosmetics": rev_cosmetics,
+            "total": rev_services + rev_cosmetics
+        }
+
     def get_journey_analytics(
         self,
         month: Optional[str] = None,
@@ -175,87 +230,31 @@ class AnalyticsRepository:
                 query += " ORDER BY created_at ASC"
 
                 events = [dict(r) for r in conn.execute(query, params).fetchall()]
-
                 session_stages = {}
-                session_phones = {}
                 for ev in events:
-                    s_id = ev["session_id"]
-                    session_stages.setdefault(s_id, set()).add(ev["stage"])
-                    if ev.get("client_phone"):
-                        session_phones[s_id] = ev["client_phone"]
+                    session_stages.setdefault(ev["session_id"], set()).add(ev["stage"])
 
                 total_sessions_count = len(session_stages)
-                
                 if total_sessions_count == 0:
                     sess_rows = conn.execute(f"SELECT session_id, session_state_json FROM sessions WHERE updated_at LIKE ? AND {test_filter}", (f"{month}%",)).fetchall()
                     for r in sess_rows:
-                        s_id = r["session_id"]
                         state_val = json.loads(r["session_state_json"]) if r["session_state_json"] else {}
-                        st = state_val.get("journey_stage", "GREETING")
-                        session_stages.setdefault(s_id, set()).add(st)
-                        total_sessions_count = len(session_stages)
+                        session_stages.setdefault(r["session_id"], set()).add(state_val.get("journey_stage", "GREETING"))
+                    total_sessions_count = len(session_stages)
 
                 def count_reached(stage_name: str) -> int:
                     return sum(1 for st_set in session_stages.values() if stage_name in st_set)
 
-                # Ветка А: Процедуры
-                services_steps = [
-                    {"id": "GREETING", "name": "1. Первое касание", "count": total_sessions_count},
-                    {"id": "NEEDS_DISCOVERY", "name": "2. Квалификация", "count": max(count_reached("NEEDS_DISCOVERY"), count_reached("SERVICE_SELECTION"), count_reached("SLOT_SELECTION"), count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
-                    {"id": "SERVICE_SELECTION", "name": "3. Подбор услуги", "count": max(count_reached("SERVICE_SELECTION"), count_reached("SLOT_SELECTION"), count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
-                    {"id": "SLOT_SELECTION", "name": "4. Выбор слота", "count": max(count_reached("SLOT_SELECTION"), count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
-                    {"id": "CONTACT_COLLECTION", "name": "5. Сбор контактов", "count": max(count_reached("CONTACT_COLLECTION"), count_reached("BOOKING_CONFIRMED"))},
-                    {"id": "BOOKING_CONFIRMED", "name": "6. Запись в CRM", "count": count_reached("BOOKING_CONFIRMED")}
-                ]
-
-                # Ветка Б: Косметика и домашний уход
-                cosmetics_steps = [
-                    {"id": "GREETING", "name": "1. Первое касание", "count": total_sessions_count},
-                    {"id": "NEEDS_DISCOVERY", "name": "2. Квалификация", "count": max(count_reached("NEEDS_DISCOVERY"), count_reached("PRODUCT_CONSULTATION"), count_reached("PRODUCT_OFFER"), count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
-                    {"id": "PRODUCT_CONSULTATION", "name": "3. Диагностика кожи", "count": max(count_reached("PRODUCT_CONSULTATION"), count_reached("PRODUCT_OFFER"), count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
-                    {"id": "PRODUCT_OFFER", "name": "4. Подбор крема", "count": max(count_reached("PRODUCT_OFFER"), count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
-                    {"id": "DELIVERY_AND_CONTACTS", "name": "5. Доставка и телефон", "count": max(count_reached("DELIVERY_AND_CONTACTS"), count_reached("ORDER_CONFIRMED"))},
-                    {"id": "ORDER_CONFIRMED", "name": "6. Оформлен заказ", "count": count_reached("ORDER_CONFIRMED")}
-                ]
-
-                def calculate_funnel_metrics(steps: list) -> list:
-                    for i, step in enumerate(steps):
-                        prev_cnt = steps[i - 1]["count"] if i > 0 else step["count"]
-                        step["conversion_from_prev"] = round((step["count"] / prev_cnt * 100.0), 1) if prev_cnt > 0 else 0.0
-                        step["drop_off_count"] = max(0, prev_cnt - step["count"]) if i > 0 else 0
-                        step["drop_off_rate"] = round((step["drop_off_count"] / prev_cnt * 100.0), 1) if prev_cnt > 0 and i > 0 else 0.0
-                    return steps
-
-                services_steps = calculate_funnel_metrics(services_steps)
-                cosmetics_steps = calculate_funnel_metrics(cosmetics_steps)
-
-                all_dropoffs = []
-                for s in services_steps[1:]:
-                    all_dropoffs.append({"branch": "Процедуры", "step": s["name"], "rate": s["drop_off_rate"], "count": s["drop_off_count"]})
-                for s in cosmetics_steps[1:]:
-                    all_dropoffs.append({"branch": "Косметика", "step": s["name"], "rate": s["drop_off_rate"], "count": s["drop_off_count"]})
-                all_dropoffs.sort(key=lambda x: (x["count"], x["rate"]), reverse=True)
-                top_dropoff = all_dropoffs[0] if all_dropoffs and all_dropoffs[0]["count"] > 0 else None
-
-                query_bookings = "SELECT amount, service_name, status FROM bookings WHERE (booking_date LIKE ? OR created_at LIKE ?)"
-                b_rows = conn.execute(query_bookings, [f"{month}%", f"{month}%"]).fetchall()
-                rev_services = sum(float(r["amount"] or 0.0) for r in b_rows if str(r["status"]).lower() in ("completed", "confirmed", "оплачено", "завершен"))
-
-                query_orders = "SELECT amount, descr, status FROM orders WHERE 1=1"
-                o_rows = conn.execute(query_orders).fetchall()
-                rev_cosmetics = sum(float(r["amount"] or 0.0) for r in o_rows if str(r["status"]).lower() in ("completed", "paid", "готово", "доставлен"))
+                s_steps, c_steps, top_dropoff = self._build_funnel_steps(total_sessions_count, count_reached)
+                revenue_split = self._calc_revenue_split(conn, month)
 
                 return {
                     "month": month,
                     "total_sessions": total_sessions_count,
-                    "services_funnel": services_steps,
-                    "cosmetics_funnel": cosmetics_steps,
+                    "services_funnel": s_steps,
+                    "cosmetics_funnel": c_steps,
                     "top_dropoff": top_dropoff,
-                    "revenue_split": {
-                        "services": rev_services,
-                        "cosmetics": rev_cosmetics,
-                        "total": rev_services + rev_cosmetics
-                    },
+                    "revenue_split": revenue_split,
                     "handovers_count": count_reached("HUMAN_HANDOVER"),
                     "recent_events": events[-15:] if events else []
                 }

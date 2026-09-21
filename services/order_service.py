@@ -395,80 +395,12 @@ def cancel_booking_by_ai(
         stores_to_check.append(store)
         
     for cur_store in stores_to_check:
-        bookings_to_check = cur_store.get_all_bookings(tenant_id=tenant_id)
-        if not bookings_to_check:
-            bookings_to_check = cur_store.get_all_bookings(tenant_id=None)
-            
-        for b in bookings_to_check:
-            b_status = str(b.get("status", "")).lower()
-            if b_status in INACTIVE_STATUSES:
-                continue
-                
-            b_phone = normalize_phone(b.get("client_phone", ""))
-            b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
-            
-            is_match = False
-            if target_core and b_core and target_core == b_core:
-                is_match = True
-            elif client_name:
-                c_name = client_name.strip().lower()
-                b_name = (b.get("client_name") or "").strip().lower()
-                if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
-                    cyr_name = lat_to_cyr_name(c_name)
-                    name_vars = [c_name]
-                    if cyr_name and cyr_name != c_name:
-                        name_vars.append(cyr_name)
-                    for nv in name_vars:
-                        if b_name and (nv in b_name or b_name in nv):
-                            is_match = True
-                            break
-            
-            if not is_match and target_date and b.get("booking_date") == target_date:
-                is_match = True
-                
-            if is_match:
-                if cur_store.update_booking_status(b["id"], "cancelled"):
-                    cancelled_booking_ids.append(b["id"])
-
-        # 2. Также ищем и обновляем записи в таблице orders
-        all_orders = cur_store.get_all_orders(tenant_id=None)
-        for o in all_orders:
-            o_status = str(o.get("status", "")).lower()
-            if any(s in o_status for s in ("cancelled", "completed", "отменен", "проведено")):
-                continue
-                
-            o_phone = normalize_phone(o.get("phone", ""))
-            o_core = o_phone[-10:] if len(o_phone) >= 10 else o_phone
-            
-            is_match = False
-            if target_core and o_core and target_core == o_core:
-                is_match = True
-            elif client_name:
-                c_name = client_name.strip().lower()
-                o_name = (o.get("name") or "").strip().lower()
-                if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
-                    cyr_name = lat_to_cyr_name(c_name)
-                    name_vars = [c_name]
-                    if cyr_name and cyr_name != c_name:
-                        name_vars.append(cyr_name)
-                    for nv in name_vars:
-                        if o_name and (nv in o_name or o_name in nv):
-                            is_match = True
-                            break
-            
-            if not is_match and target_date:
-                addr = (o.get("address") or "") + " " + (o.get("descr") or "")
-                if target_date in addr:
-                    is_match = True
-                            
-            if is_match:
-                try:
-                    with cur_store._get_conn() as conn:
-                        conn.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (o["id"],))
-                        conn.commit()
-                        cancelled_order_ids.append(o["id"])
-                except Exception as err:
-                    logger.error(f"[CancelBooking] Ошибка при обновлении заказа #{o['id']}: {err}")
+        cancelled_booking_ids.extend(
+            _cancel_matched_bookings(cur_store, tenant_id, target_core, client_name, target_date, INACTIVE_STATUSES)
+        )
+        cancelled_order_ids.extend(
+            _cancel_matched_orders(cur_store, target_core, client_name, target_date)
+        )
 
     # Если прямого совпадения в БД не было, но запрос поступил — отменяем свежие активные записи данного клиента
     if len(cancelled_booking_ids) == 0 and len(cancelled_order_ids) == 0:
@@ -505,50 +437,11 @@ def cancel_booking_by_ai(
             logger.error(f"[CancelBooking] Ошибка синхронизации отмены с CRM ({business_type}): {crm_err}")
 
     # 2.2 Очищаем устаревшие данные записи из session_state
-    if store and (chat_id or real_phone or session_id):
-        try:
-            candidate_sids = []
-            if session_id:
-                candidate_sids.append(session_id)
-            if chat_id:
-                clean_chat = chat_id.split("@")[0] if "@" in str(chat_id) else str(chat_id)
-                candidate_sids.extend([
-                    f"whatsapp_{clean_chat}@c.us",
-                    f"whatsapp_{clean_chat}@lid",
-                    f"whatsapp_{clean_chat}",
-                    f"telegram_{clean_chat}",
-                    f"maxbot_{clean_chat}",
-                    clean_chat
-                ])
-            for sid in candidate_sids:
-                st = store.get_session_state(sid)
-                if st:
-                    for k in ["booking_time", "trial_time", "service", "checked_date", "checked_time", "street", "home"]:
-                        st.pop(k, None)
-                    store.save_session_state(sid, st)
-        except Exception as se_err:
-            logger.error(f"[CancelBooking] Ошибка очистки session_state при отмене: {se_err}")
+    _clear_cancelled_session_state(store, session_id, chat_id)
     
     # 3. Отправка уведомления об отмене в Telegram мастеру/администраторам
     if total_cancelled > 0 or cancel_data:
-        try:
-            from services.telegram_service import notify_admins_telegram
-            
-            display_name = client_name or "Клиент"
-            display_phone = real_phone or (cancel_data.get("phone") if cancel_data else "Не указан")
-            booking_time = booking_time_str or "Время не указано"
-            
-            msg = (
-                f"🛑 <b>Запись отменена!</b>\n\n"
-                f"👤 <b>Клиент:</b> {display_name}\n"
-                f"📞 <b>Телефон:</b> {display_phone}\n"
-                f"⏰ <b>Отменённый визит:</b> {booking_time}\n\n"
-                f"ℹ️ <i>Статус записи в личных кабинетах (AlfaCRM/Bitrix24/Dashboard) и локальной БД переведён в «Отменено».</i>"
-            )
-            notify_admins_telegram(text=msg, business_type=business_type or "salon")
-            logger.info(f"[CancelBooking] Telegram уведомление об отмене отправлено администраторам")
-        except Exception as tg_err:
-            logger.error(f"[CancelBooking] Ошибка отправки Telegram уведомления об отмене: {tg_err}")
+        _notify_cancellation_admins(client_name, real_phone, cancel_data, booking_time_str, business_type)
 
     return {
         "status": "success" if total_cancelled > 0 or (crm_res and crm_res.get("result") == "success") else "not_found",
@@ -557,3 +450,132 @@ def cancel_booking_by_ai(
         "cancelled_order_ids": cancelled_order_ids,
         "crm_result": crm_res
     }
+
+
+def _cancel_matched_bookings(cur_store, tenant_id, target_core, client_name, target_date, inactive_statuses):
+    cancelled = []
+    bookings_to_check = cur_store.get_all_bookings(tenant_id=tenant_id)
+    if not bookings_to_check:
+        bookings_to_check = cur_store.get_all_bookings(tenant_id=None)
+        
+    for b in bookings_to_check:
+        b_status = str(b.get("status", "")).lower()
+        if b_status in inactive_statuses:
+            continue
+            
+        b_phone = normalize_phone(b.get("client_phone", ""))
+        b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
+        
+        is_match = False
+        if target_core and b_core and target_core == b_core:
+            is_match = True
+        elif client_name:
+            c_name = client_name.strip().lower()
+            b_name = (b.get("client_name") or "").strip().lower()
+            if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
+                cyr_name = lat_to_cyr_name(c_name)
+                name_vars = [c_name]
+                if cyr_name and cyr_name != c_name:
+                    name_vars.append(cyr_name)
+                for nv in name_vars:
+                    if b_name and (nv in b_name or b_name in nv):
+                        is_match = True
+                        break
+        
+        if not is_match and target_date and b.get("booking_date") == target_date:
+            is_match = True
+            
+        if is_match and cur_store.update_booking_status(b["id"], "cancelled"):
+            cancelled.append(b["id"])
+    return cancelled
+
+
+def _cancel_matched_orders(cur_store, target_core, client_name, target_date):
+    cancelled = []
+    all_orders = cur_store.get_all_orders(tenant_id=None)
+    for o in all_orders:
+        o_status = str(o.get("status", "")).lower()
+        if any(s in o_status for s in ("cancelled", "completed", "отменен", "проведено")):
+            continue
+            
+        o_phone = normalize_phone(o.get("phone", ""))
+        o_core = o_phone[-10:] if len(o_phone) >= 10 else o_phone
+        
+        is_match = False
+        if target_core and o_core and target_core == o_core:
+            is_match = True
+        elif client_name:
+            c_name = client_name.strip().lower()
+            o_name = (o.get("name") or "").strip().lower()
+            if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
+                cyr_name = lat_to_cyr_name(c_name)
+                name_vars = [c_name]
+                if cyr_name and cyr_name != c_name:
+                    name_vars.append(cyr_name)
+                for nv in name_vars:
+                    if o_name and (nv in o_name or o_name in nv):
+                        is_match = True
+                        break
+        
+        if not is_match and target_date:
+            addr = (o.get("address") or "") + " " + (o.get("descr") or "")
+            if target_date in addr:
+                is_match = True
+                        
+        if is_match:
+            try:
+                with cur_store._get_conn() as conn:
+                    conn.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (o["id"],))
+                    conn.commit()
+                    cancelled.append(o["id"])
+            except Exception as err:
+                logger.error(f"[CancelBooking] Ошибка при обновлении заказа #{o['id']}: {err}")
+    return cancelled
+
+
+def _clear_cancelled_session_state(store, session_id, chat_id):
+    if not store or not (chat_id or session_id):
+        return
+    try:
+        candidate_sids = []
+        if session_id:
+            candidate_sids.append(session_id)
+        if chat_id:
+            clean_chat = chat_id.split("@")[0] if "@" in str(chat_id) else str(chat_id)
+            candidate_sids.extend([
+                f"whatsapp_{clean_chat}@c.us",
+                f"whatsapp_{clean_chat}@lid",
+                f"whatsapp_{clean_chat}",
+                f"telegram_{clean_chat}",
+                f"maxbot_{clean_chat}",
+                clean_chat
+            ])
+        for sid in candidate_sids:
+            st = store.get_session_state(sid)
+            if st:
+                for k in ["booking_time", "trial_time", "service", "checked_date", "checked_time", "street", "home"]:
+                    st.pop(k, None)
+                store.save_session_state(sid, st)
+    except Exception as se_err:
+        logger.error(f"[CancelBooking] Ошибка очистки session_state при отмене: {se_err}")
+
+
+def _notify_cancellation_admins(client_name, real_phone, cancel_data, booking_time_str, business_type):
+    try:
+        from services.telegram_service import notify_admins_telegram
+        
+        display_name = client_name or "Клиент"
+        display_phone = real_phone or (cancel_data.get("phone") if cancel_data else "Не указан")
+        booking_time = booking_time_str or "Время не указано"
+        
+        msg = (
+            f"🛑 <b>Запись отменена!</b>\n\n"
+            f"👤 <b>Клиент:</b> {display_name}\n"
+            f"📞 <b>Телефон:</b> {display_phone}\n"
+            f"⏰ <b>Отменённый визит:</b> {booking_time}\n\n"
+            f"ℹ️ <i>Статус записи в личных кабинетах (AlfaCRM/Bitrix24/Dashboard) и локальной БД переведён в «Отменено».</i>"
+        )
+        notify_admins_telegram(text=msg, business_type=business_type or "salon")
+        logger.info("[CancelBooking] Telegram уведомление об отмене отправлено администраторам")
+    except Exception as tg_err:
+        logger.error(f"[CancelBooking] Ошибка отправки Telegram уведомления об отмене: {tg_err}")

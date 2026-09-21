@@ -676,7 +676,10 @@
             }
 
             const rawMode = document.getElementById('broadcast-opt-raw')?.checked || false;
-            const firstName = (client.name || '').trim().split(' ')[0] || 'Клиент';
+            const rawName = client.name || selectedClientName || client.first_name || '';
+            const firstName = typeof window.extractFirstName === 'function'
+                ? window.extractFirstName(rawName)
+                : (client.first_name || (rawName.trim().split(' ')[0] || 'Клиент'));
             const balance = client.balance || '0 ₽';
             const lastProcedure = client.last_procedure || client.previous_service || 'процедура';
             const cream = client.last_cream || 'крем для лица';
@@ -706,7 +709,10 @@
             if (!draftTip) return;
 
             const promptVal = (document.getElementById('campaign-prompt')?.value || '').trim();
-            const firstName = (selectedClientName || '').trim().split(' ')[0] || 'Клиента';
+            const rawName = selectedClientName || '';
+            const firstName = typeof window.extractFirstName === 'function'
+                ? window.extractFirstName(rawName)
+                : (rawName.trim().split(' ')[0] || 'Клиента');
 
             if (promptVal) {
                 draftTip.style.display = 'flex';

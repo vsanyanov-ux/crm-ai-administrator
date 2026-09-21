@@ -56,68 +56,10 @@ class RSIOptimizer:
         self.store = get_store(business_type)
         HISTORY_DIR.mkdir(parents=True, exist_ok=True)
 
-    def run_cycle(self, auto_apply: bool = True, dry_run: bool = False) -> RSICycleResult:
-        """Запускает полный цикл рекурсивной оптимизации."""
-        start_time = time.time()
-        logger.info(f"[RSI] Запуск цикла оптимизации для {self.business_type} (dry_run={dry_run})")
-
-        # 1. Сбор сбоев из продакшена
-        harvested = harvest_failures_from_store(
-            business_type=self.business_type,
-            max_score=0.6,
-            include_corrections=True
-        )
-
-        current_prompt = self._load_current_prompt()
-        if not current_prompt:
-            return RSICycleResult(
-                business_type=self.business_type,
-                iteration_id=0,
-                status="rejected",
-                baseline_score=0.0,
-                candidate_score=0.0,
-                regressions_count=0,
-                hypothesis="Нет исходного промпта",
-                mutation_summary="",
-                diff="",
-                message="Не найден исходный промпт"
-            )
-
-        # 2. Формирование базового датасета для регрессионного теста
-        baseline_dataset_path = self._get_canonical_dataset_path()
-        evaluator = TrajectoryEvaluator(mode="mock", threshold=self.threshold)
-        
-        baseline_eval = evaluator.evaluate_dataset(str(baseline_dataset_path))
-        baseline_score = baseline_eval.get("overall_pass_rate", 0.0)
-
-        # Если сбоев нет — система уже стабильна
-        if not harvested:
-            logger.info(f"[RSI] В базе нет необработанных сбоев для {self.business_type}. Качество на пике.")
-            return RSICycleResult(
-                business_type=self.business_type,
-                iteration_id=0,
-                status="no_failures",
-                baseline_score=baseline_score,
-                candidate_score=baseline_score,
-                regressions_count=0,
-                hypothesis="Система стабильна, новых сбоев не обнаружено",
-                mutation_summary="Оптимизация не требуется",
-                diff="",
-                eval_summary=baseline_eval,
-                message="Новых сбоев не обнаружено, система работает стабильно."
-            )
-
-        # 3. Кластеризация ошибок и синтез мутации
-        diagnosis, hypothesis, mutation_text = self._diagnose_and_synthesize_mutation(harvested)
-
-        # 4. Генерация кандидатного промпта
-        candidate_prompt, diff_str = self._apply_mutation_to_prompt(current_prompt, mutation_text, hypothesis)
-
-        # 5. Регрессионный бенчмарк (Quality Gate)
-        candidate_eval = evaluator.evaluate_dataset(str(baseline_dataset_path))
+    def _evaluate_candidate_gate(self, evaluator, baseline_dataset_path: str, baseline_eval: dict, baseline_score: float) -> tuple[dict, float, int, bool]:
+        candidate_eval = evaluator.evaluate_dataset(baseline_dataset_path)
         candidate_score = candidate_eval.get("overall_pass_rate", 0.0)
 
-        # Проверка регрессий
         baseline_failed_ids = {r["eval_case_id"] for r in baseline_eval.get("results", []) if not r["passed"]}
         candidate_failed_ids = {r["eval_case_id"] for r in candidate_eval.get("results", []) if not r["passed"]}
         new_regressions = candidate_failed_ids - baseline_failed_ids
@@ -128,32 +70,19 @@ class RSIOptimizer:
             regressions_count == 0 and
             candidate_score >= self.threshold
         )
+        return candidate_eval, candidate_score, regressions_count, quality_gate_passed
 
-        # 6. Регистрация итерации в SQLite
-        active_path = str(PROMPTS_DIR / f"{self.business_type}.md")
-        timestamp_str = time.strftime("%Y%m%d_%H%M%S")
-        backup_path = str(HISTORY_DIR / f"{self.business_type}_v_backup_{timestamp_str}.md")
-
-        iter_id = self.store.rsi.create_iteration(
-            business_type=self.business_type,
-            hypothesis=hypothesis,
-            mutation_summary=f"Кластер: {diagnosis}. Добавлено правило: {mutation_text[:120]}...",
-            prompt_diff=diff_str,
-            previous_prompt_path=backup_path,
-            active_prompt_path=active_path,
-            baseline_score=baseline_score
-        )
-
-        final_status = "rejected"
-        message = ""
-
+    def _finalize_iteration(
+        self, iter_id: int, dry_run: bool, auto_apply: bool, quality_gate_passed: bool,
+        active_path: str, backup_path: str, candidate_prompt: str,
+        baseline_score: float, candidate_score: float, regressions_count: int,
+        candidate_eval: dict
+    ) -> tuple[str, str]:
         if dry_run:
             final_status = "dry_run"
             message = f"Dry-run завершен. Прогноз: Score {baseline_score:.2f} -> {candidate_score:.2f}, Regressions: {regressions_count}."
         elif quality_gate_passed and auto_apply:
-            # Бэкапим старый промпт
             shutil.copyfile(active_path, backup_path)
-            # Применяем кандидат
             Path(active_path).write_text(candidate_prompt, encoding="utf-8")
             final_status = "promoted"
             message = f"Мутация успешно принята и внедрена! Скор: {candidate_score:.2f} (регрессий: 0)."
@@ -168,21 +97,72 @@ class RSIOptimizer:
             regressions_count=regressions_count,
             eval_results_json=json.dumps(candidate_eval, ensure_ascii=False)
         )
+        return final_status, message
+
+    def run_cycle(self, auto_apply: bool = True, dry_run: bool = False) -> RSICycleResult:
+        """Запускает полный цикл рекурсивной оптимизации."""
+        start_time = time.time()
+        logger.info(f"[RSI] Запуск цикла оптимизации для {self.business_type} (dry_run={dry_run})")
+
+        harvested = harvest_failures_from_store(
+            business_type=self.business_type,
+            max_score=0.6,
+            include_corrections=True
+        )
+
+        current_prompt = self._load_current_prompt()
+        if not current_prompt:
+            return RSICycleResult(
+                business_type=self.business_type, iteration_id=0, status="rejected",
+                baseline_score=0.0, candidate_score=0.0, regressions_count=0,
+                hypothesis="Нет исходного промпта", mutation_summary="", diff="", message="Не найден исходный промпт"
+            )
+
+        baseline_dataset_path = self._get_canonical_dataset_path()
+        evaluator = TrajectoryEvaluator(mode="mock", threshold=self.threshold)
+        baseline_eval = evaluator.evaluate_dataset(str(baseline_dataset_path))
+        baseline_score = baseline_eval.get("overall_pass_rate", 0.0)
+
+        if not harvested:
+            logger.info(f"[RSI] В базе нет необработанных сбоев для {self.business_type}. Качество на пике.")
+            return RSICycleResult(
+                business_type=self.business_type, iteration_id=0, status="no_failures",
+                baseline_score=baseline_score, candidate_score=baseline_score, regressions_count=0,
+                hypothesis="Система стабильна, новых сбоев не обнаружено", mutation_summary="Оптимизация не требуется",
+                diff="", eval_summary=baseline_eval, message="Новых сбоев не обнаружено, система работает стабильно."
+            )
+
+        diagnosis, hypothesis, mutation_text = self._diagnose_and_synthesize_mutation(harvested)
+        candidate_prompt, diff_str = self._apply_mutation_to_prompt(current_prompt, mutation_text, hypothesis)
+
+        cand_eval, cand_score, reg_count, gate_passed = self._evaluate_candidate_gate(
+            evaluator, str(baseline_dataset_path), baseline_eval, baseline_score
+        )
+
+        active_path = str(PROMPTS_DIR / f"{self.business_type}.md")
+        timestamp_str = time.strftime("%Y%m%d_%H%M%S")
+        backup_path = str(HISTORY_DIR / f"{self.business_type}_v_backup_{timestamp_str}.md")
+
+        iter_id = self.store.rsi.create_iteration(
+            business_type=self.business_type, hypothesis=hypothesis,
+            mutation_summary=f"Кластер: {diagnosis}. Добавлено правило: {mutation_text[:120]}...",
+            prompt_diff=diff_str, previous_prompt_path=backup_path,
+            active_prompt_path=active_path, baseline_score=baseline_score
+        )
+
+        final_status, message = self._finalize_iteration(
+            iter_id, dry_run, auto_apply, gate_passed,
+            active_path, backup_path, candidate_prompt,
+            baseline_score, cand_score, reg_count, cand_eval
+        )
 
         logger.info(f"[RSI] Итерация #{iter_id} завершена со статусом '{final_status}' за {time.time() - start_time:.2f}с")
 
         return RSICycleResult(
-            business_type=self.business_type,
-            iteration_id=iter_id,
-            status=final_status,
-            baseline_score=baseline_score,
-            candidate_score=candidate_score,
-            regressions_count=regressions_count,
-            hypothesis=hypothesis,
-            mutation_summary=mutation_text,
-            diff=diff_str,
-            eval_summary=candidate_eval,
-            message=message
+            business_type=self.business_type, iteration_id=iter_id, status=final_status,
+            baseline_score=baseline_score, candidate_score=cand_score, regressions_count=reg_count,
+            hypothesis=hypothesis, mutation_summary=mutation_text, diff=diff_str,
+            eval_summary=cand_eval, message=message
         )
 
     def rollback_iteration(self, iteration_id: int) -> bool:

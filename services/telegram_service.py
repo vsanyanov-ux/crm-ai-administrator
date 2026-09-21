@@ -96,7 +96,7 @@ async def async_send_telegram_message(
     async with httpx.AsyncClient(timeout=5.0) as client:
         for attempt in range(1, max_retries + 1):
             try:
-                res = await client.post(url, json=payload)
+                res = await client.post(url, json=payload, timeout=5.0)
                 if res.status_code == 200:
                     logger.info(f"Сообщение успешно отправлено в Telegram chat_id {chat_id}")
                     return True
@@ -106,7 +106,7 @@ async def async_send_telegram_message(
                     plain_payload = payload.copy()
                     plain_payload.pop("parse_mode", None)
                     plain_payload["text"] = re.sub(r"<[^>]*>", "", text)
-                    res_plain = await client.post(url, json=plain_payload)
+                    res_plain = await client.post(url, json=plain_payload, timeout=5.0)
                     if res_plain.status_code == 200:
                         logger.info("Сообщение успешно отправлено в Telegram в текстовом режиме без HTML.")
                         return True
@@ -289,12 +289,12 @@ async def async_download_telegram_file(token: str, file_id: str) -> bytes | None
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             file_info_url = f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}"
-            res = await client.get(file_info_url)
+            res = await client.get(file_info_url, timeout=15.0)
             if res.status_code == 200:
                 file_path = res.json().get("result", {}).get("file_path")
                 if file_path:
                     download_url = f"https://api.telegram.org/file/bot{token}/{file_path}"
-                    dl_res = await client.get(download_url)
+                    dl_res = await client.get(download_url, timeout=15.0)
                     if dl_res.status_code == 200:
                         return dl_res.content
     except Exception as e:
@@ -323,7 +323,7 @@ async def async_answer_callback_query(
 
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            res = await client.post(url, json=payload)
+            res = await client.post(url, json=payload, timeout=5.0)
             return res.status_code == 200
     except Exception as e:
         logger.error(f"[Telegram Callback] Ошибка асинхронного ответа на callback_query: {e}")
@@ -383,7 +383,7 @@ async def async_edit_telegram_message_text(
 
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            res = await client.post(url, json=payload)
+            res = await client.post(url, json=payload, timeout=5.0)
             return res.status_code == 200
     except Exception as e:
         logger.error(f"[Telegram Edit] Ошибка асинхронного редактирования сообщения: {e}")

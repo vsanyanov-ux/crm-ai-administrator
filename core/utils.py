@@ -108,8 +108,8 @@ def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> s
                     f"НЕ соответствует дню из trial_time '{trial_time}' (ожидался {days_ru[target_weekday]}). "
                     f"Пересчитываем дату."
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"resolve_date: не удалось проверить соответствие checked_date '{checked_date}': {e}")
     
     days_ahead = (target_weekday - now.weekday()) % 7
     if days_ahead == 0:

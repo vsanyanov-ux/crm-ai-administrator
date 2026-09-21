@@ -35,6 +35,76 @@ _processing_updates = set()
 _processed_updates = set()
 _updates_lock = threading.Lock()
 
+async def _handle_telegram_voice_msg(voice: dict, chat_id: int, business_type: str) -> tuple[str | None, dict | None]:
+    token = get_telegram_token(business_type)
+    file_id = voice.get("file_id")
+    audio_bytes = None
+    if token and file_id:
+        audio_bytes = await async_download_telegram_file(token, file_id)
+
+    if not audio_bytes:
+        send_telegram_message(
+            chat_id,
+            "🎤 К сожалению, не удалось загрузить голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом!",
+            business_type=business_type
+        )
+        return None, {"status": "ok", "reason": "download_failed"}
+
+    from services.stt_service import transcribe_audio
+    logger.info(f"[Telegram STT] Распознавание голосового сообщения для chat_id={chat_id} (размер: {len(audio_bytes)} байт)...")
+    transcribed = transcribe_audio(audio_bytes, mime_type=voice.get("mime_type", "audio/ogg"))
+    if transcribed and transcribed.strip():
+        text = transcribed.strip()
+        logger.info(f"🎤 [Telegram STT] Успешно распознано голосовое от {chat_id}: '{text}'")
+        return text, None
+    else:
+        send_telegram_message(
+            chat_id,
+            "🎤 К сожалению, не удалось разобрать голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом, и я с радостью отвечу!",
+            business_type=business_type
+        )
+        return None, {"status": "ok", "reason": "unrecognized_voice_notified"}
+
+
+async def _handle_telegram_photo_msg(photo: list, caption: str, chat_id: int, business_type: str) -> tuple[str | None, dict | None]:
+    token = get_telegram_token(business_type)
+    file_id = photo[-1].get("file_id") if isinstance(photo, list) and photo else None
+    image_bytes = None
+    if token and file_id:
+        image_bytes = await async_download_telegram_file(token, file_id)
+
+    if not image_bytes:
+        if caption:
+            return caption, None
+        send_telegram_message(
+            chat_id,
+            "📸 К сожалению, не удалось загрузить фотографию. Пожалуйста, напишите ваш вопрос или название средства текстом!",
+            business_type=business_type
+        )
+        return None, {"status": "ok", "reason": "download_failed"}
+
+    from services.vision_service import describe_cosmetics_image
+    logger.info(f"[Telegram Vision] Распознавание фото для chat_id={chat_id} (размер: {len(image_bytes)} байт)...")
+    cosmetics_info = describe_cosmetics_image(image_bytes)
+    if cosmetics_info and cosmetics_info.strip():
+        if caption:
+            text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nВопрос клиента: {caption}"
+        else:
+            text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nКлиент интересуется: «Подскажите, пожалуйста, подойдет ли мне это средство и как его правильно применять в моем уходе?»"
+        logger.info(f"📸 [Telegram Vision] Успешно распознано средство для {chat_id}")
+        return text, None
+    else:
+        logger.warning(f"[Telegram Vision] Не удалось распознать фото для {chat_id}")
+        if caption:
+            return f"[Клиент прикрепил фото косметического средства, но этикетку разобрать не удалось]\nВопрос клиента: {caption}", None
+        send_telegram_message(
+            chat_id,
+            "📸 К сожалению, не удалось четко рассмотреть этикетку на фото. Пожалуйста, пришлите более четкий снимок флакона с названием или напишите название средства текстом, и я с радостью подскажу!",
+            business_type=business_type
+        )
+        return None, {"status": "ok", "reason": "unrecognized_photo_notified"}
+
+
 @observe(name="telegram-webhook")
 async def telegram_webhook_inner(business_type: str, update: dict, background_tasks: BackgroundTasks):
     """
@@ -66,75 +136,16 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
 
     try:
         with propagate_attributes(session_id=session_id, metadata={"business_type": business_type}):
-
             if voice:
-                token = get_telegram_token(business_type)
-                file_id = voice.get("file_id")
-                audio_bytes = None
-                if token and file_id:
-                    audio_bytes = await async_download_telegram_file(token, file_id)
-
-                if audio_bytes:
-                    from services.stt_service import transcribe_audio
-                    logger.info(f"[Telegram STT] Распознавание голосового сообщения для chat_id={chat_id} (размер: {len(audio_bytes)} байт)...")
-                    transcribed = transcribe_audio(audio_bytes, mime_type=voice.get("mime_type", "audio/ogg"))
-                    if transcribed and transcribed.strip():
-                        text = transcribed.strip()
-                        logger.info(f"🎤 [Telegram STT] Успешно распознано голосовое от {chat_id}: '{text}'")
-                    else:
-                        send_telegram_message(
-                            chat_id,
-                            "🎤 К сожалению, не удалось разобрать голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом, и я с радостью отвечу!",
-                            business_type=business_type
-                        )
-                        return {"status": "ok", "reason": "unrecognized_voice_notified"}
-                else:
-                    send_telegram_message(
-                        chat_id,
-                        "🎤 К сожалению, не удалось загрузить голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом!",
-                        business_type=business_type
-                    )
-                    return {"status": "ok", "reason": "download_failed"}
-
+                v_text, err_resp = await _handle_telegram_voice_msg(voice, chat_id, business_type)
+                if err_resp:
+                    return err_resp
+                text = v_text or ""
             elif photo:
-                token = get_telegram_token(business_type)
-                # В Telegram массив photo содержит объекты PhotoSize по возрастанию разрешения
-                file_id = photo[-1].get("file_id") if isinstance(photo, list) and photo else None
-                image_bytes = None
-                if token and file_id:
-                    image_bytes = await async_download_telegram_file(token, file_id)
-
-                if image_bytes:
-                    from services.vision_service import describe_cosmetics_image
-                    logger.info(f"[Telegram Vision] Распознавание фото для chat_id={chat_id} (размер: {len(image_bytes)} байт)...")
-                    cosmetics_info = describe_cosmetics_image(image_bytes)
-                    if cosmetics_info and cosmetics_info.strip():
-                        if caption:
-                            text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nВопрос клиента: {caption}"
-                        else:
-                            text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nКлиент интересуется: «Подскажите, пожалуйста, подойдет ли мне это средство и как его правильно применять в моем уходе?»"
-                        logger.info(f"📸 [Telegram Vision] Успешно распознано средство для {chat_id}")
-                    else:
-                        logger.warning(f"[Telegram Vision] Не удалось распознать фото для {chat_id}")
-                        if caption:
-                            text = f"[Клиент прикрепил фото косметического средства, но этикетку разобрать не удалось]\nВопрос клиента: {caption}"
-                        else:
-                            send_telegram_message(
-                                chat_id,
-                                "📸 К сожалению, не удалось четко рассмотреть этикетку на фото. Пожалуйста, пришлите более четкий снимок флакона с названием или напишите название средства текстом, и я с радостью подскажу!",
-                                business_type=business_type
-                            )
-                            return {"status": "ok", "reason": "unrecognized_photo_notified"}
-                else:
-                    if caption:
-                        text = caption
-                    else:
-                        send_telegram_message(
-                            chat_id,
-                            "📸 К сожалению, не удалось загрузить фотографию. Пожалуйста, напишите ваш вопрос или название средства текстом!",
-                            business_type=business_type
-                        )
-                        return {"status": "ok", "reason": "download_failed"}
+                p_text, err_resp = await _handle_telegram_photo_msg(photo, caption, chat_id, business_type)
+                if err_resp:
+                    return err_resp
+                text = p_text or ""
 
             agent = agent_manager.get_agent(business_type)
 
@@ -223,12 +234,37 @@ async def trigger_telegram_reply(chat_id: str | int, business_type: str = "gladk
     await telegram_webhook_inner(business_type, mock_update, background_tasks)
 
 
+def _unpause_session_for_channel(target_id: str, session_id: str) -> dict:
+    try:
+        from api.admin import find_matching_sessions
+        matching = find_matching_sessions(target_id)
+        if session_id not in matching:
+            matching.append(session_id)
+        for sid in matching:
+            s_state = store.get_session_state(sid)
+            s_state["ai_paused"] = False
+            s_state["last_paused_notify_time"] = 0.0
+            store.save_session_state(sid, s_state)
+        return store.get_session_state(session_id)
+    except Exception as e:
+        logger.error(f"Ошибка при снятии паузы для сессии {session_id}: {e}")
+        return {}
+
+
+def _finish_unpause_ui(token: str, query_id: str, chat_id: int, message_id: int, orig_text: str, alert_title: str):
+    answer_callback_query(token, query_id, text=f"🤖 ИИ-ассистент снова включен ({alert_title})!")
+    new_text = orig_text
+    if "🟢 ИИ-ассистент успешно включен обратно" not in new_text:
+        new_text += "\n\n🟢 <b>ИИ-ассистент успешно включен обратно.</b>"
+    edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup={"inline_keyboard": []})
+
+
 def process_telegram_callback_bg(business_type: str, callback_query: dict):
     """
-    Выполняет тяжелые операции по обработке callback_query в фоновом режиме:
+    Выполняет операции по обработке callback_query в фоновом режиме:
     - Снятие паузы в БД (YDB/SQLite)
     - Telegram API запросы (answerCallbackQuery, editMessageText)
-    - Запуск автоответа в WhatsApp / Telegram
+    - Запуск автоответа в WhatsApp / Telegram / MAX Bot
     """
     logger.info(f"Запущена фоновая обработка callback_query: {callback_query}")
     query_id = callback_query.get("id")
@@ -236,41 +272,15 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
     message = callback_query.get("message", {})
     chat_id = message.get("chat", {}).get("id")
     message_id = message.get("message_id")
-    
+    orig_text = message.get("text", "")
     token = get_telegram_token(business_type)
-    
+
     if data.startswith("unpause_wa_") or data.startswith("unpause_wh_"):
         wa_chat_id = data.replace("unpause_wa_", "").replace("unpause_wh_", "")
         session_id = f"whatsapp_{wa_chat_id}"
+        session_state = _unpause_session_for_channel(wa_chat_id, session_id)
+        _finish_unpause_ui(token, query_id, chat_id, message_id, orig_text, "WhatsApp")
         
-        try:
-            from api.admin import find_matching_sessions
-            matching = find_matching_sessions(wa_chat_id)
-            if session_id not in matching:
-                matching.append(session_id)
-            for sid in matching:
-                s_state = store.get_session_state(sid)
-                s_state["ai_paused"] = False
-                s_state["last_paused_notify_time"] = 0.0
-                store.save_session_state(sid, s_state)
-            session_state = store.get_session_state(session_id)
-            logger.info(f"Сессия {session_id}. ИИ-ассистент успешно разблокирован кнопкой из Telegram в фоновом режиме.")
-        except Exception as e:
-            logger.error(f"Ошибка при работе с YDB в фоновом callback: {e}")
-            session_state = {}
-            
-        # Отвечаем на callback_query, чтобы убрать часики на кнопке в Telegram
-        answer_callback_query(token, query_id, text="🤖 ИИ-ассистент снова включен!")
-            
-        # Обновляем сообщение в Telegram, убирая кнопку и добавляя статус
-        orig_text = message.get("text", "")
-        new_text = orig_text
-        if "🟢 ИИ-ассистент успешно включен обратно" not in new_text:
-            new_text += "\n\n🟢 <b>ИИ-ассистент успешно включен обратно.</b>"
-            
-        edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup={"inline_keyboard": []})
-            
-        # Запускаем фоновую задачу для автоответа на последнее неотвеченное сообщение клиента
         from api.whatsapp import trigger_whatsapp_reply
         client_name = session_state.get("client_name")
         if not client_name or client_name == "Клиент":
@@ -278,62 +288,29 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
             client_info = store.get_client_by_phone(clean_phone)
             if client_info and client_info.get("name"):
                 client_name = client_info.get("name")
-        client_name = client_name or "Клиент"
         try:
             import asyncio
-            asyncio.run(trigger_whatsapp_reply(wa_chat_id, client_name, None))
+            asyncio.run(trigger_whatsapp_reply(wa_chat_id, client_name or "Клиент", None))
         except Exception as e:
             logger.error(f"Ошибка при запуске фонового автоответа WhatsApp: {e}")
-            
+
     elif data == "wa_check_status":
         from services.whatsapp_service import get_whatsapp_bridge_status
         status_info = get_whatsapp_bridge_status()
         status_name = status_info.get("status", "UNKNOWN")
         is_ready = status_name in ("READY", "AUTHENTICATED")
-        phone = status_info.get("phone")
-        phone_text = f" (+{phone})" if phone else ""
-        
-        if is_ready:
-            alert_msg = f"🟢 WhatsApp активен и готов к работе!{phone_text}"
-        elif status_name == "QR_READY":
-            alert_msg = "🟡 Требуется сканирование QR-кода! Перейдите по ссылке в сообщении."
-        else:
-            alert_msg = f"🔴 Статус WhatsApp: {status_name}"
-            
+        phone_text = f" (+{status_info.get('phone')})" if status_info.get("phone") else ""
+        alert_msg = f"🟢 WhatsApp активен и готов к работе!{phone_text}" if is_ready else (
+            "🟡 Требуется сканирование QR-кода! Перейдите по ссылке в сообщении." if status_name == "QR_READY"
+            else f"🔴 Статус WhatsApp: {status_name}"
+        )
         answer_callback_query(token, query_id, text=alert_msg, show_alert=True)
 
     elif data.startswith("unpause_tg_") or data.startswith("unpause_te_"):
         tg_chat_id = data.replace("unpause_tg_", "").replace("unpause_te_", "")
         session_id = f"tg_{business_type}_{tg_chat_id}"
-        
-        try:
-            from api.admin import find_matching_sessions
-            matching = find_matching_sessions(tg_chat_id)
-            if session_id not in matching:
-                matching.append(session_id)
-            for sid in matching:
-                s_state = store.get_session_state(sid)
-                s_state["ai_paused"] = False
-                s_state["last_paused_notify_time"] = 0.0
-                store.save_session_state(sid, s_state)
-            session_state = store.get_session_state(session_id)
-            logger.info(f"Сессия {session_id}. ИИ-ассистент успешно разблокирован для Telegram кнопкой.")
-        except Exception as e:
-            logger.error(f"Ошибка при unpause tg в фоновом callback: {e}")
-            session_state = {}
-            
-        # Отвечаем на callback_query, чтобы убрать часики на кнопке в Telegram
-        answer_callback_query(token, query_id, text="🤖 ИИ-ассистент снова включен для Telegram!")
-            
-        # Обновляем сообщение в Telegram, убирая кнопку и добавляя статус
-        orig_text = message.get("text", "")
-        new_text = orig_text
-        if "🟢 ИИ-ассистент успешно включен обратно" not in new_text:
-            new_text += "\n\n🟢 <b>ИИ-ассистент успешно включен обратно.</b>"
-            
-        edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup={"inline_keyboard": []})
-
-        # Запускаем фоновую задачу для автоответа на последнее сообщение клиента в Telegram
+        _unpause_session_for_channel(tg_chat_id, session_id)
+        _finish_unpause_ui(token, query_id, chat_id, message_id, orig_text, "Telegram")
         try:
             import asyncio
             asyncio.run(trigger_telegram_reply(tg_chat_id, business_type))
@@ -343,35 +320,8 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
     elif data.startswith("unpause_max_") or data.startswith("unpause_ma_"):
         max_chat_id = data.replace("unpause_max_", "").replace("unpause_ma_", "")
         session_id = f"maxbot_{max_chat_id}"
-        
-        try:
-            from api.admin import find_matching_sessions
-            matching = find_matching_sessions(max_chat_id)
-            if session_id not in matching:
-                matching.append(session_id)
-            for sid in matching:
-                s_state = store.get_session_state(sid)
-                s_state["ai_paused"] = False
-                s_state["last_paused_notify_time"] = 0.0
-                store.save_session_state(sid, s_state)
-            session_state = store.get_session_state(session_id)
-            logger.info(f"Сессия {session_id}. ИИ-ассистент успешно разблокирован для MAX Bot кнопкой.")
-        except Exception as e:
-            logger.error(f"Ошибка при unpause MAX Bot в фоновом callback: {e}")
-            session_state = {}
-            
-        # Отвечаем на callback_query, чтобы убрать часики на кнопке в Telegram
-        answer_callback_query(token, query_id, text="🤖 ИИ-ассистент снова включен для MAX Bot!")
-            
-        # Обновляем сообщение в Telegram, убирая кнопку и добавляя статус
-        orig_text = message.get("text", "")
-        new_text = orig_text
-        if "🟢 ИИ-ассистент успешно включен обратно" not in new_text:
-            new_text += "\n\n🟢 <b>ИИ-ассистент успешно включен обратно.</b>"
-            
-        edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup={"inline_keyboard": []})
-
-        # Запускаем фоновую задачу для автоответа на последнее сообщение клиента в MAX Bot
+        _unpause_session_for_channel(max_chat_id, session_id)
+        _finish_unpause_ui(token, query_id, chat_id, message_id, orig_text, "MAX Bot")
         from api.maxbot import trigger_maxbot_reply
         try:
             import asyncio
@@ -439,8 +389,8 @@ def process_telegram_message_bg(business_type: str, update: dict):
                 if len(_processed_updates) > 1000:
                     try:
                         _processed_updates.clear()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.warning(f"Ошибка очистки _processed_updates в telegram: {e}")
             try:
                 state = store.get_session_state(session_id)
                 processed_list = state.get("processed_update_ids", [])

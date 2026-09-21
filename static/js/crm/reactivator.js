@@ -343,7 +343,10 @@
 
                 // Превью сформированного сообщения для первого получателя
                 const promptVal = document.getElementById('campaign-prompt')?.value || '';
-                const firstName = selectedClients[0]?.name ? selectedClients[0].name.trim().split(' ')[0] : 'Клиент';
+                const rawName = selectedClients[0]?.name || selectedClients[0]?.first_name || '';
+                const firstName = typeof window.extractFirstName === 'function'
+                    ? window.extractFirstName(rawName)
+                    : (selectedClients[0]?.first_name || (rawName.trim().split(' ')[0] || 'Клиент'));
                 const previewMsg = buildPersonalizedMessageForClient(selectedClients[0], promptVal) || '(Стандартная акция салона)';
 
                 titleEl.innerHTML = `<i class="fab fa-whatsapp" style="color: #25D366;"></i> Подтверждение рассылки`;
@@ -405,6 +408,7 @@
             const prompt = document.getElementById('campaign-prompt').value;
             const isRaw = document.getElementById('broadcast-opt-raw')?.checked || false;
             const inclFooter = document.getElementById('broadcast-opt-footer')?.checked !== false;
+            const inclName = document.getElementById('broadcast-opt-name')?.checked !== false;
             const delay = parseFloat(document.getElementById('campaign-delay').value) || 6.0;
             const limit = parseInt(document.getElementById('campaign-limit').value) || 0;
             const target_phones = Array.from(selectedBroadcastPhones);
@@ -427,7 +431,8 @@
                         limit,
                         target_phones,
                         raw_mode: isRaw,
-                        include_footer: inclFooter
+                        include_footer: inclFooter,
+                        include_name: inclName
                     })
                 });
                 if (res.ok) {
@@ -469,6 +474,7 @@
             const prompt = document.getElementById('campaign-prompt').value;
             const isRaw = document.getElementById('broadcast-opt-raw')?.checked || false;
             const inclFooter = document.getElementById('broadcast-opt-footer')?.checked !== false;
+            const inclName = document.getElementById('broadcast-opt-name')?.checked !== false;
             const target_phones = selectedBroadcastPhones.size > 0 ? Array.from(selectedBroadcastPhones) : null;
             document.getElementById('terminal-section').style.display = 'block';
             
@@ -487,7 +493,8 @@
                         prompt,
                         target_phones,
                         raw_mode: isRaw,
-                        include_footer: inclFooter
+                        include_footer: inclFooter,
+                        include_name: inclName
                     })
                 });
                 if (res.ok) {

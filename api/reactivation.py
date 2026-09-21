@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from database import store, get_store
-from core.security import verify_crm_auth
+from api.dependencies import verify_crm_auth
 from core.phone_utils import normalize_phone
 from core.tenant import resolve_business_type, resolve_target_store
 
@@ -67,6 +67,7 @@ class StartReactivationRequest(BaseModel):
     target_phones: Optional[list] = None
     raw_mode: bool = False
     include_footer: bool = True
+    include_name: bool = True
 
 
 class SendMessageRequest(BaseModel):
@@ -95,6 +96,7 @@ class LaunchCampaignRequest(BaseModel):
     business_type: Optional[str] = None
     raw_mode: bool = False
     include_footer: bool = True
+    include_name: bool = True
 
 
 class AIComposeRequest(BaseModel):
@@ -157,7 +159,8 @@ async def start_reactivation(
         segment=req.segment,
         target_phones=req.target_phones,
         raw_mode=req.raw_mode,
-        include_footer=req.include_footer
+        include_footer=req.include_footer,
+        include_name=req.include_name
     )
 
 
@@ -315,7 +318,8 @@ async def launch_reactivation_campaign_endpoint(
         target_phones=req.target_phones,
         business_type=b_type,
         raw_mode=req.raw_mode,
-        include_footer=req.include_footer
+        include_footer=req.include_footer,
+        include_name=req.include_name
     )
 
 

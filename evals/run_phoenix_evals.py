@@ -167,7 +167,7 @@ def run_phoenix_dataset_eval(limit: int = 10):
                     business_type=b_type
                 )
             except Exception as fb_err:
-                pass
+                print(f"Не удалось сохранить feedback для эвала {tc['id']}: {fb_err}")
 
         results.append({
             "scenario": tc,

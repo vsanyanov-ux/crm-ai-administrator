@@ -64,8 +64,8 @@ def find_user_by_username(username: str):
                 user = legacy_store.get_user_by_username(cand)
                 if user:
                     return user
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Ошибка поиска пользователя в legacy crm.db: {e}")
             
     return None
 
@@ -89,8 +89,8 @@ def find_user_by_id(user_id: int, username: str = None):
             user = SQLiteStore("crm.db").get_user_by_id(user_id)
             if user:
                 return user
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Ошибка поиска пользователя по ID в legacy crm.db: {e}")
     return None
 
 class LoginRequest(BaseModel):

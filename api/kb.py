@@ -5,7 +5,7 @@ import logging
 from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from core.security import verify_crm_auth
+from api.dependencies import verify_crm_auth
 from llm import clear_prompt_cache
 from rag_search import KB_DIR, load_and_index_kb, search_kb, normalize_business_type
 from database import get_store

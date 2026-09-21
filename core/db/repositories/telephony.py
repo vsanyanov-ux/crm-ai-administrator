@@ -32,26 +32,7 @@ class TelephonyRepository:
                     d = dict(row)
                     d["enabled"] = bool(d.get("enabled", 1))
                     return d
-                else:
-                    conn.execute(
-                        """
-                        INSERT INTO call_bridge_settings (business_type, enabled, preferred_channel, sms_provider, sms_api_key, message_template, telegram_bot_username, whatsapp_phone, rate_limit_minutes)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            biz,
-                            1,
-                            default_settings["preferred_channel"],
-                            default_settings["sms_provider"],
-                            default_settings["sms_api_key"],
-                            default_settings["message_template"],
-                            default_settings["telegram_bot_username"],
-                            default_settings["whatsapp_phone"],
-                            default_settings["rate_limit_minutes"]
-                        )
-                    )
-                    conn.commit()
-                    return default_settings
+                return default_settings
         except Exception as e:
             logger.error(f"[TelephonyRepository] get_call_bridge_settings failed: {e}")
             return default_settings

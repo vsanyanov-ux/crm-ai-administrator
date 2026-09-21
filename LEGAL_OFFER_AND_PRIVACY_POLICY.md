@@ -3,7 +3,9 @@
 
 > **Версия документа**: 2.0 (Multi-Tenant SaaS / Platform Edition)  
 > **Дата публикации / вступления в силу**: «01» января 2026 г.  
-> **Место публикации**: [URL платформы / веб-сайта / Telegram-бота]
+> **Место публикации**: [https://aida-platform.ru/legal](https://aida-platform.ru/legal)
+
+
 
 ---
 

@@ -32,8 +32,8 @@ if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as e:
+        sys.stderr.write(f"Предупреждение кодировки консоли: {e}\n")
 
 # Подключаем модули проекта
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

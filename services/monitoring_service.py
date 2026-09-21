@@ -8,21 +8,12 @@ from core.config import get_telegram_token
 
 logger = logging.getLogger("ai_admin")
 
-def get_system_health_stats(
-    disk_threshold: float = 90.0,
-    ram_threshold: float = 95.0,
-    cpu_threshold: float = 95.0
-) -> tuple[int, dict]:
-    """
-    Собирает системные метрики VPS (диск, RAM, CPU) для Uptime Kuma и дашборда.
-    Возвращает (http_status_code, response_dict).
-    """
-    # 1. Disk Usage
+def _collect_disk_metrics() -> dict:
     try:
         db_path = "/app/crm.db" if os.path.exists("/app/crm.db") else os.getcwd()
         total, used, free = shutil.disk_usage(db_path)
         disk_percent = (used / total) * 100 if total > 0 else 0
-        disk_stats = {
+        return {
             "total_gb": round(total / (1024**3), 2),
             "used_gb": round(used / (1024**3), 2),
             "free_gb": round(free / (1024**3), 2),
@@ -30,15 +21,11 @@ def get_system_health_stats(
         }
     except Exception as e:
         logger.error(f"[Monitoring] Error checking disk usage: {e}")
-        disk_stats = {"error": str(e), "percent": 0.0}
+        return {"error": str(e), "percent": 0.0}
 
-    # 2. RAM Usage
-    ram_stats = {
-        "total_mb": 0.0,
-        "used_mb": 0.0,
-        "free_mb": 0.0,
-        "percent": 0.0
-    }
+
+def _collect_ram_metrics() -> dict:
+    ram_stats = {"total_mb": 0.0, "used_mb": 0.0, "free_mb": 0.0, "percent": 0.0}
     try:
         if os.path.exists("/proc/meminfo"):
             meminfo = {}
@@ -46,10 +33,7 @@ def get_system_health_stats(
                 for line in f:
                     parts = line.split(":")
                     if len(parts) == 2:
-                        key = parts[0].strip()
-                        val = parts[1].strip().split()[0]
-                        meminfo[key] = int(val)
-            
+                        meminfo[parts[0].strip()] = int(parts[1].strip().split()[0])
             total_kb = meminfo.get("MemTotal", 0)
             avail_kb = meminfo.get("MemAvailable", meminfo.get("MemFree", 0))
             used_kb = total_kb - avail_kb
@@ -59,19 +43,14 @@ def get_system_health_stats(
                 ram_stats["free_mb"] = round(avail_kb / 1024, 1)
                 ram_stats["percent"] = round((used_kb / total_kb) * 100, 1)
         else:
-            # Fallback for Windows
             try:
                 import ctypes
                 class MEMORYSTATUSEX(ctypes.Structure):
                     _fields_ = [
-                        ("dwLength", ctypes.c_uint),
-                        ("dwMemoryLoad", ctypes.c_uint),
-                        ("ullTotalPhys", ctypes.c_ulonglong),
-                        ("ullAvailPhys", ctypes.c_ulonglong),
-                        ("ullTotalPageFile", ctypes.c_ulonglong),
-                        ("ullAvailPageFile", ctypes.c_ulonglong),
-                        ("ullTotalVirtual", ctypes.c_ulonglong),
-                        ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("dwLength", ctypes.c_uint), ("dwMemoryLoad", ctypes.c_uint),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
                         ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
                     ]
                 stat = MEMORYSTATUSEX()
@@ -84,80 +63,79 @@ def get_system_health_stats(
                 ram_stats["used_mb"] = round(used_mb, 1)
                 ram_stats["free_mb"] = round(avail_mb, 1)
                 ram_stats["percent"] = round(stat.dwMemoryLoad, 1)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"[Monitoring] Сбой получения RAM через ctypes GlobalMemoryStatusEx: {e}")
     except Exception as e:
         logger.error(f"[Monitoring] Error checking RAM usage: {e}")
         ram_stats["error"] = str(e)
+    return ram_stats
 
-    # 3. CPU Usage
-    cpu_stats = {
-        "percent": 0.0
-    }
+
+def _collect_cpu_metrics() -> dict:
+    cpu_stats = {"percent": 0.0}
     try:
         if os.path.exists("/proc/stat"):
             def get_cpu_times():
                 with open("/proc/stat", "r") as f:
                     line = f.readline()
                 parts = [float(x) for x in line.split()[1:]]
-                idle = parts[3] + parts[4]
-                total = sum(parts)
-                return idle, total
+                return parts[3] + parts[4], sum(parts)
 
             idle1, total1 = get_cpu_times()
             time.sleep(0.1)
             idle2, total2 = get_cpu_times()
-            
             idle_delta = idle2 - idle1
             total_delta = total2 - total1
-            
             if total_delta > 0:
                 cpu_percent = (1.0 - (idle_delta / total_delta)) * 100.0
                 cpu_stats["percent"] = round(max(0.0, min(100.0, cpu_percent)), 1)
         else:
-            # Fallback for Windows / non-proc environments
             try:
                 import ctypes
                 class FILETIME(ctypes.Structure):
                     _fields_ = [("dwLowDateTime", ctypes.c_uint), ("dwHighDateTime", ctypes.c_uint)]
-
                 def ft_to_uint(ft):
                     return (ft.dwHighDateTime << 32) + ft.dwLowDateTime
 
-                idle_time1 = FILETIME()
-                kernel_time1 = FILETIME()
-                user_time1 = FILETIME()
-                ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle_time1), ctypes.byref(kernel_time1), ctypes.byref(user_time1))
-
+                idle1, kern1, user1 = FILETIME(), FILETIME(), FILETIME()
+                ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle1), ctypes.byref(kern1), ctypes.byref(user1))
                 time.sleep(0.1)
+                idle2, kern2, user2 = FILETIME(), FILETIME(), FILETIME()
+                ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle2), ctypes.byref(kern2), ctypes.byref(user2))
 
-                idle_time2 = FILETIME()
-                kernel_time2 = FILETIME()
-                user_time2 = FILETIME()
-                ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle_time2), ctypes.byref(kernel_time2), ctypes.byref(user_time2))
-
-                idle = ft_to_uint(idle_time2) - ft_to_uint(idle_time1)
-                kernel = ft_to_uint(kernel_time2) - ft_to_uint(kernel_time1)
-                user = ft_to_uint(user_time2) - ft_to_uint(user_time1)
-
+                idle = ft_to_uint(idle2) - ft_to_uint(idle1)
+                kernel = ft_to_uint(kern2) - ft_to_uint(kern1)
+                user = ft_to_uint(user2) - ft_to_uint(user1)
                 total = kernel + user
                 if total > 0:
                     cpu_percent = ((total - idle) / total) * 100.0
                     cpu_stats["percent"] = round(max(0.0, min(100.0, cpu_percent)), 1)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"[Monitoring] Сбой получения CPU через ctypes GetSystemTimes: {e}")
     except Exception as e:
         logger.error(f"[Monitoring] Error checking CPU usage: {e}")
         cpu_stats["error"] = str(e)
+    return cpu_stats
 
-    # 4. Check thresholds and alert status
+
+def get_system_health_stats(
+    disk_threshold: float = 90.0,
+    ram_threshold: float = 95.0,
+    cpu_threshold: float = 95.0
+) -> tuple[int, dict]:
+    """
+    Собирает системные метрики VPS (диск, RAM, CPU) для Uptime Kuma и дашборда.
+    Возвращает (http_status_code, response_dict).
+    """
+    disk_stats = _collect_disk_metrics()
+    ram_stats = _collect_ram_metrics()
+    cpu_stats = _collect_cpu_metrics()
+
     alerts = []
     if disk_stats.get("percent", 0.0) >= disk_threshold:
         alerts.append(f"Disk usage {disk_stats.get('percent')}% exceeded threshold {disk_threshold}%")
-
     if ram_stats.get("percent", 0.0) >= ram_threshold:
         alerts.append(f"RAM usage {ram_stats.get('percent')}% exceeded threshold {ram_threshold}%")
-
     if cpu_stats.get("percent", 0.0) >= cpu_threshold:
         alerts.append(f"CPU usage {cpu_stats.get('percent')}% exceeded threshold {cpu_threshold}%")
 

@@ -415,13 +415,29 @@
 
             const rawMode = document.getElementById('broadcast-opt-raw')?.checked || false;
             const inclFooter = document.getElementById('broadcast-opt-footer')?.checked !== false;
-            const firstName = (client.name || '').trim().split(' ')[0] || 'Клиент';
+            const inclName = document.getElementById('broadcast-opt-name')?.checked !== false;
+            
+            // Интеллектуальное извлечение имени вместо примитивного split(' ')[0]
+            const rawName = client.name || selectedClientName || client.first_name || '';
+            const firstName = typeof window.extractFirstName === 'function'
+                ? window.extractFirstName(rawName)
+                : (client.first_name || (rawName.trim().split(' ')[0] || 'Клиент'));
+            
             const balance = client.balance || '0 ₽';
             const lastProcedure = client.last_procedure || client.previous_service || 'процедура';
             const cream = client.last_cream || 'крем для лица';
 
-            let msg = promptVal
-                .replace(/\{имя\}|\{name\}|\{Имя\}/g, firstName)
+            let msg = promptVal;
+            if (inclName && firstName && firstName !== 'Клиент') {
+                msg = msg.replace(/\{имя\}|\{name\}|\{Имя\}/g, firstName);
+            } else if (inclName && firstName) {
+                msg = msg.replace(/\{имя\}|\{name\}|\{Имя\}/g, firstName);
+            } else {
+                // Если галочка "По имени" выключена
+                msg = msg.replace(/,?\s*(\{имя\}|\{name\}|\{Имя\})/g, '');
+            }
+
+            msg = msg
                 .replace(/\{баланс\}|\{deposit\}|\{депозит\}/gi, balance)
                 .replace(/\{процедура\}|\{service\}/gi, lastProcedure)
                 .replace(/\{крем\}|\{cream\}/gi, cream);
@@ -430,7 +446,11 @@
                 const lower = msg.toLowerCase();
                 const hasGreeting = lower.includes('здравствуй') || lower.includes('привет') || lower.includes('добр');
                 if (!hasGreeting) {
-                    msg = `Здравствуйте, ${firstName}! 🌸\n\n` + msg;
+                    if (inclName && firstName && firstName !== 'Клиент') {
+                        msg = `Здравствуйте, ${firstName}! 🌸\n\n` + msg;
+                    } else {
+                        msg = `Здравствуйте! 🌸\n\n` + msg;
+                    }
                 }
                 if (inclFooter && !lower.includes('стоп')) {
                     msg += '\n\n📩 Записаться можно прямо в ответном сообщении! ☝🏼\n___\nЕсли вы отказываетесь получать сообщения, напишите СТОП';
@@ -445,7 +465,11 @@
             if (!draftTip) return;
 
             const promptVal = (document.getElementById('campaign-prompt')?.value || '').trim();
-            const firstName = (selectedClientName || '').trim().split(' ')[0] || 'Клиента';
+            const client = (allReactivationClients || []).find(c => c.phone === selectedClientPhone) || { name: selectedClientName };
+            const rawName = selectedClientName || client.name || client.first_name || '';
+            const firstName = typeof window.extractFirstName === 'function'
+                ? window.extractFirstName(rawName)
+                : (client.first_name || (rawName.trim().split(' ')[0] || 'Клиента'));
 
             if (promptVal) {
                 draftTip.style.display = 'flex';
@@ -490,7 +514,8 @@
                             prompt: promptVal || messageToInsert,
                             target_phones: [selectedClientPhone],
                             raw_mode: document.getElementById('broadcast-opt-raw')?.checked || false,
-                            include_footer: document.getElementById('broadcast-opt-footer')?.checked !== false
+                            include_footer: document.getElementById('broadcast-opt-footer')?.checked !== false,
+                            include_name: document.getElementById('broadcast-opt-name')?.checked !== false
                         })
                     }).catch(e => console.error('Silent draft sync error:', e));
                 }

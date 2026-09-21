@@ -113,3 +113,15 @@ def test_sop_regulations_injection():
     assert 'SOP: Доведение до записи на пилинг' in prompt
     assert 'ВЫБОР БЕЗ ВЫБОРА' in prompt
 
+
+def test_kira_free_delivery_regulation_injection():
+    """Проверяет, что регламент бесплатной доставки от 5 000 ₽ активен и попадает в системный промпт Киры."""
+    store = get_store('gladkaya')
+    prompt = llm.get_system_prompt('gladkaya')
+
+    # Проверяем наличие правила бесплатной доставки от 5 000 ₽ в промпте Киры
+    assert 'Бесплатная доставка от 5 000 ₽' in prompt
+    assert 'от 5 000 ₽' in prompt
+    assert 'доставка для клиента бесплатна' in prompt or 'доставка осуществляется бесплатно' in prompt or 'доставка бесплатна' in prompt
+
+

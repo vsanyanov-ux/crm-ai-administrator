@@ -1,7 +1,7 @@
-﻿# 💎 AIDA (AI Dynamic Administrator)
+# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.37.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.38.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Deployed on Turkish VPS](https://img.shields.io/badge/Deployed%20on-Turkish%20VPS-success)]() [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
@@ -17,25 +17,38 @@
 
 ## 🌟 Основные возможности
 
-0. **🛡️ Превентивная самодиагностика (System Doctor) и Antifragile Red Team (`core/doctor.py`, `evals/red_team_adversarial.py`)**:
+0. **🎯 Умное определение имени клиента и нормализация падежей (`core/fio_utils.py`, `static/js/crm/fio_utils.js`)**:
+   * **Автоматическое приведение к именительному падежу**: функция `normalize_to_nominative()` преобразует падежные формы («Иванова Татьяны» ➔ «Татьяна», «Смирнова Сергея» ➔ «Сергей», «Любви» ➔ «Любовь»).
+   * **Поддержка любого порядка слов**: алгоритм безошибочно разделяет имя и фамилию при порядке «Фамилия Имя» или «Имя Фамилия», исключая обращение по фамилии.
+   * **Словарь 300+ имён и защита женских имён на `-ина`**: приоритетная валидация имён (Полина, Марина, Сабина, Дарина) над суффиксами фамилий.
+   * **Очистка от CRM-мусора**: фильтрация номеров телефонов, скобок, заметок и стоп-слов («лид», «звонок», «чистка»).
+
+1. **🧘‍♂️ Архитектурный Дзен и Zanshin Resilience (`core/circuit_breaker.py`, `scripts/zen_audit.py`)**:
+   * **Предохранители Circuit Breaker**: защита от каскадных падений при временных перебоях WhatsApp, Telegram или внешних LLM с автовосстановлением (`recovery_timeout`).
+   * **Дзен-аудитор (`scripts/zen_audit.py`)**: валидация кода по 4 канонам (Тандэн — автономия ядра, Кансо — очищение от лишних абстракций, Мусин — бесшовный поток данных, Дзансин — устойчивость духа).
+
+2. **🚚 Условия доставки и динамические регламенты (`core/db/repositories/regulations.py`)**:
+   * **Бесплатная доставка от 5 000 ₽**: автоматическая инъекция правила в системный промпт Киры и сценарий подтверждения заказа.
+
+3. **🛡️ Превентивная самодиагностика (System Doctor) и Antifragile Red Team (`core/doctor.py`, `evals/red_team_adversarial.py`)**:
    * **Экспресс-сканер здоровья (`core/doctor.py`)**: мгновенная проверка 4 баз данных SQLite (`PRAGMA integrity_check`), статуса режима WAL, отклика шлюза WhatsApp (Windows 10 Chrome fingerprint, сокеты Meta, lock-файлы) и внешних провайдеров (DeepSeek, Telegram).
    * **Автоматический барьер в деплое (`deploy/deploy_vps.ps1`)**: интеграция `core.doctor --strict` в Pre-Deploy Quality Gate — автоматическая блокировка деплоя при обнаружении повреждений БД или критических сбоев.
    * **Стресс-сьют Red Team (`evals/red_team_adversarial.py`)**: автоматизированные атаки (Prompt Injections, попытки взлома ролевой модели, газолайтинг дат, 25 параллельных потоков SQLite).
 
-1. **⚡ Модульная архитектура, серверный рендеринг Jinja2 и файлы < 70 КБ (`templates/crm/`, `core/db/`, `static/js/crm/`)**:
+4. **⚡ Модульная архитектура, серверный рендеринг Jinja2 и файлы < 70 КБ (`templates/crm/`, `core/db/`, `static/js/crm/`)**:
    * **Чистая кодовая база без монолитов**: 0 файлов исходного кода > 70 КБ в проекте.
    * **Модульные Jinja2-шаблоны**: разделение монолитной CRM-панели на 15 независимых шаблонов (секции и модалки) с серверным рендерингом за ~1 мс.
    * **Компонентные скрипты и стили**: модульные CSS-агрегаторы (`crm_base.css`, `crm_reactivator.css`, `crm_kb.css`) и разделение клиентской логики на независимые подсистемы (`reactivator_chat.js`, `whatsapp_modal.js`, `quality_trends.js`, `quality_rsi.js`).
    * **Абсолютная изоляция филиалов**: строгая типизация тенантов (`BusinessTenant`), исключающая утечки данных между клиниками и бизнесами.
    * **Защита главного потока FastAPI**: неблокирующий асинхронный I/O (`httpx.AsyncClient`) для параллельной обработки вебхуков и медиа без микрофризов event loop.
 
-1. **👁️ Мультимодальный Vision Pipeline: Распознавание косметики по фото в WhatsApp и Telegram (`services/vision_service.py`)**:
+5. **👁️ Мультимодальный Vision Pipeline: Распознавание косметики по фото в WhatsApp и Telegram (`services/vision_service.py`)**:
    * **Анализ фото флаконов «на лету»**: клиентки могут присылать фотографии своих баночек/флаконов прямо в чат и спрашивать «Подойдет ли мне это средство?».
    * **Каскад Vision LLM**: первичная сверхбыстрая обработка через `deepseek-v4-flash-vision-exp` с автоматическим бесшовным фолбеком на `gpt-4o-mini`.
    * **Полноразмерная расшифровка WhatsApp**: дешифровка оригиналов медиа через внутренний стек WhatsApp Web (`WAWebDownloadManager`) без сжатия в миниатюры.
    * **Экспертный разбор состава**: Кира детально анализирует активы средства, дает дерматологические рекомендации и сопоставляет с наличием сертифицированных позиций в клинике.
 
-1. **🎓 Интерактивный онбординг Киры и методология цифрового стажёра (`/onboarding`, `/framework`)**:
+6. **🎓 Интерактивный онбординг Киры и методология цифрового стажёра (`/onboarding`, `/framework`)**:
    * **Психологический комфорт и контроль для собственника**: Кира позиционируется как заботливый стажёр на испытательном сроке, развивающийся под чутким руководством мастера.
    * **4 этапа онбординга**:
      1. *Этап 01 (15 мин)*: Загрузка ДНК клиники, регламентов, прайса и привязка телефона к Аида (обязательное условие: на телефоне должен быть активен платный VPN, например Browsec, для исключения обрывов).
@@ -45,24 +58,24 @@
    * **4 правила наставника**: «Не бояться ломать», «Принцип одного исправления», «Право на звонок наставнику», «Гарантия отката (1-Click Rollback)».
    * Интерактивная страница доступна по адресу [`/onboarding`](https://156-67-63-13.nip.io/onboarding) и через модальное окно прямо из панели CRM.
 
-1. **🎯 Интерактивные SOP (Скрипты продаж) и Модульная База Знаний с «Таблетками» Шагов (`#kb`)**:
+7. **🎯 Интерактивные SOP (Скрипты продаж) и Модульная База Знаний с «Таблетками» Шагов (`#kb`)**:
    * **Пошаговый конструктор процедурных стандартов (SOP)**: в разделе «База знаний ➔ Регламенты» монолитный текст заменен на эргономичные «таблетки» шагов (`Шаг 1`, `Шаг 2`, `Шаг 3`...).
    * **Динамическое добавление и удаление шагов**: настраивайте воронки продаж и протоколы любой длины прямо из CRM.
    * **Высший приоритет в LLM (OVERRIDE)**: правила и SOP из ЛК подставляются в системный промпт с абсолютным приоритетом и мгновенным сбросом кэша при редактировании.
    * **Динамический горизонт записи**: автоматическое извлечение горизонта бронирования из регламентов (до 6 месяцев / 180 дней).
 
-2. **🧭 Корпоративный интерфейс CRM 2.0 (Collapsible Sidebar & Enterprise Top Bar)**:
+8. **🧭 Корпоративный интерфейс CRM 2.0 (Collapsible Sidebar & Enterprise Top Bar)**:
    * Эргономичная боковая панель (`.crm-sidebar`) с группировкой по доменам (Операционка, Автоматизация, Аналитика и ИИ, Настройки).
    * Динамический Top Bar (`#topBarTitle`, `#topBarSubtitle`) с индикаторами онлайн-статуса и быстрыми действиями.
    * Адаптивный мобильный Drawer с затемнением (Backdrop) для планшетов и смартфонов.
    * Прямая глубокая навигация по URL Hash (`#bookings`, `#catalog`, `#clients`, `#quality`, `#kb`, etc.).
    * Встроенная панель «База Знаний & Регламенты» (`#kb`): просмотр регламентов клиники, прайса косметики и живой симулятор диалогов прямо в CRM.
 
-3. **🌐 Официальный промо-лендинг AIDA Platform (`/`, `/aida`)**:
+9. **🌐 Официальный промо-лендинг AIDA Platform (`/`, `/aida`)**:
    * Презентация возможностей платформы: воронка AIDA, 4 уровня RSI, безопасность и интеграции.
    * Интеграция Brand DNA и Когнитивного компаса Киры в системный промпт.
 
-3. **🧬 Технология RSI (Recursive Self-Improvement): 4 Уровня Автономного Самосовершенствования**:
+10. **🧬 Технология RSI (Recursive Self-Improvement): 4 Уровня Автономного Самосовершенствования**:
    * **Уровень 1 (Runtime Self-Reflexion & Cognitive Critic)**:
      - Оценка черновика ответа модели «на лету» перед отправкой клиенту через `CognitiveCritic` (`core/adk_reflexion.py`).
      - Защита дерматологической безопасности (контроль кожного барьера при ожогах и сухости, запрет агрессивных пилингов), верификация цен и проверка наличия призыва к действию (CTA).
@@ -78,7 +91,7 @@
       - **Интерактивный Diff-просмотр**: модальное окно с подсветкой синтаксиса унифицированного diff (`+` добавления, `-` удаления) и анализом внесенных правил.
       - **Стор и REST API**: версионирование в SQLite (`rsi_iterations`), хранилище бэкапов `prompts/history/`, эндпоинты в `api/rsi.py` и консольная утилита `scripts/run_rsi_cycle.py`.
 
-1. **⚡ Двухуровневый Умный Роутинг LLM (DeepSeek-First), Zero Downtime Fallback и AI Playground в CRM**:
+11. **⚡ Двухуровневый Умный Роутинг LLM (DeepSeek-First), Zero Downtime Fallback и AI Playground в CRM**:
    * **Архитектура «DeepSeek-First»**: основным ядром системы на обоих уровнях остается проверенный, молниеносный (отклик 4-8 сек) и ультра-выгодный **DeepSeek V4 Flash** (**3.36 ₽** ввод / **33.6 ₽** вывод).
    * **Двухуровневый каскад и отказоустойчивость**:
      * **Уровень 1 (Рутина & FAQ)**: Primary = `deepseek-v4-flash` ➡️ Fallback = `qwen3.7-flash` (бесшовный перехват при сетевых сбоях).

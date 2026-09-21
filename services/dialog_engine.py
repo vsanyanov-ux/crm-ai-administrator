@@ -252,6 +252,112 @@ def build_cosmetics_catalog_context(store, business_type: str = "gladkaya", user
         return ""
 
 
+def _format_client_dossier_lines(store, client_obj, client_name: str) -> list:
+    """Формирует строки досье клиента 360° и историю купленной косметики."""
+    lines = []
+    c_name = client_obj.get("name") or client_name or "Клиент"
+    skin_prof = (client_obj.get("skin_profile") or "").strip()
+    home_care = (client_obj.get("home_care") or "").strip()
+    c_notes = (client_obj.get("notes") or "").strip()
+
+    dossier_parts = []
+    if skin_prof:
+        dossier_parts.append(f"• Профиль кожи / Анамнез: {skin_prof}")
+    if home_care:
+        dossier_parts.append(f"• Назначенный домашний уход (протокол мастера): {home_care}")
+    if c_notes:
+        dossier_parts.append(f"• Заметки и особенности мастера: {c_notes}")
+
+    if dossier_parts:
+        lines.append(f"👤 ДОСЬЕ КЛИЕНТА В CRM ({c_name}):")
+        lines.extend(dossier_parts)
+
+    # История купленной косметики и контроль расхода баночек
+    if hasattr(store, "cosmetics") and client_obj.get("id"):
+        try:
+            purchases = store.cosmetics.get_all_cosmetic_purchases(client_id=client_obj["id"])
+            if purchases:
+                cosm_lines = []
+                for p in purchases:
+                    p_name = p.get("product_name", "")
+                    days_passed = p.get("days_passed", 0)
+                    days_left = p.get("days_left", 0)
+                    is_due = p.get("is_due", False)
+                    status_text = "ПОРА ПОПОЛНИТЬ!" if is_due else f"осталось ~{days_left} дн."
+                    cosm_lines.append(f"- {p_name} (куплен {p.get('purchase_date', '—')}, прошло {days_passed} дн., статус: {status_text})")
+                if cosm_lines:
+                    lines.append("\n🧴 КУПЛЕННАЯ КОСМЕТИКА И ТРЕКИНГ РАСХОДА:")
+                    lines.extend(cosm_lines)
+        except Exception as ce:
+            logger.debug(f"[DialogEngine] Ошибка загрузки покупок косметики клиента: {ce}")
+    return lines
+
+
+def _format_client_bookings_lines(store, sender_phone: str, client_name: str) -> list:
+    """Формирует строки активных и архивных записей клиента для контекста."""
+    lines = []
+    if not hasattr(store, "get_client_bookings_summary"):
+        return lines
+
+    summary = store.get_client_bookings_summary(phone=sender_phone, name=client_name)
+    active_list = summary.get("active", [])
+    completed_list = summary.get("completed", [])
+
+    if not active_list and not completed_list:
+        return lines
+
+    weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+    months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+
+    if active_list:
+        lines.append("\n📅 АКТИВНЫЕ (ПРЕДСТОЯЩИЕ) ЗАПИСИ КЛИЕНТА В CRM:")
+        for b in active_list:
+            b_date = b.get("booking_date", "")
+            b_time = b.get("booking_time", "")
+            b_srv = b.get("service_name", "")
+            b_status = b.get("status", "Подтверждена")
+            b_notes = b.get("notes", "")
+
+            date_label = b_date
+            if b_date:
+                try:
+                    dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
+                    date_label = f"{dt_obj.day} {months_ru[dt_obj.month]} ({weekdays_ru[dt_obj.weekday()]})"
+                except Exception as e:
+                    logger.debug(f"[DialogEngine] Ошибка форматирования даты брони '{b_date}': {e}")
+
+            status_label = "ПОДТВЕРЖДЕНА (АКТИВНА)" if b_status in ("confirmed", "подтверждена") else "ОЖИДАЕТ ПОДТВЕРЖДЕНИЯ"
+            line = f"- Запись #{b.get('id')}: {date_label} в {b_time} — {b_srv} [Статус: {status_label}]"
+            if b_notes:
+                line += f" | {b_notes}"
+            lines.append(line)
+    else:
+        lines.append("\n📅 АКТИВНЫЕ ЗАПИСИ: Нет действующих предстоящих записей.")
+
+    if completed_list:
+        lines.append("\n📜 АРХИВ ЗАВЕРШЕННЫХ ПРОЦЕДУР (УЖЕ ПРОВЕДЕНЫ / СОСТОЯЛИСЬ):")
+        for b in completed_list:
+            b_srv = b.get("service_name", "")
+            b_date = b.get("booking_date", "")
+            date_str = ""
+            if b_date:
+                try:
+                    dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
+                    date_str = f" (была запланирована на {dt_obj.day} {months_ru[dt_obj.month]})"
+                except Exception as e:
+                    logger.debug(f"[DialogEngine] Ошибка форматирования архивной даты '{b_date}': {e}")
+            lines.append(f"- Процедура «{b_srv}»{date_str} — УЖЕ ПРОВЕДЕНА (визит завершен, в CRM закрыта).")
+
+    lines.append("\n⚠️ КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА РАБОТЫ С ЗАПИСЯМИ:")
+    lines.append("1. Процедуры со статусом «УЖЕ ПРОВЕДЕНА» — это архив! На них клиент сейчас НЕ записан, эти даты/слоты полностью свободны, и их КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО упоминать как действующие записи, переносить или отменять!")
+    lines.append("2. Список действующих записей выше содержит ВСЕ актуальные записи клиента. Если какой-то даты/времени в этом списке нет, значит у клиента на это время НЕТ никакой записи!")
+    lines.append("3. Когда клиент просит перенести свою запись на новую дату/время:")
+    lines.append("   - Переносите его действующую АКТИВНУЮ запись на запрошенные клиентом новые дату и время.")
+    lines.append("   - Подтвердите клиенту успешный перенос его активной записи.")
+    lines.append("   - ОБЯЗАТЕЛЬНО выведите в самом конце ответа тег [ORDER_JSON] с новыми согласованными датой и временем!")
+    return lines
+
+
 def build_client_crm_context(store, sender_phone: str = "", client_name: str = "", business_type: str = "gladkaya") -> str:
     """
     Формирует структурированный контекст из базы данных CRM об актуальных записях,
@@ -263,9 +369,8 @@ def build_client_crm_context(store, sender_phone: str = "", client_name: str = "
 
     try:
         lines = []
-        has_data = False
 
-        # 1. Досье клиента 360° (Анамнез, Профиль кожи, Домашний уход, Заметки мастера)
+        # 1 & 2. Досье клиента и история купленной косметики
         client_obj = None
         if hasattr(store, "get_client_by_phone") and sender_phone:
             client_obj = store.get_client_by_phone(sender_phone)
@@ -273,102 +378,14 @@ def build_client_crm_context(store, sender_phone: str = "", client_name: str = "
             client_obj = store.clients.get_client_by_phone(sender_phone)
 
         if client_obj:
-            has_data = True
-            c_name = client_obj.get("name") or client_name or "Клиент"
-            skin_prof = (client_obj.get("skin_profile") or "").strip()
-            home_care = (client_obj.get("home_care") or "").strip()
-            c_notes = (client_obj.get("notes") or "").strip()
-
-            dossier_parts = []
-            if skin_prof:
-                dossier_parts.append(f"• Профиль кожи / Анамнез: {skin_prof}")
-            if home_care:
-                dossier_parts.append(f"• Назначенный домашний уход (протокол мастера): {home_care}")
-            if c_notes:
-                dossier_parts.append(f"• Заметки и особенности мастера: {c_notes}")
-
-            if dossier_parts:
-                lines.append(f"👤 ДОСЬЕ КЛИЕНТА В CRM ({c_name}):")
-                lines.extend(dossier_parts)
-
-            # 2. История купленной косметики и контроль расхода баночек
-            if hasattr(store, "cosmetics") and client_obj.get("id"):
-                try:
-                    purchases = store.cosmetics.get_all_cosmetic_purchases(client_id=client_obj["id"])
-                    if purchases:
-                        cosm_lines = []
-                        for p in purchases:
-                            p_name = p.get("product_name", "")
-                            days_passed = p.get("days_passed", 0)
-                            days_left = p.get("days_left", 0)
-                            is_due = p.get("is_due", False)
-                            status_text = "ПОРА ПОПОЛНИТЬ!" if is_due else f"осталось ~{days_left} дн."
-                            cosm_lines.append(f"- {p_name} (куплен {p.get('purchase_date', '—')}, прошло {days_passed} дн., статус: {status_text})")
-                        if cosm_lines:
-                            lines.append("\n🧴 КУПЛЕННАЯ КОСМЕТИКА И ТРЕКИНГ РАСХОДА:")
-                            lines.extend(cosm_lines)
-                except Exception as ce:
-                    logger.debug(f"[DialogEngine] Ошибка загрузки покупок косметики клиента: {ce}")
+            lines.extend(_format_client_dossier_lines(store, client_obj, client_name))
 
         # 3. Актуальные записи и архив визитов
-        if hasattr(store, "get_client_bookings_summary"):
-            summary = store.get_client_bookings_summary(phone=sender_phone, name=client_name)
-            active_list = summary.get("active", [])
-            completed_list = summary.get("completed", [])
+        booking_lines = _format_client_bookings_lines(store, sender_phone, client_name)
+        if booking_lines:
+            lines.extend(booking_lines)
 
-            if active_list or completed_list:
-                has_data = True
-                if active_list:
-                    lines.append("\n📅 АКТИВНЫЕ (ПРЕДСТОЯЩИЕ) ЗАПИСИ КЛИЕНТА В CRM:")
-                    for b in active_list:
-                        b_date = b.get("booking_date", "")
-                        b_time = b.get("booking_time", "")
-                        b_srv = b.get("service_name", "")
-                        b_status = b.get("status", "Подтверждена")
-                        b_notes = b.get("notes", "")
-
-                        date_label = b_date
-                        if b_date:
-                            try:
-                                dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
-                                weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
-                                months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
-                                date_label = f"{dt_obj.day} {months_ru[dt_obj.month]} ({weekdays_ru[dt_obj.weekday()]})"
-                            except Exception:
-                                pass
-
-                        status_label = "ПОДТВЕРЖДЕНА (АКТИВНА)" if b_status in ("confirmed", "подтверждена") else "ОЖИДАЕТ ПОДТВЕРЖДЕНИЯ"
-                        line = f"- Запись #{b.get('id')}: {date_label} в {b_time} — {b_srv} [Статус: {status_label}]"
-                        if b_notes:
-                            line += f" | {b_notes}"
-                        lines.append(line)
-                else:
-                    lines.append("\n📅 АКТИВНЫЕ ЗАПИСИ: Нет действующих предстоящих записей.")
-
-                if completed_list:
-                    lines.append("\n📜 АРХИВ ЗАВЕРШЕННЫХ ПРОЦЕДУР (УЖЕ ПРОВЕДЕНЫ / СОСТОЯЛИСЬ):")
-                    for b in completed_list:
-                        b_srv = b.get("service_name", "")
-                        b_date = b.get("booking_date", "")
-                        date_str = ""
-                        if b_date:
-                            try:
-                                dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
-                                months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
-                                date_str = f" (была запланирована на {dt_obj.day} {months_ru[dt_obj.month]})"
-                            except Exception:
-                                pass
-                        lines.append(f"- Процедура «{b_srv}»{date_str} — УЖЕ ПРОВЕДЕНА (визит завершен, в CRM закрыта).")
-
-                lines.append("\n⚠️ КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА РАБОТЫ С ЗАПИСЯМИ:")
-                lines.append("1. Процедуры со статусом «УЖЕ ПРОВЕДЕНА» — это архив! На них клиент сейчас НЕ записан, эти даты/слоты полностью свободны, и их КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО упоминать как действующие записи, переносить или отменять!")
-                lines.append("2. Список действующих записей выше содержит ВСЕ актуальные записи клиента. Если какой-то даты/времени в этом списке нет, значит у клиента на это время НЕТ никакой записи!")
-                lines.append("3. Когда клиент просит перенести свою запись на новую дату/время:")
-                lines.append("   - Переносите его действующую АКТИВНУЮ запись на запрошенные клиентом новые дату и время.")
-                lines.append("   - Подтвердите клиенту успешный перенос его активной записи.")
-                lines.append("   - ОБЯЗАТЕЛЬНО выведите в самом конце ответа тег [ORDER_JSON] с новыми согласованными датой и временем!")
-
-        if not has_data or not lines:
+        if not lines:
             return ""
 
         header = "### [АКТУАЛЬНЫЕ ДАННЫЕ КЛИЕНТА ИЗ БАЗЫ ДАННЫХ CRM]"
@@ -377,6 +394,714 @@ def build_client_crm_context(store, sender_phone: str = "", client_name: str = "
         logger.error(f"[DialogEngine] Ошибка при формировании CRM-контекста клиента: {e}")
         return ""
 
+
+
+def _handle_human_handover(
+    session_id: str,
+    user_message: str,
+    business_type: str,
+    channel: str,
+    chat_id: str,
+    sender_phone: str,
+    client_name: str,
+    active_store,
+    session_state: dict
+) -> DialogResult:
+    """Обрабатывает явный запрос человека: ставит сессию на паузу, шлёт уведомление в Telegram и фиксирует эскалацию."""
+    logger.info(f"[DialogEngine] Сессия {session_id}. Запрос человека в тексте: '{user_message}'. Переводим на паузу.")
+
+    session_messages = active_store.get_session_messages(session_id)
+    sanitized_text = sanitize_user_input(user_message)
+    user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+    if not (user_msgs and user_msgs[-1] == sanitized_text):
+        session_messages.append({"role": "user", "text": sanitized_text})
+
+    handover_reply = "Минутку, передаю ваш запрос администратору. Пожалуйста, подождите, наш сотрудник свяжется с вами в ближайшее время! 🌸"
+    session_messages.append({"role": "assistant", "text": handover_reply})
+    active_store.save_session_messages(session_id, session_messages)
+    active_store.log_dialog_message(
+        session_id=session_id,
+        role="assistant",
+        text=handover_reply,
+        client_phone=sender_phone or "",
+        channel=channel or "unknown",
+        business_type=business_type or "general"
+    )
+
+    session_state["ai_paused"] = True
+    session_state["session_active"] = True
+    session_state["last_paused_notify_time"] = time.time()
+    active_store.save_session_state(session_id, session_state)
+
+    disp_phone = format_display_phone(sender_phone, chat_id)
+    disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
+    cb_data = get_unpause_callback_data(channel, chat_id)
+
+    notify_text = (
+        f"🔔 <b>ВНИМАНИЕ! Клиент запросил человека ({channel.upper()})!</b>\n\n"
+        f"👤 <b>Клиент:</b> {disp_name}\n"
+        f"📞 <b>Контакты:</b> {disp_phone}\n"
+        f"💬 <b>Сообщение:</b> \"{user_message}\"\n\n"
+        f"ℹ️ <i>ИИ приостановил автоответы. Ответьте клиенту вручную.</i>"
+    )
+    reply_markup = {
+        "inline_keyboard": [
+            [{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]
+        ]
+    }
+    try:
+        notify_admins_telegram(
+            text=notify_text,
+            business_type=business_type,
+            reply_markup=reply_markup
+        )
+    except Exception as tg_err:
+        logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
+
+    track_journey_event(
+        store=active_store,
+        session_id=session_id,
+        user_message=user_message,
+        assistant_reply=handover_reply,
+        business_type=business_type,
+        client_phone=sender_phone or "",
+        is_handover=True,
+        is_paused=True
+    )
+
+    return DialogResult(
+        reply_text=handover_reply,
+        is_paused=True,
+        is_handover=True,
+        status="handover"
+    )
+
+
+def _assemble_turn_context(
+    session_id: str,
+    user_message: str,
+    business_type: str,
+    agent,
+    active_store,
+    session_state: dict,
+    sender_phone: str,
+    client_name: str
+) -> tuple[str, str, str]:
+    """
+    Извлекает имя и телефон клиента, собирает проактивное расписание, каталог косметики,
+    RAG базу знаний, CRM-досье и dynamic few-shot эталоны.
+    Возвращает (additional_context, sender_phone, client_name).
+    """
+    user_name_match = re.search(r'(?:\bменя зовут\b|\bмое имя\b|\bмоё имя\b|\bя\s*[-—:]\s*|\bя\s+)([А-Яа-яЁёA-Za-z]+)', user_message, re.IGNORECASE)
+    if user_name_match:
+        cand_name = user_name_match.group(1).strip().capitalize()
+        stop_name_candidates = (
+            "клиент", "здравствуйте", "привет", "хочу", "можно", "заказ", "доставка", "этой", "завтра",
+            "появилась", "появились", "думаю", "пигментация", "кожа", "крем", "волосы", "лицо", "тело",
+            "вижу", "знаю", "была", "буду", "могу", "хотела", "хотел", "надо", "нужно"
+        )
+        if cand_name.lower() not in stop_name_candidates and len(cand_name) >= 2:
+            if not client_name or client_name.strip().lower() in ("клиент", "пользователь", "оператор"):
+                client_name = cand_name
+                session_state["client_name"] = cand_name
+                session_state["name"] = cand_name
+                active_store.save_session_state(session_id, session_state)
+
+    user_phone_match = re.search(r'(?:\+?7|8)[\s\(\-]*(\d{3})[\s\)\-]*(\d{3})[\s\-]*(\d{2})[\s\-]*(\d{2})', user_message)
+    if user_phone_match:
+        detected_p = normalize_phone(user_phone_match.group(0))
+        if is_valid_phone(detected_p):
+            session_state["phone"] = detected_p
+            session_state["client_phone"] = detected_p
+            active_store.save_session_state(session_id, session_state)
+            sender_phone = detected_p
+
+    context_parts = []
+    schedule_ctx = build_proactive_schedule_context(agent, business_type=business_type, store=active_store, user_message=user_message)
+    if schedule_ctx:
+        context_parts.append(schedule_ctx)
+
+    cosmetics_ctx = build_cosmetics_catalog_context(active_store, business_type=business_type, user_message=user_message)
+    if cosmetics_ctx:
+        context_parts.append(cosmetics_ctx)
+
+    kb_ctx = build_kb_context(user_message, business_type, agent)
+    if kb_ctx:
+        context_parts.append(kb_ctx)
+
+    client_meta_parts = []
+    if client_name and client_name.strip().lower() not in ("клиент", "оператор", "администратор"):
+        client_meta_parts.append(f"Имя: {client_name}")
+        if not sender_phone or not is_valid_phone(sender_phone):
+            resolved_p = resolve_real_phone(
+                client_name=client_name,
+                store=active_store,
+                session_id=session_id
+            )
+            if resolved_p and is_valid_phone(resolved_p):
+                sender_phone = resolved_p
+                session_state["phone"] = resolved_p
+                session_state["client_phone"] = resolved_p
+                active_store.save_session_state(session_id, session_state)
+    if sender_phone and is_valid_phone(sender_phone):
+        client_meta_parts.append(f"Телефон: +7 ({sender_phone[1:4]}) {sender_phone[4:7]}-{sender_phone[7:9]}-{sender_phone[9:11]}" if len(sender_phone) == 11 and sender_phone.startswith("7") else f"Телефон: {sender_phone}")
+    if client_meta_parts:
+        meta_str = ", ".join(client_meta_parts)
+        context_parts.append(f"<system_feedback>Данные клиента из сообщения/канала связи: {meta_str}. Данные подтверждены клиентом, не запрашивайте их повторно!</system_feedback>")
+
+    crm_ctx = build_client_crm_context(
+        store=active_store,
+        sender_phone=sender_phone,
+        client_name=client_name,
+        business_type=business_type
+    )
+    if crm_ctx:
+        context_parts.append(crm_ctx)
+
+    few_shot_ctx = get_dynamic_few_shot_prompt(
+        user_query=user_message,
+        business_type=business_type,
+        top_k=2
+    )
+    if few_shot_ctx:
+        context_parts.append(few_shot_ctx)
+
+    additional_context = "\n\n".join(context_parts) if context_parts else None
+    return additional_context, sender_phone, client_name
+
+
+def _normalize_and_enrich_order(order_data: dict, session_messages: list, business_type: str, session_id: str) -> dict:
+    """Обогащает адрес доставки и кабинетные координаты для заказа."""
+    srv_lower = str(order_data.get("service", "")).lower()
+    is_proc = any(kw in srv_lower for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием"))
+    if is_proc:
+        order_data["address"] = "🏢 Кабинет: пр. Строителей, 8"
+        order_data["delivery_type"] = "🏢 Кабинет: пр. Строителей, 8"
+    elif not order_data.get("address"):
+        found_addr = extract_delivery_info_from_dialog(session_messages)
+        if found_addr:
+            order_data["address"] = found_addr
+            order_data["delivery_type"] = found_addr
+
+    if not is_proc and order_data.get("address"):
+        all_text = " ".join([m.get("text", "") for m in session_messages])
+        cur_addr = str(order_data.get("address", "")).strip()
+        if "яндекс" in all_text.lower() and "яндекс" not in cur_addr.lower() and "самовывоз" not in cur_addr.lower():
+            cur_addr = f"{cur_addr} (Яндекс Доставка)"
+            order_data["address"] = cur_addr
+            order_data["delivery_type"] = cur_addr
+        elif ("сдэк" in all_text.lower() or "cdek" in all_text.lower()) and "сдэк" not in cur_addr.lower() and "самовывоз" not in cur_addr.lower():
+            cur_addr = f"{cur_addr} (СДЭК)"
+            order_data["address"] = cur_addr
+            order_data["delivery_type"] = cur_addr
+
+    update_session_state(session_id, order_data)
+    return order_data
+
+
+def _check_slot_with_reflection(
+    session_id: str,
+    ai_raw_reply: str,
+    order_data: dict,
+    business_type: str,
+    agent,
+    session_messages: list,
+    active_store,
+    trace_id: str,
+    additional_context: str
+) -> tuple[str, dict]:
+    """Проверяет занятость слота и выполняет рефлексию при конфликте расписания."""
+    if not (order_data and "check_slot" in agent.features):
+        return ai_raw_reply, order_data
+
+    is_free, system_feedback = check_booking_slot_availability(session_id, order_data, business_type)
+    if not is_free:
+        logger.warning(f"[DialogEngine] Сессия {session_id}. Занятый слот. Повторный запрос к LLM.")
+        cleaned_raw = re.sub(
+            r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]",
+            "",
+            ai_raw_reply,
+            flags=re.DOTALL | re.IGNORECASE
+        ).strip() or "Минутку, сейчас проверю расписание..."
+
+        if session_messages:
+            session_messages[-1] = {"role": "assistant", "text": cleaned_raw}
+        else:
+            session_messages.append({"role": "assistant", "text": cleaned_raw})
+        session_messages.append({"role": "user", "text": system_feedback})
+
+        history = trim_history_by_tokens(session_messages)
+        ai_raw_reply = call_yandex_gpt(
+            YANDEX_API_KEY,
+            YANDEX_FOLDER_ID,
+            history,
+            business_type,
+            session_id=session_id,
+            trace_id=trace_id,
+            additional_context=additional_context
+        )
+        session_messages.append({"role": "assistant", "text": ai_raw_reply})
+        active_store.save_session_messages(session_id, session_messages)
+        order_data = extract_order_json(ai_raw_reply)
+        order_data = normalize_order_keys(order_data, business_type)
+        if order_data:
+            update_session_state(session_id, order_data)
+    return ai_raw_reply, order_data
+
+
+def _reflect_llm_correction(
+    session_messages: list,
+    feedback_text: str,
+    cleaned_reply: str,
+    business_type: str,
+    session_id: str,
+    trace_id: str,
+    additional_context: str,
+    active_store
+) -> tuple[str, dict, str]:
+    """Выполняет цикл рефлексии: добавляет feedback, делает повторный вызов LLM и обновляет стейт."""
+    if session_messages:
+        session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
+    session_messages.append({"role": "user", "text": feedback_text})
+    history = trim_history_by_tokens(session_messages)
+    ai_raw_reply = call_yandex_gpt(
+        YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type,
+        session_id=session_id, trace_id=trace_id, additional_context=additional_context
+    )
+    session_messages.append({"role": "assistant", "text": ai_raw_reply})
+    active_store.save_session_messages(session_id, session_messages)
+    order_data = extract_order_json(ai_raw_reply)
+    order_data = normalize_order_keys(order_data, business_type)
+    if order_data:
+        update_session_state(session_id, order_data)
+    cleaned_reply = clean_response_text(ai_raw_reply)
+    return ai_raw_reply, order_data, cleaned_reply
+
+
+def _guard_hallucinated_booking(
+    session_id: str,
+    ai_raw_reply: str,
+    order_data: dict,
+    cleaned_reply: str,
+    business_type: str,
+    sender_phone: str,
+    chat_id: str,
+    client_name: str,
+    session_messages: list,
+    active_store,
+    trace_id: str,
+    additional_context: str
+) -> tuple[str, dict, str]:
+    """Проверяет и предотвращает галлюцинации подтверждения записи без реального [ORDER_JSON]."""
+    sess_phone = resolve_real_phone(
+        sender_phone=sender_phone,
+        chat_id=chat_id,
+        client_name=client_name,
+        store=active_store,
+        session_id=session_id
+    )
+    if not sess_phone or not is_valid_phone(sess_phone):
+        logger.warning(f"[DialogEngine] Сессия {session_id}. Обнаружено преждевременное подтверждение без телефона: '{cleaned_reply[:70]}...'. Рефлексия LLM.")
+        fb_text = "<system_feedback>Внимание: Вы сообщили клиенту о записи/оформлении заказа ('записал вас'/'ждем вас'/'ждите доставку'), но контактный номер телефона клиента не получен и блок [ORDER_JSON] не сформирован! Запись НЕ создана. Пожалуйста, НЕ подтверждайте запись, а вежливо уточните у клиента его контактный номер телефона для завершения оформления.</system_feedback>"
+    else:
+        logger.warning(f"[DialogEngine] Сессия {session_id}. Обнаружено подтверждение заказа/доставки без блока [ORDER_JSON] при известном телефоне '{sess_phone}'. Рефлексия LLM.")
+        fb_text = f"<system_feedback>Внимание: Вы подтвердили клиенту запись или доставку заказа ('{cleaned_reply[:60]}...'), но забыли прикрепить блок [ORDER_JSON] в конце ответа! Телефон клиента: {sess_phone}. Заказ/запись НЕ создана в CRM. Пожалуйста, подтвердите заказ клиенту и ОБЯЗАТЕЛЬНО прикрепите в конце блок [ORDER_JSON] с полями: client_name, phone (укажите {sess_phone}), service (наименование товара/услуги), booking_time (согласованная дата и время), address (адрес доставки или самовывоз).</system_feedback>"
+
+    return _reflect_llm_correction(
+        session_messages=session_messages, feedback_text=fb_text, cleaned_reply=cleaned_reply,
+        business_type=business_type, session_id=session_id, trace_id=trace_id,
+        additional_context=additional_context, active_store=active_store
+    )
+
+
+def _guard_booking_horizon_and_past(
+    session_id: str,
+    user_message: str,
+    ai_raw_reply: str,
+    order_data: dict,
+    cleaned_reply: str,
+    business_type: str,
+    session_messages: list,
+    active_store,
+    trace_id: str,
+    additional_context: str
+) -> tuple[str, dict, str]:
+    """Проверяет прошедшие даты и горизонт бронирования."""
+    max_horizon_days, horizon_desc = get_booking_horizon_info(business_type)
+    is_invalid_date, date_reason, matched_date_phrase = detect_past_or_invalid_date_in_text(
+        user_message,
+        max_days_ahead=max_horizon_days,
+        business_type=business_type
+    )
+    if not (is_invalid_date and matched_date_phrase):
+        return ai_raw_reply, order_data, cleaned_reply
+
+    reply_lower = cleaned_reply.lower()
+    is_bot_aware = any(kw in reply_lower for kw in ("прошл", "уже", "сегодня", "на год вперед", "ближайш", "горизонт", "не ведет"))
+    if is_bot_aware:
+        return ai_raw_reply, order_data, cleaned_reply
+
+    logger.warning(f"[DialogEngine] Сессия {session_id}. Клиент запросил невалидную дату '{matched_date_phrase}' ({date_reason}), а ИИ согласился. Рефлексия LLM.")
+    today_dt = datetime.now().date()
+    months_ru = {1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня", 7: "июля", 8: "августа", 9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"}
+    today_str = f"{today_dt.day} {months_ru.get(today_dt.month, '')}"
+    if date_reason == "past":
+        fb_text = f"<system_feedback>Внимание: Клиент попросил записать его на дату, которая уже прошла ({matched_date_phrase}, сегодня {today_str}). Запись на прошедшие даты и на год вперед не ведется! Категорически запрещено соглашаться на эту дату или подтверждать запись. Пожалуйста, вежливо объясните клиенту, что {matched_date_phrase} уже прошло, и предложите записаться на актуальные ближайшие свободные дни и время.</system_feedback>"
+    else:
+        fb_text = f"<system_feedback>Внимание: Клиент попросил записать его на дату слишком далеко в будущем ({matched_date_phrase}). Запись на год вперед не ведется (горизонт записи — до {horizon_desc}). Пожалуйста, вежливо объясните это клиенту и предложите выбрать дату в пределах допустимого горизонта.</system_feedback>"
+
+    return _reflect_llm_correction(
+        session_messages=session_messages, feedback_text=fb_text, cleaned_reply=cleaned_reply,
+        business_type=business_type, session_id=session_id, trace_id=trace_id,
+        additional_context=additional_context, active_store=active_store
+    )
+
+
+def _apply_dialog_guardrails(
+    session_id: str,
+    user_message: str,
+    ai_raw_reply: str,
+    order_data: dict,
+    cleaned_reply: str,
+    business_type: str,
+    sender_phone: str,
+    chat_id: str,
+    client_name: str,
+    session_messages: list,
+    active_store,
+    trace_id: str,
+    additional_context: str
+) -> tuple[str, dict, str]:
+    """Применяет гарды: валидацию заказа, защиту от галлюцинаций брони и контроль дат."""
+    # Восстановление телефона из метаданных сессии/канала
+    if order_data:
+        raw_order_phone = order_data.get("phone", "")
+        if not is_valid_phone(raw_order_phone) or is_dummy_phone(raw_order_phone):
+            found_phone = resolve_real_phone(
+                order_phone=raw_order_phone, sender_phone=sender_phone, chat_id=chat_id,
+                client_name=client_name or order_data.get("client_name"),
+                store=active_store, session_id=session_id
+            )
+            order_data["phone"] = found_phone if (found_phone and is_valid_phone(found_phone)) else ""
+            update_session_state(session_id, order_data)
+
+    # Валидация полей заказа
+    if order_data:
+        is_valid, err_msg = validate_order_data(order_data, business_type)
+        if not is_valid:
+            logger.warning(f"[DialogEngine] Сессия {session_id}. Валидация провалена: {err_msg}. Рефлексия LLM.")
+            ai_raw_reply, order_data, cleaned_reply = _reflect_llm_correction(
+                session_messages=session_messages,
+                feedback_text=f"<system_feedback>Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON] и не пишите 'записал вас'! Пожалуйста, вежливо переспросите у клиента недостающие данные.</system_feedback>",
+                cleaned_reply=cleaned_reply, business_type=business_type, session_id=session_id,
+                trace_id=trace_id, additional_context=additional_context, active_store=active_store
+            )
+
+    # Ложное подтверждение бронирования (Hallucinated Confirmation Guardrail)
+    verbal_handover_patterns = [
+        r"уточню\s+(?:цену|стоимость|наличие)", r"уточнить\s+(?:цену|стоимость|наличие)",
+        r"уточню\s+у\s+татьян", r"уточнить\s+у\s+татьян", r"татьян\w*\s+(?:ответит|свяжется)",
+        r"администратор\s+(?:ответит|свяжется)", r"свяжемся\s+для\s+уточнения", r"уточню\s+у\s+администратор"
+    ]
+    reply_lower = cleaned_reply.lower()
+    is_verbal_handover = any(re.search(p, reply_lower) for p in verbal_handover_patterns)
+    is_llm_handover = bool(re.search(r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]", ai_raw_reply, re.IGNORECASE))
+    should_handover = is_llm_handover or is_verbal_handover
+    already_booked = any("[ORDER_JSON]" in m.get("text", "") for m in session_messages if isinstance(m, dict))
+
+    if is_hallucinated_booking_confirmation(cleaned_reply) and not should_handover and not already_booked:
+        ai_raw_reply, order_data, cleaned_reply = _guard_hallucinated_booking(
+            session_id, ai_raw_reply, order_data, cleaned_reply, business_type,
+            sender_phone, chat_id, client_name, session_messages, active_store, trace_id, additional_context
+        )
+
+    # Проверка прошедших дат и горизонта бронирования
+    ai_raw_reply, order_data, cleaned_reply = _guard_booking_horizon_and_past(
+        session_id, user_message, ai_raw_reply, order_data, cleaned_reply, business_type,
+        session_messages, active_store, trace_id, additional_context
+    )
+
+    return ai_raw_reply, order_data, cleaned_reply
+
+
+def _handle_verbal_handover_notifications(
+    session_id: str,
+    user_message: str,
+    ai_raw_reply: str,
+    cleaned_reply: str,
+    business_type: str,
+    channel: str,
+    chat_id: str,
+    sender_phone: str,
+    client_name: str,
+    session_state: dict,
+    active_store
+) -> bool:
+    """Определяет эскалацию на человека из ответа LLM и шлёт алерт в Telegram."""
+    verbal_handover_patterns = [
+        r"уточню\s+(?:цену|стоимость|наличие)", r"уточнить\s+(?:цену|стоимость|наличие)",
+        r"уточню\s+у\s+татьян", r"уточнить\s+у\s+татьян", r"татьян\w*\s+(?:ответит|свяжется)",
+        r"администратор\s+(?:ответит|свяжется)", r"свяжемся\s+для\s+уточнения", r"уточню\s+у\s+администратор"
+    ]
+    is_llm_handover = bool(re.search(r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]", ai_raw_reply, re.IGNORECASE))
+    reply_lower = cleaned_reply.lower()
+    is_verbal_handover = any(re.search(p, reply_lower) for p in verbal_handover_patterns)
+    is_price_clarification = is_verbal_handover and any(kw in reply_lower for kw in ("цен", "стоимост", "налич", "крем", "товар", "средств"))
+    should_handover = is_llm_handover or is_verbal_handover
+
+    if should_handover:
+        logger.info(f"[DialogEngine] Сессия {session_id}. Обнаружена передача человеку. Переводим сессию на паузу.")
+        session_state["ai_paused"] = True
+        session_state["session_active"] = True
+        session_state["last_paused_notify_time"] = time.time()
+        active_store.save_session_state(session_id, session_state)
+
+        disp_phone = format_display_phone(sender_phone, chat_id)
+        disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
+        cb_data = get_unpause_callback_data(channel, chat_id)
+
+        if is_price_clarification:
+            notify_text = (
+                f"🔔 <b>ВНИМАНИЕ! Требуется связаться с клиентом для уточнения цены / наличия товара ({channel.upper()})!</b>\n\n"
+                f"👤 <b>Клиент:</b> {disp_name}\n"
+                f"📞 <b>Контакты:</b> {disp_phone}\n"
+                f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
+                f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n"
+                f"📝 <b>Задача мастеру:</b> Связаться с клиентом для уточнения точной цены/наличия товара к визиту.\n\n"
+                f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
+            )
+        else:
+            notify_text = (
+                f"🔔 <b>ВНИМАНИЕ! ИИ передал диалог администратору ({channel.upper()})!</b>\n\n"
+                f"👤 <b>Клиент:</b> {disp_name}\n"
+                f"📞 <b>Контакты:</b> {disp_phone}\n"
+                f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
+                f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
+                f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
+            )
+
+        reply_markup = {"inline_keyboard": [[{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]]}
+        try:
+            notify_admins_telegram(text=notify_text, business_type=business_type, reply_markup=reply_markup)
+        except Exception as tg_err:
+            logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
+    return should_handover
+
+
+def _apply_order_and_cancel_tools(
+    session_id: str,
+    ai_raw_reply: str,
+    order_data: dict,
+    cleaned_reply: str,
+    business_type: str,
+    sender_phone: str,
+    chat_id: str,
+    client_name: str,
+    session_state: dict,
+    active_store
+) -> tuple[bool, str]:
+    """Выполняет отмену записи или создание лида/заказа в CRM через ADK Tool Dispatcher."""
+    cancel_data = extract_cancel_json(ai_raw_reply)
+    if cancel_data:
+        logger.info(f"[DialogEngine] Сессия {session_id}. Отмена записи от ИИ: {cancel_data}")
+        resolved_cancel_phone = (
+            cancel_data.get("phone") or
+            sender_phone or
+            (order_data.get("phone") if order_data else None) or
+            session_state.get("real_phone") or
+            session_state.get("phone") or
+            resolve_real_phone(
+                order_phone=cancel_data.get("phone"),
+                sender_phone=sender_phone,
+                chat_id=chat_id,
+                client_name=client_name or cancel_data.get("client_name"),
+                store=active_store,
+                session_id=session_id
+            )
+        )
+        resolved_client_name = (
+            cancel_data.get("client_name") or
+            client_name or
+            session_state.get("client_name") or
+            session_state.get("name") or
+            "Клиент"
+        )
+        from core.tools import execute_tool_call
+        execute_tool_call("cancel_appointment", {
+            "phone": resolved_cancel_phone or "",
+            "client_name": resolved_client_name,
+            "booking_time": cancel_data.get("booking_time", ""),
+            "business_type": business_type,
+            "reason": cancel_data.get("reason", "Отмена по запросу клиента"),
+            "confirmed": True
+        }, session_id=session_id, business_type=business_type)
+
+    order_created = False
+    if order_data:
+        is_valid, _ = validate_order_data(order_data, business_type)
+        if is_valid:
+            logger.info(f"[DialogEngine] Сессия {session_id}. Валидный заказ: {order_data}. Отправка в CRM через ADK...")
+            from core.tools import execute_tool_call
+            srv_name_lower = str(order_data.get("service", "")).lower()
+            is_proc = any(kw in srv_name_lower for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "разбор", "урок", "стрижк", "массаж", "прием"))
+            is_cosmetic = (
+                not is_proc and
+                business_type in ("gladkaya", "salon", "cosmetology") and (
+                    "items" in order_data or
+                    any(kw in srv_name_lower for kw in ("крем", "сыворотк", "бальзам", "шампунь", "маск", "тоник", "ute", "myrica", "virgin", "aiva", "celimax", "sesderma", "доставка", "покупк", "товар"))
+                )
+            )
+            tool_name = "create_cosmetic_order" if is_cosmetic else "book_cabinet_appointment"
+            crm_result = execute_tool_call(tool_name, order_data, session_id=session_id, business_type=business_type)
+
+            if crm_result.get("result") == "success" or crm_result.get("status") == "success":
+                order_created = True
+                logger.info(f"[DialogEngine] Сессия {session_id}. Запись успешно создана в CRM через ADK Tool '{tool_name}'!")
+
+                if business_type in ("gladkaya", "salon", "cosmetology") and not is_cosmetic:
+                    srv_str = str(order_data.get("service", "")).lower()
+                    rep_low = cleaned_reply.lower()
+                    if not any(kw in rep_low for kw in ("памятк", "рекомендац", "макияж", "скраб", "кислот", "строителей")):
+                        if any(kw in srv_str for kw in ("чистк", "комбинированн")):
+                            cleaned_reply += "\n\n💡 Памятка перед визитом: в день процедуры не наносите плотный макияж, за 2–3 дня воздержитесь от скрабов и кислот. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                        elif any(kw in srv_str for kw in ("пилинг", "карбокси", "biorepeel", "prx", "ретинол")):
+                            cleaned_reply += "\n\n💡 Памятка перед визитом: за 2–3 дня исключите кислоты, скрабы и ретинол. После процедуры потребуется SPF-защита. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                        elif any(kw in srv_str for kw in ("консультац", "диагностик", "разбор")):
+                            cleaned_reply += "\n\n💡 Памятка: можете взять с собой фото баночек вашего текущего домашнего ухода. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                        else:
+                            cleaned_reply += "\n\nЖдём вас по адресу: пр. Строителей, 8! ✨"
+
+    return order_created, cleaned_reply
+
+
+def _init_turn_phone_and_logging(
+    session_id: str,
+    user_message: str,
+    business_type: str,
+    channel: str,
+    chat_id: str,
+    sender_phone: str,
+    client_name: str,
+    session_state: dict,
+    active_store
+) -> str:
+    """Определяет валидный телефон и логирует входящее сообщение пользователя."""
+    disp_name = client_name or session_state.get("name") or session_state.get("client_name") or ""
+    if not sender_phone or not is_valid_phone(sender_phone):
+        resolved_phone = resolve_real_phone(
+            order_phone=session_state.get("phone") or session_state.get("client_phone") or session_state.get("real_phone"),
+            sender_phone=sender_phone,
+            chat_id=chat_id,
+            client_name=disp_name or client_name,
+            store=active_store,
+            session_id=session_id
+        )
+        if resolved_phone and is_valid_phone(resolved_phone):
+            sender_phone = resolved_phone
+            session_state["phone"] = resolved_phone
+            session_state["client_phone"] = resolved_phone
+            session_state["real_phone"] = resolved_phone
+            active_store.save_session_state(session_id, session_state)
+
+    if user_message and not user_message.startswith("<system_feedback>"):
+        active_store.log_dialog_message(
+            session_id=session_id,
+            role="user",
+            text=user_message,
+            client_phone=sender_phone or "",
+            channel=channel or "unknown",
+            business_type=business_type or "general"
+        )
+    return sender_phone
+
+
+def _finalize_turn_and_journey(
+    session_id: str,
+    user_message: str,
+    cleaned_reply: str,
+    business_type: str,
+    channel: str,
+    sender_phone: str,
+    order_data: dict,
+    order_created: bool,
+    should_handover: bool,
+    session_messages: list,
+    active_store
+) -> DialogResult:
+    """Сохраняет финальное сообщение ассистента в историю и логирует событие Customer Journey."""
+    if not session_messages or session_messages[-1].get("role") != "assistant":
+        session_messages.append({"role": "assistant", "text": cleaned_reply})
+        active_store.save_session_messages(session_id, session_messages)
+
+    if cleaned_reply and cleaned_reply.strip():
+        active_store.log_dialog_message(
+            session_id=session_id,
+            role="assistant",
+            text=cleaned_reply,
+            client_phone=sender_phone or "",
+            channel=channel or "unknown",
+            business_type=business_type or "general"
+        )
+
+    track_journey_event(
+        store=active_store,
+        session_id=session_id,
+        user_message=user_message,
+        assistant_reply=cleaned_reply,
+        business_type=business_type,
+        client_phone=sender_phone or (order_data.get("phone") if order_data else ""),
+        order_data=order_data,
+        order_created=order_created,
+        is_handover=should_handover,
+        is_paused=should_handover
+    )
+
+    return DialogResult(
+        reply_text=cleaned_reply,
+        order_created=order_created,
+        order_data=order_data or {},
+        is_paused=should_handover,
+        is_handover=should_handover,
+        status="handover" if should_handover else "ok"
+    )
+
+
+def _invoke_llm_and_slots(
+    session_id: str,
+    user_message: str,
+    business_type: str,
+    channel: str,
+    trace_id: str,
+    additional_context: str,
+    active_store
+) -> tuple[str, list, bool]:
+    """Подготавливает историю, вызывает LLM и обрабатывает запрос слотов. Возвращает (ai_raw_reply, session_messages, is_error)."""
+    session_messages = active_store.get_session_messages(session_id)
+    if user_message:
+        session_messages.append({"role": "user", "text": sanitize_user_input(user_message)})
+        active_store.save_session_messages(session_id, session_messages)
+
+    history = trim_history_by_tokens(session_messages)
+    logger.info(f"[DialogEngine] ({business_type}/{channel}) Сессия {session_id}. Запрос к LLM: {user_message}")
+
+    ai_raw_reply = call_yandex_gpt(
+        YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type,
+        session_id=session_id, trace_id=trace_id, additional_context=additional_context
+    )
+    logger.info(f"[DialogEngine] ({business_type}/{channel}) Сессия {session_id}. Ответ LLM: {ai_raw_reply}")
+
+    if "Ошибка" in ai_raw_reply or not ai_raw_reply.strip():
+        if session_messages:
+            session_messages.pop()
+            active_store.save_session_messages(session_id, session_messages)
+        return "", session_messages, True
+
+    ai_raw_reply = check_and_process_slot_request(
+        session_id, ai_raw_reply, business_type,
+        trace_id=trace_id, additional_context=additional_context
+    )
+    session_messages = active_store.get_session_messages(session_id)
+    return ai_raw_reply, session_messages, False
 
 
 @observe(name="process-dialog-turn")
@@ -393,9 +1118,7 @@ async def process_dialog_turn(
 ) -> DialogResult:
     """
     Единый диалоговый движок (Unified Dialog Engine).
-    Обрабатывает входящее сообщение от клиента из любого канала (Web, Telegram, WhatsApp, MaxBot),
-    выполняет RAG-поиск, проверку слотов, вызов LLM, валидацию данных заказа, сохранение в CRM
-    и отправку уведомлений администратору.
+    Чистый дзен-оркестратор: управляет жизненным циклом одного хода диалога.
     """
     if not trace_id:
         trace_id = uuid.uuid4().hex
@@ -405,38 +1128,15 @@ async def process_dialog_turn(
         active_store = get_store(business_type)
         session_state = active_store.get_session_state(session_id)
 
-        # Автоматическое определение имени клиента и телефона в самом начале обработки хода
-        disp_name = client_name or session_state.get("name") or session_state.get("client_name") or ""
-        if not sender_phone or not is_valid_phone(sender_phone):
-            resolved_phone = resolve_real_phone(
-                order_phone=session_state.get("phone") or session_state.get("client_phone") or session_state.get("real_phone"),
-                sender_phone=sender_phone,
-                chat_id=chat_id,
-                client_name=disp_name or client_name,
-                store=active_store,
-                session_id=session_id
-            )
-            if resolved_phone and is_valid_phone(resolved_phone):
-                sender_phone = resolved_phone
-                session_state["phone"] = resolved_phone
-                session_state["client_phone"] = resolved_phone
-                session_state["real_phone"] = resolved_phone
-                active_store.save_session_state(session_id, session_state)
-
-        # Логируем входящее сообщение пользователя в несгораемый архив
-        if user_message and not user_message.startswith("<system_feedback>"):
-            active_store.log_dialog_message(
-                session_id=session_id,
-                role="user",
-                text=user_message,
-                client_phone=sender_phone or "",
-                channel=channel or "unknown",
-                business_type=business_type or "general"
-            )
+        # Определение валидного телефона и логирование входящего запроса
+        sender_phone = _init_turn_phone_and_logging(
+            session_id, user_message, business_type, channel, chat_id,
+            sender_phone, client_name, session_state, active_store
+        )
 
         # 1. Проверка паузы ИИ
         if session_state.get("ai_paused") and not is_unpause_trigger:
-            logger.info(f"[DialogEngine] Сессия {session_id} на паузе (ИИ отключен). Записываем сообщение в историю.")
+            logger.info(f"[DialogEngine] Сессия {session_id} на паузе (ИИ отключен).")
             session_messages = active_store.get_session_messages(session_id)
             sanitized_text = sanitize_user_input(user_message)
             user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
@@ -447,600 +1147,75 @@ async def process_dialog_turn(
 
         # 2. Проверка запроса человека (Human Handover)
         if not is_unpause_trigger and not user_message.startswith("<system_feedback>") and is_human_handover_requested(user_message):
-            logger.info(f"[DialogEngine] Сессия {session_id}. Запрос человека в тексте: '{user_message}'. Переводим на паузу.")
-            
-            session_messages = active_store.get_session_messages(session_id)
-            sanitized_text = sanitize_user_input(user_message)
-            user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
-            if not (user_msgs and user_msgs[-1] == sanitized_text):
-                session_messages.append({"role": "user", "text": sanitized_text})
-            
-            handover_reply = "Минутку, передаю ваш запрос администратору. Пожалуйста, подождите, наш сотрудник свяжется с вами в ближайшее время! 🌸"
-            session_messages.append({"role": "assistant", "text": handover_reply})
-            active_store.save_session_messages(session_id, session_messages)
-            active_store.log_dialog_message(
-                session_id=session_id,
-                role="assistant",
-                text=handover_reply,
-                client_phone=sender_phone or "",
-                channel=channel or "unknown",
-                business_type=business_type or "general"
+            return _handle_human_handover(
+                session_id=session_id, user_message=user_message, business_type=business_type,
+                channel=channel, chat_id=chat_id, sender_phone=sender_phone,
+                client_name=client_name, active_store=active_store, session_state=session_state
             )
 
-            session_state["ai_paused"] = True
-            session_state["session_active"] = True
-            session_state["last_paused_notify_time"] = time.time()
-            active_store.save_session_state(session_id, session_state)
-
-            # Уведомление в Telegram администраторам
-            disp_phone = format_display_phone(sender_phone, chat_id)
-            disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
-            cb_data = get_unpause_callback_data(channel, chat_id)
-            
-            notify_text = (
-                f"🔔 <b>ВНИМАНИЕ! Клиент запросил человека ({channel.upper()})!</b>\n\n"
-                f"👤 <b>Клиент:</b> {disp_name}\n"
-                f"📞 <b>Контакты:</b> {disp_phone}\n"
-                f"💬 <b>Сообщение:</b> \"{user_message}\"\n\n"
-                f"ℹ️ <i>ИИ приостановил автоответы. Ответьте клиенту вручную.</i>"
-            )
-            reply_markup = {
-                "inline_keyboard": [
-                    [{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]
-                ]
-            }
-            try:
-                notify_admins_telegram(
-                    text=notify_text,
-                    business_type=business_type,
-                    reply_markup=reply_markup
-                )
-            except Exception as tg_err:
-                logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
-
-            # Трекинг эскалации в Customer Journey
-            track_journey_event(
-                store=active_store,
-                session_id=session_id,
-                user_message=user_message,
-                assistant_reply=handover_reply,
-                business_type=business_type,
-                client_phone=sender_phone or "",
-                is_handover=True,
-                is_paused=True
-            )
-
-            return DialogResult(
-                reply_text=handover_reply,
-                is_paused=True,
-                is_handover=True,
-                status="handover"
-            )
-
-        # 3. Формирование контекста (Расписание + RAG + Метаданные клиента)
-        # Если клиент в текущем сообщении указал имя, извлекаем его сразу
-        user_name_match = re.search(r'(?:\bменя зовут\b|\bмое имя\b|\bмоё имя\b|\bя\s*[-—:]\s*|\bя\s+)([А-Яа-яЁёA-Za-z]+)', user_message, re.IGNORECASE)
-        if user_name_match:
-            cand_name = user_name_match.group(1).strip().capitalize()
-            stop_name_candidates = (
-                "клиент", "здравствуйте", "привет", "хочу", "можно", "заказ", "доставка", "этой", "завтра",
-                "появилась", "появились", "думаю", "пигментация", "кожа", "крем", "волосы", "лицо", "тело",
-                "вижу", "знаю", "была", "буду", "могу", "хотела", "хотел", "надо", "нужно"
-            )
-            if cand_name.lower() not in stop_name_candidates and len(cand_name) >= 2:
-                if not client_name or client_name.strip().lower() in ("клиент", "пользователь", "оператор"):
-                    client_name = cand_name
-                    session_state["client_name"] = cand_name
-                    session_state["name"] = cand_name
-                    active_store.save_session_state(session_id, session_state)
-
-        # Если клиент в текущем сообщении указал номер телефона, обновляем стейт сразу
-        user_phone_match = re.search(r'(?:\+?7|8)[\s\(\-]*(\d{3})[\s\)\-]*(\d{3})[\s\-]*(\d{2})[\s\-]*(\d{2})', user_message)
-        if user_phone_match:
-            detected_p = normalize_phone(user_phone_match.group(0))
-            if is_valid_phone(detected_p):
-                session_state["phone"] = detected_p
-                session_state["client_phone"] = detected_p
-                active_store.save_session_state(session_id, session_state)
-                sender_phone = detected_p
-
-        context_parts = []
-        schedule_ctx = build_proactive_schedule_context(agent, business_type=business_type, store=active_store, user_message=user_message)
-        if schedule_ctx:
-            context_parts.append(schedule_ctx)
-
-        cosmetics_ctx = build_cosmetics_catalog_context(active_store, business_type=business_type, user_message=user_message)
-        if cosmetics_ctx:
-            context_parts.append(cosmetics_ctx)
-
-        kb_ctx = build_kb_context(user_message, business_type, agent)
-        if kb_ctx:
-            context_parts.append(kb_ctx)
-
-        client_meta_parts = []
-        if client_name and client_name.strip().lower() not in ("клиент", "оператор", "администратор"):
-            client_meta_parts.append(f"Имя: {client_name}")
-            if not sender_phone or not is_valid_phone(sender_phone):
-                resolved_p = resolve_real_phone(
-                    client_name=client_name,
-                    store=active_store,
-                    session_id=session_id
-                )
-                if resolved_p and is_valid_phone(resolved_p):
-                    sender_phone = resolved_p
-                    session_state["phone"] = resolved_p
-                    session_state["client_phone"] = resolved_p
-                    active_store.save_session_state(session_id, session_state)
-        if sender_phone and is_valid_phone(sender_phone):
-            client_meta_parts.append(f"Телефон: +7 ({sender_phone[1:4]}) {sender_phone[4:7]}-{sender_phone[7:9]}-{sender_phone[9:11]}" if len(sender_phone) == 11 and sender_phone.startswith("7") else f"Телефон: {sender_phone}")
-        if client_meta_parts:
-            meta_str = ", ".join(client_meta_parts)
-            context_parts.append(f"<system_feedback>Данные клиента из сообщения/канала связи: {meta_str}. Данные подтверждены клиентом, не запрашивайте их повторно!</system_feedback>")
-
-        # 3.1. Данные клиента и актуальные записи из базы данных CRM
-        crm_ctx = build_client_crm_context(
-            store=active_store,
-            sender_phone=sender_phone,
-            client_name=client_name,
-            business_type=business_type
+        # 3. Формирование контекста
+        additional_context, sender_phone, client_name = _assemble_turn_context(
+            session_id=session_id, user_message=user_message, business_type=business_type,
+            agent=agent, active_store=active_store, session_state=session_state,
+            sender_phone=sender_phone, client_name=client_name
         )
-        if crm_ctx:
-            context_parts.append(crm_ctx)
 
-        # 3.2. Dynamic Few-Shot эталоны качества (Quality Flywheel)
-        few_shot_ctx = get_dynamic_few_shot_prompt(
-            user_query=user_message,
-            business_type=business_type,
-            top_k=2
+        # 4. Вызов LLM и обработка слотов
+        ai_raw_reply, session_messages, is_err = _invoke_llm_and_slots(
+            session_id=session_id, user_message=user_message, business_type=business_type,
+            channel=channel, trace_id=trace_id, additional_context=additional_context,
+            active_store=active_store
         )
-        if few_shot_ctx:
-            context_parts.append(few_shot_ctx)
-
-        additional_context = "\n\n".join(context_parts) if context_parts else None
-
-        # 4. Подготовка истории сообщений
-        session_messages = active_store.get_session_messages(session_id)
-        if user_message:
-            session_messages.append({"role": "user", "text": sanitize_user_input(user_message)})
-            active_store.save_session_messages(session_id, session_messages)
-
-        history = trim_history_by_tokens(session_messages)
-        logger.info(f"[DialogEngine] ({business_type}/{channel}) Сессия {session_id}. Запрос к LLM: {user_message}")
-
-        # 5. Вызов LLM
-        ai_raw_reply = call_yandex_gpt(
-            YANDEX_API_KEY,
-            YANDEX_FOLDER_ID,
-            history,
-            business_type,
-            session_id=session_id,
-            trace_id=trace_id,
-            additional_context=additional_context
-        )
-        logger.info(f"[DialogEngine] ({business_type}/{channel}) Сессия {session_id}. Ответ LLM: {ai_raw_reply}")
-
-        if "Ошибка" in ai_raw_reply or not ai_raw_reply.strip():
-            if session_messages:
-                session_messages.pop()
-                active_store.save_session_messages(session_id, session_messages)
+        if is_err:
             return DialogResult(
                 reply_text="Извините, сервис ассистента временно недоступен. Пожалуйста, попробуйте написать позже.",
                 status="error"
             )
 
-        # 6. Обработка запроса слотов
-        ai_raw_reply = check_and_process_slot_request(
-            session_id,
-            ai_raw_reply,
-            business_type,
-            trace_id=trace_id,
-            additional_context=additional_context
-        )
-
-        session_messages = active_store.get_session_messages(session_id)
+        # 5. Извлечение данных заказа
         order_data = extract_order_json(ai_raw_reply)
         order_data = normalize_order_keys(order_data, business_type)
         if order_data:
-            srv_lower = str(order_data.get("service", "")).lower()
-            is_proc = any(kw in srv_lower for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием"))
-            if is_proc:
-                order_data["address"] = "🏢 Кабинет: пр. Строителей, 8"
-                order_data["delivery_type"] = "🏢 Кабинет: пр. Строителей, 8"
-            elif not order_data.get("address"):
-                found_addr = extract_delivery_info_from_dialog(session_messages)
-                if found_addr:
-                    order_data["address"] = found_addr
-                    order_data["delivery_type"] = found_addr
+            order_data = _normalize_and_enrich_order(order_data, session_messages, business_type, session_id)
 
-            if not is_proc and order_data.get("address"):
-                all_text = " ".join([m.get("text", "") for m in session_messages])
-                cur_addr = str(order_data.get("address", "")).strip()
-                if "яндекс" in all_text.lower() and "яндекс" not in cur_addr.lower() and "самовывоз" not in cur_addr.lower():
-                    cur_addr = f"{cur_addr} (Яндекс Доставка)"
-                    order_data["address"] = cur_addr
-                    order_data["delivery_type"] = cur_addr
-                elif ("сдэк" in all_text.lower() or "cdek" in all_text.lower()) and "сдэк" not in cur_addr.lower() and "самовывоз" not in cur_addr.lower():
-                    cur_addr = f"{cur_addr} (СДЭК)"
-                    order_data["address"] = cur_addr
-                    order_data["delivery_type"] = cur_addr
+        # 6. Проверка доступности слота
+        ai_raw_reply, order_data = _check_slot_with_reflection(
+            session_id, ai_raw_reply, order_data, business_type, agent,
+            session_messages, active_store, trace_id, additional_context
+        )
 
-            update_session_state(session_id, order_data)
-
-        # 7. Проверка доступности слота
-        if order_data and "check_slot" in agent.features:
-            is_free, system_feedback = check_booking_slot_availability(session_id, order_data, business_type)
-            if not is_free:
-                logger.warning(f"[DialogEngine] Сессия {session_id}. Занятый слот. Повторный запрос к LLM.")
-                cleaned_raw = re.sub(
-                    r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]",
-                    "",
-                    ai_raw_reply,
-                    flags=re.DOTALL | re.IGNORECASE
-                ).strip()
-                if not cleaned_raw:
-                    cleaned_raw = "Минутку, сейчас проверю расписание..."
-
-                if session_messages:
-                    session_messages[-1] = {"role": "assistant", "text": cleaned_raw}
-                else:
-                    session_messages.append({"role": "assistant", "text": cleaned_raw})
-                session_messages.append({"role": "user", "text": system_feedback})
-
-                history = trim_history_by_tokens(session_messages)
-                ai_raw_reply = call_yandex_gpt(
-                    YANDEX_API_KEY,
-                    YANDEX_FOLDER_ID,
-                    history,
-                    business_type,
-                    session_id=session_id,
-                    trace_id=trace_id,
-                    additional_context=additional_context
-                )
-                session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                active_store.save_session_messages(session_id, session_messages)
-                order_data = extract_order_json(ai_raw_reply)
-                order_data = normalize_order_keys(order_data, business_type)
-                if order_data:
-                    update_session_state(session_id, order_data)
-
-        # 8. Валидация данных заказа и рефлексия при ошибках / ложных подтверждениях
+        # 7. Валидация заказа и гарды
         cleaned_reply = clean_response_text(ai_raw_reply)
-        
-        # 8.0. Попытка восстановить номер телефона из метаданных сессии/канала, если он отсутствует или является заглушкой
-        if order_data:
-            raw_order_phone = order_data.get("phone", "")
-            if not is_valid_phone(raw_order_phone) or is_dummy_phone(raw_order_phone):
-                found_phone = resolve_real_phone(
-                    order_phone=raw_order_phone,
-                    sender_phone=sender_phone,
-                    chat_id=chat_id,
-                    client_name=client_name or order_data.get("client_name"),
-                    store=active_store,
-                    session_id=session_id
-                )
-                if found_phone and is_valid_phone(found_phone):
-                    order_data["phone"] = found_phone
-                    update_session_state(session_id, order_data)
-                else:
-                    order_data["phone"] = ""
-                    update_session_state(session_id, order_data)
-
-        # 8.1. Если блок [ORDER_JSON] сформирован, проверяем обязательные поля
-        if order_data:
-            is_valid, err_msg = validate_order_data(order_data, business_type)
-            if not is_valid:
-                logger.warning(f"[DialogEngine] Сессия {session_id}. Валидация провалена: {err_msg}. Рефлексия LLM.")
-                if session_messages:
-                    session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
-                session_messages.append({
-                    "role": "user",
-                    "text": f"<system_feedback>Запись/Заказ НЕ оформлен. Обнаружена ошибка валидации: {err_msg}. Не выводите тег [ORDER_JSON] и не пишите 'записал вас'! Пожалуйста, вежливо переспросите у клиента недостающие данные.</system_feedback>"
-                })
-                history = trim_history_by_tokens(session_messages)
-                ai_raw_reply = call_yandex_gpt(
-                    YANDEX_API_KEY,
-                    YANDEX_FOLDER_ID,
-                    history,
-                    business_type,
-                    session_id=session_id,
-                    trace_id=trace_id,
-                    additional_context=additional_context
-                )
-                session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                active_store.save_session_messages(session_id, session_messages)
-                order_data = extract_order_json(ai_raw_reply)
-                order_data = normalize_order_keys(order_data, business_type)
-                if order_data:
-                    update_session_state(session_id, order_data)
-                cleaned_reply = clean_response_text(ai_raw_reply)
-
-        # 8.2. Guardrail: Если [ORDER_JSON] не выведен, но ассистент выдал ложное подтверждение ("записал вас/ждем вас/ждите доставку")
-        # Предварительно определяем наличие эскалации (включая словесные обещания уточнить цену/наличие)
-        verbal_handover_patterns = [
-            r"уточню\s+(?:цену|стоимость|наличие)",
-            r"уточнить\s+(?:цену|стоимость|наличие)",
-            r"уточню\s+у\s+татьян",
-            r"уточнить\s+у\s+татьян",
-            r"татьян\w*\s+(?:ответит|свяжется)",
-            r"администратор\s+(?:ответит|свяжется)",
-            r"свяжемся\s+для\s+уточнения",
-            r"уточню\s+у\s+администратор"
-        ]
-        reply_lower = cleaned_reply.lower()
-        is_verbal_handover = any(re.search(p, reply_lower) for p in verbal_handover_patterns)
-        is_price_clarification = is_verbal_handover and any(kw in reply_lower for kw in ("цен", "стоимост", "налич", "крем", "товар", "средств"))
-        is_llm_handover = bool(re.search(r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]", ai_raw_reply, re.IGNORECASE))
-        should_handover = is_llm_handover or is_verbal_handover
-
-        # Проверяем, была ли запись уже создана в предыдущих репликах этой сессии
-        already_booked_in_session = any("[ORDER_JSON]" in m.get("text", "") for m in session_messages if isinstance(m, dict))
-
-        if is_hallucinated_booking_confirmation(cleaned_reply) and not should_handover and not already_booked_in_session:
-            sess_phone = resolve_real_phone(
-                sender_phone=sender_phone,
-                chat_id=chat_id,
-                client_name=client_name,
-                store=active_store,
-                session_id=session_id
-            )
-            if not sess_phone or not is_valid_phone(sess_phone):
-                logger.warning(f"[DialogEngine] Сессия {session_id}. Обнаружено преждевременное подтверждение без телефона: '{cleaned_reply[:70]}...'. Запуск рефлексии LLM.")
-                if session_messages:
-                    session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
-                session_messages.append({
-                    "role": "user",
-                    "text": "<system_feedback>Внимание: Вы сообщили клиенту о записи/оформлении заказа ('записал вас'/'ждем вас'/'ждите доставку'), но контактный номер телефона клиента не получен и блок [ORDER_JSON] не сформирован! Запись НЕ создана. Пожалуйста, НЕ подтверждайте запись, а вежливо уточните у клиента его контактный номер телефона для завершения оформления.</system_feedback>"
-                })
-                history = trim_history_by_tokens(session_messages)
-                ai_raw_reply = call_yandex_gpt(
-                    YANDEX_API_KEY,
-                    YANDEX_FOLDER_ID,
-                    history,
-                    business_type,
-                    session_id=session_id,
-                    trace_id=trace_id,
-                    additional_context=additional_context
-                )
-                session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                active_store.save_session_messages(session_id, session_messages)
-                order_data = extract_order_json(ai_raw_reply)
-                order_data = normalize_order_keys(order_data, business_type)
-                if order_data:
-                    update_session_state(session_id, order_data)
-                cleaned_reply = clean_response_text(ai_raw_reply)
-            else:
-                logger.warning(f"[DialogEngine] Сессия {session_id}. Обнаружено подтверждение заказа/доставки без блока [ORDER_JSON] при известном телефоне '{sess_phone}'. Запуск рефлексии LLM.")
-                if session_messages:
-                    session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
-                session_messages.append({
-                    "role": "user",
-                    "text": f"<system_feedback>Внимание: Вы подтвердили клиенту запись или доставку заказа ('{cleaned_reply[:60]}...'), но забыли прикрепить блок [ORDER_JSON] в конце ответа! Телефон клиента: {sess_phone}. Заказ/запись НЕ создана в CRM. Пожалуйста, подтвердите заказ клиенту и ОБЯЗАТЕЛЬНО прикрепите в конце блок [ORDER_JSON] с полями: client_name, phone (укажите {sess_phone}), service (наименование товара/услуги), booking_time (согласованная дата и время), address (адрес доставки или самовывоз).</system_feedback>"
-                })
-                history = trim_history_by_tokens(session_messages)
-                ai_raw_reply = call_yandex_gpt(
-                    YANDEX_API_KEY,
-                    YANDEX_FOLDER_ID,
-                    history,
-                    business_type,
-                    session_id=session_id,
-                    trace_id=trace_id,
-                    additional_context=additional_context
-                )
-                session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                store.save_session_messages(session_id, session_messages)
-                order_data = extract_order_json(ai_raw_reply)
-                order_data = normalize_order_keys(order_data, business_type)
-                if order_data:
-                    update_session_state(session_id, order_data)
-                cleaned_reply = clean_response_text(ai_raw_reply)
-
-        # 8.3. Guardrail: Если клиент упомянул прошедшую дату или дату за пределами горизонта (на год вперед),
-        # а ассистент не предупредил об этом и согласился на невалидную дату
-        max_horizon_days, horizon_desc = get_booking_horizon_info(business_type)
-        is_invalid_date, date_reason, matched_date_phrase = detect_past_or_invalid_date_in_text(
-            user_message,
-            max_days_ahead=max_horizon_days,
-            business_type=business_type
-        )
-        if is_invalid_date and matched_date_phrase:
-            reply_lower = cleaned_reply.lower()
-            is_bot_aware = any(kw in reply_lower for kw in ("прошл", "уже", "сегодня", "на год вперед", "ближайш", "горизонт", "не ведет"))
-            if not is_bot_aware:
-                logger.warning(f"[DialogEngine] Сессия {session_id}. Клиент запросил невалидную дату '{matched_date_phrase}' ({date_reason}), а ИИ согласился без предупреждения. Запуск рефлексии LLM.")
-                today_dt = datetime.now().date()
-                months_ru = {
-                    1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня",
-                    7: "июля", 8: "августа", 9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"
-                }
-                today_str = f"{today_dt.day} {months_ru.get(today_dt.month, '')}"
-                if date_reason == "past":
-                    fb_text = f"<system_feedback>Внимание: Клиент попросил записать его на дату, которая уже прошла ({matched_date_phrase}, сегодня {today_str}). Запись на прошедшие даты и на год вперед не ведется! Категорически запрещено соглашаться на эту дату или подтверждать запись. Пожалуйста, вежливо объясните клиенту, что {matched_date_phrase} уже прошло, и предложите записаться на актуальные ближайшие свободные дни и время.</system_feedback>"
-                else:
-                    fb_text = f"<system_feedback>Внимание: Клиент попросил записать его на дату слишком далеко в будущем ({matched_date_phrase}). Запись на год вперед не ведется (горизонт записи — до {horizon_desc}). Пожалуйста, вежливо объясните это клиенту и предложите выбрать дату в пределах допустимого горизонта.</system_feedback>"
-
-                if session_messages:
-                    session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
-                session_messages.append({
-                    "role": "user",
-                    "text": fb_text
-                })
-                history = trim_history_by_tokens(session_messages)
-                ai_raw_reply = call_yandex_gpt(
-                    YANDEX_API_KEY,
-                    YANDEX_FOLDER_ID,
-                    history,
-                    business_type,
-                    session_id=session_id,
-                    trace_id=trace_id,
-                    additional_context=additional_context
-                )
-                session_messages.append({"role": "assistant", "text": ai_raw_reply})
-                store.save_session_messages(session_id, session_messages)
-                order_data = extract_order_json(ai_raw_reply)
-                order_data = normalize_order_keys(order_data, business_type)
-                if order_data:
-                    update_session_state(session_id, order_data)
-                cleaned_reply = clean_response_text(ai_raw_reply)
-
-        # 8.5. Проверка эскалации на человека от LLM ([TRANSFER_TO_HUMAN] или обещания уточнить цену/наличие)
-        is_llm_handover = bool(re.search(r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]", ai_raw_reply, re.IGNORECASE))
-        reply_lower = cleaned_reply.lower()
-        is_verbal_handover = any(re.search(p, reply_lower) for p in verbal_handover_patterns)
-        is_price_clarification = is_verbal_handover and any(kw in reply_lower for kw in ("цен", "стоимост", "налич", "крем", "товар", "средств"))
-        should_handover = is_llm_handover or is_verbal_handover
-
-        if should_handover:
-            logger.info(f"[DialogEngine] Сессия {session_id}. Обнаружена передача человеку (LLM tag={is_llm_handover}, verbal={is_verbal_handover}, price_clarification={is_price_clarification}). Переводим сессию на паузу.")
-            session_state["ai_paused"] = True
-            session_state["session_active"] = True
-            session_state["last_paused_notify_time"] = time.time()
-            active_store.save_session_state(session_id, session_state)
-
-            disp_phone = format_display_phone(sender_phone, chat_id)
-            disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
-            cb_data = get_unpause_callback_data(channel, chat_id)
-
-            if is_price_clarification:
-                notify_text = (
-                    f"🔔 <b>ВНИМАНИЕ! Требуется связаться с клиентом для уточнения цены / наличия товара ({channel.upper()})!</b>\n\n"
-                    f"👤 <b>Клиент:</b> {disp_name}\n"
-                    f"📞 <b>Контакты:</b> {disp_phone}\n"
-                    f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
-                    f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n"
-                    f"📝 <b>Задача мастеру:</b> Связаться с клиентом для уточнения точной цены/наличия товара к визиту.\n\n"
-                    f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
-                )
-            else:
-                notify_text = (
-                    f"🔔 <b>ВНИМАНИЕ! ИИ передал диалог администратору ({channel.upper()})!</b>\n\n"
-                    f"👤 <b>Клиент:</b> {disp_name}\n"
-                    f"📞 <b>Контакты:</b> {disp_phone}\n"
-                    f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
-                    f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
-                    f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
-                )
-
-            reply_markup = {
-                "inline_keyboard": [
-                    [{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]
-                ]
-            }
-            try:
-                notify_admins_telegram(
-                    text=notify_text,
-                    business_type=business_type,
-                    reply_markup=reply_markup
-                )
-            except Exception as tg_err:
-                logger.error(f"[DialogEngine] Ошибка отправки уведомления о handover в Telegram: {tg_err}")
-
-        # 9. Проверка отмены записи (через ADK Tool Pipeline)
-        cancel_data = extract_cancel_json(ai_raw_reply)
-        if cancel_data:
-            logger.info(f"[DialogEngine] Сессия {session_id}. Отмена записи от ИИ: {cancel_data}")
-            resolved_cancel_phone = (
-                cancel_data.get("phone") or
-                sender_phone or
-                (order_data.get("phone") if order_data else None) or
-                session_state.get("real_phone") or
-                session_state.get("phone") or
-                resolve_real_phone(
-                    order_phone=cancel_data.get("phone"),
-                    sender_phone=sender_phone,
-                    chat_id=chat_id,
-                    client_name=client_name or cancel_data.get("client_name"),
-                    store=active_store,
-                    session_id=session_id
-                )
-            )
-            resolved_client_name = (
-                cancel_data.get("client_name") or
-                client_name or
-                session_state.get("client_name") or
-                session_state.get("name") or
-                "Клиент"
-            )
-            from core.tools import execute_tool_call
-            execute_tool_call("cancel_appointment", {
-                "phone": resolved_cancel_phone or "",
-                "client_name": resolved_client_name,
-                "booking_time": cancel_data.get("booking_time", ""),
-                "business_type": business_type,
-                "reason": cancel_data.get("reason", "Отмена по запросу клиента"),
-                "confirmed": True
-            }, session_id=session_id, business_type=business_type)
-
-        # 10. Создание лида/записи в CRM через ADK Tool Dispatcher
-        order_created = False
-        if order_data:
-            is_valid, _ = validate_order_data(order_data, business_type)
-            if is_valid:
-                logger.info(f"[DialogEngine] Сессия {session_id}. Валидный заказ: {order_data}. Отправка в CRM через ADK...")
-                from core.tools import execute_tool_call
-                srv_name_lower = str(order_data.get("service", "")).lower()
-                is_proc = any(kw in srv_name_lower for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "разбор", "урок", "стрижк", "массаж", "прием"))
-                is_cosmetic = (
-                    not is_proc and
-                    business_type in ("gladkaya", "salon", "cosmetology") and (
-                        "items" in order_data or
-                        any(kw in srv_name_lower for kw in ("крем", "сыворотк", "бальзам", "шампунь", "маск", "тоник", "ute", "myrica", "virgin", "aiva", "celimax", "sesderma", "доставка", "покупк", "товар"))
-                    )
-                )
-                tool_name = "create_cosmetic_order" if is_cosmetic else "book_cabinet_appointment"
-                crm_result = execute_tool_call(tool_name, order_data, session_id=session_id, business_type=business_type)
-                
-                if crm_result.get("result") == "success" or crm_result.get("status") == "success":
-                    order_created = True
-                    logger.info(f"[DialogEngine] Сессия {session_id}. Запись успешно создана в CRM через ADK Tool '{tool_name}'!")
-                    
-                    # Гарантированное добавление рекомендаций перед визитом для процедур
-                    if business_type in ("gladkaya", "salon", "cosmetology") and not is_cosmetic:
-                        srv_str = str(order_data.get("service", "")).lower()
-                        rep_low = cleaned_reply.lower()
-                        if not any(kw in rep_low for kw in ("памятк", "рекомендац", "макияж", "скраб", "кислот", "строителей")):
-                            if any(kw in srv_str for kw in ("чистк", "комбинированн")):
-                                cleaned_reply += "\n\n💡 Памятка перед визитом: в день процедуры не наносите плотный макияж, за 2–3 дня воздержитесь от скрабов и кислот. Ждём вас в кабинете: пр. Строителей, 8! ✨"
-                            elif any(kw in srv_str for kw in ("пилинг", "карбокси", "biorepeel", "prx", "ретинол")):
-                                cleaned_reply += "\n\n💡 Памятка перед визитом: за 2–3 дня исключите кислоты, скрабы и ретинол. После процедуры потребуется SPF-защита. Ждём вас в кабинете: пр. Строителей, 8! ✨"
-                            elif any(kw in srv_str for kw in ("консультац", "диагностик", "разбор")):
-                                cleaned_reply += "\n\n💡 Памятка: можете взять с собой фото баночек вашего текущего домашнего ухода. Ждём вас в кабинете: пр. Строителей, 8! ✨"
-                            else:
-                                cleaned_reply += "\n\nЖдём вас по адресу: пр. Строителей, 8! ✨"
-
-        # 11. Финальное сохранение истории
-        if not session_messages or session_messages[-1].get("role") != "assistant":
-            session_messages.append({"role": "assistant", "text": cleaned_reply})
-            active_store.save_session_messages(session_id, session_messages)
-
-        if cleaned_reply and cleaned_reply.strip():
-            active_store.log_dialog_message(
-                session_id=session_id,
-                role="assistant",
-                text=cleaned_reply,
-                client_phone=sender_phone or "",
-                channel=channel or "unknown",
-                business_type=business_type or "general"
-            )
-
-        # 12. Отслеживание Customer Journey и фиксация этапа
-        track_journey_event(
-            store=active_store,
-            session_id=session_id,
-            user_message=user_message,
-            assistant_reply=cleaned_reply,
-            business_type=business_type,
-            client_phone=sender_phone or (order_data.get("phone") if order_data else ""),
-            order_data=order_data,
-            order_created=order_created,
-            is_handover=should_handover,
-            is_paused=should_handover
+        ai_raw_reply, order_data, cleaned_reply = _apply_dialog_guardrails(
+            session_id=session_id, user_message=user_message, ai_raw_reply=ai_raw_reply,
+            order_data=order_data, cleaned_reply=cleaned_reply, business_type=business_type,
+            sender_phone=sender_phone, chat_id=chat_id, client_name=client_name,
+            session_messages=session_messages, active_store=active_store,
+            trace_id=trace_id, additional_context=additional_context
         )
 
-        return DialogResult(
-            reply_text=cleaned_reply,
-            order_created=order_created,
-            order_data=order_data or {},
-            is_paused=should_handover,
-            is_handover=should_handover,
-            status="handover" if should_handover else "ok"
+        # 8. Проверка эскалации на человека от LLM
+        should_handover = _handle_verbal_handover_notifications(
+            session_id=session_id, user_message=user_message, ai_raw_reply=ai_raw_reply,
+            cleaned_reply=cleaned_reply, business_type=business_type, channel=channel,
+            chat_id=chat_id, sender_phone=sender_phone, client_name=client_name,
+            session_state=session_state, active_store=active_store
         )
+
+        # 9. Инструменты CRM (отмена или оформление записи/заказа)
+        order_created, cleaned_reply = _apply_order_and_cancel_tools(
+            session_id=session_id, ai_raw_reply=ai_raw_reply, order_data=order_data,
+            cleaned_reply=cleaned_reply, business_type=business_type, sender_phone=sender_phone,
+            chat_id=chat_id, client_name=client_name, session_state=session_state,
+            active_store=active_store
+        )
+
+        # 10. Финальное сохранение истории и Customer Journey
+        return _finalize_turn_and_journey(
+            session_id=session_id, user_message=user_message, cleaned_reply=cleaned_reply,
+            business_type=business_type, channel=channel, sender_phone=sender_phone,
+            order_data=order_data, order_created=order_created, should_handover=should_handover,
+            session_messages=session_messages, active_store=active_store
+        )
+
+

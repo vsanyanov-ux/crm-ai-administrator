@@ -126,8 +126,8 @@ def _parse_judge_response(text: str) -> Dict[str, Any]:
                 "label": str(data.get("label", "unknown")),
                 "explanation": str(data.get("explanation", ""))
             }
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"[EvalService] Этап прямого парсинга JSON судьи пропущен: {e}")
 
     # 2. Поиск JSON внутри фигурных скобок {...}
     match = re.search(r"\{[\s\S]*\}", cleaned)
@@ -140,8 +140,8 @@ def _parse_judge_response(text: str) -> Dict[str, Any]:
                     "label": str(data.get("label", "unknown")),
                     "explanation": str(data.get("explanation", ""))
                 }
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"[EvalService] Этап парсинга JSON regex-блока пропущен: {e}")
 
     # 3. Регулярные выражения (Fallback при неэкранированных кавычках/переносах строки в explanation)
     score_match = re.search(r'"score"\s*:\s*([0-9.]+)', text)
@@ -154,8 +154,8 @@ def _parse_judge_response(text: str) -> Dict[str, Any]:
             label = label_match.group(1) if label_match else ("grounded" if score >= 0.8 else "failed")
             explanation = exp_match.group(1).replace("\n", " ").strip() if exp_match else "Оценка извлечена парсером"
             return {"score": score, "label": label, "explanation": explanation}
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"[EvalService] Этап regex-извлечения полей пропущен: {e}")
 
     return {"score": 0.5, "label": "judge_error", "explanation": f"Не удалось распарсить ответ судьи: {text[:80]}"}
 

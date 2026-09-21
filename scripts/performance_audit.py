@@ -171,7 +171,7 @@ def benchmark_api_endpoints():
         from fastapi.testclient import TestClient
         from main import app
         client = TestClient(app)
-        login_res = client.post('/api/auth/login', json={'username': 'gladkaya', 'password': 'gladkaya2026'})
+        login_res = client.post('/api/auth/login', json={'username': 'gladkaya', 'password': 'gladkaya2026'}, timeout=10.0)
         if login_res.status_code != 200:
             print(f"❌ Ошибка авторизации: HTTP {login_res.status_code}")
             return
@@ -198,7 +198,7 @@ def benchmark_api_endpoints():
             # 3 итерации для среднего
             for _ in range(3):
                 t0 = time.perf_counter()
-                res = client.get(url) if method == "GET" else client.post(url)
+                res = client.get(url, timeout=10.0) if method == "GET" else client.post(url, timeout=10.0)
                 t1 = time.perf_counter()
                 times.append((t1 - t0) * 1000)
                 status = res.status_code

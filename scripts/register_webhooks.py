@@ -60,7 +60,7 @@ def main():
         print(f"Telegram ({b_type}): Регистрация {webhook_url}")
         try:
             req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req) as response:
+            with urllib.request.urlopen(req, timeout=10.0) as response:
                 res_data = json.loads(response.read().decode('utf-8'))
                 if res_data.get('ok'):
                     print(f"✅ Telegram ({b_type}) успешно!")
@@ -88,7 +88,7 @@ def main():
                 "Authorization": m_token,
                 "Content-Type": "application/json; charset=utf-8"
             })
-            with urllib.request.urlopen(get_req) as get_resp:
+            with urllib.request.urlopen(get_req, timeout=10.0) as get_resp:
                 curr_subs = json.loads(get_resp.read().decode('utf-8')).get("subscriptions", [])
                 for s in curr_subs:
                     s_url = s.get("url")
@@ -96,11 +96,11 @@ def main():
                         del_url = f"https://platform-api.max.ru/subscriptions?url={urllib.parse.quote(s_url, safe='')}"
                         del_req = urllib.request.Request(del_url, headers={"Authorization": m_token}, method="DELETE")
                         try:
-                            urllib.request.urlopen(del_req)
-                        except Exception:
-                            pass
+                            urllib.request.urlopen(del_req, timeout=10.0)
+                        except Exception as del_err:
+                            print(f"Не удалось удалить подписку {s_url}: {del_err}")
         except Exception as e_clean:
-            pass
+            print(f"Не удалось получить старые подписки MAX: {e_clean}")
 
         print(f"MAX Bot ({b_type}): Регистрация {webhook_url}")
         try:
@@ -112,7 +112,7 @@ def main():
                 "Authorization": m_token,
                 "Content-Type": "application/json; charset=utf-8"
             }, method="POST")
-            with urllib.request.urlopen(req) as response:
+            with urllib.request.urlopen(req, timeout=10.0) as response:
                 res_data = json.loads(response.read().decode('utf-8'))
                 print(f"✅ MAX Bot ({b_type}) успешно! Ответ: {res_data}")
         except Exception as e:

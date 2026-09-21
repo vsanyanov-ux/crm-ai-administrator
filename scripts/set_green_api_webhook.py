@@ -35,7 +35,7 @@ payload = {
 try:
     data = json.dumps(payload).encode('utf-8')
     req = urllib.request.Request(settings_url, data=data, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=10.0) as resp:
         res = json.loads(resp.read().decode('utf-8'))
         if res.get("save") is True:
             print("✅ Вебхук Green-API успешно установлен с включенными исходящими сообщениями!")

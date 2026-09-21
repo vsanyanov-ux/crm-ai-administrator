@@ -3,7 +3,7 @@ from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from pydantic import BaseModel
 from database import store, get_store
-from core.security import verify_crm_auth
+from api.dependencies import verify_crm_auth
 
 logger = logging.getLogger("ai_admin")
 router = APIRouter()

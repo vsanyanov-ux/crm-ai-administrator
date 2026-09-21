@@ -150,10 +150,7 @@ def check_sqlite_databases(project_root: str) -> List[CheckResult]:
 
 # ── ПРОВЕРКИ WHATSAPP МОСТА & CHROMIUM ───────────────────────────────────────
 
-def check_whatsapp_bridge(project_root: str) -> List[CheckResult]:
-    results = []
-
-    # 1. Проверка lock-файлов в .wwebjs_auth
+def _check_auth_lockfiles(project_root: str) -> CheckResult:
     auth_dir = os.path.join(project_root, "whatsapp_bridge", ".wwebjs_auth")
     if not os.path.exists(auth_dir):
         auth_dir = os.path.join(project_root, ".wwebjs_auth")
@@ -166,74 +163,56 @@ def check_whatsapp_bridge(project_root: str) -> List[CheckResult]:
                     found_stale_locks.append(os.path.join(root, file))
 
     if found_stale_locks:
-        results.append(CheckResult(
-            category="WhatsApp",
-            name="Stale Lockfiles Check",
-            passed=False,
-            severity="WARNING",
+        return CheckResult(
+            category="WhatsApp", name="Stale Lockfiles Check", passed=False, severity="WARNING",
             detail=f"Обнаружено {len(found_stale_locks)} lock-файлов в папке сессии",
             recommendation="При зависании сессии очистите lock-файлы или вызовите reset-session."
-        ))
-    else:
-        results.append(CheckResult(
-            category="WhatsApp",
-            name="Stale Lockfiles Check",
-            passed=True,
-            severity="INFO",
-            detail="Папка сессии свободна от висячих lock-файлов"
-        ))
+        )
+    return CheckResult(
+        category="WhatsApp", name="Stale Lockfiles Check", passed=True, severity="INFO",
+        detail="Папка сессии свободна от висячих lock-файлов"
+    )
 
-    # 2. Проверка User-Agent в файле index.js
+
+def _check_chromium_fingerprint(project_root: str) -> List[CheckResult]:
     index_path = os.path.join(project_root, "whatsapp_bridge", "index.js")
-    if os.path.exists(index_path):
-        try:
-            with open(index_path, "r", encoding="utf-8") as f:
-                content = f.read()
-            if "Windows NT 10.0" in content and "Win32" in content:
-                results.append(CheckResult(
-                    category="WhatsApp",
-                    name="Chromium Fingerprint & Anti-Bot",
-                    passed=True,
-                    severity="CRITICAL",
-                    detail="User-Agent настроен под Windows 10 Chrome, platform spoofed (Win32)"
-                ))
-            elif "Linux x86_64" in content:
-                results.append(CheckResult(
-                    category="WhatsApp",
-                    name="Chromium Fingerprint & Anti-Bot",
-                    passed=False,
-                    severity="CRITICAL",
-                    detail="Внимание! Обнаружен Linux User-Agent. Meta блокирует привязку Linux клиентов!",
-                    recommendation="Замените User-Agent на Windows 10 Chrome для предотвращения блокировок."
-                ))
-            else:
-                results.append(CheckResult(
-                    category="WhatsApp",
-                    name="Chromium Fingerprint & Anti-Bot",
-                    passed=True,
-                    severity="INFO",
-                    detail="Пользовательский User-Agent активен"
-                ))
-        except Exception as e:
-            results.append(CheckResult(
-                category="WhatsApp",
-                name="Chromium Config Check",
-                passed=False,
-                severity="WARNING",
-                detail=f"Не удалось прочитать whatsapp_bridge/index.js: {e}"
-            ))
+    if not os.path.exists(index_path):
+        return []
+    try:
+        with open(index_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        if "Windows NT 10.0" in content and "Win32" in content:
+            return [CheckResult(
+                category="WhatsApp", name="Chromium Fingerprint & Anti-Bot", passed=True, severity="CRITICAL",
+                detail="User-Agent настроен под Windows 10 Chrome, platform spoofed (Win32)"
+            )]
+        elif "Linux x86_64" in content:
+            return [CheckResult(
+                category="WhatsApp", name="Chromium Fingerprint & Anti-Bot", passed=False, severity="CRITICAL",
+                detail="Внимание! Обнаружен Linux User-Agent. Meta блокирует привязку Linux клиентов!",
+                recommendation="Замените User-Agent на Windows 10 Chrome для предотвращения блокировок."
+            )]
+        else:
+            return [CheckResult(
+                category="WhatsApp", name="Chromium Fingerprint & Anti-Bot", passed=True, severity="INFO",
+                detail="Пользовательский User-Agent активен"
+            )]
+    except Exception as e:
+        return [CheckResult(
+            category="WhatsApp", name="Chromium Config Check", passed=False, severity="WARNING",
+            detail=f"Не удалось прочитать whatsapp_bridge/index.js: {e}"
+        )]
 
-    # 3. HTTP Проверка доступности Bridge эндпоинта
+
+def _check_bridge_http_gateway() -> CheckResult:
     bridge_urls = [
         os.getenv("WHATSAPP_BRIDGE_URL", "").rstrip("/"),
         "http://localhost:3001",
         "http://localhost:3002",
         "http://156-67-63-13.nip.io:3002"
     ]
-    # Убираем дубли и пустые
     bridge_urls = [u for u in dict.fromkeys(bridge_urls) if u]
 
-    bridge_online = False
     for b_url in bridge_urls:
         status_url = f"{b_url}/status"
         start_t = time.perf_counter()
@@ -244,58 +223,46 @@ def check_whatsapp_bridge(project_root: str) -> List[CheckResult]:
                     data = json.loads(resp.read().decode())
                     latency = (time.perf_counter() - start_t) * 1000
                     st = data.get("status", "UNKNOWN")
-                    auth = data.get("authenticated", False)
                     phone = data.get("phone") or "Не авторизован"
                     resp_ok = data.get("is_responsive", True)
-                    
-                    detail = f"Bridge доступен на {b_url} [Статус: {st}, Тел: {phone}, Responsive: {resp_ok}]"
-                    results.append(CheckResult(
-                        category="WhatsApp",
-                        name="WhatsApp Bridge Gateway Health",
-                        passed=True,
-                        severity="CRITICAL",
-                        detail=detail,
+                    return CheckResult(
+                        category="WhatsApp", name="WhatsApp Bridge Gateway Health", passed=True, severity="CRITICAL",
+                        detail=f"Bridge доступен на {b_url} [Статус: {st}, Тел: {phone}, Responsive: {resp_ok}]",
                         latency_ms=round(latency, 2)
-                    ))
-                    bridge_online = True
-                    break
+                    )
         except Exception:
             continue
 
-    if not bridge_online:
-        results.append(CheckResult(
-            category="WhatsApp",
-            name="WhatsApp Bridge Gateway Health",
-            passed=False,
-            severity="WARNING",
-            detail="Локальный мост WhatsApp Bridge недоступен по портам 3001/3002",
-            recommendation="Запустите мост через docker-compose up -d whatsapp-bridge или node index.js"
-        ))
+    return CheckResult(
+        category="WhatsApp", name="WhatsApp Bridge Gateway Health", passed=False, severity="WARNING",
+        detail="Локальный мост WhatsApp Bridge недоступен по портам 3001/3002",
+        recommendation="Запустите мост через docker-compose up -d whatsapp-bridge или node index.js"
+    )
 
-    # 4. Проверка доступности серверов Meta/WhatsApp по DNS & сокету
+
+def _check_meta_endpoint() -> CheckResult:
     start_t = time.perf_counter()
     try:
         sock = socket.create_connection(("web.whatsapp.com", 443), timeout=3.0)
         sock.close()
         latency = (time.perf_counter() - start_t) * 1000
-        results.append(CheckResult(
-            category="WhatsApp",
-            name="Meta WhatsApp WebSocket Endpoint",
-            passed=True,
-            severity="CRITICAL",
-            detail="web.whatsapp.com:443 доступен напрямую",
-            latency_ms=round(latency, 2)
-        ))
+        return CheckResult(
+            category="WhatsApp", name="Meta WhatsApp WebSocket Endpoint", passed=True, severity="CRITICAL",
+            detail="web.whatsapp.com:443 доступен напрямую", latency_ms=round(latency, 2)
+        )
     except Exception as e:
-        results.append(CheckResult(
-            category="WhatsApp",
-            name="Meta WhatsApp WebSocket Endpoint",
-            passed=False,
-            severity="CRITICAL",
+        return CheckResult(
+            category="WhatsApp", name="Meta WhatsApp WebSocket Endpoint", passed=False, severity="CRITICAL",
             detail=f"Не удается подключиться к web.whatsapp.com:443: {e}",
             recommendation="Провайдер или файрвол блокирует доступ к Meta/WhatsApp! Включите VPN на сервере."
-        ))
+        )
 
+
+def check_whatsapp_bridge(project_root: str) -> List[CheckResult]:
+    results = [_check_auth_lockfiles(project_root)]
+    results.extend(_check_chromium_fingerprint(project_root))
+    results.append(_check_bridge_http_gateway())
+    results.append(_check_meta_endpoint())
     return results
 
 

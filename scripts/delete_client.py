@@ -61,8 +61,8 @@ for sess in sessions:
             s_phone = state.get("phone", "")
             if normalize_phone(s_phone) == norm:
                 sessions_to_delete.append(sess["session_id"])
-        except:
-            pass
+        except Exception as e:
+            print(f"Предупреждение: ошибка чтения state_json сессии {sess.get('session_id')}: {e}")
 
 print(f"Найдено сессий для удаления в SQLite: {len(sessions_to_delete)}")
 for sid in sessions_to_delete:

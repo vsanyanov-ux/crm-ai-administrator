@@ -1,7 +1,7 @@
 import logging
 from fastapi import APIRouter, Depends
 from database import store
-from core.security import verify_admin_key, verify_crm_auth
+from api.dependencies import verify_admin_key, verify_crm_auth
 
 logger = logging.getLogger("ai_admin")
 router = APIRouter()

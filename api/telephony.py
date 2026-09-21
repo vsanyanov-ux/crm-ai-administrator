@@ -4,7 +4,7 @@ from fastapi import APIRouter, Request, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from database import get_store
-from core.security import verify_crm_auth, verify_admin_key
+from api.dependencies import verify_crm_auth, verify_admin_key
 from services.call_bridge_service import handle_incoming_call
 
 logger = logging.getLogger("ai_admin.telephony")
@@ -119,8 +119,8 @@ async def telephony_webhook(
                 provider = str(form_data.get("provider"))
             if form_data.get("event"):
                 call_type = str(form_data.get("event"))
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Не удалось извлечь form_data звонка: {e}")
 
     # 3. Fallback на Query параметры URL
     if not raw_phone:

@@ -236,8 +236,8 @@ async def maxbot_webhook(business_type: str, update: dict, background_tasks: Bac
                 if len(_processed_updates) > 1000:
                     try:
                         _processed_updates.clear()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.warning(f"Ошибка очистки _processed_updates: {e}")
             try:
                 state = store.get_session_state(session_id)
                 state["last_processed_update_id"] = update_id

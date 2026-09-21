@@ -30,8 +30,8 @@ def get_booking_place_name(booking: dict) -> str:
                 return f"в «{salon_addr}»"
             if full_name:
                 return f"к мастеру {full_name}"
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"[Reminder] Ошибка определения локации процедуры: {e}")
         
     return "на процедуру"
 
@@ -55,8 +55,8 @@ def get_booking_address(booking: dict) -> str:
                 return "г. Волгодонск, ул. Молодёжная, 7 / ул. Ленина, 111 (салон «Форма»)"
             if "ит" in full_name.lower() or "school" in full_name.lower():
                 return "г. Волгодонск, пр-т Строителей, 2Б (IT-Центр)"
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"[AutoReminder] Ошибка получения адреса филиала {tenant_id}: {e}")
 
     if tenant_id == 2:
         return "г. Волгодонск, ул. Молодёжная, 7 / ул. Ленина, 111 (салон «Форма»)"
@@ -308,8 +308,8 @@ def check_and_send_noshow_followups() -> int:
                         if status in ("new", "pending", "confirmed", "ожидает", "подтверждена"):
                             try:
                                 store.update_booking_status(booking_id, "no_show")
-                            except Exception:
-                                pass
+                            except Exception as e:
+                                logger.debug(f"[AutoReminder] Не удалось перевести статус записи {booking_id} в no_show: {e}")
                     sent_count += 1
 
         except Exception as item_err:

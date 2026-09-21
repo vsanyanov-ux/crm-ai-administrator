@@ -9,7 +9,7 @@ import random
 import threading
 
 from core.phone_utils import normalize_phone, clean_phones_from_text as clean_phone
-from core.fio_utils import is_male, MALE_NAMES, MALE_KEYWORDS
+from core.fio_utils import is_male, MALE_NAMES, MALE_KEYWORDS, extract_first_name
 
 logger = logging.getLogger("ai_admin")
 
@@ -55,6 +55,89 @@ def parse_balance(balance_str: str) -> tuple:
             pass
     return balance_type, 0.0, balance_str_clean
 
+def _enrich_clients_from_csv(target_biz: str, clients_by_phone: dict, prev_service: str):
+    possible_paths = [
+        os.path.join("database", target_biz, "clients.csv"),
+        os.path.join("database", target_biz, "cleaned_clients_july.csv"),
+        os.path.join("database", target_biz, "Клиенты.xls"),
+    ]
+    csv_path = None
+    for p in possible_paths:
+        if os.path.exists(p):
+            csv_path = p
+            break
+
+    if not csv_path:
+        biz_dir = os.path.join("database", target_biz)
+        if os.path.exists(biz_dir):
+            for fname in os.listdir(biz_dir):
+                if fname.lower().endswith((".csv", ".xls", ".xlsx")):
+                    csv_path = os.path.join(biz_dir, fname)
+                    break
+
+    if not csv_path or not os.path.exists(csv_path):
+        return
+
+    try:
+        raw_lines = None
+        try:
+            with open(csv_path, mode="r", encoding="utf-8-sig") as f:
+                raw_lines = f.read()
+        except UnicodeDecodeError:
+            with open(csv_path, mode="r", encoding="cp1251") as f:
+                raw_lines = f.read()
+
+        import io
+        f = io.StringIO(raw_lines)
+        delimiter = ";" if ";" in raw_lines[:100] else ","
+        reader = csv.DictReader(f, delimiter=delimiter)
+        for row in reader:
+            clean_row = {k.lstrip('\ufeff').replace('"', '').strip(): v.replace('"', '').strip() for k, v in row.items() if k}
+            fio = clean_row.get("ФИО", "") or clean_row.get("Имя", "")
+            if not fio:
+                continue
+            if fio.endswith(" уч"):
+                fio = fio[:-3]
+            phone = clean_row.get("Телефон", "").strip()
+            balance = clean_row.get("Баланс в Клатч", "").strip() or clean_row.get("Баланс", "").strip()
+            message_text = clean_row.get("Текст Сообщения", "").strip()
+            norm_p = normalize_phone(phone) or phone
+
+            if norm_p in clients_by_phone:
+                if message_text:
+                    clients_by_phone[norm_p]["message"] = message_text
+                if balance and clients_by_phone[norm_p]["balance"] in ("Депозит: 0,00 р.", "0.00", "", None):
+                    clients_by_phone[norm_p]["balance"] = balance
+                if not clients_by_phone[norm_p].get("first_name"):
+                    clients_by_phone[norm_p]["first_name"] = extract_first_name(fio)
+            else:
+                clients_by_phone[norm_p] = {
+                    "name": fio.strip(),
+                    "first_name": extract_first_name(fio),
+                    "phone": phone,
+                    "balance": balance if balance else "Депозит: 0,00 р.",
+                    "previous_service": prev_service,
+                    "status": "Спит",
+                    "message": message_text
+                }
+    except Exception as e:
+        logger.error(f"Error parsing client CSV {csv_path}: {e}")
+
+
+def _filter_campaign_clients(clients_by_phone: dict) -> list:
+    filtered_clients = []
+    excluded_test_phones = {"79001312983", "79001312984", "79001312985", "79001312998", "79001312999"}
+    for c in clients_by_phone.values():
+        name_lower = (c.get("name") or "").lower()
+        norm_p = normalize_phone(c.get("phone", ""))
+        if any(kw in name_lower for kw in ("тестовый", "рескедьюл")):
+            continue
+        if norm_p in excluded_test_phones:
+            continue
+        filtered_clients.append(c)
+    return filtered_clients
+
+
 def load_salon_clients(business_type: str = "gladkaya") -> list:
     """Загружает список клиентов из SQLite БД CRM и объединяет с данными таблиц в database/<business_type>/."""
     b_type = (business_type or "gladkaya").lower().strip()
@@ -72,8 +155,6 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
         prev_service = "Программирование / IT-курсы"
 
     clients_by_phone = {}
-
-    # 1. Загружаем клиентов напрямую из изолированной БД CRM
     try:
         from database import get_store
         biz_store = get_store(target_biz)
@@ -88,6 +169,7 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
             norm_p = normalize_phone(phone) or phone
             clients_by_phone[norm_p] = {
                 "name": fio.strip(),
+                "first_name": extract_first_name(fio),
                 "phone": phone,
                 "balance": c.get("balance") or "Депозит: 0,00 р.",
                 "previous_service": prev_service,
@@ -97,85 +179,8 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
     except Exception as e:
         logger.error(f"Error loading clients from DB for '{target_biz}': {e}")
 
-    # 2. Ищем CSV / XLS файлы и дополняем/обогащаем клиентов
-    possible_paths = [
-        os.path.join("database", target_biz, "clients.csv"),
-        os.path.join("database", target_biz, "cleaned_clients_july.csv"),
-        os.path.join("database", target_biz, "Клиенты.xls"),
-    ]
-    
-    csv_path = None
-    for p in possible_paths:
-        if os.path.exists(p):
-            csv_path = p
-            break
-
-    if not csv_path:
-        biz_dir = os.path.join("database", target_biz)
-        if os.path.exists(biz_dir):
-            for fname in os.listdir(biz_dir):
-                if fname.lower().endswith((".csv", ".xls", ".xlsx")):
-                    csv_path = os.path.join(biz_dir, fname)
-                    break
-
-    if csv_path and os.path.exists(csv_path):
-        try:
-            # Пробуем UTF-8, при неудаче - CP1251
-            raw_lines = None
-            try:
-                with open(csv_path, mode="r", encoding="utf-8-sig") as f:
-                    raw_lines = f.read()
-            except UnicodeDecodeError:
-                with open(csv_path, mode="r", encoding="cp1251") as f:
-                    raw_lines = f.read()
-
-            import io
-            f = io.StringIO(raw_lines)
-            content = raw_lines[:100]
-            delimiter = ";" if ";" in content else ","
-            reader = csv.DictReader(f, delimiter=delimiter)
-            for row in reader:
-                clean_row = {k.lstrip('\ufeff').replace('"', '').strip(): v.replace('"', '').strip() for k, v in row.items() if k}
-                fio = clean_row.get("ФИО", "") or clean_row.get("Имя", "")
-                if not fio:
-                    continue
-                if fio.endswith(" уч"):
-                    fio = fio[:-3]
-                phone = clean_row.get("Телефон", "").strip()
-                balance = clean_row.get("Баланс в Клатч", "").strip() or clean_row.get("Баланс", "").strip()
-                message_text = clean_row.get("Текст Сообщения", "").strip()
-                norm_p = normalize_phone(phone) or phone
-
-                if norm_p in clients_by_phone:
-                    if message_text:
-                        clients_by_phone[norm_p]["message"] = message_text
-                    if balance and clients_by_phone[norm_p]["balance"] in ("Депозит: 0,00 р.", "0.00", "", None):
-                        clients_by_phone[norm_p]["balance"] = balance
-                else:
-                    clients_by_phone[norm_p] = {
-                        "name": fio.strip(),
-                        "phone": phone,
-                        "balance": balance if balance else "Депозит: 0,00 р.",
-                        "previous_service": prev_service,
-                        "status": "Спит",
-                        "message": message_text
-                    }
-        except Exception as e:
-            logger.error(f"Error parsing client CSV {csv_path}: {e}")
-
-    # Исключаем технические тестовые сущности из рассылки
-    filtered_clients = []
-    excluded_test_phones = {"79001312983", "79001312984", "79001312985", "79001312998", "79001312999"}
-    for c in clients_by_phone.values():
-        name_lower = (c.get("name") or "").lower()
-        norm_p = normalize_phone(c.get("phone", ""))
-        if any(kw in name_lower for kw in ("тестовый", "рескедьюл")):
-            continue
-        if norm_p in excluded_test_phones:
-            continue
-        filtered_clients.append(c)
-
-    return filtered_clients
+    _enrich_clients_from_csv(target_biz, clients_by_phone, prev_service)
+    return _filter_campaign_clients(clients_by_phone)
 
 def generate_personal_message(
     fio: str,
@@ -184,7 +189,8 @@ def generate_personal_message(
     client: dict = None,
     business_type: str = "gladkaya",
     raw_mode: bool = False,
-    include_footer: bool = True
+    include_footer: bool = True,
+    include_name: bool = True
 ) -> str:
     from api.admin import generate_personalized_message_salon
     c_dict = client.copy() if client else {}
@@ -197,7 +203,8 @@ def generate_personal_message(
         prompt,
         business_type=business_type,
         raw_mode=raw_mode,
-        include_footer=include_footer
+        include_footer=include_footer,
+        include_name=include_name
     )
 
 def is_client_in_database(phone: str, business_type: str = None) -> bool:
@@ -230,7 +237,8 @@ def _run_campaign_thread(
     target_phones: list = None,
     business_type: str = "gladkaya",
     raw_mode: bool = False,
-    include_footer: bool = True
+    include_footer: bool = True,
+    include_name: bool = True
 ):
     from services.whatsapp_service import send_whatsapp_message
     from database import get_store
@@ -241,6 +249,7 @@ def _run_campaign_thread(
         target_norm = set(normalize_phone(p) for p in target_phones if p)
         clients = [c for c in clients if normalize_phone(c.get("phone", "")) in target_norm]
 
+    # Лимит рассылки
     if limit and limit > 0:
         clients = clients[:limit]
 
@@ -279,7 +288,8 @@ def _run_campaign_thread(
                 client=client,
                 business_type=business_type,
                 raw_mode=raw_mode,
-                include_footer=include_footer
+                include_footer=include_footer,
+                include_name=include_name
             )
         else:
             message = state.get("reactivation_message", "")
@@ -291,7 +301,8 @@ def _run_campaign_thread(
                     client=client,
                     business_type=business_type,
                     raw_mode=raw_mode,
-                    include_footer=include_footer
+                    include_footer=include_footer,
+                    include_name=include_name
                 )
 
         log_entry = f"[{idx}/{len(clients)}] Отправка для {name} (+{norm_phone})..."
@@ -346,7 +357,8 @@ def launch_campaign_async(
     target_phones: list = None,
     business_type: str = "gladkaya",
     raw_mode: bool = False,
-    include_footer: bool = True
+    include_footer: bool = True,
+    include_name: bool = True
 ) -> dict:
     with _campaign_lock:
         if _campaign_state["is_running"]:
@@ -354,7 +366,7 @@ def launch_campaign_async(
 
     t = threading.Thread(
         target=_run_campaign_thread,
-        args=(prompt, delay_sec, limit, target_phones, business_type, raw_mode, include_footer),
+        args=(prompt, delay_sec, limit, target_phones, business_type, raw_mode, include_footer, include_name),
         daemon=True
     )
     t.start()

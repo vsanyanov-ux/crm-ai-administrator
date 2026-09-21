@@ -278,7 +278,7 @@ async def async_get_whatsapp_bridge_status() -> dict:
     import httpx
     try:
         async with httpx.AsyncClient(timeout=1.0) as client:
-            res = await client.get(f"{BRIDGE_URL}/status")
+            res = await client.get(f"{BRIDGE_URL}/status", timeout=1.0)
             if res.status_code == 200:
                 data = res.json()
                 data["provider"] = "whatsapp-web"
@@ -329,7 +329,7 @@ async def async_reset_whatsapp_bridge_session() -> dict:
     import httpx
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            res = await client.post(f"{BRIDGE_URL}/logout", json={"reason": "Manual web reconnect"})
+            res = await client.post(f"{BRIDGE_URL}/logout", json={"reason": "Manual web reconnect"}, timeout=5.0)
             if res.status_code == 200:
                 return {"status": "ok", "message": "Сессия сброшена. Генерация нового QR-кода..."}
     except Exception as e:
@@ -344,7 +344,7 @@ async def async_restart_whatsapp_bridge() -> dict:
     import httpx
     try:
         async with httpx.AsyncClient(timeout=2.0) as client:
-            res = await client.post(f"{BRIDGE_URL}/restart", json={"reason": "Manual web restart"})
+            res = await client.post(f"{BRIDGE_URL}/restart", json={"reason": "Manual web restart"}, timeout=2.0)
             if res.status_code == 200:
                 return {"status": "ok", "message": "Перезапуск моста инициирован"}
     except Exception as e:
@@ -362,7 +362,7 @@ async def async_request_whatsapp_pairing_code(phone_number: str) -> dict:
         return {"status": "error", "message": "Номер телефона не передан"}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
-            res = await client.post(f"{BRIDGE_URL}/request-code?phone={clean_num}", json={"phoneNumber": clean_num})
+            res = await client.post(f"{BRIDGE_URL}/request-code?phone={clean_num}", json={"phoneNumber": clean_num}, timeout=15.0)
             if res.status_code == 200:
                 return res.json()
             else:
@@ -385,7 +385,7 @@ async def async_download_whatsapp_media(download_url: str, timeout: float = 15.0
     import httpx
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            res = await client.get(download_url)
+            res = await client.get(download_url, timeout=timeout)
             if res.status_code == 200:
                 return res.content
     except Exception as e:
@@ -429,7 +429,7 @@ async def async_send_whatsapp_message(chat_id: str, text: str, max_retries: int 
             for attempt in range(1, max_retries + 1):
                 try:
                     logger.info(f"[WhatsApp Web] Асинхронная отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
-                    res = await client.post(url, json=payload)
+                    res = await client.post(url, json=payload, timeout=6.0)
                     if res.status_code == 200:
                         res_data = res.json()
                         sent_id = res_data.get("idMessage")

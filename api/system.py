@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from database import store
-from core.security import verify_admin_key
+from api.dependencies import verify_admin_key
 from services.monitoring_service import get_system_health_stats, test_telegram_connectivity
 
 router = APIRouter()

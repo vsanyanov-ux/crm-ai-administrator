@@ -37,8 +37,8 @@ def load_prompt_from_file(business_type: str) -> str:
     if default_path.exists():
         try:
             return default_path.read_text(encoding="utf-8")
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Не удалось прочитать запасной промпт {default_path}: {e}")
     return ""
 
 def format_regulations_block(business_type: str) -> str:
@@ -146,8 +146,8 @@ def clear_prompt_cache(business_type: str = None):
     try:
         from metrics import clear_prompt_cache as phoenix_clear
         phoenix_clear(business_type)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"Очистка Phoenix кэша пропущена: {e}")
 
 
 
@@ -319,15 +319,20 @@ def trim_history_by_tokens(history: list, max_tokens: int = 2500) -> list:
         total_tokens += tokens
     return list(reversed(trimmed))
 
-def call_yandex_provider(api_key: str, folder_id: str, history: list, business_type: str = "salon", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
+def construct_effective_system_prompt(
+    business_type: str = "salon",
+    session_id: str = None,
+    additional_context: str = None
+) -> str:
     """
-    Отправляет историю переписки с соответствующим системным промптом в YandexGPT.
-    Возвращает LLMResponse (который наследует str и содержит input_tokens и output_tokens).
+    Строит и обогащает системный промпт:
+    - Инжектирует текущую дату и день недели (МСК)
+    - Инжектирует справочник 7 дней для тегов [CHECK_SLOT]
+    - Инжектирует накопленные сущности клиента из session_state
+    - Присоединяет дополнительный контекст (RAG, каталог, расписание)
     """
-    # Выбираем промпт под текущий бизнес
     prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["salon"])
     
-    # Динамически подставляем текущую дату с указанием дня недели
     from core.utils import get_msk_now
     now_dt = get_msk_now()
     weekdays_ru = {
@@ -342,7 +347,6 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
     current_date = f"{now_dt.strftime('%Y-%m-%d')} ({weekdays_ru[now_dt.weekday()]})"
     prompt = prompt.replace("{current_date}", current_date)
     
-    # Инжектируем справочник дат
     from agent_manager import agent_manager
     agent = agent_manager.get_agent(business_type)
     
@@ -351,8 +355,6 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
             from datetime import timedelta
             weekdays_list_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
             lines = []
-            
-            # Генерируем ровно 7 дней, чтобы каждый день недели встречался ровно 1 раз без дубликатов
             for i in range(7):
                 dt = now_dt + timedelta(days=i)
                 day_name = weekdays_list_ru[dt.weekday()]
@@ -374,8 +376,7 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
             prompt += f"\n\n{date_mapping}"
         except Exception as de:
             logger.error(f"Ошибка при генерации справочника дат: {de}")
-    
-    # Динамически инжектируем накопленный Session State (память сущностей) в системный промпт
+            
     if session_id:
         try:
             from database import store
@@ -405,9 +406,31 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
         except Exception as e:
             logger.error(f"Ошибка при инжекции session_state в промпт: {e}")
             
-    # Добавляем дополнительный контекст (например, расписание)
     if additional_context:
         prompt += f"\n\n{additional_context}"
+
+    return prompt
+
+def _send_yandex_http_request(url: str, headers: dict, payload: dict) -> tuple[bool, str, int, int]:
+    """Выполняет сетевой запрос к YandexGPT и парсит результат. Возвращает (success, text, in_tok, out_tok)."""
+    response = requests.post(url, headers=headers, json=payload, timeout=15)
+    if response.status_code == 200:
+        result = response.json()
+        text = result["result"]["alternatives"][0]["message"]["text"]
+        usage = result.get("result", {}).get("usage", {})
+        input_tokens = int(usage.get("inputTextTokens", 0))
+        output_tokens = int(usage.get("completionTokens", 0))
+        return True, text, input_tokens, output_tokens
+    else:
+        logger.error(f"YandexGPT API Error: {response.status_code}, Response: {response.text}")
+        return False, f"Ошибка YandexGPT API ({response.status_code}). Попробуйте позже.", 0, 0
+
+def call_yandex_provider(api_key: str, folder_id: str, history: list, business_type: str = "salon", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
+    """
+    Отправляет историю переписки с соответствующим системным промптом в YandexGPT.
+    Возвращает LLMResponse (который наследует str и содержит input_tokens и output_tokens).
+    """
+    prompt = construct_effective_system_prompt(business_type, session_id, additional_context)
 
     tracer = None
     try:
@@ -422,8 +445,7 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
         text = generate_mock_response(last_user_message, history, business_type)
         input_tokens = sum(len(msg.get("text", "")) for msg in history) // 3
         output_tokens = len(text) // 3
-        response_obj = LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
-        return response_obj
+        return LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
 
     url = "https://llm.api.cloud.yandex.net/foundationModels/v1/completion"
     headers = {
@@ -433,19 +455,14 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
     
     messages = [{"role": "system", "text": prompt}]
     for msg in history:
-        msg_text = msg.get("text", "").strip()
-        if not msg_text:
-            msg_text = "..."
+        msg_text = msg.get("text", "").strip() or "..."
         messages.append({
             "role": "user" if msg["role"] == "user" else "assistant",
             "text": msg_text
         })
         
     model_name = os.getenv("YANDEX_MODEL", "yandexgpt-5.1")
-    if model_name.startswith("gpt://"):
-        model_uri = model_name
-    else:
-        model_uri = f"gpt://{folder_id}/{model_name}"
+    model_uri = model_name if model_name.startswith("gpt://") else f"gpt://{folder_id}/{model_name}"
 
     payload = {
         "modelUri": model_uri,
@@ -461,14 +478,10 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
     
     if tracer:
         try:
-            from metrics import calculate_cost_rub
             from opentelemetry.trace import SpanKind, StatusCode
             from openinference.semconv.trace import SpanAttributes, OpenInferenceMimeTypeValues
 
-            with tracer.start_as_current_span(
-                "yandexgpt-generation",
-                kind=SpanKind.CLIENT,
-            ) as span:
+            with tracer.start_as_current_span("yandexgpt-generation", kind=SpanKind.CLIENT) as span:
                 span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, "LLM")
                 span.set_attribute(SpanAttributes.LLM_MODEL_NAME, model_name)
                 span.set_attribute(SpanAttributes.INPUT_VALUE, str(messages))
@@ -476,142 +489,56 @@ def call_yandex_provider(api_key: str, folder_id: str, history: list, business_t
                 if session_id:
                     span.set_attribute(SpanAttributes.SESSION_ID, session_id)
                 try:
-                    response = requests.post(url, headers=headers, json=payload, timeout=15)
-                    if response.status_code == 200:
-                        result = response.json()
-                        text = result["result"]["alternatives"][0]["message"]["text"]
-                        usage = result.get("result", {}).get("usage", {})
-                        input_tokens = int(usage.get("inputTextTokens", 0))
-                        output_tokens = int(usage.get("completionTokens", 0))
-
-                        input_cost_usd, output_cost_usd = calculate_cost_usd(model_name, input_tokens, output_tokens)
-
+                    ok, text, in_tok, out_tok = _send_yandex_http_request(url, headers, payload)
+                    if ok:
+                        in_cost, out_cost = calculate_cost_usd(model_name, in_tok, out_tok)
                         span.set_attribute(SpanAttributes.OUTPUT_VALUE, text)
                         span.set_attribute(SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value)
-                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_PROMPT, input_tokens)
-                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_COMPLETION, output_tokens)
-                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_TOTAL, input_tokens + output_tokens)
-                        span.set_attribute(SpanAttributes.LLM_COST_PROMPT, input_cost_usd)
-                        span.set_attribute(SpanAttributes.LLM_COST_COMPLETION, output_cost_usd)
-                        span.set_attribute(SpanAttributes.LLM_COST_TOTAL, input_cost_usd + output_cost_usd)
+                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_PROMPT, in_tok)
+                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_COMPLETION, out_tok)
+                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_TOTAL, in_tok + out_tok)
+                        span.set_attribute(SpanAttributes.LLM_COST_PROMPT, in_cost)
+                        span.set_attribute(SpanAttributes.LLM_COST_COMPLETION, out_cost)
+                        span.set_attribute(SpanAttributes.LLM_COST_TOTAL, in_cost + out_cost)
                         span.set_status(StatusCode.OK)
-                        return LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
+                        return LLMResponse(text, in_tok, out_tok, constructed_prompt=prompt)
                     else:
-                        logger.error(f"YandexGPT API Error: {response.status_code}, Response: {response.text}")
-                        err_text = f"Ошибка YandexGPT API ({response.status_code}). Попробуйте позже."
-                        span.set_status(StatusCode.ERROR, f"HTTP {response.status_code}")
+                        span.set_status(StatusCode.ERROR, text)
                         span.set_attribute("error", True)
-                        span.set_attribute("error.message", f"HTTP {response.status_code}")
-                        return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+                        return LLMResponse(text, 0, 0, constructed_prompt=prompt)
                 except Exception as e:
                     logger.exception("Исключение при обращении к YandexGPT")
-                    err_text = f"Ошибка при подключении к YandexGPT: {str(e)}"
                     span.set_status(StatusCode.ERROR, str(e))
                     span.record_exception(e)
-                    span.set_attribute("error", True)
-                    span.set_attribute("error.message", str(e))
-                    return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+                    return LLMResponse(f"Ошибка при подключении к YandexGPT: {str(e)}", 0, 0, constructed_prompt=prompt)
         except Exception as tracer_err:
             logger.error(f"Ошибка в блоке трейсинга Phoenix (YandexGPT): {tracer_err}")
 
     # Фолбек вызова без Phoenix
     try:
-        response = requests.post(url, headers=headers, json=payload, timeout=15)
-        if response.status_code == 200:
-            result = response.json()
-            text = result["result"]["alternatives"][0]["message"]["text"]
-            usage = result.get("result", {}).get("usage", {})
-            input_tokens = int(usage.get("inputTextTokens", 0))
-            output_tokens = int(usage.get("completionTokens", 0))
-            return LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
-        else:
-            logger.error(f"YandexGPT API Error: {response.status_code}, Response: {response.text}")
-            err_text = f"Ошибка YandexGPT API ({response.status_code}). Попробуйте позже."
-            return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+        ok, text, in_tok, out_tok = _send_yandex_http_request(url, headers, payload)
+        return LLMResponse(text, in_tok, out_tok, constructed_prompt=prompt)
     except Exception as e:
         logger.exception("Исключение при обращении к YandexGPT")
-        err_text = f"Ошибка при подключении к YandexGPT: {str(e)}"
-        return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+        return LLMResponse(f"Ошибка при подключении к YandexGPT: {str(e)}", 0, 0, constructed_prompt=prompt)
 
 
-
+def _send_deepseek_http_request(url: str, headers: dict, payload: dict) -> tuple[bool, str, int, int]:
+    """Выполняет сетевой запрос к DeepSeek и парсит результат. Возвращает (success, text, in_tok, out_tok)."""
+    response = requests.post(url, headers=headers, json=payload, timeout=60)
+    if response.status_code == 200:
+        result = response.json()
+        text = extract_text_from_llm_result(result)
+        usage = result.get("usage", {}) if isinstance(result, dict) else {}
+        input_tokens = int(usage.get("prompt_tokens", 0) or usage.get("input_tokens", 0) or usage.get("inputTokens", 0) or 0)
+        output_tokens = int(usage.get("completion_tokens", 0) or usage.get("output_tokens", 0) or usage.get("completionTokens", 0) or 0)
+        return True, text, input_tokens, output_tokens
+    else:
+        logger.error(f"DeepSeek API Error: {response.status_code}, Response: {response.text}")
+        return False, f"Ошибка DeepSeek API ({response.status_code}). Попробуйте позже.", 0, 0
 
 def call_deepseek(api_key: str, history: list, business_type: str = "salon", session_id: str = None, trace_id: str = None, additional_context: str = None) -> str:
-    prompt = SYSTEM_PROMPTS.get(business_type, SYSTEM_PROMPTS["salon"])
-    from core.utils import get_msk_now
-    now_dt = get_msk_now()
-    weekdays_ru = {
-        0: "понедельник",
-        1: "вторник",
-        2: "среда",
-        3: "четверг",
-        4: "пятница",
-        5: "суббота",
-        6: "воскресенье"
-    }
-    current_date = f"{now_dt.strftime('%Y-%m-%d')} ({weekdays_ru[now_dt.weekday()]})"
-    prompt = prompt.replace("{current_date}", current_date)
-
-    from agent_manager import agent_manager
-    agent = agent_manager.get_agent(business_type)
-    
-    if "check_slot" in agent.features:
-        try:
-            from datetime import timedelta
-            weekdays_list_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
-            lines = []
-            for i in range(7):
-                dt = now_dt + timedelta(days=i)
-                day_name = weekdays_list_ru[dt.weekday()]
-                if i == 0:
-                    label = f"{day_name} (сегодня)"
-                elif i == 1:
-                    label = f"{day_name} (завтра)"
-                elif i == 2:
-                    label = f"{day_name} (послезавтра)"
-                else:
-                    label = day_name
-                lines.append(f"- {label}: {dt.strftime('%Y-%m-%d')}")
-    
-            date_mapping = (
-                "### [СПРАВОЧНИК ДАТ ДЛЯ ТЕГОВ CHECK_SLOT]\n"
-                "Используй этот справочник для точного определения даты YYYY-MM-DD при формировании тега [CHECK_SLOT]:\n"
-                + "\n".join(lines)
-            )
-            prompt += f"\n\n{date_mapping}"
-        except Exception as de:
-            logger.error(f"Ошибка при генерации справочника дат: {de}")
-
-    if session_id:
-        try:
-            from database import store
-            state = store.get_session_state(session_id)
-            if state:
-                active_state = {k: v for k, v in state.items() if v is not None and v != ""}
-                if active_state:
-                    state_lines = []
-                    for k, v in active_state.items():
-                        label = k
-                        if k in ("name", "client_name", "parent_name"):
-                            label = "Имя контакта"
-                        elif k == "phone":
-                            label = "Телефон"
-                        elif k in ("street", "trial_time", "booking_time"):
-                            label = "Время / Улица доставки"
-                        elif k in ("home", "child_age", "property_type", "service"):
-                            label = "Дом / Возраст ребенка / Услуга"
-                        elif k in ("apart", "child_name", "budget"):
-                            label = "Квартира / Имя ребенка / Бюджет"
-                        state_lines.append(f"- {label}: {v}")
-
-                    state_text = "\n\n### [ТЕКУЩИЕ ИЗВЕСТНЫЕ ДАННЫЕ КЛИЕНТА]\n" + "\n".join(state_lines) + "\n(Используй эти данные при подтверждении. Ни в коем случае не запрашивай их повторно!)"
-                    prompt += state_text
-                    logger.info(f"Сессия {session_id}. Инжектированы сущности в промпт: {active_state}")
-        except Exception as e:
-            logger.error(f"Ошибка при инжекции session_state в промпт: {e}")
-
-    if additional_context:
-        prompt += f"\n\n{additional_context}"
+    prompt = construct_effective_system_prompt(business_type, session_id, additional_context)
 
     tracer = None
     try:
@@ -620,21 +547,21 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
     except Exception as e:
         logger.error(f"Ошибка получения Phoenix tracer: {e}")
 
-    if not api_key or api_key == "your_yandex_api_key_here":
+    # Если API-ключи отсутствуют, возвращаем mock-ответ
+    if not api_key or api_key == "your_deepseek_api_key_here":
         last_user_message = history[-1]["text"] if history else ""
         text = generate_mock_response(last_user_message, history, business_type)
         input_tokens = sum(len(msg.get("text", "")) for msg in history) // 3
         output_tokens = len(text) // 3
         return LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
 
-    url = DEEPSEEK_API_URL
-    if not url.endswith("/chat/completions"):
-        url = url.rstrip("/") + "/chat/completions"
+    url = os.getenv("DEEPSEEK_API_URL", DEEPSEEK_API_URL)
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json"
     }
 
+    model_name = os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL)
     if DEEPSEEK_USE_MESSAGES:
         messages = [{"role": "system", "content": prompt}]
         for msg in history:
@@ -645,32 +572,27 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
             else:
                 messages.append({"role": role, "content": content})
         payload = {
-            "model": os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
+            "model": model_name,
             "messages": messages,
             "temperature": 0.3,
             "max_tokens": 4000
         }
     else:
         payload = {
-            "model": os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
+            "model": model_name,
             "input": build_conversation_input(prompt, history),
             "temperature": 0.3,
             "max_tokens": 4000
         }
 
     logger.info(f"DeepSeek Request Payload: {json.dumps(payload, ensure_ascii=False)}")
-    model_name = os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL)
 
     if tracer:
         try:
-            from metrics import calculate_cost_rub
             from opentelemetry.trace import SpanKind, StatusCode
             from openinference.semconv.trace import SpanAttributes, OpenInferenceMimeTypeValues
 
-            with tracer.start_as_current_span(
-                "deepseek-generation",
-                kind=SpanKind.CLIENT,
-            ) as span:
+            with tracer.start_as_current_span("deepseek-generation", kind=SpanKind.CLIENT) as span:
                 span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, "LLM")
                 span.set_attribute(SpanAttributes.LLM_MODEL_NAME, model_name)
                 span.set_attribute(SpanAttributes.INPUT_VALUE, str(payload.get("messages") or payload.get("input", "")))
@@ -678,65 +600,39 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
                 if session_id:
                     span.set_attribute(SpanAttributes.SESSION_ID, session_id)
                 try:
-                    response = requests.post(url, headers=headers, json=payload, timeout=60)
-                    if response.status_code == 200:
-                        result = response.json()
-                        text = extract_text_from_llm_result(result)
-                        usage = result.get("usage", {}) if isinstance(result, dict) else {}
-                        logger.info(f"DeepSeek API response usage: {usage}")
-                        input_tokens = int(usage.get("prompt_tokens", 0) or usage.get("input_tokens", 0) or usage.get("inputTokens", 0) or 0)
-                        output_tokens = int(usage.get("completion_tokens", 0) or usage.get("output_tokens", 0) or usage.get("completionTokens", 0) or 0)
-
-                        input_cost_usd, output_cost_usd = calculate_cost_usd(model_name, input_tokens, output_tokens)
-                        
-                        logger.info(f"DeepSeek cost: input_tokens={input_tokens}, output_tokens={output_tokens}, input_cost_usd={input_cost_usd}, output_cost_usd={output_cost_usd}")
-
+                    ok, text, in_tok, out_tok = _send_deepseek_http_request(url, headers, payload)
+                    if ok:
+                        in_cost, out_cost = calculate_cost_usd(model_name, in_tok, out_tok)
                         span.set_attribute(SpanAttributes.OUTPUT_VALUE, text)
                         span.set_attribute(SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value)
-                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_PROMPT, input_tokens)
-                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_COMPLETION, output_tokens)
-                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_TOTAL, input_tokens + output_tokens)
-                        span.set_attribute(SpanAttributes.LLM_COST_PROMPT, input_cost_usd)
-                        span.set_attribute(SpanAttributes.LLM_COST_COMPLETION, output_cost_usd)
-                        span.set_attribute(SpanAttributes.LLM_COST_TOTAL, input_cost_usd + output_cost_usd)
+                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_PROMPT, in_tok)
+                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_COMPLETION, out_tok)
+                        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_TOTAL, in_tok + out_tok)
+                        span.set_attribute(SpanAttributes.LLM_COST_PROMPT, in_cost)
+                        span.set_attribute(SpanAttributes.LLM_COST_COMPLETION, out_cost)
+                        span.set_attribute(SpanAttributes.LLM_COST_TOTAL, in_cost + out_cost)
                         span.set_status(StatusCode.OK)
-                        return LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
+                        return LLMResponse(text, in_tok, out_tok, constructed_prompt=prompt)
                     else:
-                        logger.error(f"DeepSeek API Error: {response.status_code}, Response: {response.text}")
-                        err_text = f"Ошибка DeepSeek API ({response.status_code}). Попробуйте позже."
-                        span.set_status(StatusCode.ERROR, f"HTTP {response.status_code}")
+                        span.set_status(StatusCode.ERROR, text)
                         span.set_attribute("error", True)
-                        span.set_attribute("error.message", f"HTTP {response.status_code}")
-                        return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+                        return LLMResponse(text, 0, 0, constructed_prompt=prompt)
                 except Exception as e:
                     logger.exception("Исключение при обращении к DeepSeek")
-                    err_text = f"Ошибка при подключении к DeepSeek: {str(e)}"
                     span.set_status(StatusCode.ERROR, str(e))
                     span.record_exception(e)
-                    span.set_attribute("error", True)
-                    span.set_attribute("error.message", str(e))
-                    return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+                    return LLMResponse(f"Ошибка при подключении к DeepSeek: {str(e)}", 0, 0, constructed_prompt=prompt)
         except Exception as tracer_err:
             logger.error(f"Ошибка в блоке трейсинга Phoenix (DeepSeek): {tracer_err}")
 
-    # Фолбек вызова без Langfuse
+    # Фолбек вызова без Phoenix
     try:
-        response = requests.post(url, headers=headers, json=payload, timeout=60)
-        if response.status_code == 200:
-            result = response.json()
-            text = extract_text_from_llm_result(result)
-            usage = result.get("usage", {}) if isinstance(result, dict) else {}
-            input_tokens = int(usage.get("prompt_tokens", 0) or usage.get("input_tokens", 0) or usage.get("inputTokens", 0) or 0)
-            output_tokens = int(usage.get("completion_tokens", 0) or usage.get("output_tokens", 0) or usage.get("completionTokens", 0) or 0)
-            return LLMResponse(text, input_tokens, output_tokens, constructed_prompt=prompt)
-        else:
-            logger.error(f"DeepSeek API Error: {response.status_code}, Response: {response.text}")
-            err_text = f"Ошибка DeepSeek API ({response.status_code}). Попробуйте позже."
-            return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+        ok, text, in_tok, out_tok = _send_deepseek_http_request(url, headers, payload)
+        return LLMResponse(text, in_tok, out_tok, constructed_prompt=prompt)
     except Exception as e:
         logger.exception("Исключение при обращении к DeepSeek")
-        err_text = f"Ошибка при подключении к DeepSeek: {str(e)}"
-        return LLMResponse(err_text, 0, 0, constructed_prompt=prompt)
+        return LLMResponse(f"Ошибка при подключении к DeepSeek: {str(e)}", 0, 0, constructed_prompt=prompt)
+
 
 
 
@@ -790,7 +686,7 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
             logger.error(f"Исключение при вызове DeepSeek: {ds_err}. Пробуем экстренный Fallback...")
             try:
                 from core.llm_router import execute_model_request
-                prompt = get_system_prompt(business_type, additional_context=additional_context)
+                prompt = construct_effective_system_prompt(business_type, session_id, additional_context)
                 messages = [{"role": "system", "content": prompt}]
                 for msg in history:
                     messages.append({"role": msg["role"], "content": msg.get("text", "").strip() or "..."})
@@ -798,8 +694,8 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
                 fb_res = execute_model_request(effective_key, base_url, "qwen-2.5-32b-instruct", messages, timeout_sec=12.0)
                 if fb_res.get("success") and fb_res.get("text"):
                     return LLMResponse(fb_res["text"], fb_res["input_tokens"], fb_res["output_tokens"], constructed_prompt=prompt)
-            except Exception:
-                pass
+            except Exception as fb_err:
+                logger.error(f"[LLM Fallback] Ошибка вызова аварийной модели: {fb_err}", exc_info=True)
             return LLMResponse("Ошибка: Сервис временно недоступен. Попробуйте позже.", 0, 0)
 
     raw_res = call_yandex_provider(api_key, folder_id, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)

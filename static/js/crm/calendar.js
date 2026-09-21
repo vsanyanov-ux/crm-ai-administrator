@@ -177,7 +177,7 @@
                 if (clientDisplayName.length > 20) {
                     clientDisplayName = clientDisplayName.split(/[\/\n\r:,]/)[0].trim().slice(0, 18);
                 } else {
-                    clientDisplayName = clientDisplayName.split(' ')[0];
+                    clientDisplayName = typeof window.extractFirstName === 'function' ? window.extractFirstName(clientDisplayName) : clientDisplayName.split(' ')[0];
                 }
                 let cleanServiceName = (itemInfo.cleanName || b.service_name || '').trim();
                 if (cleanServiceName.length > 25) {

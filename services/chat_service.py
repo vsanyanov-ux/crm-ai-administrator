@@ -143,94 +143,51 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
     return ai_raw_reply
 
 
-def check_booking_slot_availability(session_id: str, order_data: dict, business_type: str) -> tuple[bool, str | None]:
-    """
-    Проверяет, свободно ли время в заказе/записи перед окончательным оформлением.
-    Работает как с локальной базой SQLite (gladkaya, forma), так и с AlfaCRM (new_generation).
-    Возвращает (is_free, system_feedback_if_busy).
-    """
-    agent = agent_manager.get_agent(business_type)
-    if "check_slot" not in agent.features or not order_data:
+def _check_local_crm_slot(active_store, order_data: dict, state: dict, req_date: str, req_time_norm: str) -> tuple[bool, str | None]:
+    try:
+        from services.slots_service import get_local_crm_slots
+        from core.phone_utils import normalize_phone
+        client_phone = order_data.get("phone") or state.get("client_phone") or state.get("phone") or ""
+        norm_client_p = normalize_phone(client_phone)
+        client_core_p = norm_client_p[-10:] if len(norm_client_p) >= 10 else norm_client_p
+        client_name = (order_data.get("client_name") or state.get("client_name") or state.get("name") or "").strip().lower()
+
+        free_slots, busy_slots, active_bookings = get_local_crm_slots(active_store, req_date)
+        if req_time_norm in busy_slots:
+            is_own_booking = False
+            for ab in active_bookings:
+                if ab.get("time") == req_time_norm:
+                    b_obj = active_store.bookings.get_booking_by_id(ab.get("id")) if hasattr(active_store, "bookings") else None
+                    if b_obj:
+                        b_phone = normalize_phone(b_obj.get("client_phone", ""))
+                        b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
+                        b_name = str(b_obj.get("client_name", "")).strip().lower()
+                        if client_core_p and b_core and client_core_p == b_core:
+                            is_own_booking = True
+                            break
+                        if client_name and b_name and (client_name in b_name or b_name in client_name) and len(client_name) >= 3:
+                            is_own_booking = True
+                            break
+
+            if not is_own_booking:
+                alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон на этот день"
+                system_feedback = (
+                    f"<system_feedback>ВНИМАНИЕ! Результат проверки расписания в CRM: выбранное время {req_time_norm} "
+                    f"на дату {req_date} УЖЕ ЗАНЯТО другим клиентом или мастером! "
+                    f"Свободные окна на эту дату: {alternatives}. "
+                    f"КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО подтверждать запись или переносить на {req_time_norm}, и запрещено выводить тег [ORDER_JSON]! "
+                    f"Пожалуйста, вежливо сообщите клиенту, что время {req_time_norm} уже занято, и предложите выбрать из свободных окон: {alternatives}.</system_feedback>"
+                )
+                logger.warning(f"[check_booking_slot_availability] Слот {req_date} {req_time_norm} ЗАНЯТ в локальной CRM!")
+                return False, system_feedback
+
         return True, None
-        
-    time_val = order_data.get("booking_time") or order_data.get("trial_time") or order_data.get("appointment_time") or ""
-    if not time_val:
+    except Exception as e:
+        logger.exception(f"Ошибка проверки занятости времени в локальной CRM: {e}")
         return True, None
-        
-    # Извлекаем время HH:MM
-    match_time = re.search(r"(\d{1,2}:\d{2})", str(time_val))
-    req_time = match_time.group(1) if match_time else None
-    
-    from database import get_store
-    active_store = get_store(business_type)
-    state = active_store.get_session_state(session_id)
-    raw_checked_date = state.get("checked_date")
-    if not req_time:
-        req_time = state.get("checked_time")
-    
-    req_date = resolve_date_from_trial_time(time_val, raw_checked_date)
-        
-    if not req_date or not req_time:
-        logger.warning(f"check_booking_slot_availability: не удалось определить дату/время для '{time_val}'")
-        return True, None
-    
-    # Нормализуем к "HH:MM"
-    req_time_norm = req_time.strip()
-    if len(req_time_norm) == 4 and req_time_norm[1] == ':':
-        req_time_norm = "0" + req_time_norm
 
-    biz = (business_type or "gladkaya").lower().strip()
-    logger.info(f"check_booking_slot_availability: biz={biz}, time_val='{time_val}', req_date={req_date}, req_time={req_time_norm}")
 
-    # 1. Проверка по локальной базе SQLite (кабинет Татьяны Гладкой и салон Форма)
-    if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
-        try:
-            from services.slots_service import get_local_crm_slots
-            client_phone = order_data.get("phone") or state.get("client_phone") or state.get("phone") or ""
-            from core.phone_utils import normalize_phone
-            norm_client_p = normalize_phone(client_phone)
-            client_core_p = norm_client_p[-10:] if len(norm_client_p) >= 10 else norm_client_p
-            client_name = (order_data.get("client_name") or state.get("client_name") or state.get("name") or "").strip().lower()
-
-            free_slots, busy_slots, active_bookings = get_local_crm_slots(active_store, req_date)
-            
-            # Проверяем, занят ли запрашиваемый слот
-            if req_time_norm in busy_slots:
-                # Если слот занят тем же самым клиентом на ту же самую услугу, не считаем коллизией
-                is_own_booking = False
-                for ab in active_bookings:
-                    if ab.get("time") == req_time_norm:
-                        # Проверяем, совпадает ли клиент
-                        b_obj = active_store.bookings.get_booking_by_id(ab.get("id")) if hasattr(active_store, "bookings") else None
-                        if b_obj:
-                            b_phone = normalize_phone(b_obj.get("client_phone", ""))
-                            b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
-                            b_name = str(b_obj.get("client_name", "")).strip().lower()
-                            if client_core_p and b_core and client_core_p == b_core:
-                                is_own_booking = True
-                                break
-                            if client_name and b_name and (client_name in b_name or b_name in client_name) and len(client_name) >= 3:
-                                is_own_booking = True
-                                break
-
-                if not is_own_booking:
-                    alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон на этот день"
-                    system_feedback = (
-                        f"<system_feedback>ВНИМАНИЕ! Результат проверки расписания в CRM: выбранное время {req_time_norm} "
-                        f"на дату {req_date} УЖЕ ЗАНЯТО другим клиентом или мастером! "
-                        f"Свободные окна на эту дату: {alternatives}. "
-                        f"КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО подтверждать запись или переносить на {req_time_norm}, и запрещено выводить тег [ORDER_JSON]! "
-                        f"Пожалуйста, вежливо сообщите клиенту, что время {req_time_norm} уже занято, и предложите выбрать из свободных окон: {alternatives}.</system_feedback>"
-                    )
-                    logger.warning(f"[check_booking_slot_availability] Слот {req_date} {req_time_norm} ЗАНЯТ в локальной CRM!")
-                    return False, system_feedback
-
-            return True, None
-        except Exception as e:
-            logger.exception(f"Ошибка проверки занятости времени в локальной CRM: {e}")
-            return True, None
-
-    # 2. Проверка по AlfaCRM (для IT-школы)
+def _check_alfacrm_slot(req_date: str, req_time_norm: str) -> tuple[bool, str | None]:
     try:
         try:
             h, m = map(int, req_time_norm.split(":"))
@@ -239,13 +196,9 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
             req_end = req_time_norm
 
         lessons = get_lessons_for_date(
-            hostname=ALFACRM_HOSTNAME,
-            email=ALFACRM_EMAIL,
-            api_key=ALFACRM_API_KEY,
-            branch_id=ALFACRM_BRANCH_ID,
-            date_str=req_date
+            hostname=ALFACRM_HOSTNAME, email=ALFACRM_EMAIL, api_key=ALFACRM_API_KEY,
+            branch_id=ALFACRM_BRANCH_ID, date_str=req_date
         )
-        
         count = 0
         for lesson in lessons:
             time_from_raw = lesson.get("time_from", "")
@@ -254,14 +207,11 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
                 continue
             t_from = ":".join(time_from_raw.split()[-1].split(":")[:2])
             t_to = ":".join(time_to_raw.split()[-1].split(":")[:2])
-            
-            overlaps = t_from < req_end and req_time_norm < t_to
-            if overlaps:
+            if t_from < req_end and req_time_norm < t_to:
                 count += 1
-                
+
         is_free = count < MAX_CONCURRENT_LESSONS
         logger.info(f"check_booking_slot_availability (AlfaCRM): count={count}, MAX={MAX_CONCURRENT_LESSONS}, is_free={is_free}")
-        
         if is_free:
             return True, None
         else:
@@ -273,7 +223,48 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
                 f"Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон.</system_feedback>"
             )
             return False, system_feedback
-            
     except Exception as e:
         logger.exception("Ошибка проверки занятости времени при бронировании в AlfaCRM")
         return True, None
+
+
+def check_booking_slot_availability(session_id: str, order_data: dict, business_type: str) -> tuple[bool, str | None]:
+    """
+    Проверяет, свободно ли время в заказе/записи перед окончательным оформлением.
+    Работает как с локальной базой SQLite (gladkaya, forma), так и с AlfaCRM (new_generation).
+    Возвращает (is_free, system_feedback_if_busy).
+    """
+    agent = agent_manager.get_agent(business_type)
+    if "check_slot" not in agent.features or not order_data:
+        return True, None
+
+    time_val = order_data.get("booking_time") or order_data.get("trial_time") or order_data.get("appointment_time") or ""
+    if not time_val:
+        return True, None
+
+    match_time = re.search(r"(\d{1,2}:\d{2})", str(time_val))
+    req_time = match_time.group(1) if match_time else None
+
+    from database import get_store
+    active_store = get_store(business_type)
+    state = active_store.get_session_state(session_id)
+    raw_checked_date = state.get("checked_date")
+    if not req_time:
+        req_time = state.get("checked_time")
+
+    req_date = resolve_date_from_trial_time(time_val, raw_checked_date)
+    if not req_date or not req_time:
+        logger.warning(f"check_booking_slot_availability: не удалось определить дату/время для '{time_val}'")
+        return True, None
+
+    req_time_norm = req_time.strip()
+    if len(req_time_norm) == 4 and req_time_norm[1] == ':':
+        req_time_norm = "0" + req_time_norm
+
+    biz = (business_type or "gladkaya").lower().strip()
+    logger.info(f"check_booking_slot_availability: biz={biz}, time_val='{time_val}', req_date={req_date}, req_time={req_time_norm}")
+
+    if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
+        return _check_local_crm_slot(active_store, order_data, state, req_date, req_time_norm)
+
+    return _check_alfacrm_slot(req_date, req_time_norm)

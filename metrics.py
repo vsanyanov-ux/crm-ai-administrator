@@ -23,8 +23,8 @@ def _setup_phoenix_network_proxy() -> None:
         try:
             with socket.create_connection(("127.0.0.1", 1080), timeout=0.2):
                 proxy_url = "socks5h://127.0.0.1:1080"
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Локальный SOCKS-прокси 1080 недоступен ({e}), подключение напрямую.")
     if proxy_url:
         os.environ.setdefault("HTTPS_PROXY", proxy_url)
         os.environ.setdefault("HTTP_PROXY", proxy_url)

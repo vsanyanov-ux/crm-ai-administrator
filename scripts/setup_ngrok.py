@@ -66,7 +66,7 @@ def run_tunnel():
     for attempt in range(max_attempts):
         try:
             req = urllib.request.Request("http://127.0.0.1:4040/api/tunnels", headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req) as response:
+            with urllib.request.urlopen(req, timeout=5.0) as response:
                 data = json.loads(response.read().decode('utf-8'))
                 tunnels = data.get("tunnels", [])
                 for t in tunnels:
@@ -108,7 +108,7 @@ def run_tunnel():
         print(f"Calling Telegram API for {b_type}: {api_url}")
         try:
             req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req) as response:
+            with urllib.request.urlopen(req, timeout=10.0) as response:
                 res_data = json.loads(response.read().decode('utf-8'))
                 print(f"Telegram API response ({b_type}):", res_data)
         except Exception as e:
@@ -137,7 +137,7 @@ def run_tunnel():
                 "Authorization": m_token,
                 "Content-Type": "application/json; charset=utf-8"
             }, method="POST")
-            with urllib.request.urlopen(req) as response:
+            with urllib.request.urlopen(req, timeout=10.0) as response:
                 res_data = json.loads(response.read().decode('utf-8'))
                 print(f"MaxBot API response ({b_type}):", res_data)
         except Exception as e:
