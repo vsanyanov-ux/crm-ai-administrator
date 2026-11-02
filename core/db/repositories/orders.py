@@ -369,21 +369,50 @@ class OrdersRepository:
                     elif isinstance(p, str) and p.strip():
                         detected_items.append(p.strip())
 
-            if not detected_items and order.get("service"):
-                serv = str(order.get("service")).strip()
-                if serv and not serv.startswith("(") and not serv.startswith("Время/Детали:"):
-                    detected_items.append(serv)
+            # Маркеры чистых салонных процедур (не являются баночками домашнего ухода)
+            service_only_markers = (
+                "чистка", "консультация", "подбор ухода", "подбор домашнего ухода",
+                "массаж", "депиляция", "шугаринг", "ботокс", "мезотерапия", "биоревитализация",
+                "урок", "занятие", "курс", "прием", "запись", "первичный", "осмотр"
+            )
+            # Маркеры реальных домашних косметических продуктов
+            genuine_cosmetic_markers = (
+                "крем", "сыворотк", "лосьон", "флюид", "тоник", "шампунь", "бальзам", "маск",
+                "aiva", "celimax", "sesderma", "ute", "myrica", "virgin hair", "angio", "dermatime", "atopalm", "гепарин", "spf"
+            )
 
+            # Если в products ничего нет, проверяем descr или service на наличие конкретных косметических средств
             if not detected_items:
-                combined_text = f"{descr} {address}".lower()
-                cosmetic_keywords = ("крем", "сыворотк", "лосьон", "флюид", "пилинг", "шампунь", "бальзам", "маск", "aiva", "celimax", "sesderma", "ute", "myrica", "virgin", "уход")
-                if any(kw in combined_text for kw in cosmetic_keywords):
-                    clean_descr = descr.split(".")[0].strip() if descr else "Уходовое средство"
-                    detected_items.append(clean_descr)
+                combined_text = f"{descr} {address} {order.get('service', '')}".lower()
+                has_cosmetics = any(kw in combined_text for kw in genuine_cosmetic_markers)
+                is_only_service = any(sm in combined_text for sm in service_only_markers) and not has_cosmetics
+                if has_cosmetics and not is_only_service:
+                    clean_descr = descr.split(".")[0].strip() if descr else ""
+                    if any(kw in clean_descr.lower() for kw in genuine_cosmetic_markers):
+                        detected_items.append(clean_descr)
 
-            if detected_items and self.cosmetics_repo:
+            # Фильтрация и очистка: не записывать услуги ("Чистка лица") как баночки косметики
+            final_cosmetic_items = []
+            for item in detected_items:
+                item_str = str(item).strip()
+                item_low = item_str.lower()
+                has_product = any(cm in item_low for cm in genuine_cosmetic_markers) or "товар:" in item_low
+                is_service = any(sm in item_low for sm in service_only_markers) and not has_product
+                if is_service:
+                    continue
+
+                if "товар:" in item_low:
+                    parts = re.split(r"товар:\s*", item_str, flags=re.IGNORECASE)
+                    if len(parts) > 1 and parts[1].strip():
+                        item_str = parts[1].strip()
+
+                clean_name = item_str.strip(" +:-|")
+                if clean_name and clean_name not in final_cosmetic_items:
+                    final_cosmetic_items.append(clean_name)
+
+            if final_cosmetic_items and self.cosmetics_repo:
                 today_str = datetime.now().strftime("%Y-%m-%d")
-                for item in detected_items:
+                for item in final_cosmetic_items:
                     prod_type = "hair" if any(w in item.lower() for w in ("шампун", "бальзам", "волос", "ute", "myrica")) else "cream"
                     self.cosmetics_repo.add_cosmetic_purchase(
                         client_name=name,

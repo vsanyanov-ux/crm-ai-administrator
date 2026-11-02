@@ -211,6 +211,9 @@ class SQLiteStore:
     def mark_cosmetic_reminder_sent(self, purchase_id: int) -> bool:
         return self.cosmetics.mark_cosmetic_reminder_sent(purchase_id)
 
+    def has_recent_cosmetic_reminder(self, client_phone: str, days: int = 30) -> bool:
+        return self.cosmetics.has_recent_cosmetic_reminder(client_phone, days)
+
     def get_all_cosmetic_purchases(self, client_phone: str = None, tenant_id: int = None) -> list:
         return self.cosmetics.get_all_cosmetic_purchases(client_phone, tenant_id)
 

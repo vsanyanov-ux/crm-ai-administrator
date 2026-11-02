@@ -219,6 +219,26 @@ class CosmeticsRepository:
 
         reminder_date = (p_dt + timedelta(days=lifecycle_days)).strftime("%Y-%m-%d")
 
+        # Защита от дубликатов: если в последние 30 дней уже зарегистрирована покупка этого средства для данного клиента
+        try:
+            norm_p = normalize_phone(client_phone)
+            p_core = norm_p[-10:] if len(norm_p) >= 10 else norm_p
+            cutoff_date = (p_dt - timedelta(days=30)).strftime("%Y-%m-%d")
+            with self.db.connect() as conn:
+                existing = conn.execute(
+                    """
+                    SELECT id FROM cosmetic_purchases 
+                    WHERE client_phone LIKE ? AND LOWER(TRIM(product_name)) = ? AND purchase_date >= ? AND status = 'active'
+                    LIMIT 1
+                    """,
+                    (f"%{p_core}%", product_name.strip().lower(), cutoff_date)
+                ).fetchone()
+                if existing:
+                    logger.info(f"[CosmeticsRepository] Пропуск дубликата покупки: {product_name} уже куплен {client_phone} (ID {existing['id']})")
+                    return existing["id"]
+        except Exception as dup_err:
+            logger.debug(f"[CosmeticsRepository] Ошибка проверки дубликата: {dup_err}")
+
         with self.db.connect() as conn:
             cursor = conn.execute(
                 """
@@ -230,6 +250,28 @@ class CosmeticsRepository:
             )
             conn.commit()
             return cursor.lastrowid
+
+    def has_recent_cosmetic_reminder(self, client_phone: str, days: int = 30) -> bool:
+        """Проверяет, отправлялось ли клиенту напоминание о косметике за последние N дней."""
+        if not client_phone:
+            return False
+        try:
+            norm = normalize_phone(client_phone)
+            p_core = norm[-10:] if len(norm) >= 10 else norm
+            cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+            with self.db.connect() as conn:
+                row = conn.execute(
+                    """
+                    SELECT id FROM cosmetic_purchases 
+                    WHERE client_phone LIKE ? AND reminder_sent = 1 AND reminder_sent_at >= ?
+                    LIMIT 1
+                    """,
+                    (f"%{p_core}%", cutoff)
+                ).fetchone()
+                return row is not None
+        except Exception as e:
+            logger.error(f"[CosmeticsRepository] has_recent_cosmetic_reminder failed: {e}")
+            return False
 
     def get_due_cosmetic_purchases(self, target_date: Optional[str] = None, tenant_id: Optional[int] = None) -> List[Dict[str, Any]]:
         """Возвращает список покупок, по которым подошел срок напоминания."""
