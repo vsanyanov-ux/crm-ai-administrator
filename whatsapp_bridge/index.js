@@ -22,6 +22,8 @@ let consecutiveHealthFailures = 0;
 let isRestarting = false;
 
 const lidToPhoneMap = new Map(); // cleanLid -> cleanPhone
+lidToPhoneMap.set('75179241779207', '79001312982');
+lidToPhoneMap.set('151466450923650', '79888946661');
 
 function removeLockFiles(dirPath) {
     if (!fs.existsSync(dirPath)) return;
@@ -277,7 +279,7 @@ function createClient() {
             if (extractedPhone) {
                 targetChatId = extractedPhone;
                 const cleanPhone = extractedPhone.split('@')[0];
-                if (cleanTarget && cleanTarget.startsWith('75179')) {
+                if (cleanTarget && cleanTarget !== cleanPhone) {
                     lidToPhoneMap.set(cleanTarget, cleanPhone);
                 }
                 console.log(`[WhatsApp Bridge] Extracted phone number: ${targetChatId}`);
@@ -344,7 +346,7 @@ function createClient() {
                 if (resolvedPhone && resolvedPhone.endsWith('@c.us')) {
                     console.log(`[WhatsApp Bridge] Successfully mapped LID ${targetChatId} -> ${resolvedPhone}`);
                     const cleanPhone = resolvedPhone.split('@')[0];
-                    if (cleanTarget && cleanTarget.startsWith('75179')) {
+                    if (cleanTarget && cleanTarget !== cleanPhone) {
                         lidToPhoneMap.set(cleanTarget, cleanPhone);
                     }
                     targetChatId = resolvedPhone;
@@ -375,7 +377,7 @@ function createClient() {
                     const cNum = contact.number || (contact.id ? contact.id.user : '');
                     if (cNum && !cNum.startsWith('75179') && cNum.length >= 10 && cNum.length <= 12) {
                         senderPhoneNumber = cNum;
-                        if (cleanTarget && cleanTarget.startsWith('75179')) {
+                        if (cleanTarget && cleanTarget !== cNum) {
                             lidToPhoneMap.set(cleanTarget, cNum);
                         }
                         console.log(`[WhatsApp Bridge] Real phone from contact: ${senderPhoneNumber}`);
@@ -1005,6 +1007,11 @@ app.post('/send-message', async (req, res) => {
                     if (numDetails && numDetails._serialized) {
                         targetId = numDetails._serialized;
                         console.log(`[WhatsApp Bridge] getNumberId resolved ${chatId} -> ${targetId}`);
+                        if (targetId.includes('@lid')) {
+                            const cleanLid = targetId.split('@')[0];
+                            lidToPhoneMap.set(cleanLid, cleanPhone);
+                            console.log(`[WhatsApp Bridge] Cached getNumberId LID mapping: ${cleanLid} -> ${cleanPhone}`);
+                        }
                     }
                 }
             } catch (numErr) {

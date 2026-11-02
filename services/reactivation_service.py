@@ -343,14 +343,21 @@ def find_matching_sessions(
             try:
                 state = states_cache.get(s_id) if states_cache is not None else target_store.get_session_state(s_id)
                 if state:
-                    st_phone = str(state.get("phone") or state.get("client_phone") or "")
+                    st_phones = set()
+                    for k in ("phone", "client_phone", "real_phone", "sender_phone", "order_phone"):
+                        val = state.get(k)
+                        if val:
+                            val_str = str(val).strip()
+                            st_phones.add(val_str)
+                            norm_val = normalize_phone(val_str)
+                            if norm_val:
+                                st_phones.add(norm_val)
                     st_chat = str(state.get("chat_id") or "")
-                    st_norm = normalize_phone(st_phone) if st_phone else ""
-                    if norm_phone and st_norm and norm_phone == st_norm:
+                    if norm_phone and (norm_phone in st_phones or any(norm_phone in p for p in st_phones)):
                         is_match = True
-                    elif raw_digits and len(raw_digits) >= 7 and (raw_digits in st_phone or raw_digits in st_chat):
+                    elif phone_str and (phone_str in st_phones or phone_str == st_chat):
                         is_match = True
-                    elif phone_str and (phone_str == st_phone or phone_str == st_chat):
+                    elif raw_digits and len(raw_digits) >= 7 and (any(raw_digits in p for p in st_phones) or raw_digits in st_chat):
                         is_match = True
             except Exception as e:
                 logger.debug(f"[Reactivation] Ошибка матчинга сессии {s_id}: {e}")
@@ -366,7 +373,8 @@ def find_target_session(
     normalized_phone: str = "",
     all_sessions: dict = None,
     target_store = None,
-    states_cache: dict = None
+    states_cache: dict = None,
+    prefer_whatsapp: bool = True
 ) -> Optional[str]:
     """Находит наиболее приоритетную сессию для общения с клиентом."""
     if target_store is None:
@@ -378,6 +386,12 @@ def find_target_session(
             all_sessions = target_store.get_all_sessions()
         except Exception:
             all_sessions = {}
+
+    if states_cache is None:
+        try:
+            states_cache = target_store.get_all_session_states()
+        except Exception:
+            states_cache = {}
             
     matching = find_matching_sessions(phone, normalized_phone, all_sessions, target_store=target_store, states_cache=states_cache)
     if not matching:
@@ -390,8 +404,19 @@ def find_target_session(
     def sort_key(s_id):
         msgs = all_sessions.get(s_id, [])
         msg_count = len(msgs) if isinstance(msgs, list) else 0
+        has_msgs = 1 if msg_count > 0 else 0
         exact_match = 1 if (s_id == exact_norm_sid or (phone_str and phone_str in s_id)) else 0
-        return (msg_count, exact_match)
+        is_wa = 1 if (prefer_whatsapp and s_id.startswith("whatsapp_")) else 0
+
+        st = states_cache.get(s_id, {})
+        recency = float(st.get("last_active_time") or 0.0)
+        if recency == 0.0 and st.get("updated_at"):
+            try:
+                recency = datetime.fromisoformat(str(st["updated_at"]).replace("Z", "")[:19]).timestamp()
+            except Exception:
+                recency = 0.0
+
+        return (is_wa, recency, has_msgs, exact_match, msg_count)
 
     matching.sort(key=sort_key, reverse=True)
     return matching[0]
@@ -793,13 +818,21 @@ def get_client_chat_details(phone: str, b_type: str) -> Dict[str, Any]:
     target_store = get_store(b_type)
     norm_phone = normalize_phone(phone)
     all_sessions = target_store.get_all_sessions()
-    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store)
+    states_cache = target_store.get_all_session_states()
+    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache)
     
     if not target_session:
         clean_phone, chat_id, session_id = get_normalized_session(phone)
     else:
         chat_id = target_session.replace("whatsapp_", "")
-        clean_phone = chat_id.replace("@c.us", "")
+        clean_phone = norm_phone or phone
+        if "@c.us" in chat_id:
+            clean_phone = chat_id.replace("@c.us", "")
+        else:
+            st = states_cache.get(target_session, {})
+            real = st.get("real_phone") or st.get("phone") or st.get("client_phone")
+            if real:
+                clean_phone = normalize_phone(str(real)) or clean_phone
 
     try:
         reactivated_phones = get_reactivated_phones(target_store, retention_days=DEFAULT_RETENTION_DAYS)
@@ -915,8 +948,9 @@ def send_operator_message(phone: str, text: str, b_type: str) -> List[Dict[str, 
     target_store = get_store(b_type)
     norm_phone = normalize_phone(phone)
     all_sessions = target_store.get_all_sessions()
-    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
-    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store)
+    states_cache = target_store.get_all_session_states()
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache)
+    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache)
 
     if not target_session:
         clean_phone, chat_id, session_id = get_normalized_session(phone)

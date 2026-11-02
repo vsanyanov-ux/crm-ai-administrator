@@ -101,3 +101,40 @@ def test_status_lifecycle_and_resets(store):
     reset_client_status_and_chat_history(phone, "gladkaya")
     details3 = get_client_chat_details(phone, "gladkaya")
     assert details3["status"] == "sleeping"
+
+
+def test_lid_and_recent_session_selection():
+    phone = "79001312982"
+    all_sessions = {
+        "maxbot_339891832": [{"role": "assistant", "text": "old maxbot"}],
+        "whatsapp_79001312982@c.us": [{"role": "assistant", "text": "campaign"}],
+        "whatsapp_75179241779207@lid": [
+            {"role": "user", "text": "Привет"},
+            {"role": "assistant", "text": "Ответ"}
+        ]
+    }
+    states_cache = {
+        "maxbot_339891832": {
+            "phone": phone,
+            "last_active_time": 1000.0,
+            "updated_at": "2026-09-01T10:00:00"
+        },
+        "whatsapp_79001312982@c.us": {
+            "phone": phone,
+            "last_active_time": 2000.0,
+            "updated_at": "2026-11-01T10:00:00"
+        },
+        "whatsapp_75179241779207@lid": {
+            "phone": phone,
+            "real_phone": phone,
+            "last_active_time": 3000.0,
+            "updated_at": "2026-11-02T14:03:32"
+        }
+    }
+    matching = find_matching_sessions(phone, phone, all_sessions, states_cache=states_cache)
+    assert "whatsapp_75179241779207@lid" in matching
+    assert "maxbot_339891832" in matching
+    assert "whatsapp_79001312982@c.us" in matching
+
+    target = find_target_session(phone, phone, all_sessions, states_cache=states_cache)
+    assert target == "whatsapp_75179241779207@lid"
