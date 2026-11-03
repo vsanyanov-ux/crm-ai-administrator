@@ -6,11 +6,13 @@ import threading
 import collections
 import asyncio
 
-from fastapi import APIRouter, BackgroundTasks, Request
+from fastapi import APIRouter, BackgroundTasks, Request, Query
 from fastapi.responses import HTMLResponse
 
 from metrics import observe, propagate_attributes
 from database import store
+from core.db.store import get_store
+from core.tenant import resolve_business_type
 from agent_manager import agent_manager
 from core.utils import is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
 from services.order_service import format_display_phone, resolve_real_phone, is_valid_phone
@@ -54,11 +56,13 @@ def _mark_message_processed(msg_id: str):
 
 # ── ОБРАБОТКА ВХОДЯЩЕГО СООБЩЕНИЯ ─────────────────────────────────────────────
 @observe(name="whatsapp-webhook")
-async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks = None):
+async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks = None, business_type: str = "gladkaya"):
     """
-    Внутренний обработчик входящего сообщения WhatsApp.
+    Внутренний обработчик входящего сообщения WhatsApp с поддержкой изоляции тенантов.
     """
-    logger.info(f"Получен вебхук от WhatsApp (внутренний): {update}")
+    business_type = resolve_business_type(business_type=business_type or os.getenv("WHATSAPP_BUSINESS_TYPE", "gladkaya"))
+    tenant_store = get_store(business_type)
+    logger.info(f"Получен вебхук от WhatsApp (внутренний, {business_type}): {update}")
 
     type_webhook = update.get("typeWebhook")
     if type_webhook != "incomingMessageReceived":
@@ -74,40 +78,39 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
     sender_phone_number = sender_data.get("senderPhoneNumber", "")
     sender_name = sender_data.get("senderName") or sender_data.get("senderContactName") or "Клиент"
 
-    business_type = os.getenv("WHATSAPP_BUSINESS_TYPE", "gladkaya")
     session_id = f"whatsapp_{chat_id}"
     trace_id = uuid.uuid4().hex
 
     # Обработка медиа (STT / Vision) или извлечение текста
-    text, early_response = await process_whatsapp_media_message(update, chat_id, session_id)
+    text, early_response = await process_whatsapp_media_message(update, chat_id, session_id, business_type=business_type)
     if early_response is not None:
         return early_response
 
     if not text:
-        logger.info(f"Сообщение от WhatsApp {chat_id} не содержит текста. Игнорируем.")
+        logger.info(f"Сообщение от WhatsApp {chat_id} ({business_type}) не содержит текста. Игнорируем.")
         return {"status": "ignored", "reason": "empty text"}
 
     try:
         with propagate_attributes(session_id=session_id, metadata={"business_type": business_type}):
             # Сброс сессии при команде /start
             if text.strip().lower() == "/start":
-                store.clear_session(session_id)
-                session_state = store.get_session_state(session_id)
+                tenant_store.clear_session(session_id)
+                session_state = tenant_store.get_session_state(session_id)
                 session_state["ai_paused"] = False
                 session_state["session_active"] = True
-                store.save_session_state(session_id, session_state)
+                tenant_store.save_session_state(session_id, session_state)
                 agent = agent_manager.get_agent(business_type)
                 welcome_text = agent.welcome_message.format(first_name=sender_name)
-                await async_send_whatsapp_message(chat_id, welcome_text)
+                await async_send_whatsapp_message(chat_id, welcome_text, business_type=business_type)
                 return {"status": "ok"}
 
-            session_state = store.get_session_state(session_id)
+            session_state = tenant_store.get_session_state(session_id)
             real_phone = resolve_real_phone(
                 order_phone=session_state.get("phone") or session_state.get("client_phone") or session_state.get("real_phone"),
                 sender_phone=sender_phone_number,
                 chat_id=chat_id,
                 client_name=sender_name,
-                store=store
+                store=tenant_store
             )
             if real_phone and is_valid_phone(real_phone):
                 session_state["real_phone"] = real_phone
@@ -115,13 +118,13 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                 if str(chat_id).endswith("@lid") or str(chat_id).startswith("75179"):
                     session_state["lid"] = str(chat_id).split("@")[0]
                     alt_sid = f"whatsapp_{real_phone}@c.us"
-                    alt_state = store.get_session_state(alt_sid) or {}
+                    alt_state = tenant_store.get_session_state(alt_sid) or {}
                     alt_state.update(session_state)
-                    store.save_session_state(alt_sid, alt_state)
+                    tenant_store.save_session_state(alt_sid, alt_state)
 
             if sender_name and sender_name.strip().lower() not in ["оператор", "администратор", "клиент"]:
                 session_state["client_name"] = sender_name
-            store.save_session_state(session_id, session_state)
+            tenant_store.save_session_state(session_id, session_state)
 
             is_unpause_trigger = update.get("is_unpause_trigger", False)
 
@@ -137,16 +140,16 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                 trace_id=trace_id
             )
 
-            latest_state = store.get_session_state(session_id)
+            latest_state = tenant_store.get_session_state(session_id)
             if latest_state.get("ai_paused") and not is_unpause_trigger and not dialog_res.is_handover:
-                logger.info(f"Сессия WhatsApp {session_id} на паузе. Отмена отправки автоответа.")
+                logger.info(f"Сессия WhatsApp {session_id} ({business_type}) на паузе. Отмена отправки автоответа.")
                 return {"status": "ignored", "reason": "ai_paused"}
 
             latest_state["last_ai_response_time"] = time.time()
-            store.save_session_state(session_id, latest_state)
+            tenant_store.save_session_state(session_id, latest_state)
 
             if dialog_res.reply_text and dialog_res.status not in ("ignored", "paused"):
-                await async_send_whatsapp_message(chat_id, dialog_res.reply_text)
+                await async_send_whatsapp_message(chat_id, dialog_res.reply_text, business_type=business_type)
 
             return {"status": "ok"}
     except Exception as e:
@@ -155,40 +158,42 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
 
 
 # ── ПОДХВАТ ИЛИ ПЕРЕДАЧА ДИАЛОГА ИИ ──────────────────────────────────────────
-async def trigger_whatsapp_reply(chat_id: str, sender_name: str = None, background_tasks: BackgroundTasks = None):
+async def trigger_whatsapp_reply(chat_id: str, sender_name: str = None, business_type: str = "gladkaya", background_tasks: BackgroundTasks = None):
     """
     Генерирует и отправляет ответ ИИ после снятия с паузы или передачи управления оператором.
     """
+    business_type = resolve_business_type(business_type=business_type)
+    tenant_store = get_store(business_type)
     chat_id = normalize_whatsapp_chat_id(chat_id)
     session_id = f"whatsapp_{chat_id}"
-    session_messages = store.get_session_messages(session_id)
-    session_state = store.get_session_state(session_id)
+    session_messages = tenant_store.get_session_messages(session_id)
+    session_state = tenant_store.get_session_state(session_id)
 
     clean_phone = chat_id.split("@")[0]
     if not sender_name or sender_name == "Клиент":
-        client_info = store.get_client_by_phone(clean_phone)
+        client_info = tenant_store.get_client_by_phone(clean_phone)
         if client_info and client_info.get("name"):
             sender_name = client_info.get("name")
             session_state["client_name"] = sender_name
-            store.save_session_state(session_id, session_state)
+            tenant_store.save_session_state(session_id, session_state)
     sender_name = sender_name or session_state.get("client_name") or "Клиент"
 
     if not session_messages:
         reactivation_msg = session_state.get("reactivation_message")
         if reactivation_msg:
-            await async_send_whatsapp_message(chat_id, reactivation_msg)
+            await async_send_whatsapp_message(chat_id, reactivation_msg, business_type=business_type)
             session_messages.append({"role": "assistant", "text": reactivation_msg})
-            store.save_session_messages(session_id, session_messages)
+            tenant_store.save_session_messages(session_id, session_messages)
             session_state["reactivation_message"] = ""
             session_state["session_active"] = True
-            store.save_session_state(session_id, session_state)
+            tenant_store.save_session_state(session_id, session_state)
             last_msg_text = "<system_feedback>ИИ активирован для нового клиента. Пожалуйста, поприветствуйте клиента и вежливо предложите помочь с выбором или записью.</system_feedback>"
         else:
             last_msg_text = f"<system_feedback>Оператор передал управление ИИ-ассистенту для клиента {sender_name}. Пожалуйста, вежливо поприветствуйте клиента по имени и спросите, чем можете помочь.</system_feedback>"
     else:
         unanswered_user_text, cleaned_messages = extract_unanswered_user_messages(session_messages)
         if unanswered_user_text:
-            store.save_session_messages(session_id, cleaned_messages)
+            tenant_store.save_session_messages(session_id, cleaned_messages)
             if is_human_handover_requested(unanswered_user_text):
                 last_msg_text = f"<system_feedback>Оператор снял паузу и передал управление ИИ-ассистенту для клиента {sender_name}. Ранее клиент писал: '{unanswered_user_text}'. Пожалуйста, вежливо ответь клиенту по теме обращения и предложи помощь, НЕ запрашивая администратора снова.</system_feedback>"
             else:
@@ -196,14 +201,17 @@ async def trigger_whatsapp_reply(chat_id: str, sender_name: str = None, backgrou
         else:
             last_op_msg = extract_last_operator_message(session_messages)
             if last_op_msg:
+                master_name = "Ольга (эксперт/мастер)" if business_type == "forma" else "Татьяна (эксперт/мастер)"
+                master_short = "Ольга" if business_type == "forma" else "Татьяна"
+                master_dat = "Ольге" if business_type == "forma" else "Татьяне"
                 last_msg_text = (
-                    f"<system_feedback>Татьяна (эксперт/мастер) только что лично ответила клиенту {sender_name}: \"{last_op_msg}\". "
+                    f"<system_feedback>{master_name} только что лично ответила клиенту {sender_name}: \"{last_op_msg}\". "
                     f"Управление диалогом передано вам. "
                     f"СТРОГИЕ ПРАВИЛА: "
                     f"1. Категорически ЗАПРЕЩЕНО здороваться заново ('Здравствуйте', 'Добрый день')! "
-                    f"2. Категорически ЗАПРЕЩЕНО писать, что 'Татьяна скоро ответит' или 'передаю вопрос Татьяне' — Татьяна УЖЕ ответила клиенту! "
-                    f"3. Опираясь на ответ Татьяны (\"{last_op_msg}\"), сразу продолжите диалог с клиентом и предложите целевое действие: "
-                    f"предложите свободные дни/время для записи на процедуру либо оформление заказа косметики/доставки.</system_feedback>"
+                    f"2. Категорически ЗАПРЕЩЕНО писать, что '{master_short} скоро ответит' или 'передаю вопрос {master_dat}' — {master_short} УЖЕ ответила клиенту! "
+                    f"3. Опираясь на ответ {master_short} (\"{last_op_msg}\"), сразу продолжите диалог с клиентом и предложите целевое действие: "
+                    f"предложите свободные дни/время для записи на процедуру либо консультацию.</system_feedback>"
                 )
             else:
                 last_msg_text = (
@@ -227,27 +235,29 @@ async def trigger_whatsapp_reply(chat_id: str, sender_name: str = None, backgrou
         }
     }
 
-    logger.info(f"Сессия {session_id}. Запуск фонового автоответа ИИ после снятия с паузы.")
-    await whatsapp_webhook_inner(mock_update, background_tasks)
+    logger.info(f"Сессия {session_id} ({business_type}). Запуск фонового автоответа ИИ после снятия с паузы.")
+    await whatsapp_webhook_inner(mock_update, background_tasks, business_type=business_type)
 
 
 # ── ОБРАБОТЧИКИ ФОНОВЫХ ЗАДАЧ ────────────────────────────────────────────────
-async def async_process_whatsapp_outgoing(update: dict):
+async def async_process_whatsapp_outgoing(update: dict, business_type: str = "gladkaya"):
     """
     Асинхронная обработка исходящего сообщения оператора (пауза ИИ, сохранение в истории, уведомление в Telegram).
     """
+    business_type = resolve_business_type(business_type=business_type)
+    tenant_store = get_store(business_type)
     sender_data = update.get("senderData", {}) or {}
     chat_id = normalize_whatsapp_chat_id(update.get("chatId") or sender_data.get("chatId"))
     if not chat_id:
-        logger.warning("async_process_whatsapp_outgoing: chat_id не найден в webhook. Игнорируем.")
+        logger.warning(f"async_process_whatsapp_outgoing ({business_type}): chat_id не найден в webhook. Игнорируем.")
         return
 
     session_id = f"whatsapp_{chat_id}"
-    session_state = store.get_session_state(session_id) or {}
+    session_state = tenant_store.get_session_state(session_id) or {}
     session_state["ai_paused"] = True
     session_state["session_active"] = True
     session_state["last_operator_message_time"] = time.time()
-    store.save_session_state(session_id, session_state)
+    tenant_store.save_session_state(session_id, session_state)
 
     # Сохранение текста сообщения в историю
     message_data = update.get("messageData", {}) or {}
@@ -259,12 +269,12 @@ async def async_process_whatsapp_outgoing(update: dict):
 
     if out_text:
         try:
-            session_messages = store.get_session_messages(session_id)
+            session_messages = tenant_store.get_session_messages(session_id)
             if not (session_messages and session_messages[-1].get("role") == "assistant" and session_messages[-1].get("text") == out_text):
                 session_messages.append({"role": "assistant", "text": out_text})
-                store.save_session_messages(session_id, session_messages)
+                tenant_store.save_session_messages(session_id, session_messages)
         except Exception as e:
-            logger.error(f"Ошибка сохранения истории в исходящем WhatsApp: {e}")
+            logger.error(f"Ошибка сохранения истории в исходящем WhatsApp ({business_type}): {e}")
 
     # Уведомление в Telegram (не чаще 1 раза в 60 сек)
     now_ts = time.time()
@@ -280,7 +290,7 @@ async def async_process_whatsapp_outgoing(update: dict):
         sender_phone=sender_phone_number,
         chat_id=chat_id,
         client_name=client_name,
-        store=store
+        store=tenant_store
     )
     if real_phone and is_valid_phone(real_phone):
         session_state["real_phone"] = real_phone
@@ -288,15 +298,16 @@ async def async_process_whatsapp_outgoing(update: dict):
         if str(chat_id).endswith("@lid") or str(chat_id).startswith("75179"):
             session_state["lid"] = str(chat_id).split("@")[0]
             alt_sid = f"whatsapp_{real_phone}@c.us"
-            alt_state = store.get_session_state(alt_sid) or {}
+            alt_state = tenant_store.get_session_state(alt_sid) or {}
             alt_state.update(session_state)
-            store.save_session_state(alt_sid, alt_state)
-        store.save_session_state(session_id, session_state)
+            tenant_store.save_session_state(alt_sid, alt_state)
+        tenant_store.save_session_state(session_id, session_state)
 
     if now_ts - last_notify_time > 60.0:
         display_phone = format_display_phone(real_phone, chat_id)
+        tenant_title = f" [{ 'Салон «Форма» (Ольга Потапова)' if business_type == 'forma' else 'Татьяна Гладкая' }]"
         notify_text = (
-            f"⚠️ <b>ИИ отключен для клиента!</b>\n\n"
+            f"⚠️ <b>ИИ отключен для клиента!{tenant_title}</b>\n\n"
             f"👤 <b>Клиент:</b> {client_name}\n"
             f"📞 <b>Телефон:</b> {display_phone}\n\n"
             f"ℹ️ <i>ИИ-ассистент приостановил автоответы, так как оператор ответил вручную.</i>"
@@ -309,27 +320,29 @@ async def async_process_whatsapp_outgoing(update: dict):
             ]
         }
         try:
-            sent = notify_admins_telegram(text=notify_text, business_type="salon", reply_markup=reply_markup)
+            sent = notify_admins_telegram(text=notify_text, business_type=business_type, reply_markup=reply_markup)
             if sent:
                 session_state["last_paused_notify_time"] = now_ts
-                store.save_session_state(session_id, session_state)
+                tenant_store.save_session_state(session_id, session_state)
         except Exception as tg_err:
-            logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
+            logger.error(f"Не удалось отправить уведомление о паузе в Telegram ({business_type}): {tg_err}")
 
 
-def process_whatsapp_outgoing_bg(update: dict):
+def process_whatsapp_outgoing_bg(update: dict, business_type: str = "gladkaya"):
     """Синхронная обертка для фоновой обработки исходящего сообщения (обратная совместимость)."""
     try:
         loop = asyncio.get_running_loop()
-        loop.create_task(async_process_whatsapp_outgoing(update))
+        loop.create_task(async_process_whatsapp_outgoing(update, business_type=business_type))
     except RuntimeError:
-        asyncio.run(async_process_whatsapp_outgoing(update))
+        asyncio.run(async_process_whatsapp_outgoing(update, business_type=business_type))
 
 
-async def async_process_whatsapp_incoming(update: dict):
+async def async_process_whatsapp_incoming(update: dict, business_type: str = "gladkaya"):
     """
     Асинхронный фоновый обработчик входящего сообщения клиента.
     """
+    business_type = resolve_business_type(business_type=business_type)
+    tenant_store = get_store(business_type)
     id_message = update.get("idMessage")
     sender_data = update.get("senderData", {}) or {}
     chat_id = normalize_whatsapp_chat_id(sender_data.get("chatId") or update.get("chatId"))
@@ -338,9 +351,9 @@ async def async_process_whatsapp_incoming(update: dict):
         return
 
     session_id = f"whatsapp_{chat_id}"
-    session_state = store.get_session_state(session_id)
+    session_state = tenant_store.get_session_state(session_id)
     if session_state.get("ai_paused"):
-        logger.info(f"Сессия WhatsApp {session_id} на паузе. Сообщение сохраняется без автоответа.")
+        logger.info(f"Сессия WhatsApp {session_id} ({business_type}) на паузе. Сообщение сохраняется без автоответа.")
 
     # Проверка инициации и активной сессии
     allow_unknown = os.getenv("WHATSAPP_ALLOW_UNKNOWN_SENDERS", "false").strip().lower() in ("true", "1", "yes")
@@ -359,16 +372,16 @@ async def async_process_whatsapp_incoming(update: dict):
     ).strip()
     is_start_cmd = (in_text.lower() == "/start")
 
-    session_messages = store.get_session_messages(session_id)
+    session_messages = tenant_store.get_session_messages(session_id)
     is_session_active = bool(session_messages) or session_state.get("session_active") or session_state.get("reactivation_message")
 
-    if not allow_unknown and not is_start_cmd and not is_session_active and not is_audio and not is_client_in_database(client_phone):
-        logger.info(f"WhatsApp {chat_id} ({client_phone}) не из клиентской базы и не инициирован. Игнорируем.")
+    if not allow_unknown and not is_start_cmd and not is_session_active and not is_audio and not is_client_in_database(client_phone, business_type=business_type):
+        logger.info(f"WhatsApp {chat_id} ({client_phone}, {business_type}) не из клиентской базы и не инициирован. Игнорируем.")
         return
 
     # Проверка дедупликации в БД
     try:
-        session_state_check = store.get_session_state(session_id)
+        session_state_check = tenant_store.get_session_state(session_id)
         now_ts = time.time()
         processing_start = session_state_check.get("whatsapp_processing_start_time", 0.0)
         is_stale_processing = (now_ts - processing_start > 60.0)
@@ -383,18 +396,18 @@ async def async_process_whatsapp_incoming(update: dict):
 
         session_state_check["whatsapp_processing_id"] = id_message
         session_state_check["whatsapp_processing_start_time"] = now_ts
-        store.save_session_state(session_id, session_state_check)
+        tenant_store.save_session_state(session_id, session_state_check)
     except Exception as state_err:
-        logger.error(f"Error checking/saving update state in background: {state_err}")
+        logger.error(f"Error checking/saving update state in background ({business_type}): {state_err}")
 
     try:
-        await whatsapp_webhook_inner(update, None)
+        await whatsapp_webhook_inner(update, None, business_type=business_type)
     except Exception as e:
-        logger.error(f"Error processing WhatsApp webhook in background: {e}")
+        logger.error(f"Error processing WhatsApp webhook in background ({business_type}): {e}")
     finally:
         _mark_message_processed(id_message)
         try:
-            state = store.get_session_state(session_id)
+            state = tenant_store.get_session_state(session_id)
             processed_list = state.get("whatsapp_processed_ids", [])
             if id_message not in processed_list:
                 processed_list.append(id_message)
@@ -403,18 +416,18 @@ async def async_process_whatsapp_incoming(update: dict):
             state["whatsapp_last_processed_id"] = id_message
             if state.get("whatsapp_processing_id") == id_message:
                 state["whatsapp_processing_id"] = None
-            store.save_session_state(session_id, state)
+            tenant_store.save_session_state(session_id, state)
         except Exception as e:
-            logger.error(f"Error saving final update state in background: {e}")
+            logger.error(f"Error saving final update state in background ({business_type}): {e}")
 
 
-def process_whatsapp_incoming_bg(update: dict):
+def process_whatsapp_incoming_bg(update: dict, business_type: str = "gladkaya"):
     """Синхронная обертка для фоновой обработки входящего сообщения (обратная совместимость)."""
     try:
         loop = asyncio.get_running_loop()
-        loop.create_task(async_process_whatsapp_incoming(update))
+        loop.create_task(async_process_whatsapp_incoming(update, business_type=business_type))
     except RuntimeError:
-        asyncio.run(async_process_whatsapp_incoming(update))
+        asyncio.run(async_process_whatsapp_incoming(update, business_type=business_type))
 
 
 # ── СЛУЖЕБНЫЕ ЭНДПОИНТЫ SELF-INVOCATION ──────────────────────────────────────
@@ -522,13 +535,14 @@ def unpause_ai_for_client(phone: str):
 
 
 # ── ОСНОВНОЙ ВЕБХУК WHATSAPP ──────────────────────────────────────────────────
-@router.post("/whatsapp/webhook")
-async def whatsapp_webhook(update: dict, request: Request, background_tasks: BackgroundTasks = None):
+async def _handle_whatsapp_webhook_payload(update: dict, request: Request, background_tasks: BackgroundTasks = None, business_type: str = "gladkaya"):
     """
-    Основной вебхук для WhatsApp Web Bridge с мгновенным ответом и фоновой обработкой.
-    При ответе оператора ИИ отключается МГНОВЕННО и СИНХРОННО.
+    Основной обработчик вебхука WhatsApp Web Bridge с поддержкой тенантов,
+    мгновенным ответом и фоновой обработкой сообщений.
     """
-    logger.info(f"Получен внешний вебхук от WhatsApp: {update}")
+    business_type = resolve_business_type(business_type=business_type)
+    tenant_store = get_store(business_type)
+    logger.info(f"Получен внешний вебхук от WhatsApp ({business_type}): {update}")
 
     type_webhook = update.get("typeWebhook")
     id_message = update.get("idMessage")
@@ -536,13 +550,16 @@ async def whatsapp_webhook(update: dict, request: Request, background_tasks: Bac
     # Обработка изменения статуса сессии
     if type_webhook in ("sessionStatusChanged", "bridgeStatus"):
         status = update.get("status")
-        ws.handle_whatsapp_session_status_change(status, update)
-        logger.info(f"WhatsApp webhook: Обработано событие статуса сессии: {status}")
-        return {"status": "ok", "session_status": status}
+        if business_type == "gladkaya":
+            ws.handle_whatsapp_session_status_change(status, update)
+        else:
+            ws.handle_whatsapp_session_status_change(status, update, business_type=business_type)
+        logger.info(f"WhatsApp webhook ({business_type}): Обработано событие статуса сессии: {status}")
+        return {"status": "ok", "session_status": status, "business_type": business_type}
 
     # Блокировка сторисов / статусов
     if is_whatsapp_status_or_story(update):
-        logger.info("Внешний вебхук WhatsApp: Игнорируем сторис/статус.")
+        logger.info(f"Внешний вебхук WhatsApp ({business_type}): Игнорируем сторис/статус.")
         return {"status": "ignored", "reason": "status_or_story_ignored"}
 
     # Исходящее сообщение оператора
@@ -563,26 +580,26 @@ async def whatsapp_webhook(update: dict, request: Request, background_tasks: Bac
         ).strip()
 
         if is_recent_bot_message(chat_id, out_text, id_message):
-            logger.info(f"Исходящий вебхук {type_webhook} для {chat_id} является автоответом бота. Игнорируем.")
+            logger.info(f"Исходящий вебхук {type_webhook} ({business_type}) для {chat_id} является автоответом бота. Игнорируем.")
             return {"status": "ok", "reason": "bot_own_message"}
 
         # Мгновенный синхронный сброс ИИ в паузу
         session_id = f"whatsapp_{chat_id}"
         try:
-            session_state = store.get_session_state(session_id) or {}
+            session_state = tenant_store.get_session_state(session_id) or {}
             session_state["ai_paused"] = True
             session_state["session_active"] = True
             session_state["last_operator_message_time"] = time.time()
-            store.save_session_state(session_id, session_state)
-            logger.info(f"Сессия WhatsApp {session_id} МГНОВЕННО переведена на паузу (ответ оператора).")
+            tenant_store.save_session_state(session_id, session_state)
+            logger.info(f"Сессия WhatsApp {session_id} ({business_type}) МГНОВЕННО переведена на паузу (ответ оператора).")
         except Exception as state_err:
-            logger.error(f"Ошибка мгновенного сброса ai_paused в вебхуке: {state_err}")
+            logger.error(f"Ошибка мгновенного сброса ai_paused в вебхуке ({business_type}): {state_err}")
 
         # Фоновое уведомление и запись истории
         if background_tasks:
-            background_tasks.add_task(async_process_whatsapp_outgoing, update)
+            background_tasks.add_task(async_process_whatsapp_outgoing, update, business_type=business_type)
         else:
-            asyncio.create_task(async_process_whatsapp_outgoing(update))
+            asyncio.create_task(async_process_whatsapp_outgoing(update, business_type=business_type))
         return {"status": "ok"}
 
     if type_webhook != "incomingMessageReceived":
@@ -590,35 +607,64 @@ async def whatsapp_webhook(update: dict, request: Request, background_tasks: Bac
 
     if not id_message:
         if background_tasks:
-            background_tasks.add_task(async_process_whatsapp_incoming, update)
+            background_tasks.add_task(async_process_whatsapp_incoming, update, business_type=business_type)
         else:
-            asyncio.create_task(async_process_whatsapp_incoming(update))
+            asyncio.create_task(async_process_whatsapp_incoming(update, business_type=business_type))
         return {"status": "ok"}
 
     with _messages_lock:
         if id_message in _processed_messages_set or id_message in _processing_messages:
-            logger.info(f"WhatsApp webhook: idMessage {id_message} already processing or processed (in-memory). Ignoring.")
+            logger.info(f"WhatsApp webhook ({business_type}): idMessage {id_message} already processing or processed (in-memory). Ignoring.")
             return {"status": "ok"}
         _processing_messages.add(id_message)
 
     if background_tasks:
-        background_tasks.add_task(async_process_whatsapp_incoming, update)
+        background_tasks.add_task(async_process_whatsapp_incoming, update, business_type=business_type)
     else:
-        asyncio.create_task(async_process_whatsapp_incoming(update))
+        asyncio.create_task(async_process_whatsapp_incoming(update, business_type=business_type))
 
     return {"status": "ok"}
+
+
+@router.post("/whatsapp/{business_type}/webhook")
+@router.post("/api/whatsapp/{business_type}/webhook")
+async def whatsapp_tenant_webhook(
+    business_type: str,
+    update: dict,
+    request: Request,
+    background_tasks: BackgroundTasks = None
+):
+    """Эндпоинт вебхука для конкретного тенанта (gladkaya, forma)."""
+    return await _handle_whatsapp_webhook_payload(update, request, background_tasks, business_type=business_type)
+
+
+@router.post("/whatsapp/webhook")
+@router.post("/api/whatsapp/webhook")
+async def whatsapp_webhook(
+    update: dict,
+    request: Request,
+    business_type: str = Query(None),
+    background_tasks: BackgroundTasks = None
+):
+    """Основной вебхук с поддержкой параметра business_type в query или теле."""
+    b_type = business_type or request.query_params.get("business_type") or os.getenv("WHATSAPP_BUSINESS_TYPE", "gladkaya")
+    return await _handle_whatsapp_webhook_payload(update, request, background_tasks, business_type=b_type)
 
 
 # ── СТРАНИЦА СКАНИРОВАНИЯ QR-КОДА WHATSAPP ──────────────────────────────────
 @router.get("/whatsapp/qr", response_class=HTMLResponse)
 @router.get("/api/whatsapp/qr-view", response_class=HTMLResponse)
-async def whatsapp_qr_page():
+async def whatsapp_qr_page(tenant: str = "gladkaya", business_type: str = None):
     """
     Веб-страница сканирования QR-кода WhatsApp с автообновлением в реальном времени.
-    Загружает шаблон из static/whatsapp_qr.html.
+    Загружает шаблон из static/whatsapp_qr.html с поддержкой тенантов.
     """
+    raw_btype = business_type or tenant or "gladkaya"
+    if not isinstance(raw_btype, str):
+        raw_btype = "gladkaya"
+    b_type = resolve_business_type(business_type=raw_btype)
     try:
-        status_data = await async_get_whatsapp_bridge_status()
+        status_data = await async_get_whatsapp_bridge_status(business_type=b_type)
     except Exception:
         status_data = {}
 
@@ -628,7 +674,7 @@ async def whatsapp_qr_page():
     is_qr_ready = current_status == "QR_READY" and bool(current_qr)
 
     if is_authenticated:
-        status_text = "Подключен (Сессия активна)"
+        status_text = f"Подключен ({status_data.get('phone', 'Сессия активна')})"
         qr_loading_style = "display: none;"
         qr_image_style = "display: none;"
         qr_image_src = ""
@@ -651,11 +697,24 @@ async def whatsapp_qr_page():
         logger.error(f"Не удалось прочитать {static_file_path}: {e}")
         return HTMLResponse(content=f"<h1>WhatsApp Bridge</h1><p>Ошибка загрузки шаблона: {e}</p>", status_code=500)
 
+    is_forma = b_type == "forma"
+    glad_bg = "transparent; color: #8b949e;" if is_forma else "var(--card-bg); color: #f0f6fc;"
+    forma_bg = "var(--card-bg); color: #f0f6fc;" if is_forma else "transparent; color: #8b949e;"
+    glad_active = "" if is_forma else "active"
+    forma_active = "active" if is_forma else ""
+    subtitle = "Канал WhatsApp для <strong>Салона «Форма» (Ольга Потапова)</strong>" if is_forma else "Канал WhatsApp для <strong>Татьяны Гладкой (Косметология)</strong>"
+
     html = (
         html.replace("{{STATUS_TEXT}}", status_text)
             .replace("{{QR_LOADING_STYLE}}", qr_loading_style)
             .replace("{{QR_IMAGE_STYLE}}", qr_image_style)
             .replace("{{QR_IMAGE_SRC}}", qr_image_src)
+            .replace("{{TENANT_GLADKAYA_BG}}", glad_bg)
+            .replace("{{TENANT_FORMA_BG}}", forma_bg)
+            .replace("{{TENANT_GLADKAYA_ACTIVE}}", glad_active)
+            .replace("{{TENANT_FORMA_ACTIVE}}", forma_active)
+            .replace("{{TENANT_SUBTITLE}}", subtitle)
+            .replace("{{CURRENT_TENANT}}", b_type)
     )
 
     return HTMLResponse(
@@ -671,9 +730,13 @@ async def whatsapp_qr_page():
 # ── СЛУЖЕБНЫЕ МАРШРУТЫ УПРАВЛЕНИЯ МОСТОМ ─────────────────────────────────────
 @router.get("/whatsapp/status")
 @router.get("/api/whatsapp/status")
-async def get_whatsapp_status_route():
-    """Возвращает статус подключения WhatsApp и активный QR-код."""
-    return await async_get_whatsapp_bridge_status()
+async def get_whatsapp_status_route(business_type: str = "gladkaya", tenant: str = None):
+    """Возвращает статус подключения WhatsApp и активный QR-код для указанного бизнеса."""
+    raw_btype = business_type or tenant or "gladkaya"
+    if not isinstance(raw_btype, str):
+        raw_btype = "gladkaya"
+    b_type = resolve_business_type(business_type=raw_btype)
+    return await async_get_whatsapp_bridge_status(business_type=b_type)
 
 
 @router.api_route("/whatsapp/request-code", methods=["GET", "POST"])
@@ -692,20 +755,54 @@ async def request_whatsapp_code_route(request: Request):
         or request.query_params.get("phoneNumber")
         or ""
     )
-    return await async_request_whatsapp_pairing_code(phone_number)
+    raw_btype = (
+        payload.get("business_type")
+        or payload.get("tenant")
+        or request.query_params.get("business_type")
+        or request.query_params.get("tenant")
+        or "gladkaya"
+    )
+    b_type = resolve_business_type(business_type=raw_btype)
+    return await async_request_whatsapp_pairing_code(phone_number, business_type=b_type)
 
 
 @router.post("/whatsapp/restart-bridge")
 @router.post("/api/whatsapp/restart-bridge")
-async def restart_whatsapp_bridge_route():
+async def restart_whatsapp_bridge_route(request: Request):
     """Запрашивает перезапуск сессии WhatsApp Bridge."""
-    return await async_restart_whatsapp_bridge()
+    payload = {}
+    try:
+        payload = await request.json()
+    except Exception:
+        pass
+    raw_btype = (
+        payload.get("business_type")
+        or payload.get("tenant")
+        or request.query_params.get("business_type")
+        or request.query_params.get("tenant")
+        or "gladkaya"
+    )
+    b_type = resolve_business_type(business_type=raw_btype)
+    return await async_restart_whatsapp_bridge(business_type=b_type)
 
 
 @router.post("/whatsapp/reset-session")
 @router.post("/api/whatsapp/reset-session")
 @router.post("/whatsapp/logout")
 @router.post("/api/whatsapp/logout")
-async def reset_whatsapp_session_route():
+async def reset_whatsapp_session_route(request: Request):
     """Сбрасывает сессию WhatsApp Web, удаляет привязку и форсирует генерацию нового QR-кода."""
-    return reset_whatsapp_bridge_session()
+    payload = {}
+    try:
+        payload = await request.json()
+    except Exception:
+        pass
+    raw_btype = (
+        payload.get("business_type")
+        or payload.get("tenant")
+        or request.query_params.get("business_type")
+        or request.query_params.get("tenant")
+        or "gladkaya"
+    )
+    b_type = resolve_business_type(business_type=raw_btype)
+    return reset_whatsapp_bridge_session(business_type=b_type)

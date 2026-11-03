@@ -109,7 +109,7 @@ $remoteCommands = @"
 cd $DestDir
 unzip -o deploy_temp.zip
 rm deploy_temp.zip
-docker compose build web whatsapp-bridge
+docker compose build web whatsapp-bridge whatsapp-bridge-forma
 docker compose up -d
 sleep 3
 docker compose exec -T web python scripts/import_cosmetics_from_excel.py || true

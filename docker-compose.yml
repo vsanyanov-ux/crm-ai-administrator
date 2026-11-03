@@ -14,10 +14,14 @@ services:
     env_file:
       - .env
     environment:
+      - DOCKER_CONTAINER=true
       - WHATSAPP_BRIDGE_URL=http://whatsapp-bridge:3001
+      - WHATSAPP_BRIDGE_URL_GLADKAYA=http://whatsapp-bridge:3001
+      - WHATSAPP_BRIDGE_URL_FORMA=http://whatsapp-bridge-forma:3001
     restart: always
     depends_on:
       - whatsapp-bridge
+      - whatsapp-bridge-forma
 
   whatsapp-bridge:
     build: ./whatsapp_bridge
@@ -27,7 +31,24 @@ services:
     volumes:
       - whatsapp-auth-data:/app/.wwebjs_auth
     environment:
-      - FASTAPI_WEBHOOK_URL=http://web:8080/api/whatsapp/webhook
+      - FASTAPI_WEBHOOK_URL=http://web:8080/api/whatsapp/gladkaya/webhook
+    restart: always
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 25s
+
+  whatsapp-bridge-forma:
+    build: ./whatsapp_bridge
+    container_name: whatsapp-bridge-forma
+    ports:
+      - "3004:3001"
+    volumes:
+      - whatsapp-auth-forma:/app/.wwebjs_auth
+    environment:
+      - FASTAPI_WEBHOOK_URL=http://web:8080/api/whatsapp/forma/webhook
     restart: always
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));"]
@@ -57,3 +78,4 @@ services:
 volumes:
   uptime-kuma-data:
   whatsapp-auth-data:
+  whatsapp-auth-forma:

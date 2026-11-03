@@ -1,10 +1,24 @@
     <div class="modal-overlay" id="qrModal">
-        <div class="modal" style="text-align: center; max-width: 440px;">
+        <div class="modal" style="text-align: center; max-width: 460px;">
             <div class="modal-header">
-                <h2 id="qrModalTitle"><i class="fab fa-whatsapp" style="color: #25D366; margin-right: 6px;"></i> Подключение WhatsApp</h2>
+                <h2 id="qrModalTitle"><i class="fab fa-whatsapp" style="color: #25D366; margin-right: 6px;"></i> Управление WhatsApp</h2>
                 <button class="btn-close" onclick="closeQrModal()">✕</button>
             </div>
-            <p id="qrModalSubtitle" style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1rem;">
+
+            <!-- Tenant Switcher in Modal -->
+            <div class="crm-modal-tenant-switcher" style="display: flex; gap: 8px; margin: 10px 0 6px; background: rgba(0,0,0,0.3); padding: 5px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08);">
+                <button type="button" id="crmModalTenantGladkayaBtn" onclick="switchCrmModalTenant('gladkaya')" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; border: none; font-size: 0.84rem; font-weight: 600; cursor: pointer; transition: all 0.2s; background: rgba(255,255,255,0.06); color: #94a3b8;">
+                    <i class="fas fa-spa" style="color: #f472b6;"></i> Т. Гладкая
+                </button>
+                <button type="button" id="crmModalTenantFormaBtn" onclick="switchCrmModalTenant('forma')" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; border: none; font-size: 0.84rem; font-weight: 600; cursor: pointer; transition: all 0.2s; background: rgba(56,189,248,0.15); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35);">
+                    <i class="fas fa-hand-sparkles" style="color: #38bdf8;"></i> Потапова («Форма»)
+                </button>
+            </div>
+            <div id="crmModalTenantSubtitle" style="font-size: 0.78rem; color: #94a3b8; margin-bottom: 12px; min-height: 18px;">
+                Салон «Форма» (Ольга Потапова) • Порт 3004
+            </div>
+
+            <p id="qrModalSubtitle" style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
                 Отсканируйте QR-код в мобильном приложении WhatsApp (Связанные устройства)
             </p>
             <div id="qr-container" style="display: flex; justify-content: center; align-items: center; min-height: 250px;">

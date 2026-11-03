@@ -65,7 +65,7 @@ function sendBridgeEvent(typeWebhook, data = {}) {
         const options = {
             hostname: url.hostname,
             port: url.port || (url.protocol === 'https:' ? 443 : 80),
-            path: url.pathname,
+            path: url.pathname + (url.search || ''),
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -647,7 +647,7 @@ function createClient() {
             const options = {
                 hostname: url.hostname,
                 port: url.port || (url.protocol === 'https:' ? 443 : 80),
-                path: url.pathname,
+                path: url.pathname + (url.search || ''),
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

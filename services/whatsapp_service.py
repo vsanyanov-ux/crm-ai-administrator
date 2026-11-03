@@ -13,6 +13,24 @@ _recent_bot_lock = threading.Lock()
 
 BRIDGE_URL = os.getenv("WHATSAPP_BRIDGE_URL", "http://localhost:3001").rstrip("/")
 
+
+def get_bridge_url(business_type: str = "gladkaya") -> str:
+    """
+    Возвращает URL WhatsApp Bridge для указанного бизнеса:
+    - gladkaya: основной мост (порт 3001 / container whatsapp-bridge-gladkaya)
+    - forma: салон красоты и подологии «Форма» Ольги Потаповой (порт 3003 / container whatsapp-bridge-forma)
+    """
+    b_type = (business_type or "gladkaya").lower().strip()
+    if b_type in ("forma", "potapova", "forma_potapova"):
+        return os.getenv(
+            "WHATSAPP_BRIDGE_URL_FORMA",
+            "http://whatsapp-bridge-forma:3001" if os.getenv("DOCKER_CONTAINER") else "http://localhost:3003"
+        ).rstrip("/")
+    return os.getenv(
+        "WHATSAPP_BRIDGE_URL_GLADKAYA",
+        os.getenv("WHATSAPP_BRIDGE_URL", "http://whatsapp-bridge-gladkaya:3001" if os.getenv("DOCKER_CONTAINER") else BRIDGE_URL)
+    ).rstrip("/")
+
 def _normalize_text_for_comparison(text: str) -> str:
     if not text:
         return ""
@@ -79,7 +97,10 @@ def convert_markdown_to_whatsapp(text: str) -> str:
 _last_bridge_status = None
 _last_bridge_check_ts = 0.0
 
-# Переменные состояния детектора сессии WhatsApp
+_tenant_bridge_status = {}
+_tenant_bridge_check_ts = {}
+
+# Переменные состояния детектора сессии WhatsApp (с поддержкой тенантов)
 _current_session_status = "INITIALIZING"
 _last_disconnect_alert_ts = 0.0
 _last_alert_status = None
@@ -87,21 +108,41 @@ _was_authenticated = False
 _alert_lock = threading.Lock()
 _COOLDOWN_ALERT_SECONDS = 3600.0  # Повторный алерт не чаще 1 раза в час при продолжающемся отключении
 
-def get_qr_scan_url() -> str:
+_tenant_session_states = {
+    "gladkaya": {
+        "current_status": "INITIALIZING",
+        "last_disconnect_alert_ts": 0.0,
+        "last_alert_status": None,
+        "was_authenticated": False,
+    },
+    "forma": {
+        "current_status": "INITIALIZING",
+        "last_disconnect_alert_ts": 0.0,
+        "last_alert_status": None,
+        "was_authenticated": False,
+    }
+}
+
+def get_qr_scan_url(business_type: str = None) -> str:
     """
     Возвращает URL страницы сканирования QR-кода WhatsApp.
+    Для каждого тенанта передает явный параметр ?tenant=
     """
     from core.config import APP_PUBLIC_URL
-    return f"{APP_PUBLIC_URL}/whatsapp/qr"
+    b_key = "forma" if (business_type or "").lower() in ("forma", "potapova") else "gladkaya"
+    return f"{APP_PUBLIC_URL}/whatsapp/qr?tenant={b_key}"
 
-def send_whatsapp_session_disconnect_alert(status: str = "QR_READY", details: str = "", qr_data_url: str = None) -> list:
+def send_whatsapp_session_disconnect_alert(status: str = "QR_READY", details: str = "", qr_data_url: str = None, business_type: str = "gladkaya") -> list:
     """
     Мгновенно рассылает алерт администратору и разработчику в Telegram:
     «Внимание, WhatsApp отключен, перейдите по ссылке для повторного сканирования QR»
     """
     from services.telegram_service import broadcast_telegram_alert
-    qr_url = get_qr_scan_url()
+    b_key = "forma" if business_type in ("forma", "potapova") else "gladkaya"
+    qr_url = get_qr_scan_url(b_key)
     
+    tenant_name = "Салон «Форма» (Ольга Потапова)" if b_key == "forma" else "Татьяна Гладкая"
+    tenant_title = f" [{tenant_name}]"
     status_label = {
         "QR_READY": "Сброшена авторизация (требуется сканирование QR-кода)",
         "DISCONNECTED": "Сессия отключена",
@@ -110,7 +151,7 @@ def send_whatsapp_session_disconnect_alert(status: str = "QR_READY", details: st
     }.get(status, status)
     
     notify_text = (
-        f"🚨 <b>Внимание, WhatsApp отключен!</b>\n\n"
+        f"🚨 <b>Внимание, WhatsApp отключен!{tenant_title}</b>\n\n"
         f"Статус: <b>{status_label}</b>\n"
         f"Сессия WhatsApp Web разлогинена или сбросилась.\n\n"
         f"📱 <b>Перейдите по ссылке для повторного сканирования QR:</b>\n"
@@ -125,35 +166,38 @@ def send_whatsapp_session_disconnect_alert(status: str = "QR_READY", details: st
                 {"text": "📲 Отсканировать QR-код", "url": qr_url}
             ],
             [
-                {"text": "🔄 Проверить статус WhatsApp", "callback_data": "wa_check_status"}
+                {"text": "🔄 Проверить статус WhatsApp", "callback_data": f"wa_check_status_{b_key}"}
             ]
         ]
     }
     
-    logger.warning(f"[WhatsApp Session Detector] 🚨 Отправка экстренного алерта об отвале сессии WhatsApp: {status}")
-    return broadcast_telegram_alert(text=notify_text, reply_markup=reply_markup, business_type="salon")
+    logger.warning(f"[WhatsApp Session Detector] 🚨 Отправка экстренного алерта об отвале сессии WhatsApp ({b_key}): {status}")
+    return broadcast_telegram_alert(text=notify_text, reply_markup=reply_markup, business_type=b_key)
 
 
-def send_whatsapp_session_recovered_alert(phone: str = None) -> list:
+def send_whatsapp_session_recovered_alert(phone: str = None, business_type: str = "gladkaya") -> list:
     """
     Рассылает уведомление об успешном подключении WhatsApp и готовности к работе.
     """
     from services.telegram_service import broadcast_telegram_alert
     from core.config import APP_PUBLIC_URL
     
+    b_key = "forma" if business_type in ("forma", "potapova") else "gladkaya"
+    tenant_name = "Салон «Форма» (Ольга Потапова)" if b_key == "forma" else "Татьяна Гладкая"
+    tenant_title = f" [{tenant_name}]"
     phone_str = f"+{phone}" if phone and not phone.startswith("+") else (phone or "Авторизован")
     notify_text = (
-        f"✅ <b>WhatsApp успешно подключен и готов к работе!</b>\n\n"
+        f"✅ <b>WhatsApp успешно подключен и готов к работе!{tenant_title}</b>\n\n"
         f"📱 <b>Номер аккаунта:</b> {phone_str}\n"
         f"🟢 <i>Сессия активна. ИИ-ассистент принимает и отправляет сообщения клиентам в штатном режиме.</i>\n\n"
         f"🔗 <a href=\"{APP_PUBLIC_URL}/crm\">Перейти в панель CRM</a>"
     )
     
-    logger.info("[WhatsApp Session Detector] 🟢 Отправка уведомления о восстановлении подключения WhatsApp")
-    return broadcast_telegram_alert(text=notify_text, business_type="salon")
+    logger.info(f"[WhatsApp Session Detector] 🟢 Отправка уведомления о восстановлении подключения WhatsApp ({b_key})")
+    return broadcast_telegram_alert(text=notify_text, business_type=b_key)
 
 
-def handle_whatsapp_session_status_change(status: str, raw_payload: dict = None) -> bool:
+def handle_whatsapp_session_status_change(status: str, raw_payload: dict = None, business_type: str = "gladkaya") -> bool:
     """
     Обрабатывает изменение статуса WhatsApp Bridge (из вебхука или watchdog-опроса).
     При сбросе сессии мгновенно отправляет алерт администратору.
@@ -162,37 +206,70 @@ def handle_whatsapp_session_status_change(status: str, raw_payload: dict = None)
     now = time.time()
     raw_payload = raw_payload or {}
     
+    b_key = "forma" if business_type in ("forma", "potapova") else "gladkaya"
     status_upper = (status or "").upper()
+
     with _alert_lock:
-        prev_status = _current_session_status
-        _current_session_status = status_upper
+        t_state = _tenant_session_states.setdefault(b_key, {
+            "current_status": "INITIALIZING",
+            "last_disconnect_alert_ts": 0.0,
+            "last_alert_status": None,
+            "was_authenticated": False,
+        })
+
+        if b_key == "gladkaya":
+            prev_status = _current_session_status
+            _current_session_status = status_upper
+            was_auth = _was_authenticated
+            last_alert = _last_alert_status
+            last_disc_ts = _last_disconnect_alert_ts
+        else:
+            prev_status = t_state["current_status"]
+            was_auth = t_state["was_authenticated"]
+            last_alert = t_state["last_alert_status"]
+            last_disc_ts = t_state["last_disconnect_alert_ts"]
+
+        t_state["current_status"] = status_upper
         
         # 1. СТАТУС: ГОТОВ / АВТОРИЗОВАН
         if status_upper in ("READY", "AUTHENTICATED"):
-            if _last_alert_status is not None or (prev_status in ("QR_READY", "DISCONNECTED", "AUTH_FAILURE", "FROZEN") and _was_authenticated):
+            if last_alert is not None or (prev_status in ("QR_READY", "DISCONNECTED", "AUTH_FAILURE", "FROZEN") and was_auth):
                 phone = raw_payload.get("phone")
-                send_whatsapp_session_recovered_alert(phone=phone)
-            _was_authenticated = True
-            _last_alert_status = None
-            _last_disconnect_alert_ts = 0.0
+                if b_key == "gladkaya":
+                    send_whatsapp_session_recovered_alert(phone=phone)
+                else:
+                    send_whatsapp_session_recovered_alert(phone=phone, business_type=b_key)
+            t_state["was_authenticated"] = True
+            t_state["last_alert_status"] = None
+            t_state["last_disconnect_alert_ts"] = 0.0
+            if b_key == "gladkaya":
+                _was_authenticated = True
+                _last_alert_status = None
+                _last_disconnect_alert_ts = 0.0
             return True
             
         # 2. СТАТУС: ТРЕБУЕТСЯ QR / ОТВАЛ СЕССИИ / ОШИБКА АВТОРИЗАЦИИ
         if status_upper in ("QR_READY", "DISCONNECTED", "AUTH_FAILURE", "FROZEN"):
             should_alert = False
-            if _last_alert_status is None:
+            if last_alert is None:
                 should_alert = True
             elif prev_status != status_upper:
                 should_alert = True
-            elif (now - _last_disconnect_alert_ts) >= _COOLDOWN_ALERT_SECONDS:
+            elif (now - last_disc_ts) >= _COOLDOWN_ALERT_SECONDS:
                 should_alert = True
                 
             if should_alert:
-                _last_disconnect_alert_ts = now
-                _last_alert_status = status_upper
+                t_state["last_disconnect_alert_ts"] = now
+                t_state["last_alert_status"] = status_upper
+                if b_key == "gladkaya":
+                    _last_disconnect_alert_ts = now
+                    _last_alert_status = status_upper
                 details = raw_payload.get("message") or raw_payload.get("reason") or ""
                 qr_data_url = raw_payload.get("qr")
-                send_whatsapp_session_disconnect_alert(status=status_upper, details=details, qr_data_url=qr_data_url)
+                if b_key == "gladkaya":
+                    send_whatsapp_session_disconnect_alert(status=status_upper, details=details, qr_data_url=qr_data_url)
+                else:
+                    send_whatsapp_session_disconnect_alert(status=status_upper, details=details, qr_data_url=qr_data_url, business_type=b_key)
                 return True
                 
     return False
@@ -200,19 +277,20 @@ def handle_whatsapp_session_status_change(status: str, raw_payload: dict = None)
 
 async def whatsapp_session_monitor_loop(interval_seconds: int = 30):
     """
-    Фоновый watchdog-сервис для периодической проверки состояния сессии WhatsApp.
+    Фоновый watchdog-сервис для периодической проверки состояния сессий WhatsApp всех тенантов (Гладкая, Форма).
     Служит вторым рубежом защиты при отвале сессии или зависании моста.
     """
-    logger.info(f"[WhatsApp Watchdog] Фоновый цикл проверки сессии WhatsApp запущен (интервал {interval_seconds}с).")
+    logger.info(f"[WhatsApp Watchdog] Фоновый цикл проверки сессий WhatsApp запущен (интервал {interval_seconds}с).")
     await asyncio.sleep(5)
     
     while True:
-        try:
-            status_data = get_whatsapp_bridge_status()
-            current_status = status_data.get("status", "UNKNOWN")
-            handle_whatsapp_session_status_change(current_status, status_data)
-        except Exception as e:
-            logger.debug(f"[WhatsApp Watchdog] Ошибка при проверке состояния сессии: {e}")
+        for b_type in ("gladkaya", "forma"):
+            try:
+                status_data = get_whatsapp_bridge_status(business_type=b_type)
+                current_status = status_data.get("status", "UNKNOWN")
+                handle_whatsapp_session_status_change(current_status, status_data, business_type=b_type)
+            except Exception as e:
+                logger.debug(f"[WhatsApp Watchdog] Ошибка при проверке состояния сессии {b_type}: {e}")
             
         await asyncio.sleep(interval_seconds)
 
@@ -232,137 +310,187 @@ def get_whatsapp_provider() -> str:
 
     return "mock"
 
-def get_whatsapp_bridge_status() -> dict:
+def get_whatsapp_bridge_status(business_type: str = "gladkaya") -> dict:
     """
     Возвращает состояние локального WhatsApp Web моста (включая QR код для сканирования).
     Кэширует ответ на 3 секунды для предотвращения блокировок event loop.
     """
     global _last_bridge_status, _last_bridge_check_ts
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
     now = time.time()
-    if _last_bridge_status and (now - _last_bridge_check_ts < 3.0):
-        return _last_bridge_status
+    
+    last_status = _tenant_bridge_status.get(b_key)
+    last_check = _tenant_bridge_check_ts.get(b_key, 0.0)
+    if last_status and (now - last_check < 3.0):
+        return last_status
 
+    bridge_url = get_bridge_url(b_key)
     try:
-        res = requests.get(f"{BRIDGE_URL}/status", timeout=0.5)
+        res = requests.get(f"{bridge_url}/status", timeout=0.5)
         if res.status_code == 200:
             data = res.json()
             data["provider"] = "whatsapp-web"
-            _last_bridge_status = data
-            _last_bridge_check_ts = now
+            data["business_type"] = b_key
+            _tenant_bridge_status[b_key] = data
+            _tenant_bridge_check_ts[b_key] = now
+            if b_key == "gladkaya":
+                _last_bridge_status = data
+                _last_bridge_check_ts = now
             return data
     except Exception as e:
-        logger.debug(f"Не удалось связаться с WhatsApp Bridge по адресу {BRIDGE_URL}: {e}")
+        logger.debug(f"Не удалось связаться с WhatsApp Bridge ({b_key}) по адресу {bridge_url}: {e}")
 
     result = {
         "provider": "mock",
         "status": "DISCONNECTED",
         "authenticated": False,
+        "business_type": b_key,
         "qr": None,
-        "message": "Мост WhatsApp Web не запущен. Для запуска выполните `npm start` в папке `whatsapp_bridge`."
+        "message": f"Мост WhatsApp Web ({b_key}) не запущен по адресу {bridge_url}."
     }
-    _last_bridge_status = result
-    _last_bridge_check_ts = now
+    _tenant_bridge_status[b_key] = result
+    _tenant_bridge_check_ts[b_key] = now
+    if b_key == "gladkaya":
+        _last_bridge_status = result
+        _last_bridge_check_ts = now
     return result
 
 
-async def async_get_whatsapp_bridge_status() -> dict:
+async def async_get_whatsapp_bridge_status(business_type: str = "gladkaya") -> dict:
     """
     Асинхронно возвращает состояние WhatsApp Web моста через httpx.AsyncClient (не блокируя Event Loop).
     Кэширует ответ на 3 секунды.
     """
     global _last_bridge_status, _last_bridge_check_ts
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
     now = time.time()
-    if _last_bridge_status and (now - _last_bridge_check_ts < 3.0):
-        return _last_bridge_status
+
+    last_status = _tenant_bridge_status.get(b_key)
+    last_check = _tenant_bridge_check_ts.get(b_key, 0.0)
+    if last_status and (now - last_check < 3.0):
+        return last_status
 
     import httpx
+    bridge_url = get_bridge_url(b_key)
     try:
         async with httpx.AsyncClient(timeout=1.0) as client:
-            res = await client.get(f"{BRIDGE_URL}/status", timeout=1.0)
+            res = await client.get(f"{bridge_url}/status", timeout=1.0)
             if res.status_code == 200:
                 data = res.json()
                 data["provider"] = "whatsapp-web"
-                _last_bridge_status = data
-                _last_bridge_check_ts = now
+                data["business_type"] = b_key
+                _tenant_bridge_status[b_key] = data
+                _tenant_bridge_check_ts[b_key] = now
+                if b_key == "gladkaya":
+                    _last_bridge_status = data
+                    _last_bridge_check_ts = now
                 return data
     except Exception as e:
-        logger.debug(f"Не удалось связаться с WhatsApp Bridge по адресу {BRIDGE_URL}: {e}")
+        logger.debug(f"Не удалось связаться с WhatsApp Bridge ({b_key}) по адресу {bridge_url}: {e}")
 
     result = {
         "provider": "mock",
         "status": "DISCONNECTED",
         "authenticated": False,
+        "business_type": b_key,
         "qr": None,
-        "message": "Мост WhatsApp Web не запущен. Для запуска выполните `npm start` в папке `whatsapp_bridge`."
+        "message": f"Мост WhatsApp Web ({b_key}) не запущен по адресу {bridge_url}."
     }
-    _last_bridge_status = result
-    _last_bridge_check_ts = now
+    _tenant_bridge_status[b_key] = result
+    _tenant_bridge_check_ts[b_key] = now
+    if b_key == "gladkaya":
+        _last_bridge_status = result
+        _last_bridge_check_ts = now
     return result
 
 
-def reset_whatsapp_bridge_session() -> dict:
+def reset_whatsapp_bridge_session(business_type: str = "gladkaya") -> dict:
     """
     Отправляет команду на сброс авторизации (logout) в WhatsApp Web bridge
     для привязки нового аккаунта или переподключения.
     """
     global _last_bridge_status, _last_bridge_check_ts, _current_session_status, _was_authenticated
-    _last_bridge_status = None
-    _last_bridge_check_ts = 0.0
-    _current_session_status = "INITIALIZING"
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    bridge_url = get_bridge_url(b_key)
+
+    _tenant_bridge_status[b_key] = None
+    _tenant_bridge_check_ts[b_key] = 0.0
+    if b_key in _tenant_session_states:
+        _tenant_session_states[b_key]["current_status"] = "INITIALIZING"
+
+    if b_key == "gladkaya":
+        _last_bridge_status = None
+        _last_bridge_check_ts = 0.0
+        _current_session_status = "INITIALIZING"
+
     try:
-        res = requests.post(f"{BRIDGE_URL}/logout", json={"reason": "Manual web reconnect"}, timeout=5.0)
+        res = requests.post(f"{bridge_url}/logout", json={"reason": "Manual web reconnect"}, timeout=5.0)
         if res.status_code == 200:
-            return {"status": "ok", "message": "Сессия сброшена. Генерация нового QR-кода..."}
+            return {"status": "ok", "message": f"Сессия сброшена ({b_key}). Генерация нового QR-кода..."}
     except Exception as e:
-        logger.warning(f"Не удалось отправить команду сброса сессии в мост {BRIDGE_URL}: {e}")
-    return {"status": "error", "message": f"Мост WhatsApp недоступен по адресу {BRIDGE_URL}"}
+        logger.warning(f"Не удалось отправить команду сброса сессии в мост {bridge_url}: {e}")
+    return {"status": "error", "message": f"Мост WhatsApp недоступен по адресу {bridge_url}"}
 
 
-async def async_reset_whatsapp_bridge_session() -> dict:
+async def async_reset_whatsapp_bridge_session(business_type: str = "gladkaya") -> dict:
     """
     Асинхронно отправляет команду на сброс авторизации (logout) в WhatsApp Web bridge через httpx.AsyncClient.
     """
     global _last_bridge_status, _last_bridge_check_ts, _current_session_status, _was_authenticated
-    _last_bridge_status = None
-    _last_bridge_check_ts = 0.0
-    _current_session_status = "INITIALIZING"
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    bridge_url = get_bridge_url(b_key)
+
+    _tenant_bridge_status[b_key] = None
+    _tenant_bridge_check_ts[b_key] = 0.0
+    if b_key in _tenant_session_states:
+        _tenant_session_states[b_key]["current_status"] = "INITIALIZING"
+
+    if b_key == "gladkaya":
+        _last_bridge_status = None
+        _last_bridge_check_ts = 0.0
+        _current_session_status = "INITIALIZING"
+
     import httpx
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            res = await client.post(f"{BRIDGE_URL}/logout", json={"reason": "Manual web reconnect"}, timeout=5.0)
+            res = await client.post(f"{bridge_url}/logout", json={"reason": "Manual web reconnect"}, timeout=5.0)
             if res.status_code == 200:
-                return {"status": "ok", "message": "Сессия сброшена. Генерация нового QR-кода..."}
+                return {"status": "ok", "message": f"Сессия сброшена ({b_key}). Генерация нового QR-кода..."}
     except Exception as e:
-        logger.warning(f"Не удалось асинхронно отправить команду сброса сессии в мост {BRIDGE_URL}: {e}")
-    return {"status": "error", "message": f"Мост WhatsApp недоступен по адресу {BRIDGE_URL}"}
+        logger.warning(f"Не удалось асинхронно отправить команду сброса сессии в мост {bridge_url}: {e}")
+    return {"status": "error", "message": f"Мост WhatsApp недоступен по адресу {bridge_url}"}
 
 
-async def async_restart_whatsapp_bridge() -> dict:
+async def async_restart_whatsapp_bridge(business_type: str = "gladkaya") -> dict:
     """
     Асинхронно отправляет команду на перезапуск процесса моста WhatsApp через httpx.AsyncClient.
     """
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    bridge_url = get_bridge_url(b_key)
     import httpx
     try:
         async with httpx.AsyncClient(timeout=2.0) as client:
-            res = await client.post(f"{BRIDGE_URL}/restart", json={"reason": "Manual web restart"}, timeout=2.0)
+            res = await client.post(f"{bridge_url}/restart", json={"reason": "Manual web restart"}, timeout=2.0)
             if res.status_code == 200:
-                return {"status": "ok", "message": "Перезапуск моста инициирован"}
+                return {"status": "ok", "message": f"Перезапуск моста ({b_key}) инициирован"}
     except Exception as e:
-        logger.warning(f"Не удалось асинхронно отправить команду перезапуска в мост: {e}")
-    return {"status": "error", "message": "Мост WhatsApp недоступен"}
+        logger.warning(f"Не удалось асинхронно отправить команду перезапуска в мост {bridge_url}: {e}")
+    return {"status": "error", "message": f"Мост WhatsApp ({b_key}) недоступен"}
 
 
-async def async_request_whatsapp_pairing_code(phone_number: str) -> dict:
+async def async_request_whatsapp_pairing_code(phone_number: str, business_type: str = "gladkaya") -> dict:
     """
     Асинхронно запрашивает 8-значный код привязки устройства WhatsApp по номеру телефона.
     """
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    bridge_url = get_bridge_url(b_key)
     import httpx
     clean_num = re.sub(r"[^0-9]", "", str(phone_number))
     if not clean_num:
         return {"status": "error", "message": "Номер телефона не передан"}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
-            res = await client.post(f"{BRIDGE_URL}/request-code?phone={clean_num}", json={"phoneNumber": clean_num}, timeout=15.0)
+            res = await client.post(f"{bridge_url}/request-code?phone={clean_num}", json={"phoneNumber": clean_num}, timeout=15.0)
             if res.status_code == 200:
                 return res.json()
             else:
@@ -372,8 +500,8 @@ async def async_request_whatsapp_pairing_code(phone_number: str) -> dict:
                 except Exception:
                     return {"status": "error", "message": res.text}
     except Exception as e:
-        logger.error(f"[WhatsApp Pair Code] Ошибка запроса кода для {clean_num}: {e}")
-        return {"status": "error", "message": f"Ошибка соединения с мостом: {e}"}
+        logger.error(f"[WhatsApp Pair Code] Ошибка запроса кода для {clean_num} ({b_key}): {e}")
+        return {"status": "error", "message": f"Ошибка соединения с мостом ({b_key}): {e}"}
 
 
 async def async_download_whatsapp_media(download_url: str, timeout: float = 15.0) -> bytes | None:
@@ -393,16 +521,18 @@ async def async_download_whatsapp_media(download_url: str, timeout: float = 15.0
     return None
 
 
-def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = ""):
+def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = "", business_type: str = "gladkaya"):
     """
     Оповещает администратора в Telegram, если сообщение клиенту не удалось доставить из-за отвала WhatsApp.
     """
     from services.telegram_service import broadcast_telegram_alert
-    qr_url = get_qr_scan_url()
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    qr_url = get_qr_scan_url(b_key if b_key != "gladkaya" else None)
+    tenant_title = f" [{ 'Салон «Форма» (Ольга Потапова)' if b_key == 'forma' else 'Татьяна Гладкая' }]" if b_key == "forma" else ""
     clean_phone = str(chat_id).split("@")[0]
     
     alert_text = (
-        f"⚠️ <b>Не удалось отправить сообщение клиенту в WhatsApp!</b>\n\n"
+        f"⚠️ <b>Не удалось отправить сообщение клиенту в WhatsApp!{tenant_title}</b>\n\n"
         f"👤 <b>Клиент / Номер:</b> <code>+{clean_phone}</code>\n"
         f"💬 <b>Текст сообщения:</b>\n<i>\"{text}\"</i>\n\n"
         f"🚨 <b>Причина:</b> Сессия WhatsApp отключена или не отвечает шлюз ({reason or 'мост не готов'}).\n\n"
@@ -413,98 +543,103 @@ def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = "
     except Exception as tg_err:
         logger.error(f"Ошибка отправки оповещения о недоставленном WhatsApp сообщении: {tg_err}")
 
-async def async_send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3) -> dict:
+
+async def async_send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3, business_type: str = "gladkaya") -> dict:
     """
     Асинхронно отправляет текстовое сообщение в WhatsApp через httpx.AsyncClient.
     """
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
     provider = get_whatsapp_provider()
     text = convert_markdown_to_whatsapp(text)
     register_recent_bot_message(chat_id, text)
 
     if provider == "whatsapp-web":
-        url = f"{BRIDGE_URL}/send-message"
+        bridge_url = get_bridge_url(b_key)
+        url = f"{bridge_url}/send-message"
         payload = {"chatId": chat_id, "message": text}
         import httpx
         async with httpx.AsyncClient(timeout=6.0) as client:
             for attempt in range(1, max_retries + 1):
                 try:
-                    logger.info(f"[WhatsApp Web] Асинхронная отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
+                    logger.info(f"[WhatsApp Web {b_key}] Асинхронная отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
                     res = await client.post(url, json=payload, timeout=6.0)
                     if res.status_code == 200:
                         res_data = res.json()
                         sent_id = res_data.get("idMessage")
                         if sent_id:
                             register_recent_bot_message(chat_id, text, id_message=sent_id)
-                        logger.info(f"[WhatsApp Web] Сообщение успешно отправлено в {chat_id}")
+                        logger.info(f"[WhatsApp Web {b_key}] Сообщение успешно отправлено в {chat_id}")
                         return res_data
                     else:
-                        logger.error(f"[WhatsApp Web] Ошибка отправки ({res.status_code}): {res.text}")
+                        logger.error(f"[WhatsApp Web {b_key}] Ошибка отправки ({res.status_code}): {res.text}")
                         if attempt == max_retries:
-                            notify_undelivered_whatsapp_message(chat_id, text, reason=f"Код {res.status_code}: {res.text[:100]}")
+                            notify_undelivered_whatsapp_message(chat_id, text, reason=f"Код {res.status_code}: {res.text[:100]}", business_type=b_key)
                         if attempt < max_retries:
                             await asyncio.sleep(0.5 * (2 ** (attempt - 1)))
                 except httpx.ConnectError as e:
-                    logger.warning(f"[WhatsApp Web] Мост WhatsApp недоступен ({BRIDGE_URL}): {e}. Переключаемся в Mock.")
-                    notify_undelivered_whatsapp_message(chat_id, text, reason=f"Мост недоступен ({e})")
+                    logger.warning(f"[WhatsApp Web {b_key}] Мост WhatsApp недоступен ({bridge_url}): {e}. Переключаемся в Mock.")
+                    notify_undelivered_whatsapp_message(chat_id, text, reason=f"Мост недоступен ({e})", business_type=b_key)
                     break
                 except Exception as e:
-                    logger.warning(f"[WhatsApp Web] Исключение при отправке (попытка {attempt}): {e}")
+                    logger.warning(f"[WhatsApp Web {b_key}] Исключение при отправке (попытка {attempt}): {e}")
                     if attempt == max_retries:
-                        logger.error("Все попытки отправки через WhatsApp Web исчерпаны. Переключаемся в Mock.")
-                        notify_undelivered_whatsapp_message(chat_id, text, reason=str(e))
+                        logger.error(f"Все попытки отправки через WhatsApp Web ({b_key}) исчерпаны. Переключаемся в Mock.")
+                        notify_undelivered_whatsapp_message(chat_id, text, reason=str(e), business_type=b_key)
                         break
                     await asyncio.sleep(0.5 * (2 ** (attempt - 1)))
 
-    logger.info(f"[MOCK WhatsApp] Имитация отправки в chat_id {chat_id}: {text}")
-    return {"status": "mock", "chatId": chat_id}
+    logger.info(f"[MOCK WhatsApp {b_key}] Имитация отправки в chat_id {chat_id}: {text}")
+    return {"status": "mock", "chatId": chat_id, "business_type": b_key}
 
 
-def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3):
+def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3, business_type: str = "gladkaya"):
     """
     Отправляет текстовое сообщение в WhatsApp через активный провайдер (WhatsApp Web Bridge / Mock).
     """
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
     provider = get_whatsapp_provider()
     text = convert_markdown_to_whatsapp(text)
     register_recent_bot_message(chat_id, text)
     
     # 1. ПРОВАЙДЕР WHATSAPP-WEB (Node.js Sidecar)
     if provider == "whatsapp-web":
-        url = f"{BRIDGE_URL}/send-message"
+        bridge_url = get_bridge_url(b_key)
+        url = f"{bridge_url}/send-message"
         payload = {"chatId": chat_id, "message": text}
         for attempt in range(1, max_retries + 1):
             try:
-                logger.info(f"[WhatsApp Web] Отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
+                logger.info(f"[WhatsApp Web {b_key}] Отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
                 res = requests.post(url, json=payload, timeout=4)
                 if res.status_code == 200:
                     res_data = res.json()
                     sent_id = res_data.get("idMessage")
                     if sent_id:
                         register_recent_bot_message(chat_id, text, id_message=sent_id)
-                    logger.info(f"[WhatsApp Web] Сообщение успешно отправлено в {chat_id}")
+                    logger.info(f"[WhatsApp Web {b_key}] Сообщение успешно отправлено в {chat_id}")
                     return res_data
                 else:
-                    logger.error(f"[WhatsApp Web] Ошибка отправки ({res.status_code}): {res.text}")
+                    logger.error(f"[WhatsApp Web {b_key}] Ошибка отправки ({res.status_code}): {res.text}")
                     if attempt == max_retries:
-                        notify_undelivered_whatsapp_message(chat_id, text, reason=f"Код {res.status_code}: {res.text[:100]}")
+                        notify_undelivered_whatsapp_message(chat_id, text, reason=f"Код {res.status_code}: {res.text[:100]}", business_type=b_key)
                     if attempt < max_retries:
                         time.sleep(1)
             except requests.exceptions.ConnectionError as e:
-                logger.warning(f"[WhatsApp Web] Мост WhatsApp недоступен ({BRIDGE_URL}): {e}. Переключаемся в Mock.")
-                notify_undelivered_whatsapp_message(chat_id, text, reason=f"Мост недоступен ({e})")
+                logger.warning(f"[WhatsApp Web {b_key}] Мост WhatsApp недоступен ({bridge_url}): {e}. Переключаемся в Mock.")
+                notify_undelivered_whatsapp_message(chat_id, text, reason=f"Мост недоступен ({e})", business_type=b_key)
                 break
             except Exception as e:
-                logger.warning(f"[WhatsApp Web] Исключение при отправке (попытка {attempt}): {e}")
+                logger.warning(f"[WhatsApp Web {b_key}] Исключение при отправке (попытка {attempt}): {e}")
                 if attempt == max_retries:
-                    logger.error("Все попытки отправки через WhatsApp Web исчерпаны. Переключаемся в Mock.")
-                    notify_undelivered_whatsapp_message(chat_id, text, reason=str(e))
+                    logger.error(f"Все попытки отправки через WhatsApp Web ({b_key}) исчерпаны. Переключаемся в Mock.")
+                    notify_undelivered_whatsapp_message(chat_id, text, reason=str(e), business_type=b_key)
                     break
                 time.sleep(1)
         # Fallback на mock при ошибке
         provider = "mock"
 
     # 3. MOCK ПРОВАЙДЕР (Симуляция для тестов без ключей/моста)
-    logger.info(f"[MOCK WhatsApp] Имитация отправки в chat_id {chat_id}: {text}")
-    return {"status": "mock", "chatId": chat_id}
+    logger.info(f"[MOCK WhatsApp {b_key}] Имитация отправки в chat_id {chat_id}: {text}")
+    return {"status": "mock", "chatId": chat_id, "business_type": b_key}
 
 
 def normalize_whatsapp_chat_id(chat_id: str | None) -> str:
@@ -566,13 +701,14 @@ def extract_whatsapp_message_text(update: dict) -> str:
     return ""
 
 
-async def process_whatsapp_media_message(update: dict, chat_id: str, session_id: str) -> tuple[str, dict | None]:
+async def process_whatsapp_media_message(update: dict, chat_id: str, session_id: str, business_type: str = "gladkaya") -> tuple[str, dict | None]:
     """
     Обрабатывает аудио/фото сообщения (STT / Vision) или извлекает текст.
     Возвращает (extracted_text, early_return_response).
     Если early_return_response не None, обработка вебхука должна немедленно завершиться этим ответом.
     """
-    from database import store
+    from core.db.store import get_store
+    target_store = get_store(business_type)
 
     message_data = update.get("messageData", {}) or {}
     type_message = message_data.get("typeMessage") or ""
@@ -615,16 +751,16 @@ async def process_whatsapp_media_message(update: dict, chat_id: str, session_id:
             else:
                 logger.warning(f"[WhatsApp STT] Не удалось распознать голосовое от {chat_id} (тишина или ошибка STT).")
                 fallback_reply = "🎤 К сожалению, не удалось разобрать голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом, и я с радостью помогу вам!"
-                await async_send_whatsapp_message(chat_id, fallback_reply)
-                session_messages = store.get_session_messages(session_id)
+                await async_send_whatsapp_message(chat_id, fallback_reply, business_type=business_type)
+                session_messages = target_store.get_session_messages(session_id)
                 session_messages.append({"role": "user", "text": "[Неразборчивое голосовое сообщение]"})
                 session_messages.append({"role": "assistant", "text": fallback_reply})
-                store.save_session_messages(session_id, session_messages)
+                target_store.save_session_messages(session_id, session_messages)
                 return "", {"status": "ok", "reason": "unrecognized_voice_notified"}
         else:
             logger.warning(f"[WhatsApp STT] Аудиоданные отсутствуют в сообщении от {chat_id}.")
             fallback_reply = "🎤 К сожалению, не удалось загрузить голосовое сообщение. Пожалуйста, напишите ваш вопрос текстом!"
-            await async_send_whatsapp_message(chat_id, fallback_reply)
+            await async_send_whatsapp_message(chat_id, fallback_reply, business_type=business_type)
             return "", {"status": "ok", "reason": "audio_download_failed"}
 
     elif is_image_msg:
@@ -662,11 +798,11 @@ async def process_whatsapp_media_message(update: dict, chat_id: str, session_id:
                     return text, None
                 else:
                     fallback_reply = "📸 К сожалению, не удалось четко рассмотреть этикетку на фото. Пожалуйста, пришлите более четкий снимок флакона с названием или напишите название средства текстом, и я с радостью подскажу!"
-                    await async_send_whatsapp_message(chat_id, fallback_reply)
-                    session_messages = store.get_session_messages(session_id)
+                    await async_send_whatsapp_message(chat_id, fallback_reply, business_type=business_type)
+                    session_messages = target_store.get_session_messages(session_id)
                     session_messages.append({"role": "user", "text": "[Неразборчивое фото средства]"})
                     session_messages.append({"role": "assistant", "text": fallback_reply})
-                    store.save_session_messages(session_id, session_messages)
+                    target_store.save_session_messages(session_id, session_messages)
                     return "", {"status": "ok", "reason": "unrecognized_photo_notified"}
         else:
             if caption:
@@ -674,7 +810,7 @@ async def process_whatsapp_media_message(update: dict, chat_id: str, session_id:
             else:
                 logger.warning(f"[WhatsApp Vision] Изображение отсутствует или не загрузилось от {chat_id}.")
                 fallback_reply = "📸 К сожалению, не удалось загрузить фотографию. Пожалуйста, напишите ваш вопрос или название средства текстом!"
-                await async_send_whatsapp_message(chat_id, fallback_reply)
+                await async_send_whatsapp_message(chat_id, fallback_reply, business_type=business_type)
                 return "", {"status": "ok", "reason": "photo_download_failed"}
 
     # Текстовое сообщение

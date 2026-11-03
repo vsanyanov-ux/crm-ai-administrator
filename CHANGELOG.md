@@ -1,5 +1,24 @@
 # История изменений (Changelog)
 
+## [4.40.0] — 2026-11-03
+### 📱 Мульти-инстанс WhatsApp: независимая работа номеров Гладкой и Потаповой («Форма»)
+* **Архитектура изолированных WhatsApp Bridge (`docker-compose.yml`, `whatsapp_bridge/index.js`)**:
+  - Реализован запуск двух независимых экземпляров WhatsApp Web Bridge в Docker:
+    1. `whatsapp-bridge` (`whatsapp-auth-data`, порт 3001) — сессия Татьяны Гладкой.
+    2. `whatsapp-bridge-forma` (`whatsapp-auth-forma`, порт 3003) — сессия Ольги Потаповой (Салон «Форма»).
+  - Каждый мост имеет собственное изолированное хранилище сессии и привязки устройств (`.wwebjs_auth`). Привязка номера Потаповой (`79281518795`) больше не затрагивает и не сбрасывает сессию Гладкой (`7989...`).
+  - В `whatsapp_bridge/index.js` поддержано сохранение параметров query string при пересылке вебхуков в FastAPI.
+* **Маршрутизация вебхуков и динамический выбор БД (`api/whatsapp.py`, `services/whatsapp_service.py`)**:
+  - Созданы изолированные вебхук-эндпоинты `/api/whatsapp/{business_type}/webhook` (`gladkaya`, `forma`), а также сохранена полная обратная совместимость со стандартным `/api/whatsapp/webhook`.
+  - Все входящие и исходящие сообщения тенанта `forma` автоматически сохраняются в базу данных `forma.db`, а для `gladkaya` — в `gladkaya.db`.
+  - В `process_whatsapp_media_message` и `whatsapp_webhook_inner` хранилище `store` теперь резолвится динамически через `get_store(business_type)`.
+  - Watchdog-сервис `whatsapp_session_monitor_loop` опрашивает и контролирует обе сессии одновременно.
+* **Интерфейс сканирования QR-кода и CRM (`static/whatsapp_qr.html`, `static/js/crm/whatsapp_modal.js`)**:
+  - На страницу `/whatsapp/qr` добавлен удобный переключатель тенантов: «Гладкая» / «Потапова («Форма»)», с прямой поддержкой ссылки `/whatsapp/qr?tenant=forma`.
+  - В модальном окне CRM статус и QR-код автоматически загружаются для тенанта авторизованного мастера (`window.currentUser.business_type`).
+* **Тестирование (`tests/test_whatsapp_multitenant.py`)**:
+  - Добавлен комплексный набор модульных тестов, подтверждающий разделение шлюзов, изолированные вебхуки и смену тенантов.
+
 ## [4.39.0] — 2026-09-21
 ### 🌐 Официальный домен платформы `aida-platform.ru` и инфраструктура SSL
 * **Основной домен и зеркало (`aida-platform.ru`, `aidaplatform.ru`)**:

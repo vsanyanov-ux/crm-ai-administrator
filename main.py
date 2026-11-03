@@ -121,9 +121,9 @@ async def root_reactivator():
     return {"message": "Reactivator: фронтенд не найден в /static/"}
 
 @app.get("/whatsapp/qr")
-async def root_whatsapp_qr():
+async def root_whatsapp_qr(tenant: str = "gladkaya", business_type: str = None):
     from api.whatsapp import whatsapp_qr_page
-    return await whatsapp_qr_page()
+    return await whatsapp_qr_page(tenant=tenant, business_type=business_type)
 
 @app.get("/crm")
 @app.get("/dashboard")
