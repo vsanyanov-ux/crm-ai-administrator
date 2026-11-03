@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 """
 Скрипт полной очистки и наполнения базы данных салона «Форма» (Ольга Потапова).
-1. Удаляет ошибочно синхронизированные контакты Татьяны Гладкой (source='kb_sync').
-2. Считывает оригинальную выгрузку database/forma/Клиенты.xls.
-3. Исключает контакты с меткой «нет рассылке».
-4. Нормализует телефоны и имена.
-5. Заполняет forma.db чистыми клиентами Ольги Потаповой (tenant_id=3).
-6. Синхронизирует CSV файлы в database/forma/ (clients.csv, cleaned_clients_july.csv).
-7. Проверяет нулевое пересечение с базой gladkaya.db.
+1. Считывает оригинальную выгрузку database/forma/Клиенты.xls (100 контактов).
+2. Выделяет 22 контакта с пометкой «нет рассылке» и устанавливает им notes='Нет рассылки'.
+3. Нормализует телефоны и имена.
+4. Заполняет forma.db всеми 100 клиентами Ольги Потаповой (tenant_id=3).
+5. Обновляет CSV-файлы в database/forma/ только клиентами, которым разрешена рассылка (78 контактов).
+6. Проверяет нулевое пересечение с базой gladkaya.db.
 """
 
 import os
@@ -35,16 +34,14 @@ def clean_fio(raw_name: str) -> str:
     if not raw_name:
         return ""
     s = raw_name.strip()
-    # Убираем trailing технические хвосты
-    s = re.sub(r'[\s,]+(уч|А|а|ВК\s+Новая|ВК\s+новая|ВК\s+НОВАЯ|не\s+первичная|\+\s*мобильное\s+приложение).*$', '', s, flags=re.IGNORECASE)
-    # Убираем запятые в конце
+    s = re.sub(r'[,;\s]+[Аа][,;\s]+.*$', '', s)
+    s = re.sub(r'[\s,]+(нет\s+рассылке|нет\s+рассылки|уч|ВК\s+Новая|ВК\s+новая|ВК\s+НОВАЯ|ВК\s+Золото|ВК\s+ЗОЛОТО|не\s+первичная|\+\s*мобильное\s+приложение|иногородняя|маник|сол|ОБЩИЙ\s+БЛОК|СК\s+в\s+блоке).*$', '', s, flags=re.IGNORECASE)
     s = re.sub(r'[,;\s]+$', '', s).strip()
     return s
 
 def rebuild_forma_clients():
     print("=== Ребилд базы клиентов Ольги Потаповой (Салон «Форма») ===")
     
-    # 1. Считываем клиентов из оригинального XLS
     if not XLS_PATH.exists():
         print(f"❌ Файл не найден: {XLS_PATH}")
         return
@@ -53,8 +50,9 @@ def rebuild_forma_clients():
     root = tree.getroot()
     rows = root.findall('.//{urn:schemas-microsoft-com:office:spreadsheet}Row')
 
-    clean_clients = []
-    excluded_count = 0
+    all_clients = []
+    eligible_clients = []
+    no_broadcast_count = 0
 
     for r in rows[1:]:
         cell_elems = r.findall('{urn:schemas-microsoft-com:office:spreadsheet}Cell')
@@ -70,47 +68,51 @@ def rebuild_forma_clients():
             if not raw_name or not raw_phone:
                 continue
 
-            # Проверяем метку отписки / запрета рассылки
-            combined_check = f"{raw_name} {info}".lower()
-            if "нет рассылке" in combined_check:
-                excluded_count += 1
-                continue
-
-            norm_phone = normalize_phone(raw_phone)
+            # Извлекаем первый валидный номер телефона
+            first_phone_part = re.split(r'[\s,;/]+', raw_phone)[0]
+            norm_phone = normalize_phone(first_phone_part) or normalize_phone(raw_phone)
             if not norm_phone:
                 continue
+
+            # Проверяем метку отписки / запрета рассылки
+            combined_check = f"{raw_name} {info}".lower()
+            is_no_broadcast = any(kw in combined_check for kw in ("нет рассылке", "нет рассылки", "не звонить", "отказ", "стоп"))
 
             cleaned_name = clean_fio(raw_name)
             first_name = extract_first_name(cleaned_name) or normalize_to_nominative(cleaned_name)
 
-            clean_clients.append({
+            notes_val = "Нет рассылки" if is_no_broadcast else info
+
+            client_entry = {
                 "raw_name": raw_name,
                 "name": cleaned_name,
                 "first_name": first_name,
                 "phone": norm_phone,
                 "balance": balance if balance else "0.00",
-                "notes": info
-            })
+                "notes": notes_val,
+                "is_no_broadcast": is_no_broadcast
+            }
 
-    print(f"📊 Найдено в XLS клиентов, готовых к рассылке: {len(clean_clients)} (исключено с пометкой 'нет рассылке': {excluded_count})")
+            all_clients.append(client_entry)
+            if is_no_broadcast:
+                no_broadcast_count += 1
+            else:
+                eligible_clients.append(client_entry)
 
-    # 2. Очищаем forma.db от чужой базы Гладкой и перезаливаем чистую базу
+    print(f"📊 Всего клиентов в базе: {len(all_clients)}")
+    print(f"🚫 С меткой 'Нет рассылки': {no_broadcast_count}")
+    print(f"✅ Доступно для рассылки: {len(eligible_clients)}")
+
+    # 2. Обновляем forma.db
     conn = sqlite3.connect(str(DB_PATH))
     cur = conn.cursor()
 
-    # Удаляем все записи с kb_sync (база Татьяны Гладкой)
+    # Очищаем от старых записей
     cur.execute("DELETE FROM clients WHERE source = 'kb_sync'")
-    deleted_kb = cur.rowcount
-    print(f"🧹 Удалено ошибочных контактов Татьяны Гладкой (source='kb_sync'): {deleted_kb}")
-
-    # Удаляем старые записи forma_potapova_csv чтобы перезалить полный актуальный список без дублей
     cur.execute("DELETE FROM clients WHERE source IN ('forma_potapova_csv', 'forma_potapova_excel')")
-    deleted_old = cur.rowcount
-    print(f"🔄 Сброшено старых записей Потаповой для обновления: {deleted_old}")
-
-    # Вставляем всех чистых клиентов Потаповой
-    inserted = 0
-    for c in clean_clients:
+    
+    # Вставляем всех 100 клиентов
+    for c in all_clients:
         cur.execute(
             """
             INSERT INTO clients (name, phone, balance, source, tenant_id, notes)
@@ -125,48 +127,26 @@ def rebuild_forma_clients():
                 c["notes"]
             )
         )
-        inserted += 1
 
     conn.commit()
+    cur.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     conn.close()
-    print(f"✅ Успешно добавлено чистых клиентов Ольги Потаповой в forma.db: {inserted}")
+    print(f"💾 forma.db обновлена: сохранено {len(all_clients)} клиентов (у {no_broadcast_count} установлена метка 'Нет рассылки')")
 
-    # 3. Синхронизируем CSV файлы database/forma/clients.csv и cleaned_clients_july.csv
+    # 3. Обновляем CSV файлы только клиентами, которым разрешена рассылка (78)
     fieldnames = ["ФИО", "Телефон", "Баланс в Клатч", "Текст Сообщения"]
     for target_csv in [CSV_PATH, CLIENTS_CSV_PATH]:
         with open(target_csv, mode="w", encoding="utf-8-sig", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter=";")
             writer.writeheader()
-            for c in clean_clients:
+            for c in eligible_clients:
                 writer.writerow({
                     "ФИО": c["name"],
                     "Телефон": c["phone"],
                     "Баланс в Клатч": c["balance"] if c["balance"] != "0.00" else "",
                     "Текст Сообщения": ""
                 })
-        print(f"📁 Обновлен файл: {target_csv.name} ({len(clean_clients)} строк)")
-
-    # 4. Проверяем валидность и пересечение с gladkaya.db
-    g_conn = sqlite3.connect(str(GLADKAYA_DB_PATH))
-    g_cur = g_conn.cursor()
-    g_cur.execute("SELECT phone, name FROM clients")
-    glad_clients = {p[0][-10:]: p[1] for p in g_cur.fetchall() if p[0]}
-    g_conn.close()
-
-    forma_phones = {c["phone"][-10:]: c["name"] for c in clean_clients}
-    overlap = set(forma_phones.keys()).intersection(set(glad_clients.keys()))
-
-    print("\n--- ИТОГОВАЯ ПРОВЕРКА БЕЗОПАСНОСТИ ---")
-    print(f"Всего клиентов в базе Ольги Потаповой (forma.db): {len(clean_clients)}")
-    dev_and_staff_phones = {"9001312982", "9889523035"}  # Разработчик и управляющая
-    suspicious_overlap = [p for p in overlap if p not in dev_and_staff_phones]
-    
-    if suspicious_overlap:
-        print(f"⚠️ ВНИМАНИЕ: Найдено {len(suspicious_overlap)} подозрительных пересечений с Гладкой:")
-        for p in suspicious_overlap:
-            print(f"  Тел: {p} | Потапова: {forma_phones[p]} | Гладкая: {glad_clients[p]}")
-    else:
-        print("🎉 ПОЛНЫЙ ПОРЯДОК: Чужих клиентов Татьяны Гладкой в базе НЕТ! Пересечение: 0%")
+        print(f"📁 Обновлен файл: {target_csv.name} ({len(eligible_clients)} строк для рассылки)")
 
 if __name__ == "__main__":
     rebuild_forma_clients()

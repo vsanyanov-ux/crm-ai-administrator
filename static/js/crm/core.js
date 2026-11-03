@@ -120,7 +120,7 @@
             if (isForma) {
                 document.body.classList.add('tenant-forma');
 
-                // Для Ольги Потаповой оставляем ТОЛЬКО модуль реактивации спящей базы
+                // Для Ольги Потаповой оставляем модуль реактивации и базу клиентов
                 if (navCatalog) navCatalog.style.setProperty('display', 'none', 'important');
                 if (navServices) navServices.style.setProperty('display', 'none', 'important');
                 if (navCosmetics) navCosmetics.style.setProperty('display', 'none', 'important');
@@ -128,20 +128,23 @@
                 if (navQuality) navQuality.style.setProperty('display', 'none', 'important');
                 if (navModels) navModels.style.setProperty('display', 'none', 'important');
                 if (navBookings) navBookings.style.setProperty('display', 'none', 'important');
-                if (navClients) navClients.style.setProperty('display', 'none', 'important');
                 if (navAnalytics) navAnalytics.style.setProperty('display', 'none', 'important');
 
-                // Единственная активная вкладка — Реактиватор
+                // Активные вкладки: Рассылки и База клиентов 360°
                 if (navReactivator) navReactivator.style.display = '';
+                if (navClients) navClients.style.display = '';
 
                 // Заголовок кабинета Ольги Потаповой
                 const titleEl = document.querySelector('.logo-text h1');
                 if (titleEl) titleEl.textContent = 'Центр «Форма»';
                 const subEl = document.querySelector('.logo-text p');
-                if (subEl) subEl.textContent = 'Реактивация спящей базы (Ольга Потапова)';
+                if (subEl) subEl.textContent = 'Реактивация базы & Клиенты (Ольга Потапова)';
 
-                // Сразу открываем модуль реактивации
-                switchMainTab('reactivator');
+                // По умолчанию открываем модуль реактивации
+                const activeTab = document.querySelector('.main-nav-tab.active');
+                if (!activeTab || !['nav-reactivator', 'nav-clients'].includes(activeTab?.id)) {
+                    switchMainTab('reactivator');
+                }
             } else {
                 document.body.classList.remove('tenant-forma');
 
@@ -317,7 +320,7 @@
                             currentTenantUser?.id === 3 ||
                             document.body.classList.contains('tenant-forma');
 
-            if (isForma && tabName !== 'reactivator') {
+            if (isForma && !['reactivator', 'clients'].includes(tabName)) {
                 tabName = 'reactivator';
             }
 

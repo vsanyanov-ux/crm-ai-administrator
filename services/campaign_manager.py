@@ -129,8 +129,11 @@ def _filter_campaign_clients(clients_by_phone: dict) -> list:
     excluded_test_phones = {"79001312983", "79001312984", "79001312985", "79001312998", "79001312999"}
     for c in clients_by_phone.values():
         name_lower = (c.get("name") or "").lower()
+        notes_lower = (c.get("notes") or "").lower()
         norm_p = normalize_phone(c.get("phone", ""))
-        if any(kw in name_lower for kw in ("тестовый", "рескедьюл")):
+        if any(kw in name_lower for kw in ("тестовый", "рескедьюл", "нет рассыл", "не звонить", "отказ", "стоп")):
+            continue
+        if any(kw in notes_lower for kw in ("нет рассыл", "не звонить", "отказ", "стоп")):
             continue
         if norm_p in excluded_test_phones:
             continue
@@ -167,12 +170,14 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
                 fio = fio[:-3]
             phone = str(c.get("phone") or "").strip()
             norm_p = normalize_phone(phone) or phone
+            notes_str = str(c.get("notes") or "").strip()
             clients_by_phone[norm_p] = {
                 "name": fio.strip(),
                 "first_name": extract_first_name(fio),
                 "phone": phone,
                 "balance": c.get("balance") or "Депозит: 0,00 р.",
                 "previous_service": prev_service,
+                "notes": notes_str,
                 "status": "Спит",
                 "message": ""
             }

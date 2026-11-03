@@ -67,11 +67,16 @@
                 const cNameRaw = c.name || '';
                 const cPhoneRaw = c.phone || '';
                 const cBalanceRaw = c.balance || '0.00';
+                const notesLower = (c.notes || '').toLowerCase();
+                const isNoBroadcast = notesLower.includes('нет рассыл') || (c.name || '').toLowerCase().includes('нет рассыл') || notesLower.includes('отказ') || notesLower.includes('стоп');
 
                 tr.innerHTML = `
                     <td>#${cId}</td>
                     <td>
-                        <div style="font-weight: 600; color: #ffffff; cursor: pointer;" onclick="openClientCard360Modal(${cId})">${safeName}</div>
+                        <div style="font-weight: 600; color: #ffffff; cursor: pointer; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;" onclick="openClientCard360Modal(${cId})">
+                            <span>${safeName}</span>
+                            ${isNoBroadcast ? `<span class="badge-chip" style="background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); font-size: 0.72rem; padding: 0.15rem 0.45rem; border-radius: 6px; display: inline-flex; align-items: center; gap: 0.3rem;"><i class="fas fa-ban"></i> Нет рассылки</span>` : ''}
+                        </div>
                         ${skinProfile ? `<div style="margin-top: 0.25rem;"><span class="tag-pill skin-concern"><i class="fas fa-heartbeat"></i> ${escapeHtml(skinProfile.substring(0, 48))}${skinProfile.length > 48 ? '...' : ''}</span></div>` : ''}
                     </td>
                     <td><code>${safePhone}</code></td>
