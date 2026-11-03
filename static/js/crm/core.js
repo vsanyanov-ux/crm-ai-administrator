@@ -120,31 +120,28 @@
             if (isForma) {
                 document.body.classList.add('tenant-forma');
 
-                // Скрываем вкладки для салона «Форма»: Каталог, Мост звонков, Маховик качества, AI Модели & Роутер
+                // Для Ольги Потаповой оставляем ТОЛЬКО модуль реактивации спящей базы
                 if (navCatalog) navCatalog.style.setProperty('display', 'none', 'important');
                 if (navServices) navServices.style.setProperty('display', 'none', 'important');
                 if (navCosmetics) navCosmetics.style.setProperty('display', 'none', 'important');
                 if (navTelephony) navTelephony.style.setProperty('display', 'none', 'important');
                 if (navQuality) navQuality.style.setProperty('display', 'none', 'important');
                 if (navModels) navModels.style.setProperty('display', 'none', 'important');
+                if (navBookings) navBookings.style.setProperty('display', 'none', 'important');
+                if (navClients) navClients.style.setProperty('display', 'none', 'important');
+                if (navAnalytics) navAnalytics.style.setProperty('display', 'none', 'important');
 
-                // Оставляем видимыми: Заявки, База клиентов 360°, Рассылки, Экономика и ROI
-                if (navBookings) navBookings.style.display = '';
-                if (navClients) navClients.style.display = '';
+                // Единственная активная вкладка — Реактиватор
                 if (navReactivator) navReactivator.style.display = '';
-                if (navAnalytics) navAnalytics.style.display = '';
 
-                // Единый заголовок платформы AIDA • RSI Platform
+                // Заголовок кабинета Ольги Потаповой
                 const titleEl = document.querySelector('.logo-text h1');
-                if (titleEl) titleEl.textContent = 'AIDA • RSI Platform';
+                if (titleEl) titleEl.textContent = 'Центр «Форма»';
                 const subEl = document.querySelector('.logo-text p');
-                if (subEl) subEl.textContent = 'ИИ-экосистема бьюти-бизнеса';
+                if (subEl) subEl.textContent = 'Реактивация спящей базы (Ольга Потапова)';
 
-                // Переключаем на Базу клиентов, только если была активна скрытая для Формы вкладка
-                const activeTab = document.querySelector('.main-nav-tab.active');
-                if (!activeTab || ['nav-catalog', 'nav-services', 'nav-cosmetics', 'nav-telephony', 'nav-quality', 'nav-models'].includes(activeTab?.id)) {
-                    switchMainTab('clients');
-                }
+                // Сразу открываем модуль реактивации
+                switchMainTab('reactivator');
             } else {
                 document.body.classList.remove('tenant-forma');
 
@@ -320,8 +317,8 @@
                             currentTenantUser?.id === 3 ||
                             document.body.classList.contains('tenant-forma');
 
-            if (isForma && ['catalog', 'services', 'cosmetics', 'telephony', 'quality', 'models'].includes(tabName)) {
-                tabName = 'clients';
+            if (isForma && tabName !== 'reactivator') {
+                tabName = 'reactivator';
             }
 
             document.querySelectorAll('.main-nav-tab').forEach(b => b.classList.remove('active'));

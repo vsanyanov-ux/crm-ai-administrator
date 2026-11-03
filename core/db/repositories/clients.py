@@ -16,6 +16,11 @@ class ClientsRepository:
         self._ensure_kb_cards_synced()
 
     def _ensure_kb_cards_synced(self):
+        # СТРОГАЯ МУЛЬТИ-ТЕНАНТНАЯ ИЗОЛЯЦИЯ: База знаний Гладкой импортируется ТОЛЬКО в gladkaya.db
+        import os
+        db_name = os.path.basename(str(self.db.db_path)).lower()
+        if 'gladkaya' not in db_name and 'crm.db' not in db_name:
+            return
         """Автоматически синхронизирует и обогащает профили клиентов из оцифрованной базы знаний 05_client_cards.txt."""
         try:
             import os
