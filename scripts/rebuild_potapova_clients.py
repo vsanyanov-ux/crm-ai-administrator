@@ -2,10 +2,10 @@
 """
 Скрипт полной очистки и наполнения базы данных салона «Форма» (Ольга Потапова).
 1. Считывает оригинальную выгрузку database/forma/Клиенты.xls (100 контактов).
-2. Выделяет 22 контакта с пометкой «нет рассылке» и устанавливает им notes='Нет рассылки'.
-3. Нормализует телефоны и имена.
+2. Выделяет отказников («нет рассылке», «ОБЩИЙ БЛОК», «не звонить») и ВСЕХ мужчин (21 человек).
+3. Помечает их notes='Нет рассылки' или notes='Нет рассылки (мужчина)'.
 4. Заполняет forma.db всеми 100 клиентами Ольги Потаповой (tenant_id=3).
-5. Обновляет CSV-файлы в database/forma/ только клиентами, которым разрешена рассылка (78 контактов).
+5. Обновляет CSV-файлы (database/forma/) ТОЛЬКО целевыми клиентками-женщинами (63 контакта).
 6. Проверяет нулевое пересечение с базой gladkaya.db.
 """
 
@@ -29,13 +29,30 @@ XLS_PATH = PROJECT_ROOT / "database" / "forma" / "Клиенты.xls"
 CSV_PATH = PROJECT_ROOT / "database" / "forma" / "cleaned_clients_july.csv"
 CLIENTS_CSV_PATH = PROJECT_ROOT / "database" / "forma" / "clients.csv"
 
+MALE_NAMES_SET = {
+    'николай', 'алексей', 'руслан', 'василий', 'сейарат', 'роман', 'павел', 'тохиржон',
+    'владимир', 'александр', 'дмитрий', 'иван', 'максим', 'сергей', 'андрей', 'михаил',
+    'артем', 'артём', 'игорь', 'евгений', 'денис', 'виталий', 'олег', 'юрий', 'кирилл',
+    'тимур', 'артур', 'константин', 'илья', 'даниил', 'тимофей', 'георгий', 'виктор',
+    'валерий', 'владислав', 'станислав', 'рустам', 'эльбрус', 'юсуп', 'анатолий',
+    'вячеслав', 'карен', 'магомед', 'вилен', 'агалар', 'адам', 'измир'
+}
+
+def is_male_name(name_str: str) -> bool:
+    s = (name_str or "").strip().lower()
+    words = [w.strip(' ,.()') for w in s.split()]
+    for w in words:
+        if (w.endswith(('ович', 'евич', 'ич')) and len(w) > 4) or w in MALE_NAMES_SET:
+            return True
+    return False
+
 def clean_fio(raw_name: str) -> str:
     """Удаляет технический CRM-мусор из имени (метки филиалов, ВК, уч, заметки)."""
     if not raw_name:
         return ""
     s = raw_name.strip()
     s = re.sub(r'[,;\s]+[Аа][,;\s]+.*$', '', s)
-    s = re.sub(r'[\s,]+(нет\s+рассылке|нет\s+рассылки|уч|ВК\s+Новая|ВК\s+новая|ВК\s+НОВАЯ|ВК\s+Золото|ВК\s+ЗОЛОТО|не\s+первичная|\+\s*мобильное\s+приложение|иногородняя|маник|сол|ОБЩИЙ\s+БЛОК|СК\s+в\s+блоке).*$', '', s, flags=re.IGNORECASE)
+    s = re.sub(r'[\s,]+(нет\s+рассылке|нет\s+рассылки|нет\s+рассылка|уч|ВК\s+Новая|ВК\s+новая|ВК\s+НОВАЯ|ВК\s+Золото|ВК\s+ЗОЛОТО|не\s+первичная|\+\s*мобильное\s+приложение|иногородняя|маник|сол|ОБЩИЙ\s+БЛОК|СК\s+в\s+блоке).*$', '', s, flags=re.IGNORECASE)
     s = re.sub(r'[,;\s]+$', '', s).strip()
     return s
 
@@ -51,8 +68,9 @@ def rebuild_forma_clients():
     rows = root.findall('.//{urn:schemas-microsoft-com:office:spreadsheet}Row')
 
     all_clients = []
-    eligible_clients = []
-    no_broadcast_count = 0
+    eligible_women = []
+    male_count = 0
+    refusal_count = 0
 
     for r in rows[1:]:
         cell_elems = r.findall('{urn:schemas-microsoft-com:office:spreadsheet}Cell')
@@ -74,14 +92,24 @@ def rebuild_forma_clients():
             if not norm_phone:
                 continue
 
-            # Проверяем метку отписки / запрета рассылки
-            combined_check = f"{raw_name} {info}".lower()
-            is_no_broadcast = any(kw in combined_check for kw in ("нет рассылке", "нет рассылки", "не звонить", "отказ", "стоп"))
-
             cleaned_name = clean_fio(raw_name)
             first_name = extract_first_name(cleaned_name) or normalize_to_nominative(cleaned_name)
 
-            notes_val = "Нет рассылки" if is_no_broadcast else info
+            # Проверяем на мужчину
+            is_male = is_male_name(cleaned_name) or is_male_name(raw_name)
+
+            # Проверяем метку отписки / запрета рассылки
+            combined_check = f"{raw_name} {info}".lower()
+            is_refusal = any(kw in combined_check for kw in ("нет рассылке", "нет рассылки", "нет рассылка", "не звонить", "отказ", "стоп"))
+
+            if is_male:
+                notes_val = "Нет рассылки (мужчина)"
+                male_count += 1
+            elif is_refusal:
+                notes_val = "Нет рассылки"
+                refusal_count += 1
+            else:
+                notes_val = info
 
             client_entry = {
                 "raw_name": raw_name,
@@ -90,28 +118,25 @@ def rebuild_forma_clients():
                 "phone": norm_phone,
                 "balance": balance if balance else "0.00",
                 "notes": notes_val,
-                "is_no_broadcast": is_no_broadcast
+                "is_eligible": (not is_male and not is_refusal)
             }
 
             all_clients.append(client_entry)
-            if is_no_broadcast:
-                no_broadcast_count += 1
-            else:
-                eligible_clients.append(client_entry)
+            if client_entry["is_eligible"]:
+                eligible_women.append(client_entry)
 
     print(f"📊 Всего клиентов в базе: {len(all_clients)}")
-    print(f"🚫 С меткой 'Нет рассылки': {no_broadcast_count}")
-    print(f"✅ Доступно для рассылки: {len(eligible_clients)}")
+    print(f"👨 Мужчин (исключены с меткой 'Нет рассылки (мужчина)'): {male_count}")
+    print(f"🚫 Женщин с отказными метками ('Нет рассылки'): {refusal_count}")
+    print(f"🌸 Целевых клиенток-женщин для рассылки: {len(eligible_women)}")
 
-    # 2. Обновляем forma.db
+    # Обновляем forma.db
     conn = sqlite3.connect(str(DB_PATH))
     cur = conn.cursor()
 
-    # Очищаем от старых записей
     cur.execute("DELETE FROM clients WHERE source = 'kb_sync'")
     cur.execute("DELETE FROM clients WHERE source IN ('forma_potapova_csv', 'forma_potapova_excel')")
     
-    # Вставляем всех 100 клиентов
     for c in all_clients:
         cur.execute(
             """
@@ -131,22 +156,22 @@ def rebuild_forma_clients():
     conn.commit()
     cur.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     conn.close()
-    print(f"💾 forma.db обновлена: сохранено {len(all_clients)} клиентов (у {no_broadcast_count} установлена метка 'Нет рассылки')")
+    print(f"💾 forma.db обновлена: сохранено {len(all_clients)} клиентов")
 
-    # 3. Обновляем CSV файлы только клиентами, которым разрешена рассылка (78)
+    # Обновляем CSV файлы только целевыми клиентками-женщинами (63)
     fieldnames = ["ФИО", "Телефон", "Баланс в Клатч", "Текст Сообщения"]
     for target_csv in [CSV_PATH, CLIENTS_CSV_PATH]:
         with open(target_csv, mode="w", encoding="utf-8-sig", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter=";")
             writer.writeheader()
-            for c in eligible_clients:
+            for c in eligible_women:
                 writer.writerow({
                     "ФИО": c["name"],
                     "Телефон": c["phone"],
                     "Баланс в Клатч": c["balance"] if c["balance"] != "0.00" else "",
                     "Текст Сообщения": ""
                 })
-        print(f"📁 Обновлен файл: {target_csv.name} ({len(eligible_clients)} строк для рассылки)")
+        print(f"📁 Обновлен файл: {target_csv.name} ({len(eligible_women)} строк для рассылки)")
 
 if __name__ == "__main__":
     rebuild_forma_clients()
