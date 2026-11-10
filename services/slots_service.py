@@ -75,6 +75,22 @@ def get_local_crm_slots(store, date_str: str, exclude_phone: str = None, exclude
     busy_set = set(busy_slots)
     free_slots = [s for s in all_slots if s not in busy_set]
     sorted_busy = sorted(list(busy_set))
+
+    # КРИТИЧЕСКИ ВАЖНО: Фильтрация слотов в прошлом
+    try:
+        from core.utils import get_msk_now
+        now_msk = get_msk_now()
+        today_str = now_msk.strftime("%Y-%m-%d")
+        if date_str < today_str:
+            # Для прошедших дат свободных окон нет
+            free_slots = []
+        elif date_str == today_str:
+            # Для сегодняшней даты исключаем слоты, которые уже начались или вот-вот начнутся (буфер 30 мин)
+            min_available_time = (now_msk + timedelta(minutes=30)).strftime("%H:%M")
+            free_slots = [s for s in free_slots if s >= min_available_time]
+    except Exception as fe:
+        logger.error(f"[SlotsService] Error filtering past slots for {date_str}: {fe}")
+
     return free_slots, sorted_busy, active_bookings
 
 
@@ -119,6 +135,20 @@ def get_busy_and_free_slots(lessons: list, date_str: str = "") -> list[str]:
         if count < MAX_CONCURRENT_LESSONS:
             free_slots.append(slot)
             
+    # Фильтрация слотов в прошлом
+    if date_str:
+        try:
+            from core.utils import get_msk_now
+            now_msk = get_msk_now()
+            today_str = now_msk.strftime("%Y-%m-%d")
+            if date_str < today_str:
+                return []
+            elif date_str == today_str:
+                min_available_time = (now_msk + timedelta(minutes=30)).strftime("%H:%M")
+                free_slots = [s for s in free_slots if s >= min_available_time]
+        except Exception as fe:
+            logger.error(f"[SlotsService] Error filtering past slots for AlfaCRM: {fe}")
+
     return free_slots
 
 

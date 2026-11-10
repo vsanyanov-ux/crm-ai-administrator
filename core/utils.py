@@ -178,14 +178,27 @@ def validate_booking_date_range(trial_time: str, max_days_ahead: int | None = No
         else:
             horizon_desc = f"{max_days_ahead} дней"
         
+        months_ru = {
+            1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня",
+            7: "июля", 8: "августа", 9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"
+        }
+
         if dt < today:
-            months_ru = {
-                1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня",
-                7: "июля", 8: "августа", 9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"
-            }
             passed_str = f"{dt.day} {months_ru.get(dt.month, '')}"
             today_str = f"{today.day} {months_ru.get(today.month, '')}"
             return False, f"Указанная дата ({passed_str}) уже прошла (сегодня {today_str}). Запись на прошедшие даты невозможна.", resolved_date
+
+        if dt == today:
+            now_msk = get_msk_now()
+            time_match = re.search(r"(\d{1,2})[:\.](\d{2})", str(trial_time))
+            if time_match:
+                req_h = int(time_match.group(1))
+                req_m = int(time_match.group(2))
+                req_time = f"{req_h:02d}:{req_m:02d}"
+                now_time = now_msk.strftime("%H:%M")
+                if req_time <= now_time:
+                    today_str = f"{today.day} {months_ru.get(today.month, '')}"
+                    return False, f"Указанное время ({req_time}) на сегодня ({today_str}) уже прошло (сейчас {now_time} МСК). Запись на прошедшее время невозможна.", resolved_date
             
         if dt > today + timedelta(days=max_days_ahead):
             return False, f"Указанная дата ({resolved_date}) находится слишком далеко в будущем (горизонт записи — {horizon_desc}). Запись на год вперед не ведется, запись открыта только на ближайшие даты.", resolved_date
@@ -262,6 +275,19 @@ def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int | None = 
         except ValueError:
             pass
             
+    # 3. Поиск времени на сегодня (например: 'сегодня на 11', 'сегодня в 11:00', 'на 11:00 сегодня')
+    m_today_time = re.search(r"\bсегодня\b.*?\b(?:на|в)?\s*(\d{1,2})(?:[:\.](\d{2}))?\b", clean_text)
+    if not m_today_time:
+        m_today_time = re.search(r"\b(?:на|в)?\s*(\d{1,2})(?:[:\.](\d{2}))?\b.*?\bсегодня\b", clean_text)
+    if m_today_time:
+        hour = int(m_today_time.group(1))
+        minute = int(m_today_time.group(2)) if m_today_time.group(2) else 0
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            req_time = f"{hour:02d}:{minute:02d}"
+            now_time = now.strftime("%H:%M")
+            if req_time <= now_time:
+                return True, "past", f"сегодня на {req_time}"
+
     return False, None, None
 
 

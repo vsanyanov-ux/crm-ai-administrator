@@ -147,10 +147,36 @@ def _check_local_crm_slot(active_store, order_data: dict, state: dict, req_date:
     try:
         from services.slots_service import get_local_crm_slots
         from core.phone_utils import normalize_phone
+        from core.utils import get_msk_now
+        from datetime import timedelta
         client_phone = order_data.get("phone") or state.get("client_phone") or state.get("phone") or ""
         norm_client_p = normalize_phone(client_phone)
         client_core_p = norm_client_p[-10:] if len(norm_client_p) >= 10 else norm_client_p
         client_name = (order_data.get("client_name") or state.get("client_name") or state.get("name") or "").strip().lower()
+
+        now_msk = get_msk_now()
+        today_str = now_msk.strftime("%Y-%m-%d")
+        now_time_str = now_msk.strftime("%H:%M")
+
+        # 0. Защита от записи в прошедшее время или прошедшую дату
+        if req_date < today_str or (req_date == today_str and req_time_norm <= now_time_str):
+            free_slots, _, _ = get_local_crm_slots(active_store, req_date)
+            if not free_slots:
+                tomorrow_str = (now_msk + timedelta(days=1)).strftime("%Y-%m-%d")
+                tomorrow_free, _, _ = get_local_crm_slots(active_store, tomorrow_str)
+                alternatives = f"на завтра ({tomorrow_str}): " + (", ".join(tomorrow_free) if tomorrow_free else "нет окон")
+            else:
+                alternatives = ", ".join(free_slots)
+
+            system_feedback = (
+                f"<system_feedback>ВНИМАНИЕ! Ошибка проверки расписания в CRM: выбранное время {req_time_norm} "
+                f"на дату {req_date} УЖЕ ПРОШЛО (сейчас {now_time_str} МСК)! "
+                f"КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО подтверждать запись на прошедшее время и запрещено выводить тег [ORDER_JSON]! "
+                f"Пожалуйста, вежливо объясните клиенту, что это время ({req_time_norm}) на сегодня уже прошло, "
+                f"и предложите актуальные свободные окна: {alternatives}.</system_feedback>"
+            )
+            logger.warning(f"[check_booking_slot_availability] Слот {req_date} {req_time_norm} УЖЕ В ПРОШЛОМ!")
+            return False, system_feedback
 
         free_slots, busy_slots, active_bookings = get_local_crm_slots(active_store, req_date)
         if req_time_norm in busy_slots:
@@ -189,6 +215,23 @@ def _check_local_crm_slot(active_store, order_data: dict, state: dict, req_date:
 
 def _check_alfacrm_slot(req_date: str, req_time_norm: str) -> tuple[bool, str | None]:
     try:
+        from core.utils import get_msk_now
+        from datetime import timedelta
+        now_msk = get_msk_now()
+        today_str = now_msk.strftime("%Y-%m-%d")
+        now_time_str = now_msk.strftime("%H:%M")
+
+        if req_date < today_str or (req_date == today_str and req_time_norm <= now_time_str):
+            lessons = get_lessons_for_date(
+                hostname=ALFACRM_HOSTNAME, email=ALFACRM_EMAIL, api_key=ALFACRM_API_KEY,
+                branch_id=ALFACRM_BRANCH_ID, date_str=req_date
+            )
+            free_slots = get_busy_and_free_slots(lessons, req_date)
+            alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон"
+            return False, (
+                f"<system_feedback>ВНИМАНИЕ! Время {req_time_norm} на {req_date} УЖЕ ПРОШЛО (сейчас {now_time_str} МСК)! "
+                f"Запись в прошлое запрещена! Предложите свободные окна: {alternatives}</system_feedback>"
+            )
         try:
             h, m = map(int, req_time_norm.split(":"))
             req_end = f"{h+1:02d}:{m:02d}"

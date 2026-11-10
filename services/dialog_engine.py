@@ -119,7 +119,8 @@ def build_proactive_schedule_context(agent, business_type: str = "gladkaya", sto
         return ""
     try:
         from services.slots_service import get_local_crm_slots, get_slots_for_date
-        today_dt = datetime.now()
+        from core.utils import get_msk_now
+        today_dt = get_msk_now()
         today_str = today_dt.strftime("%Y-%m-%d")
         tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
         
@@ -157,7 +158,10 @@ def build_proactive_schedule_context(agent, business_type: str = "gladkaya", sto
                     continue
 
                 free_slots, busy_slots, active_bookings = get_local_crm_slots(store, d_str)
-                free_desc = ", ".join(free_slots) if free_slots else "нет свободных окон"
+                if not free_slots and d_str == today_str:
+                    free_desc = "на сегодня свободных окон больше нет (запись на сегодня завершена)"
+                else:
+                    free_desc = ", ".join(free_slots) if free_slots else "нет свободных окон"
                 
                 day_line = f"- {d_label}: Свободные окна: {free_desc}"
                 if busy_slots:
@@ -170,7 +174,10 @@ def build_proactive_schedule_context(agent, business_type: str = "gladkaya", sto
             else:
                 slots_map = get_multiple_free_slots([d_str], business_type=business_type, store=store)
                 slots_d = slots_map.get(d_str, [])
-                free_desc = ", ".join(slots_d) if slots_d else "нет свободных окон"
+                if not slots_d and d_str == today_str:
+                    free_desc = "на сегодня свободных окон больше нет (запись на сегодня завершена)"
+                else:
+                    free_desc = ", ".join(slots_d) if slots_d else "нет свободных окон"
                 lines.append(f"- {d_label}: {free_desc}")
 
         return (
@@ -185,7 +192,11 @@ def build_proactive_schedule_context(agent, business_type: str = "gladkaya", sto
             "3. ЗАПИСЬ НА ВОСКРЕСЕНЬЕ (НОВАЯ БИЗНЕС-ЛОГИКА):\n"
             "   - Если клиент обращается с вопросом о записи на воскресенье: категорически ЗАПРЕЩЕНО говорить ему, что воскресенье выходной!\n"
             "   - Вместо этого ОБЯЗАТЕЛЬНО сказать, что по поводу записи на воскресенье нужно связаться с Татьяной — возможно, она сможет принять.\n"
-            "   - Категорически ЗАПРЕЩЕНО самостоятельно подтверждать запись или выводить тег [ORDER_JSON] на воскресенье без личного согласования с Татьяной."
+            "   - Категорически ЗАПРЕЩЕНО самостоятельно подтверждать запись или выводить тег [ORDER_JSON] на воскресенье без личного согласования с Татьяной.\n"
+            "4. КАТЕГОРИЧЕСКИЙ ЗАПРЕТ ЗАПИСИ НА ПРОШЕДШЕЕ ВРЕМЯ:\n"
+            "   - Категорически ЗАПРЕЩЕНО предлагать окошки или подтверждать запись на время, которое УЖЕ ПРОШЛО сегодня (например, если сейчас день или вечер, нельзя предлагать или записывать на утро или прошедшие часы)!\n"
+            "   - Если клиент просит записать на время, которое уже прошло сегодня (например, днем/вечером просит на 11:00 утра) — категорически ЗАПРЕЩЕНО выводить [ORDER_JSON]! Вежливо объясните, что это время на сегодня уже прошло, и предложите оставшиеся свободные окна на сегодня (если есть) или на завтра/ближайшие дни.\n"
+            "   - Если на сегодня свободных окон больше нет — предлагайте запись на завтра и последующие доступные дни!"
         )
     except Exception as e:
         logger.error(f"[DialogEngine] Ошибка при вычислении проактивного расписания: {e}")

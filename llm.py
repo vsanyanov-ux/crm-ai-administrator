@@ -345,7 +345,9 @@ def construct_effective_system_prompt(
         6: "воскресенье"
     }
     current_date = f"{now_dt.strftime('%Y-%m-%d')} ({weekdays_ru[now_dt.weekday()]})"
+    current_time = f"{now_dt.strftime('%H:%M')} МСК"
     prompt = prompt.replace("{current_date}", current_date)
+    prompt = prompt.replace("{current_time}", current_time)
     
     from agent_manager import agent_manager
     agent = agent_manager.get_agent(business_type)
