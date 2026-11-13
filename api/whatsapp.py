@@ -141,7 +141,7 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
             )
 
             latest_state = tenant_store.get_session_state(session_id)
-            if latest_state.get("ai_paused") and not is_unpause_trigger and not dialog_res.is_handover:
+            if latest_state.get("ai_paused") and not is_unpause_trigger and not dialog_res.is_handover and dialog_res.status != "opted_out":
                 logger.info(f"Сессия WhatsApp {session_id} ({business_type}) на паузе. Отмена отправки автоответа.")
                 return {"status": "ignored", "reason": "ai_paused"}
 

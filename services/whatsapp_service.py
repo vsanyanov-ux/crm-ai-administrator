@@ -523,7 +523,8 @@ async def async_download_whatsapp_media(download_url: str, timeout: float = 15.0
 
 def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = "", business_type: str = "gladkaya"):
     """
-    Оповещает администратора в Telegram, если сообщение клиенту не удалось доставить из-за отвала WhatsApp.
+    Оповещает администратора в Telegram, если сообщение клиенту не удалось доставить.
+    Учитывает реальное состояние сессии WhatsApp: если сессия активна, не вводит в заблуждение сканированием QR-кода.
     """
     from services.telegram_service import broadcast_telegram_alert
     b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
@@ -531,13 +532,38 @@ def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = "
     tenant_title = f" [{ 'Салон «Форма» (Ольга Потапова)' if b_key == 'forma' else 'Татьяна Гладкая' }]" if b_key == "forma" else ""
     clean_phone = str(chat_id).split("@")[0]
     
-    alert_text = (
-        f"⚠️ <b>Не удалось отправить сообщение клиенту в WhatsApp!{tenant_title}</b>\n\n"
-        f"👤 <b>Клиент / Номер:</b> <code>+{clean_phone}</code>\n"
-        f"💬 <b>Текст сообщения:</b>\n<i>\"{text}\"</i>\n\n"
-        f"🚨 <b>Причина:</b> Сессия WhatsApp отключена или не отвечает шлюз ({reason or 'мост не готов'}).\n\n"
-        f"📱 <a href=\"{qr_url}\">Отсканируйте QR-код для возобновления работы WhatsApp</a>"
-    )
+    # Проверяем реальное состояние сессии моста
+    is_alive = False
+    acc_phone = ""
+    try:
+        b_status = get_whatsapp_bridge_status(b_key)
+        if b_status.get("status") in ("READY", "AUTHENTICATED") or b_status.get("authenticated"):
+            is_alive = True
+            acc_phone = b_status.get("phone") or ""
+    except Exception as st_err:
+        logger.debug(f"[notify_undelivered] Ошибка проверки статуса моста: {st_err}")
+
+    clean_reason = reason or ("Таймаут доставки сообщения в WhatsApp Web" if is_alive else "мост не готов")
+
+    if is_alive:
+        status_line = f"🟢 <b>Сессия WhatsApp:</b> Активна (аккаунт: +{acc_phone})" if acc_phone else "🟢 <b>Сессия WhatsApp:</b> Активна"
+        action_line = f"💬 <a href=\"{APP_PUBLIC_URL}/crm\">Открыть диалог с клиентом в CRM</a>"
+        alert_text = (
+            f"⚠️ <b>Не удалось отправить сообщение клиенту в WhatsApp!{tenant_title}</b>\n\n"
+            f"👤 <b>Клиент / Номер:</b> <code>+{clean_phone}</code>\n"
+            f"{status_line}\n"
+            f"💬 <b>Текст сообщения:</b>\n<i>\"{text}\"</i>\n\n"
+            f"🚨 <b>Причина:</b> Ошибка отправки адресату ({clean_reason}).\n\n"
+            f"{action_line}"
+        )
+    else:
+        alert_text = (
+            f"⚠️ <b>Не удалось отправить сообщение клиенту в WhatsApp!{tenant_title}</b>\n\n"
+            f"👤 <b>Клиент / Номер:</b> <code>+{clean_phone}</code>\n"
+            f"💬 <b>Текст сообщения:</b>\n<i>\"{text}\"</i>\n\n"
+            f"🚨 <b>Причина:</b> Сессия WhatsApp отключена или не отвечает шлюз ({clean_reason}).\n\n"
+            f"📱 <a href=\"{qr_url}\">Отсканируйте QR-код для возобновления работы WhatsApp</a>"
+        )
     try:
         broadcast_telegram_alert(alert_text, business_type="salon")
     except Exception as tg_err:
@@ -558,11 +584,11 @@ async def async_send_whatsapp_message(chat_id: str, text: str, max_retries: int 
         url = f"{bridge_url}/send-message"
         payload = {"chatId": chat_id, "message": text}
         import httpx
-        async with httpx.AsyncClient(timeout=6.0) as client:
+        async with httpx.AsyncClient(timeout=20.0) as client:
             for attempt in range(1, max_retries + 1):
                 try:
                     logger.info(f"[WhatsApp Web {b_key}] Асинхронная отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
-                    res = await client.post(url, json=payload, timeout=6.0)
+                    res = await client.post(url, json=payload, timeout=20.0)
                     if res.status_code == 200:
                         res_data = res.json()
                         sent_id = res_data.get("idMessage")
@@ -609,7 +635,7 @@ def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3, busines
         for attempt in range(1, max_retries + 1):
             try:
                 logger.info(f"[WhatsApp Web {b_key}] Отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
-                res = requests.post(url, json=payload, timeout=4)
+                res = requests.post(url, json=payload, timeout=20)
                 if res.status_code == 200:
                     res_data = res.json()
                     sent_id = res_data.get("idMessage")

@@ -1,7 +1,7 @@
 ﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.39.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aida--platform.ru-success)](https://aida-platform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.41.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aida--platform.ru-success)](https://aida-platform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
@@ -17,7 +17,13 @@
 
 ## 🌟 Основные возможности
 
-0. **🌐 Официальный домен `aida-platform.ru` и Правовая архитектура 152-ФЗ / 38-ФЗ (`LEGAL_OFFER_AND_PRIVACY_POLICY.md`, `static/legal.html`)**:
+0. **🛡️ Мульти-инстанс WhatsApp Bridge, Стоп-лист и Защита слотов/телефонов (`v4.40.0` – `v4.41.0`)**:
+   * **Изолированные сессии WhatsApp (`docker-compose.yml`, `api/whatsapp.py`, `static/whatsapp_qr.html`)**: независимая работа шлюзов для Татьяны Гладкой (порт 3001) и салона «Форма» (порт 3003) с переключателем тенантов в CRM, 20-секундным таймаутом и умной проверкой статуса моста при алертах.
+   * **Мгновенный стоп-лист и авто-отписка (`services/campaign_manager.py`, `services/dialog_engine.py`)**: распознавание запросов отписки («стоп», «отпишите меня» и др.), фиксация `[стоп]` в карточке и `ai_paused` в сессии с исключением из рассылок реактивации, визитных и косметических напоминаний.
+   * **Защита от коллизии тёзок и записи в прошлое (`services/order_service.py`, `services/slots_service.py`)**: строгий приоритет `sender_phone`/`chat_id`, запрет случайной подстановки чужого номера по одиночному имени и фильтрация прошедших на сегодня слотов записи.
+   * **Инфраструктурная гигиена (`deploy/auto-disk-cleanup.sh`, `/strategy`)**: скрипт автоматической очистки диска на VPS при заполнении ≥ 80% и PIN-защищённый дашборд стратегии.
+
+1. **🌐 Официальный домен `aida-platform.ru` и Правовая архитектура 152-ФЗ / 38-ФЗ (`LEGAL_OFFER_AND_PRIVACY_POLICY.md`, `static/legal.html`)**:
    * **Собственный брендовый домен**: полный переезд сервиса на `https://aida-platform.ru` с поддержкой HTTPS и зеркала `aidaplatform.ru`.
    * **Мульти-тенантная Публичная Оферта и Политика ПДн**: четкое юридическое разделение ответственности (Специалист/Клиника — *Оператор ПДн*, Платформа AIDA — *Технический обработчик по поручению*).
    * **Автоматический акцепт в WhatsApp**: Кира в конце подтверждения каждой брони органично прикрепляет ссылку `https://aida-platform.ru/legal` без навязчивого спама и без необходимости бизнес-профиля WhatsApp.
@@ -253,11 +259,13 @@
 ├── deploy/               # Скрипты и конфигурации деплоя
 │   ├── deploy_vps.ps1    # Скрипт быстрого деплоя на VPS
 │   ├── create_release.ps1# Автоматизация выпуска релизов и версионирования
+│   ├── auto-disk-cleanup.sh # Автоматическая очистка диска на VPS
 │   ├── backup.sh         # Скрипт резервного копирования
 │   └── crm-nginx.conf    # Конфигурация Nginx
 ├── knowledge_base/       # Мульти-арендная база знаний (RAG)
 ├── prompts/              # Системные промпты по направлениям бизнеса
 ├── whatsapp_bridge/      # Node.js сервис моста к WhatsApp Web
+├── templates/            # Модульные Jinja2-шаблоны CRM и дашбордов
 ├── static/               # Веб-дашборд и Live-чат оператора
 ├── database.py           # Слой хранения SQLite / YDB (crm.db)
 ├── agent_manager.py      # Менеджер конфигурации мульти-агентов

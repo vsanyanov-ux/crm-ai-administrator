@@ -157,8 +157,31 @@ class SQLiteStore:
     def get_all_clients(self, tenant_id: int = None) -> list:
         return self.clients.get_all_clients(tenant_id)
 
-    def update_client(self, client_id: int, name: str = None, phone: str = None, balance: str = None, source: str = None) -> bool:
-        return self.clients.update_client(client_id, name, phone, balance, source)
+    def update_client(
+        self,
+        client_id: int,
+        name: str = None,
+        phone: str = None,
+        balance: str = None,
+        source: str = None,
+        skin_profile: str = None,
+        home_care: str = None,
+        birth_date: str = None,
+        notes: str = None,
+        photos_json: str = None,
+    ) -> bool:
+        return self.clients.update_client(
+            client_id,
+            name=name,
+            phone=phone,
+            balance=balance,
+            source=source,
+            skin_profile=skin_profile,
+            home_care=home_care,
+            birth_date=birth_date,
+            notes=notes,
+            photos_json=photos_json,
+        )
 
     def delete_client(self, client_id: int) -> bool:
         return self.clients.delete_client(client_id)

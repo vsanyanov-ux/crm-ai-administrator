@@ -99,6 +99,11 @@ def _send_booking_message(booking: dict, message_text: str, reminder_tag: str) -
     booking_id = booking.get("id")
     sent = False
 
+    from services.campaign_manager import is_client_opted_out
+    if raw_phone and is_client_opted_out(store=store, phone=raw_phone):
+        logger.info(f"[AutoReminder] Клиент {raw_phone} в стоп-листе. Напоминание ({reminder_tag}, Запись ID {booking_id}) пропущено.")
+        return False
+
     # 1. Отправка через WhatsApp
     if raw_phone and is_valid_phone(raw_phone, allow_dummy=True):
         phone = normalize_phone(raw_phone)

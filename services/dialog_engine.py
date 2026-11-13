@@ -1145,6 +1145,26 @@ async def process_dialog_turn(
             sender_phone, client_name, session_state, active_store
         )
 
+        # 0. Проверка запроса на отписку («стоп»)
+        if not is_unpause_trigger and not user_message.startswith("<system_feedback>"):
+            from services.campaign_manager import is_opt_out_message, mark_client_opted_out
+            if is_opt_out_message(user_message):
+                was_paused = bool(session_state.get("ai_paused"))
+                mark_client_opted_out(active_store, phone=sender_phone, session_id=session_id, reason="стоп")
+                logger.info(f"[DialogEngine] Клиент {sender_phone or session_id} отписан по ключевому слову «стоп».")
+                session_messages = active_store.get_session_messages(session_id)
+                sanitized_text = sanitize_user_input(user_message)
+                user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
+                if not (user_msgs and user_msgs[-1] == sanitized_text):
+                    session_messages.append({"role": "user", "text": sanitized_text})
+                if was_paused:
+                    active_store.save_session_messages(session_id, session_messages)
+                    return DialogResult(is_paused=True, status="paused")
+                opt_out_reply = "Понял вас, отписал от рассылок и больше не буду беспокоить. Хорошего дня!"
+                session_messages.append({"role": "assistant", "text": opt_out_reply})
+                active_store.save_session_messages(session_id, session_messages)
+                return DialogResult(reply_text=opt_out_reply, status="opted_out")
+
         # 1. Проверка паузы ИИ
         if session_state.get("ai_paused") and not is_unpause_trigger:
             logger.info(f"[DialogEngine] Сессия {session_id} на паузе (ИИ отключен).")

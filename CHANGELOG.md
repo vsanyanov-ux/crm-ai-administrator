@@ -1,5 +1,27 @@
 # История изменений (Changelog)
 
+## [4.41.0] — 2026-11-13
+### 🛡️ Стоп-лист рассылок, защита от коллизии тёзок и контроль актуальности слотов
+* **Автоматический стоп-лист и мгновенная отписка (`services/campaign_manager.py`, `services/dialog_engine.py`, `api/whatsapp.py`, `tests/test_opt_out_stop_list.py`)**:
+  - Реализованы функции `is_opt_out_message()`, `is_client_opted_out()` и `mark_client_opted_out()` для распознавания запросов на отписку («стоп», «stop», «отпишите меня», «не пишите мне» и др.).
+  - При получении стоп-слова `DialogEngine` мгновенно фиксирует тег `[стоп]` в заметках карточки клиента, выставляет `unsubscribed=True` и `ai_paused=True` в сессии, отправляет корректное прощальное сообщение (`status="opted_out"`) и не сбрасывает паузу в `api/whatsapp.py`.
+  - Внедрена сквозная проверка стоп-листа и `ai_paused` при массовых рассылках реактивации (`_run_campaign_thread`, `_filter_campaign_clients`), автонапоминаниях о визитах (`services/reminder_service.py`) и напоминаниях о косметике (`services/cosmetic_reminder_service.py`).
+  - Расширен список исключённых тестовых/заглушечных номеров в `DUMMY_PHONE_EXACT` (`core/phone_utils.py`) и добавлена очистка выбранных контактов при смене фильтра в интерфейсе реактиватора (`static/js/crm/reactivator.js`).
+* **Защита от телефонной коллизии тёзок (`services/order_service.py`, `tests/test_resolve_real_phone_collision.py`)**:
+  - Переработана логика `resolve_real_phone()`: строгий приоритет `sender_phone` и `chat_id` с номером WhatsApp, затем `order_phone`.
+  - Устранён риск подстановки чужого телефона по одиночному имени (например, «Любовь») при наличии нескольких тёзок в базе или сессиях — автоподстановка выполняется только при однозначном совпадении либо полном ФИО.
+* **Фильтрация прошедших слотов и защита от записи в прошлое (`core/utils.py`, `services/slots_service.py`, `services/chat_service.py`, `services/dialog_engine.py`, `tests/test_past_slots_guard.py`)**:
+  - На текущую дату автоматически отфильтровываются уже прошедшие временные слоты, а бронь на прошедшее время или дату блокируется на уровне валидации.
+* **Надёжность и диагностика WhatsApp Bridge (`services/whatsapp_service.py`)**:
+  - Увеличен таймаут отправки сообщений (`async_send_whatsapp_message`, `send_whatsapp_message`) с 4–6 сек до 20 сек для стабильной доставки при нагрузке.
+  - Обновлена функция `notify_undelivered_whatsapp_message()`: перед отправкой алерта проверяется реальный статус моста (`get_whatsapp_bridge_status`). Если сессия активна (`READY` / `AUTHENTICATED`), отправляется точная причина ошибки и ссылка на диалог в CRM вместо ложного требования повторного сканирования QR-кода.
+* **Культура диалога и карточки клиентов (`prompts/gladkaya.md`, `prompts/forma.md`, `core/db/store.py`)**:
+  - В системные промпты Татьяны Гладкой и салона «Форма» добавлен строгий запрет на фамильярное приветствие/реакцию «Здорово» и закреплены эталонные вежливые формулировки.
+  - Метод `SQLiteStore.update_client()` расширен поддержкой обновления полей `skin_profile`, `home_care`, `birth_date`, `notes`, `photos_json`.
+* **Операционная инфраструктура и стратегия (`main.py`, `templates/strategy.html`, `deploy/auto-disk-cleanup.sh`)**:
+  - Добавлен закрытый PIN-кодом (`STRATEGY_PIN`, с защитой от индексации `X-Robots-Tag: noindex, nofollow, noarchive`) дашборд стратегии `/strategy`.
+  - Добавлен скрипт `deploy/auto-disk-cleanup.sh` для автоматической очистки логов (`journalctl`, `/var/log/btmp`), кэша Docker (`builder`/`image prune`), временных файлов и кэшей `apt`/`npm`/`pip` при заполнении диска от 80%.
+
 ## [4.40.0] — 2026-11-03
 ### 📱 Мульти-инстанс WhatsApp: независимая работа номеров Гладкой и Потаповой («Форма»)
 * **Архитектура изолированных WhatsApp Bridge (`docker-compose.yml`, `whatsapp_bridge/index.js`)**:

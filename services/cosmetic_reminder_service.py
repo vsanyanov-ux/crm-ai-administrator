@@ -171,6 +171,11 @@ def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool 
         first_item = valid_items[0]
         client_name = first_item.get("client_name") or ""
         raw_phone = first_item.get("client_phone") or client_key
+
+        from services.campaign_manager import is_client_opted_out
+        if is_client_opted_out(store=store, phone=raw_phone):
+            logger.info(f"[CosmeticReminder] Клиент {client_key} в стоп-листе. Напоминание по косметике пропущено.")
+            continue
         product_names = [p.get("product_name") for p in valid_items if p.get("product_name")]
         product_types = [p.get("product_type", "cream") for p in valid_items]
         main_type = "hair" if "hair" in product_types else "cream"

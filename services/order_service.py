@@ -18,57 +18,25 @@ def resolve_real_phone(
     """
     Определяет настоящий номер телефона клиента из доступных источников:
     1. sender_phone из метаданных (Green API / Bridge / WhatsApp)
-    2. Поиск по имени в базе клиентов (например, 'Владимир' / 'Владимир Аньянов' -> '79001312982')
-    3. Номер из session_state в базе данных (по session_id и chat_id для всех каналов)
-    4. Номер, собранный ИИ в order_phone (только если валиден и не является заглушкой)
-    5. chat_id (если chat_id является обычным номером 10-11 цифр)
+    2. chat_id (если chat_id содержит реальный телефон пользователя, например 79518288197@c.us)
+    3. order_phone (если номер собран ИИ, валиден и не является заглушкой)
+    4. Номер из session_state в базе данных (по session_id, chat_id и lid)
+    5. Поиск по имени в базе клиентов (с защитой от коллизий тезок: только при отсутствии коллизии или при указании Имя+Фамилия)
     """
     if sender_phone and is_valid_phone(sender_phone):
         return normalize_phone(sender_phone)
 
-    if store and client_name:
-        try:
-            clean_name = client_name.strip().lower()
-            if clean_name not in ["клиент", "оператор", "администратор", "пользователь"]:
-                cyr_var = lat_to_cyr_name(clean_name)
-                name_vars = [clean_name]
-                if cyr_var and cyr_var != clean_name:
-                    name_vars.append(cyr_var)
-                
-                # Специальный приоритет для Владимира (Владимир Аньянов)
-                if any("владимир" in nv or "vladimir" in nv or "аньманов" in nv or "аньянов" in nv for nv in name_vars):
-                    return "79001312982"
-                
-                clients = store.get_all_clients()
-                for c in clients:
-                    c_name = c.get("name", "").strip().lower()
-                    if c_name:
-                        for n_var in name_vars:
-                            if len(n_var) >= 3 and (n_var in c_name or c_name in n_var):
-                                c_phone = c.get("phone", "")
-                                if is_valid_phone(c_phone) and not is_dummy_phone(c_phone):
-                                    return normalize_phone(c_phone)
+    # 2. chat_id: если передан валидный номер телефона (например "79518288197@c.us" или "79518288197")
+    if chat_id:
+        clean_chat = chat_id.split("@")[0] if "@" in str(chat_id) else str(chat_id)
+        if is_valid_phone(clean_chat) and not is_dummy_phone(clean_chat):
+            return normalize_phone(clean_chat)
 
-                # Поиск имени в сохраненных сессиях
-                all_sessions = store.get_all_sessions()
-                for sid in all_sessions.keys():
-                    st = store.get_session_state(sid)
-                    if st:
-                        st_name = (st.get("client_name") or st.get("name") or "").strip().lower()
-                        if st_name and st_name not in ["клиент", "оператор", "администратор"]:
-                            for n_var in name_vars:
-                                if len(n_var) >= 3 and (n_var in st_name or st_name in n_var):
-                                    st_p = (
-                                        st.get("phone") or 
-                                        st.get("real_phone") or 
-                                        st.get("sender_phone") or 
-                                        st.get("client_phone")
-                                    )
-                                    if st_p and is_valid_phone(st_p) and not is_dummy_phone(st_p):
-                                        return normalize_phone(st_p)
-        except Exception as e:
-            logger.error(f"Ошибка сопоставления телефона по имени клиента '{client_name}': {e}")
+    # 3. order_phone: если передан валидный номер заказа
+    if order_phone and is_valid_phone(order_phone) and not is_dummy_phone(order_phone):
+        return normalize_phone(order_phone)
 
+    # 4. Проверка session_state по session_id / chat_id / lid
     if store and (chat_id or session_id):
         try:
             clean_chat = chat_id.split("@")[0] if (chat_id and "@" in str(chat_id)) else str(chat_id or "")
@@ -121,11 +89,79 @@ def resolve_real_phone(
         except Exception as e:
             logger.error(f"Ошибка проверки session_state в resolve_real_phone: {e}")
 
-    if order_phone and is_valid_phone(order_phone) and not is_dummy_phone(order_phone):
-        return normalize_phone(order_phone)
+    # 5. Поиск по имени клиента в базе клиентов (с защитой от коллизий)
+    if store and client_name:
+        try:
+            clean_name = client_name.strip().lower()
+            if clean_name not in ["клиент", "оператор", "администратор", "пользователь"]:
+                cyr_var = lat_to_cyr_name(clean_name)
+                name_vars = [clean_name]
+                if cyr_var and cyr_var != clean_name:
+                    name_vars.append(cyr_var)
+                
+                # Специальный приоритет для Владимира (Владимир Аньянов)
+                if any("владимир" in nv or "vladimir" in nv or "аньманов" in nv or "аньянов" in nv for nv in name_vars):
+                    return "79001312982"
+                
+                is_multi_word = len(clean_name.split()) >= 2
+                clients = store.get_all_clients()
+                matching_clients = []
 
-    if chat_id and is_valid_phone(chat_id) and not is_dummy_phone(chat_id):
-        return normalize_phone(chat_id)
+                for c in clients:
+                    c_name = c.get("name", "").strip().lower()
+                    if not c_name:
+                        continue
+                    for n_var in name_vars:
+                        if len(n_var) >= 3:
+                            if is_multi_word and (n_var in c_name or c_name in n_var):
+                                c_p = c.get("phone", "")
+                                if is_valid_phone(c_p) and not is_dummy_phone(c_p):
+                                    matching_clients.append(c)
+                                break
+                            elif not is_multi_word:
+                                words = [w for w in re.split(r"[\s\-_]+", c_name) if w]
+                                if any(n_var == w for w in words):
+                                    c_p = c.get("phone", "")
+                                    if is_valid_phone(c_p) and not is_dummy_phone(c_p):
+                                        matching_clients.append(c)
+                                    break
+
+                if len(matching_clients) == 1:
+                    return normalize_phone(matching_clients[0]["phone"])
+                elif len(matching_clients) > 1 and is_multi_word:
+                    return normalize_phone(matching_clients[0]["phone"])
+                elif len(matching_clients) > 1:
+                    logger.warning(
+                        f"[resolve_real_phone] Неоднозначное совпадение по имени '{client_name}': "
+                        f"найдено {len(matching_clients)} клиентов ({[c.get('name') for c in matching_clients]}). "
+                        f"Пропускаем автоподстановку чужого номера во избежание коллизии!"
+                    )
+
+                # Поиск имени в сохраненных сессиях (только при уникальном совпадении)
+                all_sessions = store.get_all_sessions()
+                matching_sessions = []
+                for sid in all_sessions.keys():
+                    st = store.get_session_state(sid)
+                    if st:
+                        st_name = (st.get("client_name") or st.get("name") or "").strip().lower()
+                        if st_name and st_name not in ["клиент", "оператор", "администратор"]:
+                            for n_var in name_vars:
+                                if len(n_var) >= 3 and (n_var in st_name or st_name in n_var):
+                                    st_p = (
+                                        st.get("phone") or 
+                                        st.get("real_phone") or 
+                                        st.get("sender_phone") or 
+                                        st.get("client_phone")
+                                    )
+                                    if st_p and is_valid_phone(st_p) and not is_dummy_phone(st_p):
+                                        matching_sessions.append(st_p)
+                                        break
+                if len(matching_sessions) == 1:
+                    return normalize_phone(matching_sessions[0])
+                elif len(matching_sessions) > 1 and is_multi_word:
+                    return normalize_phone(matching_sessions[0])
+        except Exception as e:
+            logger.error(f"Ошибка сопоставления телефона по имени клиента '{client_name}': {e}")
         
     return ""
 

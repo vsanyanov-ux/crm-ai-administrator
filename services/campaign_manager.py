@@ -8,7 +8,7 @@ import time
 import random
 import threading
 
-from core.phone_utils import normalize_phone, clean_phones_from_text as clean_phone
+from core.phone_utils import normalize_phone, clean_phones_from_text as clean_phone, is_valid_phone
 from core.fio_utils import is_male, MALE_NAMES, MALE_KEYWORDS, extract_first_name
 
 logger = logging.getLogger("ai_admin")
@@ -102,6 +102,8 @@ def _enrich_clients_from_csv(target_biz: str, clients_by_phone: dict, prev_servi
             balance = clean_row.get("Баланс в Клатч", "").strip() or clean_row.get("Баланс", "").strip()
             message_text = clean_row.get("Текст Сообщения", "").strip()
             norm_p = normalize_phone(phone) or phone
+            if not norm_p:
+                continue
 
             if norm_p in clients_by_phone:
                 if message_text:
@@ -124,18 +126,107 @@ def _enrich_clients_from_csv(target_biz: str, clients_by_phone: dict, prev_servi
         logger.error(f"Error parsing client CSV {csv_path}: {e}")
 
 
+STOP_KEYWORDS = ("нет рассыл", "не звонить", "отказ", "стоп")
+
+_OPT_OUT_EXACT = {
+    "стоп", "stop", "отписка", "отписаться", "отпишите", "отпишите меня",
+    "не пишите", "не пишите мне", "не пиши", "удалите", "удалите номер",
+    "хватит", "без рассылок", "отказ от рассылки",
+}
+_OPT_OUT_PATTERN = re.compile(
+    r"^(?:стоп|stop)(?:\s|[!.,:;—-]|$)|"
+    r"\b(?:отпишите(?:\s+меня)?|отписаться\s+от\s+рассылк|не\s+пишите(?:\s+мне)?|уберите\s+из\s+рассылк)\b",
+    re.IGNORECASE,
+)
+
+
+def is_opt_out_message(text: str) -> bool:
+    """Проверяет, является ли входящее сообщение запросом на отписку от рассылок."""
+    if not text:
+        return False
+    cleaned = re.sub(r"[«»\"'`]+", "", text).strip().lower()
+    cleaned_no_punct = cleaned.rstrip(".!?,:; ")
+    if cleaned_no_punct in _OPT_OUT_EXACT:
+        return True
+    if len(cleaned) <= 80 and _OPT_OUT_PATTERN.search(cleaned):
+        return True
+    return False
+
+
+def _has_stop_keyword(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(kw in lowered for kw in STOP_KEYWORDS)
+
+
+def is_client_opted_out(
+    client: dict = None,
+    store=None,
+    phone: str = "",
+    session_state: dict = None,
+) -> bool:
+    """Проверяет, находится ли клиент в стоп-листе (по заметкам, имени или состоянию сессии)."""
+    if session_state and (session_state.get("unsubscribed") or session_state.get("stop_list")):
+        return True
+    if client and (_has_stop_keyword(client.get("name")) or _has_stop_keyword(client.get("notes"))):
+        return True
+    if store is not None and phone:
+        try:
+            db_client = store.get_client_by_phone(phone)
+            if db_client and (_has_stop_keyword(db_client.get("name")) or _has_stop_keyword(db_client.get("notes"))):
+                return True
+        except Exception as e:
+            logger.error(f"Error checking opt-out status for {phone}: {e}")
+    return False
+
+
+def mark_client_opted_out(
+    store,
+    phone: str = "",
+    session_id: str = "",
+    reason: str = "стоп",
+) -> bool:
+    """Помечает клиента в стоп-листе: добавляет [стоп] в notes карточки и ставит unsubscribed + ai_paused в сессии."""
+    updated = False
+    if store is None:
+        return False
+
+    if phone:
+        try:
+            db_client = store.get_client_by_phone(phone)
+            if db_client:
+                existing_notes = (db_client.get("notes") or "").strip()
+                if not _has_stop_keyword(existing_notes):
+                    tag = f"[стоп: {reason}]" if reason and reason != "стоп" else "[стоп]"
+                    new_notes = f"{existing_notes} {tag}".strip() if existing_notes else tag
+                    store.update_client(db_client["id"], notes=new_notes)
+                updated = True
+        except Exception as e:
+            logger.error(f"Error marking client {phone} as opted out in DB: {e}")
+
+    if session_id:
+        try:
+            state = store.get_session_state(session_id) or {}
+            state["unsubscribed"] = True
+            state["ai_paused"] = True
+            state["opt_out_reason"] = reason
+            store.save_session_state(session_id, state)
+            updated = True
+        except Exception as e:
+            logger.error(f"Error marking session {session_id} as opted out: {e}")
+
+    return updated
+
+
 def _filter_campaign_clients(clients_by_phone: dict) -> list:
     filtered_clients = []
-    excluded_test_phones = {"79001312983", "79001312984", "79001312985", "79001312998", "79001312999"}
     for c in clients_by_phone.values():
-        name_lower = (c.get("name") or "").lower()
-        notes_lower = (c.get("notes") or "").lower()
+        name_lower = (c.get("name") or "").lower().strip()
         norm_p = normalize_phone(c.get("phone", ""))
-        if any(kw in name_lower for kw in ("тестовый", "рескедьюл", "нет рассыл", "не звонить", "отказ", "стоп")):
+        if any(kw in name_lower for kw in ("тестовый", "рескедьюл", "лид со звонка")) or name_lower in ("тест", "test"):
             continue
-        if any(kw in notes_lower for kw in ("нет рассыл", "не звонить", "отказ", "стоп")):
+        if is_client_opted_out(client=c):
             continue
-        if norm_p in excluded_test_phones:
+        if not norm_p or not is_valid_phone(norm_p, allow_dummy=False):
             continue
         filtered_clients.append(c)
     return filtered_clients
@@ -170,6 +261,8 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
                 fio = fio[:-3]
             phone = str(c.get("phone") or "").strip()
             norm_p = normalize_phone(phone) or phone
+            if not norm_p:
+                continue
             notes_str = str(c.get("notes") or "").strip()
             clients_by_phone[norm_p] = {
                 "name": fio.strip(),
@@ -283,6 +376,15 @@ def _run_campaign_thread(
             state = target_store.get_session_state(session_id)
         except Exception:
             state = {}
+
+        if state.get("ai_paused") or is_client_opted_out(client=client, store=target_store, phone=norm_phone, session_state=state):
+            skip_entry = f"[{idx}/{len(clients)}] Пропуск {name} (+{norm_phone}): на паузе или в стоп-листе."
+            logger.info(skip_entry)
+            with _campaign_lock:
+                _campaign_state["logs"].append(skip_entry)
+                _campaign_state["processed"] = idx
+                _campaign_state["last_updated"] = time.time()
+            continue
 
         # Если задан текст/промпт в рассылке — форматируем персонально для клиента на его основе
         if user_prompt_clean:

@@ -61,6 +61,7 @@
 
         function filterReactivationByStatus(status) {
             activeReactivationFilter = status;
+            selectedBroadcastPhones.clear();
             document.querySelectorAll('#section-reactivator .sub-tab').forEach(c => c.classList.remove('active'));
             const map = {'all':'chip-all','sleeping':'chip-sleeping','active':'chip-active','paused':'chip-paused','reactivated':'chip-reactivated'};
             if (map[status] && document.getElementById(map[status])) {
