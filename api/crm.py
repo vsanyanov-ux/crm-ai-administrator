@@ -765,12 +765,13 @@ async def get_roi_analytics_endpoint(
     token_cost: float = Query(500.0, description="Затраты на токены LLM (руб)"),
     server_cost: float = Query(500.0, description="Затраты на сервер/VPS (руб)"),
     messenger_cost: float = Query(2500.0, description="Затраты на мессенджеры/WhatsApp (руб)"),
+    margin_percent: float = Query(100.0, ge=0.0, le=100.0, description="Маржинальность бизнеса (%)"),
     business_type: Optional[str] = Query(None),
     current_user: dict = Depends(verify_crm_auth)
 ):
     """
     Рассчитывает сквозную финансовую аналитику, окупаемость (ROI) и юнит-экономику
-    ИИ-Администратора за указанный месяц.
+    ИИ-Администратора за указанный месяц с учётом маржинальности.
     """
     target_store = resolve_target_store(current_user, business_type)
     raw_data = target_store.get_roi_analytics(month=month)
@@ -778,7 +779,8 @@ async def get_roi_analytics_endpoint(
     
     total_expenses = float(token_cost + server_cost + messenger_cost)
     gross_revenue = float(raw_data.get("gross_revenue", 0.0))
-    net_profit = gross_revenue - total_expenses
+    gross_margin_profit = round(gross_revenue * (float(margin_percent) / 100.0), 2)
+    net_profit = round(gross_margin_profit - total_expenses, 2)
     
     roi_percent = round((net_profit / total_expenses * 100.0), 1) if total_expenses > 0 else 0.0
     completed_count = raw_data.get("completed_bookings_count", 0)
@@ -803,6 +805,8 @@ async def get_roi_analytics_endpoint(
         "journey": journey_data,
         "financials": {
             "gross_revenue": gross_revenue,
+            "margin_percent": float(margin_percent),
+            "gross_margin_profit": gross_margin_profit,
             "revenue_split": journey_data.get("revenue_split", {"services": gross_revenue, "cosmetics": 0.0, "total": gross_revenue}),
             "expenses": {
                 "token_cost": token_cost,

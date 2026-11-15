@@ -1,7 +1,7 @@
 ﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.41.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aida--platform.ru-success)](https://aida-platform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.42.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aida--platform.ru-success)](https://aida-platform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
@@ -16,6 +16,10 @@
 ---
 
 ## 🌟 Основные возможности
+
+0. **📊 Реальный ROI с учётом маржинальности и точное ценообразование (`v4.42.0`)**:
+   * **Раздел «Маржинальность (%)» (`api/crm.py`, `templates/crm/sections/analytics.html`, `static/js/crm/analytics.js`)**: ввод маржинальности бизнеса в процентах (`0–100%`) с сохранением в `localStorage` и live-пересчётом валовой прибыли, чистой прибыли и реального ROI (включая экспорт отчёта).
+   * **Точный прайс-лист из БД (`core/utils.py`, `prompts/gladkaya.md`)**: приоритетный расчёт стоимости услуг из таблицы `services`, корректная цена **4 500 ₽** для ретиноевого (жёлтого) пилинга и синхронизация воронки `journey_events` при удалении броней (`core/db/repositories/bookings.py`).
 
 0. **🛡️ Мульти-инстанс WhatsApp Bridge, Стоп-лист и Защита слотов/телефонов (`v4.40.0` – `v4.41.0`)**:
    * **Изолированные сессии WhatsApp (`docker-compose.yml`, `api/whatsapp.py`, `static/whatsapp_qr.html`)**: независимая работа шлюзов для Татьяны Гладкой (порт 3001) и салона «Форма» (порт 3003) с переключателем тенантов в CRM, 20-секундным таймаутом и умной проверкой статуса моста при алертах.

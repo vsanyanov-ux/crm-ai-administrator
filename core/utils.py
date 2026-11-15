@@ -411,13 +411,44 @@ def estimate_service_price(service_name: str, business_type: str = "gladkaya", d
         return 0.0
     
     s_lower = str(service_name).lower().strip()
-    
+
+    # 0. Приоритет — актуальная цена из таблицы services в БД (источник истины ЛК)
+    try:
+        from core.db.store import get_store
+        target_store = get_store(business_type)
+        if target_store and hasattr(target_store, "get_services"):
+            services = target_store.get_services() or []
+            best_price = None
+            best_score = 0
+            s_norm = s_lower.replace("ё", "е")
+            s_tokens = {t for t in re.findall(r"[a-zа-я0-9]+", s_norm) if len(t) >= 4}
+            for srv in services:
+                srv_price = float(srv.get("price") or 0.0)
+                if srv_price <= 0:
+                    continue
+                srv_name = str(srv.get("name") or "").lower().strip().replace("ё", "е")
+                if not srv_name:
+                    continue
+                if srv_name == s_norm or s_norm in srv_name or srv_name in s_norm:
+                    return srv_price
+                srv_tokens = {t for t in re.findall(r"[a-zа-я0-9]+", srv_name) if len(t) >= 4}
+                overlap = len(s_tokens & srv_tokens)
+                if overlap > best_score and overlap >= 2:
+                    best_score = overlap
+                    best_price = srv_price
+            if best_price is not None:
+                return best_price
+    except Exception:
+        pass
+
     # 1. Консультации и диагностика (Татьяна Гладкая / Салон)
     if any(k in s_lower for k in ("консультаци", "подбор уход", "диагностик", "разбор уход", "разбор косметич", "трихоскопи")):
         return 2000.0
-        
-    # 2. Пилинги и карбокситерапия
-    if any(k in s_lower for k in ("пилинг", "карбокси", "biorepeel", "retinol", "ретинол", "уходовые процедур")):
+
+    # 2. Ретиноевый (Желтый) пилинг и прочие пилинги / карбокситерапия
+    if any(k in s_lower for k in ("желт", "жёлт", "ретино", "retinol")):
+        return 4500.0
+    if any(k in s_lower for k in ("пилинг", "карбокси", "biorepeel", "уходовые процедур")):
         return 3500.0
         
     # 3. Чистка лица

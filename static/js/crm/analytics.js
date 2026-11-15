@@ -8,6 +8,32 @@
         // ====================================================================
         let currentRoiData = null;
         let roiAllDeals = [];
+        const ROI_MARGIN_STORAGE_KEY = 'aida_roi_margin_percent';
+
+        function getRoiMarginPercent() {
+            const inp = document.getElementById('roiMarginInput');
+            let val = inp ? parseFloat(inp.value) : NaN;
+            if (Number.isNaN(val)) {
+                const saved = parseFloat(localStorage.getItem(ROI_MARGIN_STORAGE_KEY) || '100');
+                val = Number.isNaN(saved) ? 100 : saved;
+            }
+            return Math.min(100, Math.max(0, val));
+        }
+
+        function initRoiMargin() {
+            const inp = document.getElementById('roiMarginInput');
+            if (!inp) return;
+            const saved = localStorage.getItem(ROI_MARGIN_STORAGE_KEY);
+            if (saved !== null && !Number.isNaN(parseFloat(saved))) {
+                inp.value = Math.min(100, Math.max(0, parseFloat(saved)));
+            }
+        }
+
+        function onRoiMarginChange() {
+            const margin = getRoiMarginPercent();
+            localStorage.setItem(ROI_MARGIN_STORAGE_KEY, String(margin));
+            recalcRoiMetricsLive();
+        }
 
         function initRoiDate() {
             const picker = document.getElementById('roiMonthPicker');
@@ -28,10 +54,12 @@
 
         async function loadRoiAnalytics() {
             initRoiDate();
+            initRoiMargin();
             const monthVal = document.getElementById('roiMonthPicker')?.value || '';
             const tokensCost = parseFloat(document.getElementById('costTokensInput')?.value || 500);
             const serverCost = parseFloat(document.getElementById('costServerInput')?.value || 500);
             const messengerCost = parseFloat(document.getElementById('costMessengerInput')?.value || 2500);
+            const marginPercent = getRoiMarginPercent();
 
             const tbody = document.getElementById('roiDealsTbody');
             if (tbody) {
@@ -42,7 +70,8 @@
                 const params = new URLSearchParams({
                     token_cost: tokensCost,
                     server_cost: serverCost,
-                    messenger_cost: messengerCost
+                    messenger_cost: messengerCost,
+                    margin_percent: marginPercent
                 });
                 if (monthVal) params.append('month', monthVal);
 
@@ -84,6 +113,15 @@
                 const prefix = f.net_profit > 0 ? '+' : '';
                 profElem.textContent = `${prefix}${f.net_profit.toLocaleString('ru-RU')} ₽`;
                 profElem.style.color = f.net_profit >= 0 ? '#10b981' : '#ef4444';
+            }
+
+            const marginNoteElem = document.getElementById('stat-roi-margin-note');
+            if (marginNoteElem) {
+                const mPct = f.margin_percent !== undefined ? f.margin_percent : getRoiMarginPercent();
+                const mProfit = f.gross_margin_profit !== undefined ? f.gross_margin_profit : (f.gross_revenue * mPct / 100);
+                marginNoteElem.textContent = mPct < 100
+                    ? `Маржа ${mPct}%: ${Math.round(mProfit).toLocaleString('ru-RU')} ₽`
+                    : '';
             }
 
             const roiElem = document.getElementById('stat-roi-percent');
@@ -221,6 +259,7 @@
             const serverCost = parseFloat(document.getElementById('costServerInput')?.value || 0);
             const messengerCost = parseFloat(document.getElementById('costMessengerInput')?.value || 0);
             const totalExp = tokensCost + serverCost + messengerCost;
+            const marginPercent = getRoiMarginPercent();
 
             let grossRev = 0;
             let completedCount = 0;
@@ -232,9 +271,25 @@
                 }
             });
 
-            const netProfit = grossRev - totalExp;
+            const grossMarginProfit = Math.round(grossRev * (marginPercent / 100) * 100) / 100;
+            const netProfit = Math.round((grossMarginProfit - totalExp) * 100) / 100;
             const roiPercent = totalExp > 0 ? ((netProfit / totalExp) * 100).toFixed(1) : 0;
             const aov = completedCount > 0 ? (grossRev / completedCount).toFixed(0) : 0;
+
+            if (currentRoiData.financials) {
+                currentRoiData.financials.gross_revenue = grossRev;
+                currentRoiData.financials.margin_percent = marginPercent;
+                currentRoiData.financials.gross_margin_profit = grossMarginProfit;
+                currentRoiData.financials.net_profit = netProfit;
+                currentRoiData.financials.roi_percent = parseFloat(roiPercent);
+                currentRoiData.financials.average_order_value = Number(aov);
+                currentRoiData.financials.expenses = {
+                    token_cost: tokensCost,
+                    server_cost: serverCost,
+                    messenger_cost: messengerCost,
+                    total_expenses: totalExp
+                };
+            }
 
             document.getElementById('stat-roi-revenue').textContent = `${grossRev.toLocaleString('ru-RU')} ₽`;
             document.getElementById('stat-roi-expenses').textContent = `${totalExp.toLocaleString('ru-RU')} ₽`;
@@ -242,6 +297,13 @@
             const profElem = document.getElementById('stat-roi-profit');
             profElem.textContent = `${netProfit > 0 ? '+' : ''}${netProfit.toLocaleString('ru-RU')} ₽`;
             profElem.style.color = netProfit >= 0 ? '#10b981' : '#ef4444';
+
+            const marginNoteElem = document.getElementById('stat-roi-margin-note');
+            if (marginNoteElem) {
+                marginNoteElem.textContent = marginPercent < 100
+                    ? `Маржа ${marginPercent}%: ${Math.round(grossMarginProfit).toLocaleString('ru-RU')} ₽`
+                    : '';
+            }
 
             const roiElem = document.getElementById('stat-roi-percent');
             roiElem.textContent = `${roiPercent > 0 ? '+' : ''}${roiPercent}%`;
@@ -350,6 +412,12 @@
             });
             if (!clientsList) clientsList = '  (пока нет завершенных оплат)\n';
 
+            const marginPct = f.margin_percent !== undefined ? f.margin_percent : getRoiMarginPercent();
+            const marginProfit = f.gross_margin_profit !== undefined ? f.gross_margin_profit : Math.round(f.gross_revenue * marginPct / 100);
+            const marginLine = marginPct < 100
+                ? `\n📊 Маржинальность: ${marginPct}% (валовая прибыль: ${marginProfit.toLocaleString('ru-RU')} ₽)`
+                : '';
+
             const reportText = 
 `📈 Отчёт по эффективности ИИ-Администратора за ${month}
 
@@ -357,13 +425,13 @@
 • Записано клиентов через ИИ: ${funnel.total_bookings}
 • Дошли и оплатили: ${funnel.completed_clients} клиентов
 ${clientsList}
-💵 Итоговая выручка (Gross Revenue): ${f.gross_revenue.toLocaleString('ru-RU')} ₽
+💵 Итоговая выручка (Gross Revenue): ${f.gross_revenue.toLocaleString('ru-RU')} ₽${marginLine}
 ⚙️ Затраты на сервис: ${f.expenses.total_expenses.toLocaleString('ru-RU')} ₽
   ├── Токены LLM: ${f.expenses.token_cost} ₽
   ├── Сервер / VPS: ${f.expenses.server_cost} ₽
   └── Мессенджеры (WABA/TG): ${f.expenses.messenger_cost} ₽
 ────────────────────────────────────────
-💎 ЧИСТАЯ ВЫДАЧА (Net Profit): ${f.net_profit > 0 ? '+' : ''}${f.net_profit.toLocaleString('ru-RU')} ₽
+💎 ЧИСТАЯ ПРИБЫЛЬ (Net Profit): ${f.net_profit > 0 ? '+' : ''}${f.net_profit.toLocaleString('ru-RU')} ₽
 🚀 Окупаемость (ROI): ${f.roi_percent > 0 ? '+' : ''}${f.roi_percent}%
 📊 Средний чек (AOV): ${f.average_order_value.toLocaleString('ru-RU')} ₽
 ⏱ Сэкономлено времени администратора: ~${f.saved_labor_hours} ч`;

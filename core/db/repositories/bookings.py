@@ -202,11 +202,44 @@ class BookingsRepository:
             return self.mark_reminder_sent_noshow(booking_id)
         return self.mark_reminder_sent_24h(booking_id)
 
+    def _cleanup_journey_confirmations(self, conn, phone: str, tenant_id: Optional[int] = None) -> None:
+        """Удаляет события BOOKING_CONFIRMED из journey_events, если у клиента не осталось активных записей."""
+        if not phone:
+            return
+        from core.phone_utils import get_phone_variants
+        variants = list(get_phone_variants(phone)) or [str(phone).strip()]
+        placeholders = ",".join("?" for _ in variants)
+        params: List[Any] = list(variants)
+        tenant_clause = ""
+        if tenant_id is not None:
+            tenant_clause = " AND tenant_id = ?"
+            params.append(tenant_id)
+
+        remaining = conn.execute(
+            f"SELECT COUNT(*) FROM bookings WHERE client_phone IN ({placeholders}){tenant_clause}",
+            tuple(params)
+        ).fetchone()[0]
+        if remaining == 0:
+            try:
+                conn.execute(
+                    f"DELETE FROM journey_events WHERE stage = 'BOOKING_CONFIRMED' AND client_phone IN ({placeholders}){tenant_clause}",
+                    tuple(params)
+                )
+            except Exception as exc:
+                # В минимальных тестовых БД таблица journey_events может отсутствовать
+                logger.debug(f"[BookingsRepository] journey_events cleanup skipped: {exc}")
+
     def delete_booking(self, booking_id: int) -> bool:
-        """Удаляет запись."""
+        """Удаляет запись и синхронизирует воронку journey_events."""
         try:
             with self.db.connect() as conn:
+                row = conn.execute(
+                    "SELECT client_phone, tenant_id FROM bookings WHERE id = ?",
+                    (booking_id,)
+                ).fetchone()
                 conn.execute("DELETE FROM bookings WHERE id = ?", (booking_id,))
+                if row and row["client_phone"]:
+                    self._cleanup_journey_confirmations(conn, row["client_phone"], row["tenant_id"])
                 conn.commit()
                 return True
         except Exception as e:
@@ -214,7 +247,7 @@ class BookingsRepository:
             return False
 
     def delete_bookings_by_phone(self, phone: str) -> bool:
-        """Удаляет все бронирования клиента по номеру телефона."""
+        """Удаляет все бронирования клиента по номеру телефона и синхронизирует воронку journey_events."""
         from core.phone_utils import get_phone_variants
         try:
             variants = list(get_phone_variants(phone))
@@ -223,6 +256,7 @@ class BookingsRepository:
             with self.db.connect() as conn:
                 placeholders = ",".join("?" for _ in variants)
                 conn.execute(f"DELETE FROM bookings WHERE client_phone IN ({placeholders})", tuple(variants))
+                self._cleanup_journey_confirmations(conn, phone)
                 conn.commit()
                 return True
         except Exception as e:
