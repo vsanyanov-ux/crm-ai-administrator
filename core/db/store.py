@@ -272,6 +272,42 @@ class SQLiteStore:
     def get_call_bridge_stats(self, business_type: str = "gladkaya") -> dict:
         return self.telephony.get_call_bridge_stats(business_type)
 
+    # --- Системные настройки (System Settings) ---
+    def get_setting(self, key: str, default: Optional[str] = None) -> Optional[str]:
+        """Возвращает значение системной настройки по ключу."""
+        try:
+            with self.db.connect() as conn:
+                row = conn.execute(
+                    "SELECT setting_value FROM system_settings WHERE setting_key = ?",
+                    (key,)
+                ).fetchone()
+                if row is not None and row["setting_value"] is not None:
+                    return str(row["setting_value"])
+                return default
+        except Exception as e:
+            logger.error(f"[SQLiteStore] get_setting({key}) failed: {e}")
+            return default
+
+    def set_setting(self, key: str, value: str) -> bool:
+        """Сохраняет или обновляет значение системной настройки по ключу."""
+        try:
+            with self.db.connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO system_settings (setting_key, setting_value, updated_at)
+                    VALUES (?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(setting_key) DO UPDATE SET
+                        setting_value=excluded.setting_value,
+                        updated_at=CURRENT_TIMESTAMP
+                    """,
+                    (key, str(value))
+                )
+                conn.commit()
+                return True
+        except Exception as e:
+            logger.error(f"[SQLiteStore] set_setting({key}) failed: {e}")
+            return False
+
 
 # Кэш экземпляров хранилищ для 3 изолированных баз данных (ADK Bounded Contexts)
 _STORES_CACHE = {}

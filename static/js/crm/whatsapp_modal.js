@@ -8,6 +8,7 @@ let isWaitingForQrScan = false;
 let isResettingWhatsApp = false;
 let qrModalPollInterval = null;
 let activeModalTenant = null; // null means auto-detect from logged in user
+const tenantWaAlertsEnabled = { gladkaya: true, forma: true };
 
 function detectUserTenant() {
     const user = window.currentUser || (typeof currentTenantUser !== 'undefined' ? currentTenantUser : null);
@@ -99,6 +100,8 @@ async function checkWhatsAppStatus(isManualOpen = false) {
         const res = await fetch(`/api/whatsapp/status?business_type=${tenant}`);
         if (!res.ok) return;
         const data = await res.json();
+
+        updateWhatsAppAlertsUI(data.alerts_enabled !== false, tenant);
 
         const pill = document.getElementById('wa-status-pill');
         const text = document.getElementById('wa-status-text');
@@ -397,4 +400,107 @@ function closeQrModal() {
     }
     isWaitingForQrScan = false;
     isResettingWhatsApp = false;
+}
+
+function updateWhatsAppAlertsUI(alertsEnabled, tenant = null) {
+    const curTenant = tenant || getCrmTenant();
+    const isEnabled = Boolean(alertsEnabled);
+    tenantWaAlertsEnabled[curTenant] = isEnabled;
+
+    const pill = document.getElementById('wa-alerts-pill');
+    const pillIcon = document.getElementById('wa-alerts-icon');
+    const pillText = document.getElementById('wa-alerts-text');
+
+    if (pill) {
+        if (isEnabled) {
+            pill.style.background = 'rgba(34, 197, 94, 0.14)';
+            pill.style.color = '#4ade80';
+            pill.style.borderColor = 'rgba(34, 197, 94, 0.35)';
+            pill.title = 'Оповещения в Telegram о неподключенном WhatsApp включены. Нажмите, чтобы отключить.';
+        } else {
+            pill.style.background = 'rgba(148, 163, 184, 0.14)';
+            pill.style.color = '#94a3b8';
+            pill.style.borderColor = 'rgba(148, 163, 184, 0.35)';
+            pill.title = 'Оповещения в Telegram о неподключенном WhatsApp отключены. Нажмите, чтобы включить.';
+        }
+    }
+    if (pillIcon) {
+        pillIcon.className = isEnabled ? 'fas fa-bell' : 'fas fa-bell-slash';
+    }
+    if (pillText) {
+        pillText.textContent = isEnabled ? 'Оповещения WA: Вкл' : 'Оповещения WA: Выкл';
+    }
+
+    const modalTitle = document.getElementById('waAlertsToggleTitle');
+    const modalDesc = document.getElementById('waAlertsToggleDesc');
+    const modalBtn = document.getElementById('waAlertsToggleBtn');
+
+    if (modalTitle) {
+        modalTitle.innerHTML = isEnabled
+            ? '<i class="fas fa-bell" style="color: #4ade80;"></i> Оповещения в Telegram: Вкл'
+            : '<i class="fas fa-bell-slash" style="color: #94a3b8;"></i> Оповещения в Telegram: Выкл';
+    }
+    if (modalDesc) {
+        modalDesc.textContent = isEnabled
+            ? 'Присылать уведомление, если WhatsApp отключился'
+            : 'Оповещения о неподключенном WhatsApp отключены';
+    }
+    if (modalBtn) {
+        if (isEnabled) {
+            modalBtn.innerHTML = '<i class="fas fa-bell-slash"></i> Отключить';
+            modalBtn.style.background = 'rgba(239, 68, 68, 0.14)';
+            modalBtn.style.color = '#f87171';
+            modalBtn.style.border = '1px solid rgba(239, 68, 68, 0.35)';
+        } else {
+            modalBtn.innerHTML = '<i class="fas fa-bell"></i> Включить';
+            modalBtn.style.background = 'rgba(34, 197, 94, 0.15)';
+            modalBtn.style.color = '#4ade80';
+            modalBtn.style.border = '1px solid rgba(34, 197, 94, 0.35)';
+        }
+    }
+}
+
+async function handleToggleWhatsAppAlerts(event = null) {
+    if (event && typeof event.stopPropagation === 'function') {
+        event.stopPropagation();
+    }
+    const modal = document.getElementById('qrModal');
+    const isModalActive = modal && modal.classList.contains('active');
+    const tenant = isModalActive ? getCrmTenant() : detectUserTenant();
+    const currentEnabled = tenantWaAlertsEnabled[tenant] !== false;
+    const nextEnabled = !currentEnabled;
+
+    const pill = document.getElementById('wa-alerts-pill');
+    const modalBtn = document.getElementById('waAlertsToggleBtn');
+    if (pill) pill.disabled = true;
+    if (modalBtn) modalBtn.disabled = true;
+
+    try {
+        const res = await fetch('/api/whatsapp/alerts-settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ business_type: tenant, alerts_enabled: nextEnabled })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const savedEnabled = data.alerts_enabled !== false;
+        updateWhatsAppAlertsUI(savedEnabled, tenant);
+
+        const tenantLabel = tenant === 'forma' ? 'Салон «Форма»' : 'Т. Гладкая';
+        if (typeof showToast === 'function') {
+            showToast(
+                savedEnabled
+                    ? `🔔 Оповещения WhatsApp (${tenantLabel}) включены`
+                    : `🔕 Оповещения о неподключенном WhatsApp (${tenantLabel}) отключены`
+            );
+        }
+    } catch (e) {
+        console.error('[WhatsApp Alerts Toggle Error]', e);
+        if (typeof showToast === 'function') {
+            showToast('Не удалось изменить настройку оповещений WhatsApp', 'error');
+        }
+    } finally {
+        if (pill) pill.disabled = false;
+        if (modalBtn) modalBtn.disabled = false;
+    }
 }

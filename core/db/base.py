@@ -337,6 +337,15 @@ class DatabaseConnection:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_rsi_biz ON rsi_iterations(business_type)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_rsi_status ON rsi_iterations(status)")
 
+            # 16. System Settings (Глобальные настройки системы и уведомлений)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS system_settings (
+                    setting_key TEXT PRIMARY KEY,
+                    setting_value TEXT,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
             # Миграции отсутствующих колонок (если база старой версии)
             for migration in (
                 "ALTER TABLE cosmetics_catalog ADD COLUMN image_url TEXT DEFAULT ''",

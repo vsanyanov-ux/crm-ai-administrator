@@ -1,5 +1,19 @@
 # История изменений (Changelog)
 
+## [4.43.0] — 2026-11-18
+### 📱 Мобильная адаптация CRM, устранение GPU-лагов и Reasoning Leak Guard
+* **Мобильная адаптация CRM и устранение GPU-задержек отрисовки (`static/css/crm_base.css`, `static/css/crm_reactivator.css`, `static/css/crm_kb.css`, `static/css/crm.css`, `templates/crm/layout.html`, `deploy/deploy_vps.ps1`)**:
+  - Переход от `@import` к прямому версионированному подключению таблиц стилей (`crm_base.css?v=4.35.4`, `crm_reactivator.css?v=4.35.4`, `crm_kb.css?v=4.35.4`) для мгновенной инвалидации кэша в мобильных браузерах.
+  - Отключение тяжёлых `backdrop-filter: blur(...)`, полноразмерного `radial-gradient` на `body` и `transition` на карточках (`.stat-card`, `.booking-card`, `.bookings-list-container`, `.calendar-container`, `.campaign-panel`, `.reactivator-clients-card`, `.chat-panel`) на экранах `<= 1024px`, что устранило пропуск отрисовки карточек и задержки при скролле.
+  - Выделение собственного аппаратного слоя (`transform: translate3d(0, 0, 0)`, `backface-visibility: hidden`, `will-change: transform`) для липкой шапки `.main-top-bar` и перенос `overflow-x: hidden` на `.crm-content-container`.
+  - Добавление `visibility: hidden` для неактивных полноэкранных модальных оверлеев (`.modal-overlay`, `.login-modal-overlay`) и устранение графического артефакта (`backdrop-filter` + `transform`) поверх окна входа при открытии экранной клавиатуры на Android.
+  - Мобильная адаптация вкладок `.sub-tabs` (`flex-wrap: wrap`), поля поиска `.search-box` и сеток `.bookings-grid` / `.kb-regulations-grid` (`minmax(min(..., 100%), 1fr)`).
+* **Защита от утечек внутренних рассуждений LLM (Reasoning Leak Guard) и точность ответов (`core/adk_callbacks.py`, `core/adk_reflexion.py`, `services/dialog_engine.py`, `prompts/gladkaya.md`, `knowledge_base/gladkaya/*`, `tests/test_reasoning_leak.py`, `tests/test_yellow_peel_and_client_replies.py`)**:
+  - Усилена фильтрация служебных рассуждений/черновиков модели и мета-комментариев в `core/adk_callbacks.py` и `services/dialog_engine.py`.
+  - Актуализированы регламенты базы знаний и промпта Татьяны Гладкой (пилинг Джесснера, жёлтый пилинг, консультация по домашнему уходу).
+* **Стабильность сессий WhatsApp Bridge и UX подключения (`whatsapp_bridge/index.js`, `services/whatsapp_service.py`, `static/js/crm/whatsapp_modal.js`, `static/whatsapp_qr.html`, `templates/crm/modals/system_modals.html`)**:
+  - Улучшена диагностика состояния WhatsApp-сессии и отображение статуса в модальном окне CRM.
+
 ## [4.42.0] — 2026-11-15
 ### 📊 Реальный ROI с учётом маржинальности и точное ценообразование услуг
 * **Раздел «Маржинальность (%)» в аналитике «Экономика и ROI» (`api/crm.py`, `templates/crm/sections/analytics.html`, `templates/crm/layout.html`, `static/js/crm/analytics.js`)**:

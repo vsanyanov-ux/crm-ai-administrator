@@ -113,7 +113,77 @@ def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
     return False
 
 
-def build_proactive_schedule_context(agent, business_type: str = "gladkaya", store = None, user_message: str = "") -> str:
+def is_business_autoresponder(text: str) -> bool:
+    """
+    Определяет автоматические приветствия/автоответчики чужих бизнес-аккаунтов WhatsApp
+    (например, автоответ магазина со ссылками на соцсети), на которые бот не должен отвечать.
+    """
+    if not text or not isinstance(text, str):
+        return False
+    lower = text.lower()
+    boilerplate_patterns = (
+        r"спасибо\s+за\s+обращение",
+        r"благодарим\s+за\s+обращение",
+        r"благодарим\s+за\s+сообщение",
+        r"постараемся\s+ответить\s+(?:вам\s+)?как\s+можно\s+(?:быстрее|скорее)",
+        r"ответим\s+вам\s+в\s+ближайшее\s+время",
+        r"свяжемся\s+с\s+вами\s+в\s+ближайшее\s+время",
+        r"сейчас\s+(?:нерабочее|внерабочее)\s+время",
+        r"бот[- ]?автоответчик",
+    )
+    has_boilerplate = any(re.search(pat, lower) for pat in boilerplate_patterns)
+    if not has_boilerplate:
+        return False
+
+    has_business_links_or_channel = any(
+        kw in lower for kw in ("http://", "https://", "t.me/", "vk.com", "vk.ru", "instagram.com", "chat.whatsapp.com", "вотсап:", "тг-канал:", "инст:", "сообщество вк")
+    )
+    has_wait_reply = bool(re.search(r"постараемся\s+ответить|ответим\s+вам\s+в\s+ближайшее\s+время|сейчас\s+(?:нерабочее|внерабочее)\s+время", lower))
+    return has_business_links_or_channel or has_wait_reply
+
+
+_VERBAL_HANDOVER_PATTERNS = (
+    r"уточню\s+(?:цену|стоимость|наличие)",
+    r"уточнить\s+(?:цену|стоимость|наличие)",
+    r"уточню\s+у\s+татьян",
+    r"уточнить\s+у\s+татьян",
+    r"переда[мю]\s+(?:\w+\s+){0,2}?татьян",
+    r"татьян\w*\s+(?:ответит|свяжется|проверит\s+(?:состав|фото|крем)|подбер[её]т\s+(?:подходящ\w*\s+)?крем)",
+    r"администратор\s+(?:ответит|свяжется)",
+    r"свяжемся\s+для\s+уточнения",
+    r"уточню\s+у\s+администратор",
+)
+
+
+def _is_yellow_peel_qualification_active(
+    user_message: str = "",
+    session_messages: list = None,
+    session_state: dict = None,
+) -> bool:
+    """Проверяет, находится ли диалог в контексте жёлтого (ретиноевого) пилинга без подтверждённой подготовки."""
+    chunks = [user_message or ""]
+    if session_messages:
+        for msg in session_messages[-6:]:
+            if isinstance(msg, dict):
+                chunks.append(str(msg.get("text", "")))
+    if session_state and session_state.get("reactivation_message"):
+        chunks.append(str(session_state.get("reactivation_message", "")))
+    ctx = " ".join(chunks).lower()
+    if not re.search(r"(?:желт\w*|жёлт\w*|ретинол\w*|ретиноев\w*)\s*(?:\([^)]+\)\s*)?пилинг\w*", ctx):
+        return False
+    if any(m in ctx for m in ("татьяна уже ответила", "можно делать", "одобрил", "перенес", "отмен")):
+        return False
+    return True
+
+
+def build_proactive_schedule_context(
+    agent,
+    business_type: str = "gladkaya",
+    store = None,
+    user_message: str = "",
+    session_messages: list = None,
+    session_state: dict = None,
+) -> str:
     """Формирует блок актуального расписания свободных и занятых слотов для инжекции в промпт."""
     if "check_slot" not in agent.features:
         return ""
@@ -180,8 +250,22 @@ def build_proactive_schedule_context(agent, business_type: str = "gladkaya", sto
                     free_desc = ", ".join(slots_d) if slots_d else "нет свободных окон"
                 lines.append(f"- {d_label}: {free_desc}")
 
+        is_yellow_peel_ctx = (
+            biz in ("gladkaya", "salon", "cosmetology")
+            and _is_yellow_peel_qualification_active(user_message, session_messages=session_messages, session_state=session_state)
+        )
+        yellow_guard_note = (
+            "\n\n🟡 КРИТИЧЕСКОЕ ПРАВИЛО ДЛЯ ЖЁЛТОГО (РЕТИНОЕВОГО) ПИЛИНГА:\n"
+            "- ЗАПРЕЩЕНО предлагать клиенту ближайшие свободные окна (сегодня/завтра) на жёлтый пилинг до проверки подготовки кремом с ретинолом!\n"
+            "- Сначала спросите, пользуется ли клиентка сейчас кремом с ретинолом (если есть — попросите фото/состав для Татьяны и передайте [TRANSFER_TO_HUMAN]; если нет — деловым и заботливым тоном объясните необходимость предварительной подготовки кожи (без неё возможны стойкое покраснение и сильное шелушение) и сообщите, что специалист Татьяна свяжется для подбора крема с ретинолом и схемы его применения [TRANSFER_TO_HUMAN]).\n"
+            "- Окошки ниже допустимы ТОЛЬКО если клиентка перешла на консультацию или всесезонный пилинг (миндальный/азелаиновый/BioRePeel) либо после личного одобрения Татьяны."
+            if is_yellow_peel_ctx else ""
+        )
+
         return (
-            "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ И ЗАНЯТЫХ СЛОТОВ В CRM]\n"
+            "### [АКТУАЛЬНОЕ РАСПИСАНИЕ СВОБОДНЫХ И ЗАНЯТЫХ СЛОТОВ В CRM]"
+            + yellow_guard_note
+            + "\n"
             + "\n".join(lines) +
             "\n\n⚠️ КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА РАСПИСАНИЯ:\n"
             "1. Категорически ЗАПРЕЩЕНО соглашаться, подтверждать запись или выводить тег [ORDER_JSON] на время, которое УЖЕ ЗАНЯТО в расписании (например, если во вторник 18:00 занято)!\n"
@@ -196,7 +280,9 @@ def build_proactive_schedule_context(agent, business_type: str = "gladkaya", sto
             "4. КАТЕГОРИЧЕСКИЙ ЗАПРЕТ ЗАПИСИ НА ПРОШЕДШЕЕ ВРЕМЯ:\n"
             "   - Категорически ЗАПРЕЩЕНО предлагать окошки или подтверждать запись на время, которое УЖЕ ПРОШЛО сегодня (например, если сейчас день или вечер, нельзя предлагать или записывать на утро или прошедшие часы)!\n"
             "   - Если клиент просит записать на время, которое уже прошло сегодня (например, днем/вечером просит на 11:00 утра) — категорически ЗАПРЕЩЕНО выводить [ORDER_JSON]! Вежливо объясните, что это время на сегодня уже прошло, и предложите оставшиеся свободные окна на сегодня (если есть) или на завтра/ближайшие дни.\n"
-            "   - Если на сегодня свободных окон больше нет — предлагайте запись на завтра и последующие доступные дни!"
+            "   - Если на сегодня свободных окон больше нет — предлагайте запись на завтра и последующие доступные дни!\n"
+            "5. ФОРМАТ ПРЕДЛОЖЕНИЯ СЛОТОВ (ТОЧЕЧНО, БЕЗ ПРОСТЫНИ):\n"
+            "   - Предлагайте клиенту 2–3 КОНКРЕТНЫХ свободных часа на выбор (например: «11:00, 14:00 или 17:00»). ЗАПРЕЩЕНО перечислять списком все 10–11 часов дня подряд или писать широкий интервал «с 09:00 до 19:00»!"
         )
     except Exception as e:
         logger.error(f"[DialogEngine] Ошибка при вычислении проактивного расписания: {e}")
@@ -518,25 +604,65 @@ def _assemble_turn_context(
                 session_state["name"] = cand_name
                 active_store.save_session_state(session_id, session_state)
 
-    user_phone_match = re.search(r'(?:\+?7|8)[\s\(\-]*(\d{3})[\s\)\-]*(\d{3})[\s\-]*(\d{2})[\s\-]*(\d{2})', user_message)
+    user_phone_match = re.search(
+        r'(?:(?:\+?7|8)[\s\(\-]*(\d{3})[\s\)\-]*(\d{3})[\s\-]*(\d{2})[\s\-]*(\d{2})|(?<!\d)(9\d{2})[\s\)\-]*(\d{3})[\s\-]*(\d{2})[\s\-]*(\d{2})(?!\d))',
+        user_message
+    )
     if user_phone_match:
         detected_p = normalize_phone(user_phone_match.group(0))
         if is_valid_phone(detected_p):
             session_state["phone"] = detected_p
             session_state["client_phone"] = detected_p
+            session_state["real_phone"] = detected_p
             active_store.save_session_state(session_id, session_state)
             sender_phone = detected_p
 
+        # Если имя написано рядом с телефоном (например: "Владимир +79001312982")
+        if not client_name or client_name.strip().lower() in ("клиент", "пользователь", "оператор"):
+            adj_name_match = re.search(
+                r'([А-ЯЁ][а-яё]{2,})\s*[,;:\-—]*\s*' + re.escape(user_phone_match.group(0)),
+                user_message
+            )
+            if adj_name_match:
+                cand_adj = adj_name_match.group(1).strip()
+                if cand_adj.lower() not in (
+                    "клиент", "телефон", "номер", "мой", "контакт", "пилинг", "чистка", "завтра", "сегодня"
+                ):
+                    client_name = cand_adj
+                    session_state["client_name"] = cand_adj
+                    session_state["name"] = cand_adj
+                    active_store.save_session_state(session_id, session_state)
+
+    session_msgs_ctx = active_store.get_session_messages(session_id) if active_store else []
+    retrieval_query = user_message
+    if user_message and len(user_message.split()) <= 4:
+        prev_bot_text = ""
+        for m in reversed(session_msgs_ctx):
+            if isinstance(m, dict) and m.get("role") == "assistant" and m.get("text"):
+                prev_bot_text = str(m.get("text", ""))
+                break
+        if not prev_bot_text and session_state:
+            prev_bot_text = str(session_state.get("reactivation_message", ""))
+        if prev_bot_text:
+            retrieval_query = f"{prev_bot_text[:280]} {user_message}".strip()
+
     context_parts = []
-    schedule_ctx = build_proactive_schedule_context(agent, business_type=business_type, store=active_store, user_message=user_message)
+    schedule_ctx = build_proactive_schedule_context(
+        agent,
+        business_type=business_type,
+        store=active_store,
+        user_message=user_message,
+        session_messages=session_msgs_ctx,
+        session_state=session_state,
+    )
     if schedule_ctx:
         context_parts.append(schedule_ctx)
 
-    cosmetics_ctx = build_cosmetics_catalog_context(active_store, business_type=business_type, user_message=user_message)
+    cosmetics_ctx = build_cosmetics_catalog_context(active_store, business_type=business_type, user_message=retrieval_query)
     if cosmetics_ctx:
         context_parts.append(cosmetics_ctx)
 
-    kb_ctx = build_kb_context(user_message, business_type, agent)
+    kb_ctx = build_kb_context(retrieval_query, business_type, agent)
     if kb_ctx:
         context_parts.append(kb_ctx)
 
@@ -570,7 +696,7 @@ def _assemble_turn_context(
         context_parts.append(crm_ctx)
 
     few_shot_ctx = get_dynamic_few_shot_prompt(
-        user_query=user_message,
+        user_query=retrieval_query,
         business_type=business_type,
         top_k=2
     )
@@ -781,7 +907,8 @@ def _apply_dialog_guardrails(
     session_messages: list,
     active_store,
     trace_id: str,
-    additional_context: str
+    additional_context: str,
+    is_unpause_trigger: bool = False,
 ) -> tuple[str, dict, str]:
     """Применяет гарды: валидацию заказа, защиту от галлюцинаций брони и контроль дат."""
     # Восстановление телефона из метаданных сессии/канала
@@ -809,13 +936,8 @@ def _apply_dialog_guardrails(
             )
 
     # Ложное подтверждение бронирования (Hallucinated Confirmation Guardrail)
-    verbal_handover_patterns = [
-        r"уточню\s+(?:цену|стоимость|наличие)", r"уточнить\s+(?:цену|стоимость|наличие)",
-        r"уточню\s+у\s+татьян", r"уточнить\s+у\s+татьян", r"татьян\w*\s+(?:ответит|свяжется)",
-        r"администратор\s+(?:ответит|свяжется)", r"свяжемся\s+для\s+уточнения", r"уточню\s+у\s+администратор"
-    ]
     reply_lower = cleaned_reply.lower()
-    is_verbal_handover = any(re.search(p, reply_lower) for p in verbal_handover_patterns)
+    is_verbal_handover = (not order_data) and any(re.search(p, reply_lower) for p in _VERBAL_HANDOVER_PATTERNS)
     is_llm_handover = bool(re.search(r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]", ai_raw_reply, re.IGNORECASE))
     should_handover = is_llm_handover or is_verbal_handover
     already_booked = any("[ORDER_JSON]" in m.get("text", "") for m in session_messages if isinstance(m, dict))
@@ -831,6 +953,24 @@ def _apply_dialog_guardrails(
         session_id, user_message, ai_raw_reply, order_data, cleaned_reply, business_type,
         session_messages, active_store, trace_id, additional_context
     )
+
+    # Финальная проверка косметологических протоколов (барьер, беременность, подготовка к жёлтому пилингу)
+    if not is_unpause_trigger and not str(user_message).startswith("<system_feedback>"):
+        from core.adk_callbacks import evaluate_cosmetology_safety
+        passed, _, critique, safe_override = evaluate_cosmetology_safety(
+            response_text=ai_raw_reply,
+            history=session_messages,
+            user_query=user_message,
+            business_type=business_type,
+        )
+        if not passed and safe_override:
+            logger.warning(f"[DialogEngine] Сессия {session_id}. Финальный гард перехватил ответ ({critique}).")
+            ai_raw_reply = safe_override
+            order_data = {}
+            cleaned_reply = clean_response_text(safe_override)
+            if session_messages and isinstance(session_messages[-1], dict) and session_messages[-1].get("role") == "assistant":
+                session_messages[-1]["text"] = cleaned_reply
+                active_store.save_session_messages(session_id, session_messages)
 
     return ai_raw_reply, order_data, cleaned_reply
 
@@ -849,15 +989,11 @@ def _handle_verbal_handover_notifications(
     active_store
 ) -> bool:
     """Определяет эскалацию на человека из ответа LLM и шлёт алерт в Telegram."""
-    verbal_handover_patterns = [
-        r"уточню\s+(?:цену|стоимость|наличие)", r"уточнить\s+(?:цену|стоимость|наличие)",
-        r"уточню\s+у\s+татьян", r"уточнить\s+у\s+татьян", r"татьян\w*\s+(?:ответит|свяжется)",
-        r"администратор\s+(?:ответит|свяжется)", r"свяжемся\s+для\s+уточнения", r"уточню\s+у\s+администратор"
-    ]
     is_llm_handover = bool(re.search(r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]", ai_raw_reply, re.IGNORECASE))
     reply_lower = cleaned_reply.lower()
-    is_verbal_handover = any(re.search(p, reply_lower) for p in verbal_handover_patterns)
-    is_price_clarification = is_verbal_handover and any(kw in reply_lower for kw in ("цен", "стоимост", "налич", "крем", "товар", "средств"))
+    has_order_tag = "[ORDER_JSON]" in ai_raw_reply.upper()
+    is_verbal_handover = (not has_order_tag) and any(re.search(p, reply_lower) for p in _VERBAL_HANDOVER_PATTERNS)
+    is_price_clarification = is_verbal_handover and any(kw in reply_lower for kw in ("цен", "стоимост", "налич", "крем", "товар", "средств", "состав"))
     should_handover = is_llm_handover or is_verbal_handover
 
     if should_handover:
@@ -975,8 +1111,10 @@ def _apply_order_and_cancel_tools(
                     if not any(kw in rep_low for kw in ("памятк", "рекомендац", "макияж", "скраб", "кислот", "строителей")):
                         if any(kw in srv_str for kw in ("чистк", "комбинированн")):
                             cleaned_reply += "\n\n💡 Памятка перед визитом: в день процедуры не наносите плотный макияж, за 2–3 дня воздержитесь от скрабов и кислот. Ждём вас в кабинете: пр. Строителей, 8! ✨"
-                        elif any(kw in srv_str for kw in ("пилинг", "карбокси", "biorepeel", "prx", "ретинол")):
-                            cleaned_reply += "\n\n💡 Памятка перед визитом: за 2–3 дня исключите кислоты, скрабы и ретинол. После процедуры потребуется SPF-защита. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                        elif any(kw in srv_str for kw in ("желт", "жёлт", "ретино")):
+                            cleaned_reply += "\n\n💡 Памятка перед визитом: за 4–5 дней до процедуры отмените средства с ретинолом и кислотами. После пилинга обязательна защита SPF 50. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                        elif any(kw in srv_str for kw in ("пилинг", "карбокси", "biorepeel", "prx")):
+                            cleaned_reply += "\n\n💡 Памятка перед визитом: за 2–3 дня исключите кислоты, скрабы и активы. После процедуры потребуется SPF-защита. Ждём вас в кабинете: пр. Строителей, 8! ✨"
                         elif any(kw in srv_str for kw in ("консультац", "диагностик", "разбор")):
                             cleaned_reply += "\n\n💡 Памятка: можете взять с собой фото баночек вашего текущего домашнего ухода. Ждём вас в кабинете: пр. Строителей, 8! ✨"
                         else:
@@ -998,9 +1136,19 @@ def _init_turn_phone_and_logging(
 ) -> str:
     """Определяет валидный телефон и логирует входящее сообщение пользователя."""
     disp_name = client_name or session_state.get("name") or session_state.get("client_name") or ""
+    clean_chat_phone = chat_id.split("@")[0] if (chat_id and "@" in str(chat_id) and str(chat_id).endswith("@c.us")) else ""
+    authoritative_chat_phone = (
+        normalize_phone(clean_chat_phone)
+        if clean_chat_phone and is_valid_phone(clean_chat_phone) and not is_dummy_phone(clean_chat_phone)
+        else ""
+    )
+
+    if authoritative_chat_phone and (not sender_phone or normalize_phone(sender_phone) != authoritative_chat_phone):
+        sender_phone = authoritative_chat_phone
+
     if not sender_phone or not is_valid_phone(sender_phone):
         resolved_phone = resolve_real_phone(
-            order_phone=session_state.get("phone") or session_state.get("client_phone") or session_state.get("real_phone"),
+            order_phone=None if str(chat_id).endswith("@lid") else (session_state.get("phone") or session_state.get("client_phone") or session_state.get("real_phone")),
             sender_phone=sender_phone,
             chat_id=chat_id,
             client_name=disp_name or client_name,
@@ -1009,9 +1157,17 @@ def _init_turn_phone_and_logging(
         )
         if resolved_phone and is_valid_phone(resolved_phone):
             sender_phone = resolved_phone
-            session_state["phone"] = resolved_phone
-            session_state["client_phone"] = resolved_phone
-            session_state["real_phone"] = resolved_phone
+
+    if sender_phone and is_valid_phone(sender_phone):
+        norm_sp = normalize_phone(sender_phone)
+        if (
+            session_state.get("real_phone") != norm_sp
+            or session_state.get("phone") != norm_sp
+            or session_state.get("client_phone") != norm_sp
+        ):
+            session_state["phone"] = norm_sp
+            session_state["client_phone"] = norm_sp
+            session_state["real_phone"] = norm_sp
             active_store.save_session_state(session_id, session_state)
 
     if user_message and not user_message.startswith("<system_feedback>"):
@@ -1171,10 +1327,48 @@ async def process_dialog_turn(
             session_messages = active_store.get_session_messages(session_id)
             sanitized_text = sanitize_user_input(user_message)
             user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
-            if not (user_msgs and user_msgs[-1] == sanitized_text):
+            is_new_paused_msg = bool(sanitized_text) and not (user_msgs and user_msgs[-1] == sanitized_text)
+            if is_new_paused_msg:
                 session_messages.append({"role": "user", "text": sanitized_text})
                 active_store.save_session_messages(session_id, session_messages)
+                if not sanitized_text.startswith("<system_feedback>"):
+                    disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
+                    disp_phone = format_display_phone(sender_phone, chat_id)
+                    cb_data = get_unpause_callback_data(channel, chat_id)
+                    try:
+                        notify_admins_telegram(
+                            text=(
+                                f"💬 <b>Новое сообщение от клиента (ИИ на паузе, {channel.upper()}):</b>\n\n"
+                                f"👤 <b>Клиент:</b> {disp_name}\n"
+                                f"📞 <b>Контакты:</b> {disp_phone}\n"
+                                f"✉️ <b>Сообщение:</b> \"{sanitized_text}\""
+                            ),
+                            business_type=business_type,
+                            reply_markup={"inline_keyboard": [[{"text": "▶️ Включить ИИ обратно", "callback_data": cb_data}]]},
+                        )
+                    except Exception as tg_err:
+                        logger.error(f"[DialogEngine] Ошибка пересылки сообщения в паузе в Telegram: {tg_err}")
+
+                    eta_re = re.search(
+                        r"(?:в\s+течени\w+\s+(?:какого|скольк\w+)\s+времени|когда\s+(?:ждать|ответит|будет)|долго\s+ли\s+ждать|сколько\s+ждать)",
+                        sanitized_text,
+                        re.IGNORECASE,
+                    )
+                    if eta_re and not session_state.get("pause_eta_replied") and not session_state.get("unsubscribed"):
+                        session_state["pause_eta_replied"] = True
+                        active_store.save_session_state(session_id, session_state)
+                        eta_reply = "Ваш запрос уже передан Татьяне — она ответит вам лично, как только освободится в рабочие часы. ✨"
+                        session_messages.append({"role": "assistant", "text": eta_reply})
+                        active_store.save_session_messages(session_id, session_messages)
+                        return DialogResult(reply_text=eta_reply, is_paused=True, status="paused_ack")
             return DialogResult(is_paused=True, status="paused")
+
+        # 1.5 Фильтр автоматических бизнес-приветствий / автоответчиков
+        if not is_unpause_trigger and not user_message.startswith("<system_feedback>") and is_business_autoresponder(user_message):
+            logger.info(f"[DialogEngine] Сессия {session_id}. Обнаружен бизнес-автоответчик — игнорируем без ответа.")
+            session_state["last_autoresponder_ignored_at"] = time.time()
+            active_store.save_session_state(session_id, session_state)
+            return DialogResult(reply_text="", status="ignored")
 
         # 2. Проверка запроса человека (Human Handover)
         if not is_unpause_trigger and not user_message.startswith("<system_feedback>") and is_human_handover_requested(user_message):
@@ -1222,7 +1416,8 @@ async def process_dialog_turn(
             order_data=order_data, cleaned_reply=cleaned_reply, business_type=business_type,
             sender_phone=sender_phone, chat_id=chat_id, client_name=client_name,
             session_messages=session_messages, active_store=active_store,
-            trace_id=trace_id, additional_context=additional_context
+            trace_id=trace_id, additional_context=additional_context,
+            is_unpause_trigger=is_unpause_trigger,
         )
 
         # 8. Проверка эскалации на человека от LLM

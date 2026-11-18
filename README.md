@@ -1,7 +1,7 @@
 ﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.42.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aida--platform.ru-success)](https://aida-platform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.43.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aida--platform.ru-success)](https://aida-platform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
@@ -16,6 +16,10 @@
 ---
 
 ## 🌟 Основные возможности
+
+0. **📱 Мобильная адаптация CRM, мгновенный скролл без GPU-лагов и Reasoning Leak Guard (`v4.43.0`)**:
+   * **Плавный мобильный UI (`static/css/crm_base.css`, `static/css/crm_reactivator.css`, `static/css/crm_kb.css`, `templates/crm/layout.html`)**: прямое версионированное подключение стилей (`?v=4.35.4`), отключение тяжёлых `backdrop-filter` и `radial-gradient` на экранах `<= 1024px`, стабильный GPU-слой для липкой шапки `.main-top-bar`, `visibility: hidden` для закрытых модалок, исправление окна входа при открытии экранной клавиатуры и адаптивная сетка вкладок `.sub-tabs`.
+   * **Защита от утечек рассуждений LLM и диагностика WhatsApp (`core/adk_callbacks.py`, `services/dialog_engine.py`, `whatsapp_bridge/index.js`)**: усилена фильтрация внутренних черновиков/рассуждений модели, актуализированы регламенты пилингов и улучшен мониторинг сессий WhatsApp Bridge.
 
 0. **📊 Реальный ROI с учётом маржинальности и точное ценообразование (`v4.42.0`)**:
    * **Раздел «Маржинальность (%)» (`api/crm.py`, `templates/crm/sections/analytics.html`, `static/js/crm/analytics.js`)**: ввод маржинальности бизнеса в процентах (`0–100%`) с сохранением в `localStorage` и live-пересчётом валовой прибыли, чистой прибыли и реального ROI (включая экспорт отчёта).

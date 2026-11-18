@@ -460,8 +460,7 @@
         .modal-overlay {
             position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(0, 0, 0, 0.75);
-            backdrop-filter: blur(8px);
+            background: rgba(11, 15, 23, 0.9);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -474,6 +473,10 @@
         .modal-overlay.active {
             opacity: 1;
             pointer-events: auto;
+        }
+
+        .modal-overlay:not(.active):not([style*="flex"]) {
+            visibility: hidden;
         }
 
         .modal {
@@ -546,13 +549,13 @@
         .login-modal-overlay {
             position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(15, 23, 42, 0.85);
-            backdrop-filter: blur(12px);
+            background: #0b0f17;
             z-index: 10000;
             display: flex;
             align-items: center;
             justify-content: center;
             padding: 20px;
+            overflow-y: auto;
             opacity: 0;
             pointer-events: none;
             transition: opacity 0.3s ease;
@@ -560,6 +563,9 @@
         .login-modal-overlay.active {
             opacity: 1;
             pointer-events: auto;
+        }
+        .login-modal-overlay:not(.active) {
+            visibility: hidden;
         }
         .login-card {
             background: #ffffff;
@@ -569,11 +575,10 @@
             padding: 36px 32px;
             box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
             text-align: center;
-            transform: translateY(20px);
-            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            transform: none;
         }
         .login-modal-overlay.active .login-card {
-            transform: translateY(0);
+            transform: none;
         }
         .login-icon {
             font-size: 44px;
@@ -886,7 +891,6 @@
             display: flex;
             align-items: center;
             gap: 0.75rem;
-            backdrop-filter: blur(12px);
             animation: crmToastIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
             transition: all 0.3s ease;
             max-width: 420px;

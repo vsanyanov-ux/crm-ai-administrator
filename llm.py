@@ -197,8 +197,9 @@ def extract_text_from_llm_result(result: dict) -> str:
                 for key in ("text", "content"):
                     if key in choice["message"] and isinstance(choice["message"][key], str) and choice["message"][key]:
                         return choice["message"][key]
-                if choice["message"].get("reasoning") and isinstance(choice["message"]["reasoning"], str):
-                    return choice["message"]["reasoning"]
+                if choice["message"].get("reasoning") or choice["message"].get("reasoning_content"):
+                    logger.warning("LLM вернула пустой content (только reasoning). Отбрасываем размышления, чтобы не допустить утечки клиенту.")
+                return ""
     if "result" in result:
         return extract_text_from_llm_result(result["result"])
     return json.dumps(result, ensure_ascii=False)
@@ -656,7 +657,7 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
             logger.warning(f"Основная модель DeepSeek вернула ошибку или пустой ответ: '{raw_res}'. Активируем Smart Fallback (Qwen) через AI-Tunnel...")
             try:
                 from core.llm_router import execute_model_request, get_router_config, classify_message_complexity, calculate_cost_rub
-                prompt = get_system_prompt(business_type, additional_context=additional_context)
+                prompt = construct_effective_system_prompt(business_type, session_id, additional_context)
                 last_user_msg = ""
                 for m in reversed(history):
                     if m.get("role") == "user":
@@ -831,6 +832,10 @@ def clean_response_text(text: str) -> str:
         r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]",
         r"\\*\[\\*TRANSFER\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]",
         r"\\*\[\\*TRANSFER\\*\]",
+        r"<think>.*?</think>",
+        r"<thought>.*?</thought>",
+        r"<think>.*$",
+        r"<thought>.*$",
         r"<system_feedback>.*?</system_feedback>",
         r"<system_feedback>"
     ]

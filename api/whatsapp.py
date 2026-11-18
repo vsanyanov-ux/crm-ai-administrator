@@ -31,6 +31,8 @@ from services.whatsapp_service import (
     async_restart_whatsapp_bridge,
     reset_whatsapp_bridge_session,
     async_request_whatsapp_pairing_code,
+    is_whatsapp_disconnect_alerts_enabled,
+    set_whatsapp_disconnect_alerts_enabled,
 )
 
 logger = logging.getLogger("ai_admin")
@@ -106,15 +108,17 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
 
             session_state = tenant_store.get_session_state(session_id)
             real_phone = resolve_real_phone(
-                order_phone=session_state.get("phone") or session_state.get("client_phone") or session_state.get("real_phone"),
+                order_phone=None if str(chat_id).endswith("@lid") else (session_state.get("phone") or session_state.get("client_phone") or session_state.get("real_phone")),
                 sender_phone=sender_phone_number,
                 chat_id=chat_id,
                 client_name=sender_name,
-                store=tenant_store
+                store=tenant_store,
+                session_id=session_id,
             )
             if real_phone and is_valid_phone(real_phone):
                 session_state["real_phone"] = real_phone
                 session_state["phone"] = real_phone
+                session_state["client_phone"] = real_phone
                 if str(chat_id).endswith("@lid") or str(chat_id).startswith("75179"):
                     session_state["lid"] = str(chat_id).split("@")[0]
                     alt_sid = f"whatsapp_{real_phone}@c.us"
@@ -141,7 +145,7 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
             )
 
             latest_state = tenant_store.get_session_state(session_id)
-            if latest_state.get("ai_paused") and not is_unpause_trigger and not dialog_res.is_handover and dialog_res.status != "opted_out":
+            if latest_state.get("ai_paused") and not is_unpause_trigger and not dialog_res.is_handover and dialog_res.status not in ("opted_out", "paused_ack"):
                 logger.info(f"Сессия WhatsApp {session_id} ({business_type}) на паузе. Отмена отправки автоответа.")
                 return {"status": "ignored", "reason": "ai_paused"}
 
@@ -806,3 +810,57 @@ async def reset_whatsapp_session_route(request: Request):
     )
     b_type = resolve_business_type(business_type=raw_btype)
     return reset_whatsapp_bridge_session(business_type=b_type)
+
+
+@router.get("/whatsapp/alerts-settings")
+@router.get("/api/whatsapp/alerts-settings")
+async def get_whatsapp_alerts_settings_route(business_type: str = None, tenant: str = None):
+    """Возвращает статус Telegram-оповещений о неподключенном WhatsApp для указанного бизнеса."""
+    raw_btype = business_type or tenant or "gladkaya"
+    if not isinstance(raw_btype, str):
+        raw_btype = "gladkaya"
+    b_type = resolve_business_type(business_type=raw_btype)
+    return {
+        "status": "ok",
+        "business_type": b_type,
+        "alerts_enabled": is_whatsapp_disconnect_alerts_enabled(b_type),
+    }
+
+
+@router.post("/whatsapp/alerts-settings")
+@router.post("/api/whatsapp/alerts-settings")
+async def set_whatsapp_alerts_settings_route(request: Request):
+    """Включает или отключает Telegram-оповещения о неподключенном WhatsApp."""
+    payload = {}
+    try:
+        payload = await request.json()
+    except Exception:
+        pass
+    raw_btype = (
+        payload.get("business_type")
+        or payload.get("tenant")
+        or request.query_params.get("business_type")
+        or request.query_params.get("tenant")
+        or "gladkaya"
+    )
+    b_type = resolve_business_type(business_type=raw_btype)
+
+    raw_enabled = payload.get("alerts_enabled")
+    if raw_enabled is None:
+        raw_enabled = payload.get("enabled")
+    if raw_enabled is None:
+        raw_enabled = request.query_params.get("alerts_enabled") or request.query_params.get("enabled")
+
+    if raw_enabled is None:
+        new_enabled = not is_whatsapp_disconnect_alerts_enabled(b_type)
+    elif isinstance(raw_enabled, bool):
+        new_enabled = raw_enabled
+    else:
+        new_enabled = str(raw_enabled).strip().lower() not in ("0", "false", "no", "off")
+
+    saved_enabled = set_whatsapp_disconnect_alerts_enabled(new_enabled, business_type=b_type)
+    return {
+        "status": "ok",
+        "business_type": b_type,
+        "alerts_enabled": saved_enabled,
+    }

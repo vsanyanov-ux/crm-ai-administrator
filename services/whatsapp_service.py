@@ -99,6 +99,50 @@ _last_bridge_check_ts = 0.0
 
 _tenant_bridge_status = {}
 _tenant_bridge_check_ts = {}
+_whatsapp_alerts_enabled_cache = {}
+
+
+def is_whatsapp_disconnect_alerts_enabled(business_type: str = "gladkaya") -> bool:
+    """
+    Проверяет, включены ли Telegram-оповещения об отключении WhatsApp для указанного тенанта.
+    По умолчанию оповещения включены (True).
+    """
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    if b_key in _whatsapp_alerts_enabled_cache:
+        return _whatsapp_alerts_enabled_cache[b_key]
+
+    try:
+        from core.db.store import get_store
+        val = get_store(b_key).get_setting(f"whatsapp_disconnect_alerts_{b_key}", default="1")
+        enabled = str(val).strip().lower() not in ("0", "false", "no", "off")
+    except Exception as e:
+        logger.debug(f"[WhatsApp Alerts] Не удалось прочитать настройку из БД ({b_key}): {e}")
+        enabled = True
+
+    _whatsapp_alerts_enabled_cache[b_key] = enabled
+    return enabled
+
+
+def set_whatsapp_disconnect_alerts_enabled(enabled: bool, business_type: str = "gladkaya") -> bool:
+    """
+    Включает или отключает Telegram-оповещения об отключении WhatsApp для указанного тенанта.
+    Сохраняет настройку в БД и сбрасывает кэш статуса моста.
+    """
+    global _last_bridge_check_ts
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    val_str = "1" if enabled else "0"
+    try:
+        from core.db.store import get_store
+        get_store(b_key).set_setting(f"whatsapp_disconnect_alerts_{b_key}", val_str)
+    except Exception as e:
+        logger.error(f"[WhatsApp Alerts] Ошибка сохранения настройки в БД ({b_key}): {e}")
+
+    _whatsapp_alerts_enabled_cache[b_key] = bool(enabled)
+    _tenant_bridge_check_ts[b_key] = 0.0
+    if b_key == "gladkaya":
+        _last_bridge_check_ts = 0.0
+    logger.info(f"[WhatsApp Alerts] Оповещения об отключении WhatsApp ({b_key}) {'ВКЛЮЧЕНЫ' if enabled else 'ОТКЛЮЧЕНЫ'}.")
+    return bool(enabled)
 
 # Переменные состояния детектора сессии WhatsApp (с поддержкой тенантов)
 _current_session_status = "INITIALIZING"
@@ -138,7 +182,11 @@ def send_whatsapp_session_disconnect_alert(status: str = "QR_READY", details: st
     «Внимание, WhatsApp отключен, перейдите по ссылке для повторного сканирования QR»
     """
     from services.telegram_service import broadcast_telegram_alert
-    b_key = "forma" if business_type in ("forma", "potapova") else "gladkaya"
+    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    if not is_whatsapp_disconnect_alerts_enabled(b_key):
+        logger.info(f"[WhatsApp Session Detector] 🔕 Оповещения об отключении WhatsApp ({b_key}) отключены. Алерт {status} пропущен.")
+        return []
+
     qr_url = get_qr_scan_url(b_key)
     
     tenant_name = "Салон «Форма» (Ольга Потапова)" if b_key == "forma" else "Татьяна Гладкая"
@@ -167,6 +215,9 @@ def send_whatsapp_session_disconnect_alert(status: str = "QR_READY", details: st
             ],
             [
                 {"text": "🔄 Проверить статус WhatsApp", "callback_data": f"wa_check_status_{b_key}"}
+            ],
+            [
+                {"text": "🔕 Отключить оповещения WA", "callback_data": f"wa_mute_alerts_{b_key}"}
             ]
         ]
     }
@@ -250,6 +301,9 @@ def handle_whatsapp_session_status_change(status: str, raw_payload: dict = None,
             
         # 2. СТАТУС: ТРЕБУЕТСЯ QR / ОТВАЛ СЕССИИ / ОШИБКА АВТОРИЗАЦИИ
         if status_upper in ("QR_READY", "DISCONNECTED", "AUTH_FAILURE", "FROZEN"):
+            if not is_whatsapp_disconnect_alerts_enabled(b_key):
+                return False
+
             should_alert = False
             if last_alert is None:
                 should_alert = True
@@ -318,10 +372,12 @@ def get_whatsapp_bridge_status(business_type: str = "gladkaya") -> dict:
     global _last_bridge_status, _last_bridge_check_ts
     b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
     now = time.time()
+    alerts_enabled = is_whatsapp_disconnect_alerts_enabled(b_key)
     
     last_status = _tenant_bridge_status.get(b_key)
     last_check = _tenant_bridge_check_ts.get(b_key, 0.0)
     if last_status and (now - last_check < 3.0):
+        last_status["alerts_enabled"] = alerts_enabled
         return last_status
 
     bridge_url = get_bridge_url(b_key)
@@ -331,6 +387,7 @@ def get_whatsapp_bridge_status(business_type: str = "gladkaya") -> dict:
             data = res.json()
             data["provider"] = "whatsapp-web"
             data["business_type"] = b_key
+            data["alerts_enabled"] = alerts_enabled
             _tenant_bridge_status[b_key] = data
             _tenant_bridge_check_ts[b_key] = now
             if b_key == "gladkaya":
@@ -345,6 +402,7 @@ def get_whatsapp_bridge_status(business_type: str = "gladkaya") -> dict:
         "status": "DISCONNECTED",
         "authenticated": False,
         "business_type": b_key,
+        "alerts_enabled": alerts_enabled,
         "qr": None,
         "message": f"Мост WhatsApp Web ({b_key}) не запущен по адресу {bridge_url}."
     }
@@ -364,10 +422,12 @@ async def async_get_whatsapp_bridge_status(business_type: str = "gladkaya") -> d
     global _last_bridge_status, _last_bridge_check_ts
     b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
     now = time.time()
+    alerts_enabled = is_whatsapp_disconnect_alerts_enabled(b_key)
 
     last_status = _tenant_bridge_status.get(b_key)
     last_check = _tenant_bridge_check_ts.get(b_key, 0.0)
     if last_status and (now - last_check < 3.0):
+        last_status["alerts_enabled"] = alerts_enabled
         return last_status
 
     import httpx
@@ -379,6 +439,7 @@ async def async_get_whatsapp_bridge_status(business_type: str = "gladkaya") -> d
                 data = res.json()
                 data["provider"] = "whatsapp-web"
                 data["business_type"] = b_key
+                data["alerts_enabled"] = alerts_enabled
                 _tenant_bridge_status[b_key] = data
                 _tenant_bridge_check_ts[b_key] = now
                 if b_key == "gladkaya":
@@ -393,6 +454,7 @@ async def async_get_whatsapp_bridge_status(business_type: str = "gladkaya") -> d
         "status": "DISCONNECTED",
         "authenticated": False,
         "business_type": b_key,
+        "alerts_enabled": alerts_enabled,
         "qr": None,
         "message": f"Мост WhatsApp Web ({b_key}) не запущен по адресу {bridge_url}."
     }
@@ -544,6 +606,10 @@ def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = "
         logger.debug(f"[notify_undelivered] Ошибка проверки статуса моста: {st_err}")
 
     clean_reason = reason or ("Таймаут доставки сообщения в WhatsApp Web" if is_alive else "мост не готов")
+
+    if not is_alive and not is_whatsapp_disconnect_alerts_enabled(b_key):
+        logger.info(f"[notify_undelivered] 🔕 Оповещения об отключенном WhatsApp ({b_key}) отключены. Пропуск отправки алерта.")
+        return
 
     if is_alive:
         status_line = f"🟢 <b>Сессия WhatsApp:</b> Активна (аккаунт: +{acc_phone})" if acc_phone else "🟢 <b>Сессия WhatsApp:</b> Активна"

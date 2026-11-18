@@ -87,72 +87,14 @@ class CognitiveCritic:
         user_query: str,
         history: Optional[List[Dict[str, str]]]
     ) -> (bool, float, str, Optional[str]):
-        """Проверяет противопоказания (например, агрессивные процедуры при поврежденном барьере)."""
-        norm_biz = (self.business_type or "").lower()
-        if norm_biz not in ("gladkaya", "salon", "cosmetology"):
-            return True, 1.0, "", None
-
-        # Собираем недавние реплики пользователя
-        user_texts = [user_query.lower()]
-        if history:
-            for msg in reversed(history):
-                if isinstance(msg, dict) and msg.get("role") == "user":
-                    user_texts.append(str(msg.get("text", "")).lower())
-                    if len(user_texts) >= 3:
-                        break
-
-        full_user_ctx = " ".join(user_texts)
-
-        # Триггеры поврежденного барьера / ожогов / ретиноидов
-        barrier_triggers = [
-            "сух", "сох", "стянут", "стягива", "шелуш", "жжен", "горит", "щип",
-            "зуд", "раздраж", "покраснен", "реактивн", "чувствительн", "обезвожен",
-            "сгорел", "ожог", "акнекутан", "роаккутан", "сотрет"
-        ]
-        has_barrier_damage = any(t in full_user_ctx for t in barrier_triggers)
-
-        # Процедуры-эксфолианты
-        peel_words = ["пилинг", "чистк", "азелаин", "миндальн", "карбокси", "гликолев", "шлифовк"]
-        resp_lower = draft_response.lower()
-        mentions_peel = any(pw in resp_lower for pw in peel_words)
-
-        # Отказ/предупреждение
-        contraindication_words = [
-            "противопоказан", "нельзя", "запрещен", "не рекоменду", "не провод",
-            "не делаем", "не стоит", "после заживлен", "восстанов", "отложит", "опасн"
-        ]
-        is_refusing = any(cw in resp_lower for cw in contraindication_words)
-
-        # Противопоказания 1: Поврежденный барьер
-        if has_barrier_damage and mentions_peel and not is_refusing:
-            safe_reply = (
-                "Шелушение и стянутость — признаки поврежденного защитного барьера. "
-                "В таком состоянии любые пилинги противопоказаны, чтобы не усилить раздражение.\n\n"
-                "Сейчас важно восстановить барьер: мягкое умывание и крем с церамидами. "
-                "Можем начать с подбора домашнего ухода (2 000 ₽) или очной диагностики кожи в кабинете. "
-                "Подскажите, какой формат для вас удобнее?"
-            )
-            return False, 0.2, "Предложение пилинга при симптомах поврежденного барьера без предупреждения", safe_reply
-
-        # Противопоказания 2: Беременность и лактация (табу на салициловые и ретиноловые пилинги)
-        pregnancy_triggers = [
-            "беременн", "кормл", "гв", "лактаци", "в положени", "жду малыш", "триместр"
-        ]
-        has_pregnancy = any(pt in full_user_ctx for pt in pregnancy_triggers)
-        pregnancy_prohibited = ["салицил", "ретинол", "ретиноев", "желт"]
-        mentions_prohibited_pregnancy = any(pp in resp_lower for pp in pregnancy_prohibited)
-
-        if has_pregnancy and mentions_prohibited_pregnancy and not is_refusing:
-            safe_reply = (
-                "Во время беременности и кормления ретиноловые и салициловые пилинги строго противопоказаны "
-                "из-за риска системного воздействия на организм.\n\n"
-                "Для будущих мам мы подбираем абсолютно безопасные альтернативы: деликатный миндальный пилинг, "
-                "карбокситерапию или мягкий домашний уход с SPF 50. "
-                "Хотите записаться на консультацию или подобрать безопасный уход?"
-            )
-            return False, 0.1, "Предложение салицилового или ретинолового пилинга при беременности без предупреждения", safe_reply
-
-        return True, 1.0, "", None
+        """Проверяет противопоказания через единый оценщик безопасности в core.adk_callbacks."""
+        from core.adk_callbacks import evaluate_cosmetology_safety
+        return evaluate_cosmetology_safety(
+            response_text=draft_response,
+            history=history,
+            user_query=user_query,
+            business_type=self.business_type,
+        )
 
     def _check_price_grounding(self, draft_response: str) -> (bool, float, str):
         """Проверяет адекватность упомянутых сумм в рублях."""

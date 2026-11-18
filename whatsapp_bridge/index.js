@@ -21,9 +21,42 @@ let lastHealthyTimestamp = Date.now();
 let consecutiveHealthFailures = 0;
 let isRestarting = false;
 
+const LID_MAP_FILE = path.join(__dirname, '.wwebjs_auth', 'lid_phone_map.json');
 const lidToPhoneMap = new Map(); // cleanLid -> cleanPhone
 lidToPhoneMap.set('75179241779207', '79001312982');
 lidToPhoneMap.set('151466450923650', '79888946661');
+
+function loadLidMap() {
+    try {
+        if (fs.existsSync(LID_MAP_FILE)) {
+            const raw = JSON.parse(fs.readFileSync(LID_MAP_FILE, 'utf8'));
+            if (raw && typeof raw === 'object') {
+                for (const [k, v] of Object.entries(raw)) {
+                    if (k && v) lidToPhoneMap.set(String(k), String(v));
+                }
+                console.log(`[WhatsApp Bridge] Loaded ${Object.keys(raw).length} LID->phone mappings from disk.`);
+            }
+        }
+    } catch (e) {
+        console.warn('[WhatsApp Bridge] Failed to load LID map from disk:', e.message);
+    }
+}
+
+function saveLidMapping(cleanLid, cleanPhone) {
+    if (!cleanLid || !cleanPhone || cleanLid === cleanPhone) return;
+    const prev = lidToPhoneMap.get(cleanLid);
+    lidToPhoneMap.set(cleanLid, cleanPhone);
+    if (prev === cleanPhone) return;
+    try {
+        const dir = path.dirname(LID_MAP_FILE);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(LID_MAP_FILE, JSON.stringify(Object.fromEntries(lidToPhoneMap), null, 2), 'utf8');
+    } catch (e) {
+        console.warn('[WhatsApp Bridge] Failed to persist LID map:', e.message);
+    }
+}
+
+loadLidMap();
 
 function removeLockFiles(dirPath) {
     if (!fs.existsSync(dirPath)) return;
@@ -280,7 +313,7 @@ function createClient() {
                 targetChatId = extractedPhone;
                 const cleanPhone = extractedPhone.split('@')[0];
                 if (cleanTarget && cleanTarget !== cleanPhone) {
-                    lidToPhoneMap.set(cleanTarget, cleanPhone);
+                    saveLidMapping(cleanTarget, cleanPhone);
                 }
                 console.log(`[WhatsApp Bridge] Extracted phone number: ${targetChatId}`);
             } else if (targetChatId && (targetChatId.endsWith('@lid') || targetChatId.includes('75179') || targetChatId.length > 15)) {
@@ -347,7 +380,7 @@ function createClient() {
                     console.log(`[WhatsApp Bridge] Successfully mapped LID ${targetChatId} -> ${resolvedPhone}`);
                     const cleanPhone = resolvedPhone.split('@')[0];
                     if (cleanTarget && cleanTarget !== cleanPhone) {
-                        lidToPhoneMap.set(cleanTarget, cleanPhone);
+                        saveLidMapping(cleanTarget, cleanPhone);
                     }
                     targetChatId = resolvedPhone;
                 } else {
@@ -378,7 +411,7 @@ function createClient() {
                     if (cNum && !cNum.startsWith('75179') && cNum.length >= 10 && cNum.length <= 12) {
                         senderPhoneNumber = cNum;
                         if (cleanTarget && cleanTarget !== cNum) {
-                            lidToPhoneMap.set(cleanTarget, cNum);
+                            saveLidMapping(cleanTarget, cNum);
                         }
                         console.log(`[WhatsApp Bridge] Real phone from contact: ${senderPhoneNumber}`);
                     }
@@ -1009,7 +1042,7 @@ app.post('/send-message', async (req, res) => {
                         console.log(`[WhatsApp Bridge] getNumberId resolved ${chatId} -> ${targetId}`);
                         if (targetId.includes('@lid')) {
                             const cleanLid = targetId.split('@')[0];
-                            lidToPhoneMap.set(cleanLid, cleanPhone);
+                            saveLidMapping(cleanLid, cleanPhone);
                             console.log(`[WhatsApp Bridge] Cached getNumberId LID mapping: ${cleanLid} -> ${cleanPhone}`);
                         }
                     }

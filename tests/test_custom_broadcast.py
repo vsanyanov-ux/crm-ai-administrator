@@ -110,6 +110,19 @@ class TestCustomBroadcast(unittest.TestCase):
         self.assertEqual(call1_text, "Специально для Анна: весенняя акция!")
         self.assertEqual(call2_text, "Специально для Елена: весенняя акция!")
 
+    def test_vladimir_phone_not_excluded_from_campaign(self):
+        """Клиент Владимир (+79001312982) не должен отфильтровываться из списка рассылки."""
+        from services.campaign_manager import _filter_campaign_clients
+
+        clients = {
+            "79001312982": {"name": "Владимир", "phone": "+79001312982", "notes": ""},
+            "79997776655": {"name": "Заглушка", "phone": "79997776655", "notes": ""},
+        }
+        filtered = _filter_campaign_clients(clients)
+        phones = [c["phone"] for c in filtered]
+        self.assertIn("+79001312982", phones)
+        self.assertNotIn("79997776655", phones)
+
 
 if __name__ == "__main__":
     unittest.main()

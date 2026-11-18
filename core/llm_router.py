@@ -166,8 +166,20 @@ def execute_model_request(
                 msg = choice.get("message", {})
                 content = (msg.get("content") or "").strip()
                 if not content:
-                    # Если модель reasoning потратила токены на размышления
-                    content = (msg.get("reasoning") or msg.get("reasoning_content") or "").strip()
+                    # Не отдаём внутренний reasoning клиенту — считаем ответ пустым/неуспешным для фолбэка
+                    has_reasoning = bool(msg.get("reasoning") or msg.get("reasoning_content"))
+                    err_msg = "Empty content (reasoning only)" if has_reasoning else "Empty content from model"
+                    logger.warning(f"[LLM Router] Модель {model_name} вернула пустой content ({err_msg}).")
+                    return {
+                        "success": False,
+                        "model": model_name,
+                        "text": "",
+                        "input_tokens": 0,
+                        "output_tokens": 0,
+                        "elapsed_sec": elapsed_sec,
+                        "cost_rub": 0.0,
+                        "error": err_msg
+                    }
 
                 usage = data.get("usage", {})
                 in_tok = usage.get("prompt_tokens", 0)

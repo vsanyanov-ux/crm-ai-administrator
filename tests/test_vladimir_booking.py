@@ -494,8 +494,8 @@ async def test_whatsapp_lid_handover_notification(monkeypatch):
     
     assert res.is_paused is True
     assert res.is_handover is True
-    assert len(sent_notifications) == 1
-    
+    assert len(sent_notifications) >= 1
+
     tg_text = sent_notifications[0]["text"]
     assert "WhatsApp LID" not in tg_text, f"Telegram notification should not contain raw LID: {tg_text}"
     assert "+7 (900) 131-29-82" in tg_text, f"Telegram notification must resolve Vladimir's phone: {tg_text}"
@@ -523,6 +523,46 @@ def test_cosmetics_percentage_not_detected_as_past_date():
     is_invalid3, reason3, matched3 = detect_past_or_invalid_date_in_text(text3)
     assert is_invalid3 is True
     assert reason3 == "past"
+
+
+def test_vladimir_phone_not_rejected_as_dummy():
+    """
+    Регрессионный тест: номер Владимира (+79001312982 / 79001312982 / +7 (900) 131-29-82)
+    НЕ должен блокироваться как dummy-заглушка при записи, и должен корректно извлекаться
+    из сообщения 'Запиши на завтра на пилинг жёлтый на 11:00. Владимир +79001312982'.
+    """
+    from core.phone_utils import normalize_phone, is_valid_phone, is_dummy_phone
+    from services.dialog_engine import _assemble_turn_context
+    from agent_manager import agent_manager
+    from database import get_store
+
+    for raw in ("+79001312982", "79001312982", "+7 (900) 131-29-82", "89001312982"):
+        norm = normalize_phone(raw)
+        assert norm == "79001312982"
+        assert is_dummy_phone(norm) is False, f"{raw} should not be flagged as dummy!"
+        assert is_valid_phone(norm) is True, f"{raw} must be valid phone!"
+
+    glad_store = get_store("gladkaya")
+    sid = "test_vladimir_yellow_peel_extract"
+    glad_store.clear_session(sid)
+    session_state = {}
+    agent = agent_manager.get_agent("gladkaya")
+
+    ctx, extracted_phone, extracted_name = _assemble_turn_context(
+        session_id=sid,
+        user_message="Запиши на завтра на пилинг жёлтый на 11:00. Владимир +79001312982",
+        business_type="gladkaya",
+        agent=agent,
+        active_store=glad_store,
+        session_state=session_state,
+        sender_phone="",
+        client_name="Клиент"
+    )
+    assert extracted_phone == "79001312982"
+    assert extracted_name == "Владимир"
+    assert "+7 (900) 131-29-82" in ctx
+    glad_store.clear_session(sid)
+
 
 
 

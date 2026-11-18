@@ -1,6 +1,6 @@
-param(
+﻿param(
     [string]$SshUser = "root",
-    [string]$SshHost = "aida-platform.ru", # Primary platform domain
+    [string]$SshHost = "156-67-63-13.nip.io", # Primary platform VPS host
     [string]$DestDir = "/app/crm-backend",
 
     [switch]$SkipEvals
@@ -60,6 +60,8 @@ $excludePatterns = @(
     "logs.*\.txt$",
     "scratch",
     "deploy_staging",
+    "media_29036565",
+    "artifacts",
     "^\.env$"
 )
 
@@ -76,7 +78,7 @@ $files = Get-ChildItem -Path $ProjectRoot -Recurse | Where-Object {
 }
 
 # Create temp staging folder to compress files from correct relative paths
-$stagingDir = Join-Path $ProjectRoot "deploy_staging"
+$stagingDir = Join-Path ([System.IO.Path]::GetTempPath()) "ai_admin_staging_$([Guid]::NewGuid().ToString('N').Substring(0,8))"
 if (Test-Path $stagingDir) { Remove-Item $stagingDir -Recurse -Force }
 New-Item -ItemType Directory -Path $stagingDir | Out-Null
 

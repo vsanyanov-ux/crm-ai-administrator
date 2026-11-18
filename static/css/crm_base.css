@@ -573,6 +573,105 @@
             .top-bar-subtitle {
                 display: none;
             }
+
+            /* Eliminate mobile scroll rasterization delay & GPU layer explosion */
+            body {
+                background-image: none;
+            }
+
+            .main-top-bar {
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                background: #0b0f17;
+                transform: translate3d(0, 0, 0);
+                -webkit-transform: translate3d(0, 0, 0);
+                backface-visibility: hidden;
+                -webkit-backface-visibility: hidden;
+                will-change: transform;
+            }
+
+            .sidebar-backdrop,
+            .modal-overlay,
+            .login-modal-overlay,
+            .crm-toast {
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+            }
+
+            .stat-card,
+            .booking-card,
+            .bookings-list-container,
+            .calendar-container,
+            .campaign-panel,
+            .reactivator-clients-card,
+            .chat-panel {
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                background: var(--bg-card);
+            }
+
+            .stat-card,
+            .booking-card {
+                transition: none;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .crm-content-container {
+                overflow-x: hidden;
+            }
+
+            .main-top-bar {
+                padding: 0.65rem 0.85rem;
+                flex-wrap: wrap;
+                gap: 0.5rem;
+            }
+
+            .top-bar-actions {
+                gap: 0.5rem;
+            }
+
+            .wa-status-pill {
+                padding: 0.35rem 0.65rem;
+                font-size: 0.75rem;
+            }
+
+            .main-top-bar .btn-primary {
+                padding: 0.45rem 0.8rem;
+                font-size: 0.8rem;
+            }
+
+            .stats-grid {
+                grid-template-columns: 1fr;
+                gap: 0.85rem;
+                margin-bottom: 1.25rem;
+            }
+
+            .controls-panel > div {
+                width: 100%;
+            }
+
+            .sub-tabs {
+                flex-wrap: wrap;
+                width: 100%;
+            }
+
+            .sub-tab {
+                flex: 1 1 auto;
+                text-align: center;
+                padding: 0.45rem 0.65rem;
+                font-size: 0.8rem;
+            }
+
+            .search-box {
+                min-width: 0;
+                width: 100%;
+                flex: 1 1 100%;
+            }
+
+            .bookings-grid {
+                grid-template-columns: 1fr;
+            }
         }
 
         /* Section View Containers */
@@ -794,7 +893,7 @@
         /* Bookings Grid */
         .bookings-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
             gap: 1.25rem;
         }
 

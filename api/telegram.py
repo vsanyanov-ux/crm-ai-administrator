@@ -294,9 +294,10 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         except Exception as e:
             logger.error(f"Ошибка при запуске фонового автоответа WhatsApp: {e}")
 
-    elif data == "wa_check_status":
+    elif data == "wa_check_status" or data.startswith("wa_check_status_"):
         from services.whatsapp_service import get_whatsapp_bridge_status
-        status_info = get_whatsapp_bridge_status()
+        b_key = data.replace("wa_check_status_", "") if data.startswith("wa_check_status_") else business_type
+        status_info = get_whatsapp_bridge_status(business_type=b_key)
         status_name = status_info.get("status", "UNKNOWN")
         is_ready = status_name in ("READY", "AUTHENTICATED")
         phone_text = f" (+{status_info.get('phone')})" if status_info.get("phone") else ""
@@ -305,6 +306,45 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
             else f"🔴 Статус WhatsApp: {status_name}"
         )
         answer_callback_query(token, query_id, text=alert_msg, show_alert=True)
+
+    elif data.startswith("wa_mute_alerts_") or data.startswith("wa_unmute_alerts_"):
+        from services.whatsapp_service import set_whatsapp_disconnect_alerts_enabled
+        is_mute = data.startswith("wa_mute_alerts_")
+        b_key = data.replace("wa_mute_alerts_", "").replace("wa_unmute_alerts_", "")
+        set_whatsapp_disconnect_alerts_enabled(not is_mute, business_type=b_key)
+        tenant_label = "Салон «Форма»" if b_key == "forma" else "Татьяна Гладкая"
+        if is_mute:
+            answer_callback_query(
+                token,
+                query_id,
+                text=f"🔕 Оповещения об отключении WhatsApp ({tenant_label}) отключены. Включить их можно в личном кабинете CRM.",
+                show_alert=True
+            )
+            new_text = orig_text
+            if "🔕 Оповещения об отключении WhatsApp" not in new_text:
+                new_text += f"\n\n🔕 <i>Оповещения об отключении WhatsApp ({tenant_label}) отключены.</i>"
+            new_markup = {
+                "inline_keyboard": [
+                    [{"text": "🔔 Включить оповещения WA", "callback_data": f"wa_unmute_alerts_{b_key}"}]
+                ]
+            }
+            edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup=new_markup)
+        else:
+            answer_callback_query(
+                token,
+                query_id,
+                text=f"🔔 Оповещения об отключении WhatsApp ({tenant_label}) снова включены!",
+                show_alert=True
+            )
+            new_text = orig_text.replace(f"\n\n🔕 Оповещения об отключении WhatsApp ({tenant_label}) отключены.", "")
+            if "🔔 Оповещения об отключении WhatsApp" not in new_text:
+                new_text += f"\n\n🔔 <i>Оповещения об отключении WhatsApp ({tenant_label}) включены.</i>"
+            new_markup = {
+                "inline_keyboard": [
+                    [{"text": "🔕 Отключить оповещения WA", "callback_data": f"wa_mute_alerts_{b_key}"}]
+                ]
+            }
+            edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup=new_markup)
 
     elif data.startswith("unpause_tg_") or data.startswith("unpause_te_"):
         tg_chat_id = data.replace("unpause_tg_", "").replace("unpause_te_", "")

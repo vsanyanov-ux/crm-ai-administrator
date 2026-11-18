@@ -329,6 +329,9 @@
         </div>
 
         <div class="actions">
+            <button class="btn btn-secondary" onclick="toggleAlerts()" id="toggleAlertsBtn" style="color: #f85149; border-color: rgba(248, 81, 73, 0.4);">
+                <i class="fas fa-bell-slash"></i> Отключить оповещения о WA
+            </button>
             <button class="btn btn-secondary" onclick="resetSession()" id="resetBtn" style="color: #d29922; border-color: rgba(210, 153, 34, 0.4);">
                 <i class="fas fa-unlink"></i> Переподключить (Сброс)
             </button>
@@ -348,6 +351,7 @@
     <script>
         let isChecking = false;
         let currentTab = 'qr';
+        let alertsEnabled = true;
 
         // Инициализация активного тенанта из URL параметра или серверного шаблона
         const urlParams = new URLSearchParams(window.location.search);
@@ -441,6 +445,10 @@
                 const res = await fetch(`/api/whatsapp/status?business_type=${currentTenant}`);
                 if (!res.ok) throw new Error('Status fetch failed');
                 const data = await res.json();
+
+                if (typeof data.alerts_enabled !== 'undefined') {
+                    updateAlertsButtonUI(data.alerts_enabled);
+                }
                 
                 const badge = document.getElementById('statusBadge');
                 const statusText = document.getElementById('statusText');
@@ -533,6 +541,41 @@
                     btn.disabled = false;
                     btn.innerHTML = '<i class="fas fa-redo"></i> Перезапустить мост';
                 }, 4000);
+            }
+        }
+
+        function updateAlertsButtonUI(enabled) {
+            alertsEnabled = Boolean(enabled);
+            const btn = document.getElementById('toggleAlertsBtn');
+            if (!btn) return;
+            if (alertsEnabled) {
+                btn.innerHTML = '<i class="fas fa-bell-slash"></i> Отключить оповещения о WA';
+                btn.style.color = '#f85149';
+                btn.style.borderColor = 'rgba(248, 81, 73, 0.4)';
+            } else {
+                btn.innerHTML = '<i class="fas fa-bell"></i> Включить оповещения о WA';
+                btn.style.color = '#3fb950';
+                btn.style.borderColor = 'rgba(46, 160, 67, 0.4)';
+            }
+        }
+
+        async function toggleAlerts() {
+            const btn = document.getElementById('toggleAlertsBtn');
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch('/api/whatsapp/alerts-settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ business_type: currentTenant, alerts_enabled: !alertsEnabled })
+                });
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    updateAlertsButtonUI(data.alerts_enabled);
+                }
+            } catch (e) {
+                console.error(e);
+            } finally {
+                if (btn) btn.disabled = false;
             }
         }
 

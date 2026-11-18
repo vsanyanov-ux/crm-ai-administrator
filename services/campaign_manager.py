@@ -217,6 +217,13 @@ def mark_client_opted_out(
     return updated
 
 
+CAMPAIGN_EXCLUDED_PHONES = {
+    "79997776655", "79998880011", "79051239988",
+    "79001312983", "79001312984", "79001312985",
+    "79001312998", "79001312999", "79001329491",
+}
+
+
 def _filter_campaign_clients(clients_by_phone: dict) -> list:
     filtered_clients = []
     for c in clients_by_phone.values():
@@ -226,7 +233,7 @@ def _filter_campaign_clients(clients_by_phone: dict) -> list:
             continue
         if is_client_opted_out(client=c):
             continue
-        if not norm_p or not is_valid_phone(norm_p, allow_dummy=False):
+        if not norm_p or not is_valid_phone(norm_p, allow_dummy=False) or norm_p in CAMPAIGN_EXCLUDED_PHONES:
             continue
         filtered_clients.append(c)
     return filtered_clients
@@ -426,6 +433,11 @@ def _run_campaign_thread(
             state["ai_paused"] = False # Бот ответит если клиент напишет
             state["last_campaign_send"] = time.time()
             state["reactivation_message"] = message
+            state["real_phone"] = norm_phone
+            state["phone"] = norm_phone
+            state["client_phone"] = norm_phone
+            if name and str(name).strip().lower() not in ("клиент", "оператор", "администратор"):
+                state["client_name"] = name
             target_store.save_session_state(session_id, state)
 
             # Сохраняем исходящее сообщение в историю
