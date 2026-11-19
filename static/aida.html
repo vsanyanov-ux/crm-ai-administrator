@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru" class="scroll-smooth">
+<html lang="ru" class="dark scroll-smooth" style="color-scheme: dark;">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
   <title>AIDA — Платформа автономного клиентского сервиса и AI-администрирования с технологией RSI</title>
   <meta name="description" content="AIDA (AI Dynamic Administrator) — флагманская платформа автономного управления клиентским сервисом с 4-уровневым самообучением RSI. Цифровой администратор Кира для клиник и салонов красоты.">
   <link rel="icon" type="image/svg+xml" href="/static/images/aida_logo_icon.svg">
@@ -43,6 +44,9 @@
   </script>
 
   <style>
+    :root {
+      color-scheme: dark;
+    }
     .glow-effect {
       background: radial-gradient(circle at 50% 50%, rgba(139, 92, 246, 0.18) 0%, rgba(15, 23, 42, 0) 70%);
     }
@@ -60,6 +64,24 @@
     }
     .floating-badge {
       animation: float 4s ease-in-out infinite;
+    }
+
+    /* Устойчивый к Dark Mode / Force Dark / Dark Reader градиентный текст */
+    .hospitality-gradient {
+      background: linear-gradient(135deg, #c084fc 0%, #f472b6 50%, #a5b4fc 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: #c084fc; /* Резервный цвет при сбросе webkit-text-fill-color или отключении градиентов */
+      forced-color-adjust: none; /* Защита от алгоритмической инверсии в forced-dark браузерах */
+      display: inline-block;
+      filter: drop-shadow(0 2px 12px rgba(192, 132, 252, 0.3));
+    }
+    @supports not ((-webkit-background-clip: text) or (background-clip: text)) {
+      .hospitality-gradient {
+        color: #c084fc;
+        -webkit-text-fill-color: initial;
+      }
     }
   </style>
 </head>
@@ -127,7 +149,7 @@
 
       <!-- Главный заголовок -->
       <h1 class="font-display font-extrabold text-4xl sm:text-6xl lg:text-7xl tracking-tight text-white max-w-5xl mx-auto leading-[1.12]">
-        Искусственный интеллект с <span class="bg-gradient-to-r from-purple-400 via-pink-400 to-indigo-300 bg-clip-text text-transparent">душой гостеприимства</span> и точностью науки
+        Искусственный интеллект с <span class="hospitality-gradient">душой гостеприимства</span> и точностью науки
       </h1>
 
       <!-- Подзаголовок -->
