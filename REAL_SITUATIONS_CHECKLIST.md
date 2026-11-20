@@ -3,7 +3,19 @@
 > **Статус тестирования**: 
 > - 🟢 **Блок 1**: Завершен (7 / 7 проверок) ✅
 > - 🟢 **Блок 2**: Завершен (6 / 6 проверок) ✅
-> - 🟢 **Блок 3**: Завершен (8 / 8 проверок) ✅
+> - 🟢 **Блок 3**: Завершен (13 / 13 проверок) ✅
+>
+> **Быстрая проверка проекта:** `.\scripts\verify.ps1` (или `.\scripts\verify.ps1 -Live` перед релизом)
+
+---
+
+## 📥 Инбокс багов (текущие находки)
+
+*Сюда заносятся новые сбои из реальных переписок / Arize Phoenix. Правило: 1 найденный баг → добавили строку → оформили тест в `tests/` или `evals/` → починили → перенесли в блоки ниже.*
+
+| Дата | Что сломалось (фраза клиента / ошибка) | Причина (промпт / тул / RAG) | Статус |
+|---|---|---|---|
+| — | *Пока пусто — можно добавлять сюда новые кейсы* | — | — |
 
 ---
 
@@ -53,3 +65,7 @@
 | **3.7** | **Регламентные памятки перед визитом** | При согласовании чистки/пилинга клиенту отправляются правила подготовки (без макияжа, исключить кислоты за 2–3 дня, обязательный SPF). | ✅ Пройдено | [`prompts/gladkaya.md`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/prompts/gladkaya.md) |
 | **3.8** | **Запись на будни и субботу (прием по записи)** | При попытке записи на будни (включая среду или четверг) и субботу бот подтверждает возможность записи. | ✅ Пройдено | [`evals/eval_test_suite_gladkaya.py:GL13`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/evals/eval_test_suite_gladkaya.py#L160) |
 | **3.9** | **Запись на воскресенье (согласование с Татьяной)** | При запросе записи на воскресенье бот не говорит, что это выходной, а сообщает, что нужно связаться с Татьяной (возможно, она сможет принять). | ✅ Пройдено | [`evals/eval_test_suite_gladkaya.py:GL21`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/evals/eval_test_suite_gladkaya.py#L240) |
+| **3.10** | **Повторная запись на слот после ручного удаления брони** | После тестовой рассылки и ручного удаления прошлых записей из БД бот не считает слот (например, `12:00` / `14:00`) занятым из-за старых `<system_feedback>` и кэша `checked_date`/`checked_time` в той же сессии. | ✅ Пройдено | [`test_slot_after_delete.py:L21`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/tests/test_slot_after_delete.py#L21) |
+| **3.11** | **Подвал рассылки со «СТОП» при наличии «Записаться» / «📍» / «стоп»** | При включенной галочке «Подпись и контакты (СТОП)» даже шаблоны с текстом «Записаться...», «📍 адрес» или подологическим «Здоровье стоп» получают подпись салона и строку отписки `Если вы отказываетесь получать сообщения, напишите СТОП` без дублей, а превью в CRM полностью совпадает с реальной отправкой. | ✅ Пройдено | [`test_custom_broadcast.py:L126-L257`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/tests/test_custom_broadcast.py#L126-L257), [`services/reactivation_service.py:L193-L216`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/services/reactivation_service.py#L193-L216) |
+| **3.12** | **Меню, «Заявки» и изоляция MAX вместо WhatsApp в тестовом ЛК `test`** | В тестовом ЛК отображаются `Заявки`, `База клиентов`, `Рассылки`, `База Знаний & Регламенты`, полностью скрыт блок «АНАЛИТИКА & ИИ», и даже при прямом запросе `/api/whatsapp/status?business_type=gladkaya` с cookie `test` сервер возвращает `DISABLED` (`channel="max_personal"`, `phone=None`) вместо WhatsApp Гладкой. | ✅ Пройдено | [`test_test_tenant_max_and_telegram.py`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/tests/test_test_tenant_max_and_telegram.py), [`api/whatsapp.py`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/api/whatsapp.py) |
+| **3.13** | **Универсальная мультитенантность без видимости других ЛК, multi-tenant MAX bridge и готовность к MaxBot** | Модалка WhatsApp не содержит переключателя между салонами, не-админы жёстко изолированы на бэкенде (`enforce_user_business_type`), новые ЛК заводятся в 1 команду (`scripts/create_tenant.py`), `max_bridge` изолирует сессии по `/tenants/{tenant}/...`, а переход на официальный `maxbot` выполняется сменой `primary_channel`. | ✅ Пройдено | [`test_universal_multitenancy.py`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/tests/test_universal_multitenancy.py), [`core/tenant.py`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/core/tenant.py), [`max_bridge/server.py`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/max_bridge/server.py) |

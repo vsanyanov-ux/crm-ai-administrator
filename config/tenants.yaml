@@ -1,0 +1,100 @@
+# Universal Multi-Tenant Cabinet Registry
+# Runtime custom cabinets added via scripts/create_tenant.py live in tenants/registry.yaml
+
+tenants:
+  gladkaya:
+    display_name: "AIDA • RSI Platform"
+    subtitle: "ИИ-экосистема бьюти-бизнеса"
+    db_file: "gladkaya.db"
+    primary_channel: "whatsapp"
+    strict_telegram_isolation: false
+    ui_profile: "full"
+    allowed_tabs:
+      - "bookings"
+      - "catalog"
+      - "clients"
+      - "reactivator"
+      - "telephony"
+      - "kb"
+      - "analytics"
+      - "quality"
+      - "models"
+    default_tab: "bookings"
+    clients_label: "База клиентов 360°"
+    show_telegram_settings: false
+    aliases:
+      - "cosmetology"
+      - "salon"
+      - "default"
+    usernames:
+      - "gladkaya"
+
+  forma:
+    display_name: "Центр «Форма»"
+    subtitle: "Реактивация базы & Клиенты (Ольга Потапова)"
+    db_file: "forma.db"
+    primary_channel: "whatsapp"
+    strict_telegram_isolation: false
+    ui_profile: "forma"
+    allowed_tabs:
+      - "reactivator"
+      - "clients"
+      - "kb"
+    default_tab: "reactivator"
+    clients_label: "База клиентов 360°"
+    show_telegram_settings: false
+    aliases:
+      - "potapova"
+      - "forma_potapova"
+    usernames:
+      - "olga_potapova"
+      - "forma"
+
+  it_school:
+    display_name: "IT-школа «Новое поколение»"
+    subtitle: "ИИ-администратор образовательного центра"
+    db_file: "it_school.db"
+    primary_channel: "whatsapp"
+    strict_telegram_isolation: false
+    ui_profile: "full"
+    allowed_tabs:
+      - "bookings"
+      - "catalog"
+      - "clients"
+      - "reactivator"
+      - "telephony"
+      - "kb"
+      - "analytics"
+      - "quality"
+      - "models"
+    default_tab: "bookings"
+    clients_label: "База клиентов 360°"
+    show_telegram_settings: false
+    aliases:
+      - "school"
+      - "new_generation"
+      - "cyberschool"
+    usernames:
+      - "elena_cosmetologist"
+      - "it_school"
+
+  test:
+    display_name: "MAX • Тест-кабинет"
+    subtitle: "Репетиция: Косметолог Александра"
+    db_file: "test.db"
+    primary_channel: "max_personal"
+    strict_telegram_isolation: true
+    ui_profile: "compact"
+    allowed_tabs:
+      - "bookings"
+      - "clients"
+      - "reactivator"
+      - "kb"
+    default_tab: "bookings"
+    clients_label: "База клиентов"
+    show_telegram_settings: true
+    aliases:
+      - "test_max"
+      - "alexandra_rehearsal"
+    usernames:
+      - "test"

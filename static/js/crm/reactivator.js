@@ -262,12 +262,16 @@
 
         function setQuickPrompt(type) {
             const currentBiz = (window.currentUser && window.currentUser.business_type) || 'gladkaya';
+            const ch = (window.currentUser?.ui_config?.primary_channel || '').toLowerCase();
             const isForma = currentBiz === 'forma' || currentBiz === 'potapova';
-            
+            const isMaxCabinet = ch === 'max_personal' || ch === 'maxbot' || currentBiz === 'test';
+
             const templates = {
-                'promo': isForma 
-                    ? `Здравствуйте, {имя}! 🌸\n\nСпециальное предложение от студии «Форма»! ❤️🔥\n🍀 Комплексный уход и восстанавливающие процедуры со скидкой 15%!\n🍀 Консультация мастера и индивидуальный подбор домашнего ухода в ПОДАРОК! 🎁\n🍀 При записи на этой неделе — дополнительный приятный бонус! 💇‍♀️✨\n\nКоличество свободных окошек ограничено. Подберем для вас удобное время?`
-                    : `Здравствуйте, {имя}! 🌸\n\nСпециальное предложение от студии красоты! 🔥\n🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n🍀 Подбор домашнего ухода и консультация косметолога в ПОДАРОК! 🎁\n🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\nЗаписаться или задать вопрос можно прямо в ответном сообщении! ☝🏼`,
+                'promo': isMaxCabinet
+                    ? `Здравствуйте, {имя}! ✨\n\nПриглашаю на персональный косметологический уход и диагностику состояния кожи в этом месяце! 🌸\n🍀 Скидка 15% на первый комплексный уход для лица\n🍀 Подбор домашнего ухода по типу кожи в ПОДАРОК 🎁\n\nНапишите в ответном сообщении удобный день — подберем окошко!`
+                    : (isForma 
+                        ? `Здравствуйте, {имя}! 🌸\n\nСпециальное предложение от студии «Форма»! ❤️🔥\n🍀 Комплексный уход и восстанавливающие процедуры со скидкой 15%!\n🍀 Консультация мастера и индивидуальный подбор домашнего ухода в ПОДАРОК! 🎁\n🍀 При записи на этой неделе — дополнительный приятный бонус! 💇‍♀️✨\n\nКоличество свободных окошек ограничено. Подберем для вас удобное время?`
+                        : `Здравствуйте, {имя}! 🌸\n\nСпециальное предложение от студии красоты! 🔥\n🍀 Скидка 15% на комплексный уход за кожей лица при записи в этом месяце! 🌸\n🍀 Подбор домашнего ухода и консультация косметолога в ПОДАРОК! 🎁\n🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\nЗаписаться или задать вопрос можно прямо в ответном сообщении! ☝🏼`),
                 'cream': `Здравствуйте, {имя}! 🌸\n\nПодскажите, пожалуйста, как ваш крем ({крем})? Не закончился ли еще флакончик? 🥰\nСейчас для домашнего ухода отлично подойдет наше новое средство, которое идеально дополняет уход и помогает сохранять свежесть кожи! ✨\n\nПодберем для вас крем на этот сезон?`,
                 'procedure': `Здравствуйте, {имя}! 🌸\n\nПрошло уже некоторое время с вашей последней процедуры — «{процедура}». 💆‍♀️\nЧтобы сохранить отличный эффект, упругость и здоровье кожи, рекомендуем повторить процедуру! 🥰\n\nУ нас есть свободные окошки на этой неделе. Подберем для вас удобное время?`
             };
@@ -298,6 +302,15 @@
             } else {
                 if (nameCb) nameCb.checked = true;
                 if (footerCb) footerCb.checked = true;
+            }
+        }
+
+        function onBroadcastOptionChange() {
+            const rawCb = document.getElementById('broadcast-opt-raw');
+            const nameCb = document.getElementById('broadcast-opt-name');
+            const footerCb = document.getElementById('broadcast-opt-footer');
+            if (rawCb && rawCb.checked && ((nameCb && nameCb.checked) || (footerCb && footerCb.checked))) {
+                rawCb.checked = false;
             }
         }
 
@@ -349,8 +362,12 @@
                     ? window.extractFirstName(rawName)
                     : (selectedClients[0]?.first_name || (rawName.trim().split(' ')[0] || 'Клиент'));
                 const previewMsg = buildPersonalizedMessageForClient(selectedClients[0], promptVal) || '(Стандартная акция салона)';
+                const ch = (window.currentUser?.ui_config?.primary_channel || '').toLowerCase();
+                const isMaxCabinet = ch === 'max_personal' || ch === 'maxbot' || (window.currentUser?.business_type || '').toLowerCase() === 'test';
 
-                titleEl.innerHTML = `<i class="fab fa-whatsapp" style="color: #25D366;"></i> Подтверждение рассылки`;
+                titleEl.innerHTML = isMaxCabinet
+                    ? `<i class="fas fa-comment-dots" style="color: #8b5cf6;"></i> Подтверждение рассылки в MAX`
+                    : `<i class="fab fa-whatsapp" style="color: #25D366;"></i> Подтверждение рассылки`;
                 bodyEl.innerHTML = `
                     <div style="background: rgba(37, 211, 102, 0.1); border: 1px solid rgba(37, 211, 102, 0.3); border-radius: 10px; padding: 1rem; margin-bottom: 0.85rem; text-align: left;">
                         <div style="font-weight: 700; color: #4ade80; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.4rem;">

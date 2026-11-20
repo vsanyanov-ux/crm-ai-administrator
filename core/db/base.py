@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import logging
 from contextlib import contextmanager
@@ -10,6 +11,9 @@ class DatabaseConnection:
 
     def __init__(self, db_path: str):
         self.db_path = db_path
+        parent_dir = os.path.dirname(db_path) if db_path and db_path != ":memory:" else ""
+        if parent_dir:
+            os.makedirs(parent_dir, exist_ok=True)
         self._init_db()
 
     def get_connection(self) -> sqlite3.Connection:

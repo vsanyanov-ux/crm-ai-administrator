@@ -10,8 +10,58 @@
         body.tenant-forma #section-cosmetics,
         body.tenant-forma #section-telephony,
         body.tenant-forma #section-quality,
-        body.tenant-forma #section-models {
+        body.tenant-forma #section-models,
+        body.tenant-forma #btn-top-new-booking {
             display: none !important;
+        }
+
+        /* Multi-tenancy: Тестовый ЛК (Заявки + Клиенты + Рассылки + База Знаний; без Аналитики ИИ; MAX вместо WA) */
+        body.tenant-test #nav-catalog,
+        body.tenant-test #nav-services,
+        body.tenant-test #nav-cosmetics,
+        body.tenant-test #nav-telephony,
+        body.tenant-test #nav-title-analytics,
+        body.tenant-test #nav-analytics,
+        body.tenant-test #nav-quality,
+        body.tenant-test #nav-models,
+        body.tenant-test #section-catalog,
+        body.tenant-test #section-services,
+        body.tenant-test #section-cosmetics,
+        body.tenant-test #section-telephony,
+        body.tenant-test #section-analytics,
+        body.tenant-test #section-quality,
+        body.tenant-test #section-models,
+        body.tenant-test #wa-status-pill,
+        body.tenant-test #wa-alerts-pill,
+        body.tenant-test #bd_wa_link {
+            display: none !important;
+        }
+
+        body.tenant-test #max-status-pill,
+        body.tenant-test #tg-bot-pill {
+            display: inline-flex !important;
+        }
+
+        /* Универсальная канальная изоляция для любых кабинетов */
+        body.channel-max-personal #wa-status-pill,
+        body.channel-max-personal #wa-alerts-pill,
+        body.channel-max-personal #bd_wa_link,
+        body.channel-maxbot #wa-status-pill,
+        body.channel-maxbot #wa-alerts-pill,
+        body.channel-maxbot #bd_wa_link {
+            display: none !important;
+        }
+
+        body.channel-max-personal #max-status-pill {
+            display: inline-flex !important;
+        }
+
+        body.channel-maxbot #maxbot-pill {
+            display: inline-flex !important;
+        }
+
+        body.has-dedicated-tg #tg-bot-pill {
+            display: inline-flex !important;
         }
 
         :root {

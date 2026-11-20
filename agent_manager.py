@@ -49,6 +49,25 @@ class AgentManager:
                 return self.agents["gladkaya"]
             if "forma" in self.agents:
                 return self.agents["forma"]
+        try:
+            from core.tenant import get_all_tenants, resolve_business_type
+            canon = resolve_business_type(business_type=business_type)
+            tenants = get_all_tenants()
+            if canon in tenants:
+                cfg = tenants[canon]
+                display_name = cfg.get("display_name") or canon
+                return AgentConfig({
+                    "name": f"Ассистент ({display_name})",
+                    "crm_connector": cfg.get("crm_connector", "local"),
+                    "features": cfg.get("features", ["check_slot", "kb"]),
+                    "welcome_message": (
+                        f"Здравствуйте, {{first_name}}! ✨ Вас приветствует виртуальный ассистент «{display_name}».\n\n"
+                        "Помогу подобрать услугу и удобное время для записи. Чем могу помочь?"
+                    ),
+                    "status_text_new": f"Новая заявка ({display_name})",
+                })
+        except Exception as e:
+            logger.debug(f"[AgentManager] Registry synthesis fallback failed for {business_type}: {e}")
         if "gladkaya" in self.agents:
             return self.agents["gladkaya"]
         if "forma" in self.agents:

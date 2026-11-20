@@ -9,7 +9,8 @@ logger = logging.getLogger("ai_admin")
 router = APIRouter()
 
 
-from core.tenant import resolve_business_type, resolve_target_store
+# Strict tenant pinning: non-admin masters cannot access foreign tenants via ?business_type=
+from core.tenant import enforce_user_business_type as resolve_business_type, enforce_target_store as resolve_target_store
 
 
 # ==========================================================================

@@ -1,13 +1,13 @@
 ﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.43.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aida--platform.ru-success)](https://aida-platform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.44.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aidaplatform.ru-success)](https://aidaplatform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
 Платформа разворачивает и обучает индивидуальных цифровых сотрудников клиники (в продакшене — заботливый виртуальный администратор **Кира**), которые ведут живые продажи по классической воронке **AIDA** (*Attention ➔ Interest ➔ Desire ➔ Action*), распознают фотографии косметических средств клиенток, управляют записями, контролируют медицинскую безопасность процедур и никогда не повторяют ошибок благодаря 4-уровневой когнитивной рефлексии.
 
-**🚀 Статус**: Проект в коммерческом продакшене на собственном домене **[https://aida-platform.ru](https://aida-platform.ru)** (зеркало `aidaplatform.ru`)! Развернут на продуктовом VPS с автоматическими Let's Encrypt SSL-сертификатами и высокой отказоустойчивостью.
+**🚀 Статус**: Проект в коммерческом продакшене на собственном домене **[https://aidaplatform.ru](https://aidaplatform.ru)** (зеркало `aida-platform.ru`)! Развернут на продуктовом российском VPS в полном соответствии с 152-ФЗ РФ с автоматическими Let's Encrypt SSL-сертификатами и высокой отказоустойчивостью.
 
 > 🩺 **Экспресс-диагностика здоровья (System Doctor):**
 > Для проверки целостности баз SQLite, шлюза WhatsApp, отпечатка браузера и внешних API запустите:
@@ -16,6 +16,12 @@
 ---
 
 ## 🌟 Основные возможности
+
+0. **🇷🇺 Полная локализация инфраструктуры в РФ (152-ФЗ), Мульти-тенантность и Бесшовная миграция WhatsApp (`v4.44.0`)**:
+   * **100% соответствие 152-ФЗ РФ (`core/pii_guard.py`, `deploy/crm-nginx-ru.conf`, `deploy/deploy_ru_vps.ps1`)**: физическое размещение серверов и 5 баз данных SQLite на выделенном российском VPS (`185.149.147.251`), PII Data Guard маскирование персональных данных перед LLM, автоматический Nginx stream SSL-preread.
+   * **Динамическая мульти-тенантная оферта (`templates/legal.html`, `/legal/{tenant}`)**: четкое законодательное распределение ролей (Партнер — *Оператор ПДн*, Платформа — *Обработчик по поручению* по 422-ФЗ), защита личных данных заказчиков.
+   * **Бесшовный перенос активной сессии WhatsApp Bridge (`whatsapp_bridge/index.js`)**: перенос сессии без повторного сканирования QR-кода, обход блокировок Meta WebSocket через Chromium `--proxy-server` (`WHATSAPP_PROXY`).
+   * **Мульти-тенантность и мост MAX Messenger (`config/tenants.yaml`, `scripts/create_tenant.py`, `max_bridge/`)**: централизованная конфигурация филиалов и поддержка личного кабинета MAX Messenger.
 
 0. **📱 Мобильная адаптация CRM, мгновенный скролл без GPU-лагов и Reasoning Leak Guard (`v4.43.0`)**:
    * **Плавный мобильный UI (`static/css/crm_base.css`, `static/css/crm_reactivator.css`, `static/css/crm_kb.css`, `templates/crm/layout.html`)**: прямое версионированное подключение стилей (`?v=4.35.4`), отключение тяжёлых `backdrop-filter` и `radial-gradient` на экранах `<= 1024px`, стабильный GPU-слой для липкой шапки `.main-top-bar`, `visibility: hidden` для закрытых модалок, исправление окна входа при открытии экранной клавиатуры и адаптивная сетка вкладок `.sub-tabs`.

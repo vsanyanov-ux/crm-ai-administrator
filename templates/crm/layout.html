@@ -18,7 +18,7 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
     
-    <link rel="stylesheet" href="/static/css/crm_base.css?v=4.35.4">
+    <link rel="stylesheet" href="/static/css/crm_base.css?v=4.46.0">
     <link rel="stylesheet" href="/static/css/crm_reactivator.css?v=4.35.4">
     <link rel="stylesheet" href="/static/css/crm_kb.css?v=4.35.4">
 </head>
@@ -94,7 +94,7 @@
                     <i class="fas fa-book-open"></i> <span>База Знаний &amp; Регламенты</span>
                 </button>
 
-                <div class="nav-section-title">АНАЛИТИКА &amp; ИИ</div>
+                <div id="nav-title-analytics" class="nav-section-title">АНАЛИТИКА &amp; ИИ</div>
                 <button id="nav-analytics" class="main-nav-tab" onclick="switchMainTab('analytics')">
                     <i class="fas fa-chart-line"></i> <span>Экономика и ROI</span>
                 </button>
@@ -150,7 +150,25 @@
                         <span id="wa-alerts-text">Оповещения WA: Вкл</span>
                     </button>
 
-                    <button class="btn-primary" onclick="openBookingModal()">
+                    <!-- Personal MAX Bridge Status Indicator -->
+                    <div id="max-status-pill" class="wa-status-pill wa-status-disconnected" onclick="showMaxPersonalModal()" style="display: none;">
+                        <i class="fas fa-comment-dots"></i>
+                        <span id="max-status-text">MAX: Проверка...</span>
+                    </div>
+
+                    <!-- Official MAX Bot API Pill -->
+                    <div id="maxbot-pill" class="wa-status-pill wa-status-disconnected" onclick="showTenantMaxBotModal()" style="display: none;">
+                        <i class="fas fa-robot"></i>
+                        <span id="maxbot-pill-text">MAX-бот: Проверка...</span>
+                    </div>
+
+                    <!-- Dedicated Tenant Telegram Bot Settings Button -->
+                    <button type="button" id="tg-bot-pill" class="wa-status-pill" onclick="showTenantTelegramModal()" title="Настроить отдельный Telegram-бот и chat_id этого кабинета" style="display: none; background: rgba(56, 189, 248, 0.14); color: #38bdf8; border-color: rgba(56, 189, 248, 0.35);">
+                        <i class="fab fa-telegram-plane"></i>
+                        <span id="tg-bot-pill-text">TG-бот: Проверка...</span>
+                    </button>
+
+                    <button id="btn-top-new-booking" class="btn-primary" onclick="openBookingModal()">
                         <i class="fas fa-plus"></i> <span>Новая запись</span>
                     </button>
                 </div>
@@ -180,14 +198,15 @@
     {% include "crm/modals/booking_modals.html" %}
     {% include "crm/modals/system_modals.html" %}
 
-    <!-- CRM JavaScript Modules (Modular v4.38.0) -->
+    <!-- CRM JavaScript Modules (Modular v4.46.0) -->
     <script src="/static/js/crm/fio_utils.js?v=4.38.0"></script>
-    <script src="/static/js/crm/core.js?v=4.38.0"></script>
+    <script src="/static/js/crm/core.js?v=4.46.0"></script>
     <script src="/static/js/crm/bookings.js?v=4.38.0"></script>
     <script src="/static/js/crm/calendar.js?v=4.38.0"></script>
-    <script src="/static/js/crm/reactivator.js?v=4.38.0"></script>
-    <script src="/static/js/crm/reactivator_chat.js?v=4.38.0"></script>
-    <script src="/static/js/crm/whatsapp_modal.js?v=4.43.0"></script>
+    <script src="/static/js/crm/reactivator.js?v=4.46.0"></script>
+    <script src="/static/js/crm/reactivator_chat.js?v=4.46.0"></script>
+    <script src="/static/js/crm/whatsapp_modal.js?v=4.46.0"></script>
+    <script src="/static/js/crm/max_personal_modal.js?v=4.46.0"></script>
     <script src="/static/js/crm/clients.js?v=4.38.0"></script>
     <script src="/static/js/crm/analytics.js?v=4.38.1"></script>
     <script src="/static/js/crm/telephony.js?v=4.38.0"></script>
@@ -195,7 +214,7 @@
     <script src="/static/js/crm/quality.js?v=4.38.0"></script>
     <script src="/static/js/crm/quality_rsi.js?v=4.38.0"></script>
     <script src="/static/js/crm/catalog.js?v=4.38.0"></script>
-    <script src="/static/js/crm/kb.js?v=4.38.0"></script>
+    <script src="/static/js/crm/kb.js?v=4.46.0"></script>
     <script src="/static/js/crm/init.js?v=4.38.0"></script>
 </body>
 </html>

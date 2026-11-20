@@ -95,7 +95,7 @@ def test_campaign_skips_paused_and_opted_out_without_resetting_pause():
     with (
         patch("database.get_store", return_value=store),
         patch("services.campaign_manager._enrich_clients_from_csv"),
-        patch("services.whatsapp_service.send_whatsapp_message", side_effect=lambda cid, msg: sent_to.append(cid)),
+        patch("services.whatsapp_service.send_whatsapp_message", side_effect=lambda cid, msg, **kwargs: sent_to.append(cid)),
         patch("time.sleep"),
     ):
         _run_campaign_thread(

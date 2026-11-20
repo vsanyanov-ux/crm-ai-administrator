@@ -10,6 +10,8 @@ services:
       - ./gladkaya.db:/app/gladkaya.db
       - ./forma.db:/app/forma.db
       - ./it_school.db:/app/it_school.db
+      - ./test.db:/app/test.db
+      - ./tenants:/app/tenants
       - ./media_29036565:/app/media_29036565
     env_file:
       - .env
@@ -18,10 +20,13 @@ services:
       - WHATSAPP_BRIDGE_URL=http://whatsapp-bridge:3001
       - WHATSAPP_BRIDGE_URL_GLADKAYA=http://whatsapp-bridge:3001
       - WHATSAPP_BRIDGE_URL_FORMA=http://whatsapp-bridge-forma:3001
+      - MAX_PERSONAL_BRIDGE_URL=http://max-bridge-test:3005
+      - MAX_PERSONAL_BRIDGE_URL_TEST=http://max-bridge-test:3005
     restart: always
     depends_on:
       - whatsapp-bridge
       - whatsapp-bridge-forma
+      - max-bridge-test
 
   whatsapp-bridge:
     build: ./whatsapp_bridge
@@ -32,6 +37,7 @@ services:
       - whatsapp-auth-data:/app/.wwebjs_auth
     environment:
       - FASTAPI_WEBHOOK_URL=http://web:8080/api/whatsapp/gladkaya/webhook
+      - WHATSAPP_PROXY=http://172.17.0.1:10809
     restart: always
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));"]
@@ -49,6 +55,7 @@ services:
       - whatsapp-auth-forma:/app/.wwebjs_auth
     environment:
       - FASTAPI_WEBHOOK_URL=http://web:8080/api/whatsapp/forma/webhook
+      - WHATSAPP_PROXY=http://172.17.0.1:10809
     restart: always
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));"]
@@ -56,6 +63,27 @@ services:
       timeout: 10s
       retries: 3
       start_period: 25s
+
+  max-bridge-test:
+    build: ./max_bridge
+    container_name: max-bridge-test
+    ports:
+      - "3005:3005"
+    volumes:
+      - max-auth-test:/app/max_sessions
+    environment:
+      - PORT=3005
+      - MAX_TENANT=test
+      - MAX_SESSIONS_DIR=/app/max_sessions
+      - FASTAPI_WEBHOOK_URL=http://web:8080/api/max-personal/test/webhook
+      - FASTAPI_WEBHOOK_BASE_URL=http://web:8080/api/max-personal/{tenant}/webhook
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3005/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
 
   uptime-kuma:
@@ -79,3 +107,4 @@ volumes:
   uptime-kuma-data:
   whatsapp-auth-data:
   whatsapp-auth-forma:
+  max-auth-test:

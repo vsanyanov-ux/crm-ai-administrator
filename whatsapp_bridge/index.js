@@ -124,6 +124,22 @@ function sendBridgeEvent(typeWebhook, data = {}) {
 function createClient() {
     removeLockFiles('./.wwebjs_auth');
 
+    const puppeteerArgs = [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--no-first-run',
+        '--no-zygote',
+        '--disable-gpu',
+        '--disable-blink-features=AutomationControlled'
+    ];
+
+    const proxyServer = process.env.WHATSAPP_PROXY || process.env.HTTPS_PROXY || process.env.HTTP_PROXY;
+    if (proxyServer) {
+        console.log(`[WhatsApp Bridge] Using proxy for Chromium: ${proxyServer}`);
+        puppeteerArgs.push(`--proxy-server=${proxyServer}`);
+    }
+
     const newClient = new Client({
         authStrategy: new LocalAuth({ dataPath: './.wwebjs_auth' }),
         authTimeoutMs: 600000,
@@ -134,17 +150,10 @@ function createClient() {
         },
         puppeteer: {
             headless: true,
+            protocolTimeout: 120000,
             executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
             ignoreDefaultArgs: ['--enable-automation'],
-            args: [
-                '--no-sandbox',
-                '--disable-setuid-sandbox',
-                '--disable-dev-shm-usage',
-                '--no-first-run',
-                '--no-zygote',
-                '--disable-gpu',
-                '--disable-blink-features=AutomationControlled'
-            ]
+            args: puppeteerArgs
         },
         evalOnNewDoc: () => {
             try {

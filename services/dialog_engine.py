@@ -68,6 +68,8 @@ def get_unpause_callback_data(channel: str, chat_id: str) -> str:
         return f"unpause_wa_{chat_id}"
     elif ch.startswith("tg") or ch.startswith("te"):
         return f"unpause_tg_{chat_id}"
+    elif ch in ("max_personal", "maxp"):
+        return f"unpause_maxp_{chat_id}"
     elif ch.startswith("max") or ch.startswith("ma"):
         return f"unpause_max_{chat_id}"
     return f"unpause_{ch}_{chat_id}"
@@ -196,11 +198,23 @@ def build_proactive_schedule_context(
         
         dates_to_fetch = [today_str, tomorrow_str]
         
-        # Если клиент в текущем сообщении запросил конкретный день недели / дату
+        # Если клиент в текущем сообщении или недавнем диалоге запросил конкретный день недели / дату
         if user_message:
             req_date = resolve_date_from_trial_time(user_message)
             if req_date and req_date not in dates_to_fetch:
                 dates_to_fetch.append(req_date)
+        if session_messages:
+            reset_idx = int((session_state or {}).get("broadcast_reset_index") or 0)
+            recent_msgs = session_messages[reset_idx:] if 0 < reset_idx < len(session_messages) else session_messages
+            for msg in reversed(recent_msgs[-6:]):
+                if not isinstance(msg, dict):
+                    continue
+                m_text = str(msg.get("text", ""))
+                if not m_text or m_text.strip().startswith("<system_feedback>"):
+                    continue
+                hist_date = resolve_date_from_trial_time(m_text)
+                if hist_date and hist_date >= today_str and hist_date not in dates_to_fetch:
+                    dates_to_fetch.append(hist_date)
                 
         has_saturday = today_dt.weekday() not in (4, 5)
         if has_saturday:
@@ -399,8 +413,11 @@ def _format_client_bookings_lines(store, sender_phone: str, client_name: str) ->
     summary = store.get_client_bookings_summary(phone=sender_phone, name=client_name)
     active_list = summary.get("active", [])
     completed_list = summary.get("completed", [])
+    cancelled_list = summary.get("cancelled", [])
 
-    if not active_list and not completed_list:
+    if not active_list and not completed_list and not cancelled_list:
+        lines.append("\n📅 АКТИВНЫЕ ЗАПИСИ: У клиента в CRM сейчас нет действующих записей (все слоты в расписании выше актуальны).")
+        lines.append("⚠️ Если в переписке выше упоминались записи, которых нет в списке АКТИВНЫХ ЗАПИСЕЙ — они были ОТМЕНЕНЫ или УДАЛЕНЫ в CRM! Запрещено писать «ждём вас» на удалённую/отменённую запись или считать это время занятым.")
         return lines
 
     weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
@@ -445,9 +462,24 @@ def _format_client_bookings_lines(store, sender_phone: str, client_name: str) ->
                     logger.debug(f"[DialogEngine] Ошибка форматирования архивной даты '{b_date}': {e}")
             lines.append(f"- Процедура «{b_srv}»{date_str} — УЖЕ ПРОВЕДЕНА (визит завершен, в CRM закрыта).")
 
+    if cancelled_list:
+        lines.append("\n🚫 ОТМЕНЁННЫЕ / УДАЛЁННЫЕ ЗАПИСИ (НЕДЕЙСТВИТЕЛЬНЫ, СЛОТЫ СВОБОДНЫ):")
+        for b in cancelled_list[:5]:
+            b_srv = b.get("service_name", "")
+            b_date = b.get("booking_date", "")
+            b_time = b.get("booking_time", "")
+            date_str = b_date
+            if b_date:
+                try:
+                    dt_obj = datetime.strptime(b_date, "%Y-%m-%d")
+                    date_str = f"{dt_obj.day} {months_ru[dt_obj.month]}"
+                except Exception:
+                    pass
+            lines.append(f"- {date_str} в {b_time} — «{b_srv}» [ОТМЕНЕНА В CRM — клиент на это время НЕ записан!]")
+
     lines.append("\n⚠️ КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА РАБОТЫ С ЗАПИСЯМИ:")
-    lines.append("1. Процедуры со статусом «УЖЕ ПРОВЕДЕНА» — это архив! На них клиент сейчас НЕ записан, эти даты/слоты полностью свободны, и их КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО упоминать как действующие записи, переносить или отменять!")
-    lines.append("2. Список действующих записей выше содержит ВСЕ актуальные записи клиента. Если какой-то даты/времени в этом списке нет, значит у клиента на это время НЕТ никакой записи!")
+    lines.append("1. Процедуры со статусом «УЖЕ ПРОВЕДЕНА» или «ОТМЕНЕНА В CRM» — НЕДЕЙСТВИТЕЛЬНЫ! На них клиент сейчас НЕ записан, эти даты/слоты свободны (если не заняты другим клиентом в расписании), и их КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО упоминать как действующие записи, писать «ждём вас» или переносить!")
+    lines.append("2. Список действующих записей выше содержит ВСЕ актуальные записи клиента. Если какой-то даты/времени в этом списке нет (даже если это время обсуждалось или подтверждалось ранее в переписке!), значит у клиента на это время НЕТ никакой записи — она была удалена или отменена!")
     lines.append("3. Когда клиент просит перенести свою запись на новую дату/время:")
     lines.append("   - Переносите его действующую АКТИВНУЮ запись на запрошенные клиентом новые дату и время.")
     lines.append("   - Подтвердите клиенту успешный перенос его активной записи.")
@@ -761,13 +793,14 @@ def _check_slot_with_reflection(
             flags=re.DOTALL | re.IGNORECASE
         ).strip() or "Минутку, сейчас проверю расписание..."
 
-        if session_messages:
-            session_messages[-1] = {"role": "assistant", "text": cleaned_raw}
-        else:
-            session_messages.append({"role": "assistant", "text": cleaned_raw})
-        session_messages.append({"role": "user", "text": system_feedback})
+        reflection_messages = [
+            m for m in session_messages[:-1]
+            if not (isinstance(m, dict) and str(m.get("text", "")).strip().startswith("<system_feedback>"))
+        ]
+        reflection_messages.append({"role": "assistant", "text": cleaned_raw})
+        reflection_messages.append({"role": "user", "text": system_feedback})
 
-        history = trim_history_by_tokens(session_messages)
+        history = trim_history_by_tokens(reflection_messages)
         ai_raw_reply = call_yandex_gpt(
             YANDEX_API_KEY,
             YANDEX_FOLDER_ID,
@@ -777,7 +810,10 @@ def _check_slot_with_reflection(
             trace_id=trace_id,
             additional_context=additional_context
         )
-        session_messages.append({"role": "assistant", "text": ai_raw_reply})
+        if session_messages and isinstance(session_messages[-1], dict) and session_messages[-1].get("role") == "assistant":
+            session_messages[-1] = {"role": "assistant", "text": ai_raw_reply}
+        else:
+            session_messages.append({"role": "assistant", "text": ai_raw_reply})
         active_store.save_session_messages(session_id, session_messages)
         order_data = extract_order_json(ai_raw_reply)
         order_data = normalize_order_keys(order_data, business_type)
@@ -797,15 +833,21 @@ def _reflect_llm_correction(
     active_store
 ) -> tuple[str, dict, str]:
     """Выполняет цикл рефлексии: добавляет feedback, делает повторный вызов LLM и обновляет стейт."""
-    if session_messages:
-        session_messages[-1]["text"] = cleaned_reply if cleaned_reply.strip() else "..."
-    session_messages.append({"role": "user", "text": feedback_text})
-    history = trim_history_by_tokens(session_messages)
+    reflection_messages = [
+        m for m in session_messages[:-1]
+        if not (isinstance(m, dict) and str(m.get("text", "")).strip().startswith("<system_feedback>"))
+    ]
+    reflection_messages.append({"role": "assistant", "text": cleaned_reply if cleaned_reply.strip() else "..."})
+    reflection_messages.append({"role": "user", "text": feedback_text})
+    history = trim_history_by_tokens(reflection_messages)
     ai_raw_reply = call_yandex_gpt(
         YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type,
         session_id=session_id, trace_id=trace_id, additional_context=additional_context
     )
-    session_messages.append({"role": "assistant", "text": ai_raw_reply})
+    if session_messages and isinstance(session_messages[-1], dict) and session_messages[-1].get("role") == "assistant":
+        session_messages[-1] = {"role": "assistant", "text": ai_raw_reply}
+    else:
+        session_messages.append({"role": "assistant", "text": ai_raw_reply})
     active_store.save_session_messages(session_id, session_messages)
     order_data = extract_order_json(ai_raw_reply)
     order_data = normalize_order_keys(order_data, business_type)
@@ -1104,6 +1146,8 @@ def _apply_order_and_cancel_tools(
             if crm_result.get("result") == "success" or crm_result.get("status") == "success":
                 order_created = True
                 logger.info(f"[DialogEngine] Сессия {session_id}. Запись успешно создана в CRM через ADK Tool '{tool_name}'!")
+                if session_state.pop("checked_date", None) is not None or session_state.pop("checked_time", None) is not None:
+                    active_store.save_session_state(session_id, session_state)
 
                 if business_type in ("gladkaya", "salon", "cosmetology") and not is_cosmetic:
                     srv_str = str(order_data.get("service", "")).lower()
@@ -1248,7 +1292,21 @@ def _invoke_llm_and_slots(
         session_messages.append({"role": "user", "text": sanitize_user_input(user_message)})
         active_store.save_session_messages(session_id, session_messages)
 
-    history = trim_history_by_tokens(session_messages)
+    session_state = active_store.get_session_state(session_id) or {}
+    reset_idx = int(session_state.get("broadcast_reset_index") or 0)
+    visible_messages = session_messages[reset_idx:] if 0 < reset_idx < len(session_messages) else session_messages
+
+    clean_history_messages = []
+    for m in visible_messages:
+        if not isinstance(m, dict):
+            continue
+        raw_t = str(m.get("text", ""))
+        if raw_t.strip().startswith("<system_feedback>"):
+            continue
+        if m.get("role") == "assistant" and ("ORDER_JSON" in raw_t.upper() or "CANCEL_JSON" in raw_t.upper()):
+            raw_t = re.sub(r"\[/?(?:ORDER|CANCEL)[-_]JSON\].*?\[/(?:ORDER|CANCEL)[-_]JSON\]", "", raw_t, flags=re.DOTALL | re.IGNORECASE).strip()
+        clean_history_messages.append({**m, "text": raw_t})
+    history = trim_history_by_tokens(clean_history_messages)
     logger.info(f"[DialogEngine] ({business_type}/{channel}) Сессия {session_id}. Запрос к LLM: {user_message}")
 
     ai_raw_reply = call_yandex_gpt(
@@ -1357,7 +1415,8 @@ async def process_dialog_turn(
                     if eta_re and not session_state.get("pause_eta_replied") and not session_state.get("unsubscribed"):
                         session_state["pause_eta_replied"] = True
                         active_store.save_session_state(session_id, session_state)
-                        eta_reply = "Ваш запрос уже передан Татьяне — она ответит вам лично, как только освободится в рабочие часы. ✨"
+                        master_dat = "Татьяне" if business_type == "gladkaya" else ("Ольге" if business_type == "forma" else "мастеру")
+                        eta_reply = f"Ваш запрос уже передан {master_dat} — специалист ответит вам лично, как только освободится в рабочие часы. ✨"
                         session_messages.append({"role": "assistant", "text": eta_reply})
                         active_store.save_session_messages(session_id, session_messages)
                         return DialogResult(reply_text=eta_reply, is_paused=True, status="paused_ack")

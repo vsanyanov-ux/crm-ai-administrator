@@ -26,7 +26,7 @@ def main():
 
     load_dotenv()
 
-    businesses = ["new_generation", "forma", "gladkaya", "cyberschool", "salon"]
+    businesses = ["new_generation", "forma", "gladkaya", "cyberschool", "salon", "test"]
     tokens = {}
     maxbot_tokens = {}
 
@@ -82,6 +82,8 @@ def main():
             print(f"MAX Bot ({b_type}): Пропуск (токен уже зарегистрирован под {max_primary}).")
             continue
         seen_max_tokens.add(m_token)
+        webhook_url = f"{tunnel_url}/api/maxbot/{b_type}/webhook"
+        api_url = "https://platform-api.max.ru/subscriptions"
         # Сначала очищаем все старые подписки для этого токена
         try:
             get_req = urllib.request.Request(api_url, headers={

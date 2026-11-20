@@ -5,6 +5,8 @@ from .store import (
     gladkaya_store,
     forma_store,
     it_school_store,
+    test_store,
+    ensure_test_tenant_user,
     store
 )
 
@@ -15,5 +17,7 @@ __all__ = [
     "gladkaya_store",
     "forma_store",
     "it_school_store",
+    "test_store",
+    "ensure_test_tenant_user",
     "store",
 ]

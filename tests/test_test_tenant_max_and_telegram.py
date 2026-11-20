@@ -1,0 +1,426 @@
+# -*- coding: utf-8 -*-
+"""
+Comprehensive integration tests for the isolated `test` tenant:
+- Login (`test` / `test2026`), auth check, SQLite isolation (`test.db`)
+- Strict Telegram bot & chat_id isolation (no leakage into Gladkaya/Forma)
+- Personal MAX Bridge webhook (incoming, outgoing dedup/pause, disconnect alerts, unpause callback)
+- Channel-aware campaign & operator message routing (`max_personal`)
+- KB, Regulations, and CRM UI pills/modals
+"""
+
+import os
+import sys
+from datetime import datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from main import app
+from core.config import (
+    get_admin_telegram_chat_ids,
+    get_alert_telegram_chat_ids,
+    get_telegram_token,
+)
+from core.db.store import ensure_test_tenant_user, get_store
+from scripts.init_test_tenant import init_test_tenant
+
+
+@pytest.fixture(autouse=True)
+def clean_test_db_state():
+    """Ensures `test` user & regulations exist and cleans up temporary test rows after each test."""
+    init_test_tenant()
+    t_store = get_store("test")
+    prev_token = t_store.get_setting("telegram_bot_token", "")
+    prev_chats = t_store.get_setting("telegram_admin_chat_ids", "504826449")
+    prev_alerts = t_store.get_setting("max_disconnect_alerts_enabled", "1")
+    yield
+    t_store.set_setting("telegram_bot_token", prev_token or "")
+    t_store.set_setting("telegram_admin_chat_ids", prev_chats or "504826449")
+    t_store.set_setting("max_disconnect_alerts_enabled", prev_alerts or "1")
+    with t_store.db.connect() as conn:
+        conn.execute("DELETE FROM bookings")
+        conn.execute("DELETE FROM clients")
+        conn.execute("DELETE FROM sessions")
+        conn.commit()
+
+
+def _login_test_client() -> TestClient:
+    client = TestClient(app)
+    res = client.post("/api/auth/login", json={"username": "test", "password": "test2026"})
+    assert res.status_code == 200, res.text
+    return client
+
+
+def test_auth_login_check_and_db_isolation():
+    ensure_test_tenant_user()
+    client = _login_test_client()
+
+    auth_res = client.get("/api/auth/check")
+    assert auth_res.status_code == 200
+    auth_data = auth_res.json()
+    assert auth_data["authenticated"] is True
+    assert auth_data["user"]["username"] == "test"
+    assert auth_data["user"]["business_type"] == "test"
+
+    t_store = get_store("test")
+    g_store = get_store("gladkaya")
+    f_store = get_store("forma")
+
+    temp_phone = "79005550177"
+    cid = t_store.add_client(name="Александра Тест", phone=temp_phone, source="pytest_test")
+    assert cid is not None
+    try:
+        assert t_store.get_client_by_phone(temp_phone) is not None
+        assert g_store.get_client_by_phone(temp_phone) is None
+        assert f_store.get_client_by_phone(temp_phone) is None
+    finally:
+        t_store.delete_client(cid)
+
+
+def test_strict_telegram_bot_and_chat_id_isolation(monkeypatch):
+    t_store = get_store("test")
+    g_store = get_store("gladkaya")
+    t_store.set_setting("telegram_bot_token", "")
+    t_store.set_setting("telegram_admin_chat_ids", "")
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "8710398250:GLOBAL_PROD_TOKEN")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN_GLADKAYA", "8710398250:GLADKAYA_PROD_TOKEN")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN_FORMA", "8710398250:FORMA_PROD_TOKEN")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN_TEST", "")
+    monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID", "504826449,1424993494")
+    monkeypatch.setenv("TELEGRAM_ALERT_CHAT_IDS", "504826449,1424993494")
+    monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID_TEST", "504826449")
+    monkeypatch.setenv("TELEGRAM_ALERT_CHAT_IDS_TEST", "504826449")
+
+    assert get_telegram_token("test") == ""
+    assert get_telegram_token("gladkaya") != ""
+
+    test_admin_ids = [str(x) for x in get_admin_telegram_chat_ids(business_type="test")]
+    test_alert_ids = [str(x) for x in get_alert_telegram_chat_ids(business_type="test")]
+    assert "1424993494" not in test_admin_ids
+    assert "1424993494" not in test_alert_ids
+    assert "504826449" in test_admin_ids
+    assert "504826449" in test_alert_ids
+
+    from services.telegram_service import notify_admins_telegram
+
+    with patch("services.telegram_service.send_telegram_message") as mock_send:
+        skipped = notify_admins_telegram("should skip without token", business_type="test")
+        assert skipped == []
+        mock_send.assert_not_called()
+
+    t_store.set_setting("telegram_bot_token", "999999:DUMMY_TEST_TOKEN")
+    assert get_telegram_token("test") == "999999:DUMMY_TEST_TOKEN"
+
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    with (
+        patch("services.telegram_service.is_test_environment", return_value=False),
+        patch("services.telegram_service.requests.post", return_value=fake_resp) as mock_post,
+    ):
+        sent = notify_admins_telegram("Привет из изолированного теста", business_type="test")
+        assert [str(x) for x in sent] == ["504826449"]
+        assert mock_post.call_count == 1
+        called_url = mock_post.call_args[0][0]
+        called_json = mock_post.call_args[1]["json"]
+        assert called_url == "https://api.telegram.org/bot999999:DUMMY_TEST_TOKEN/sendMessage"
+        assert str(called_json["chat_id"]) == "504826449"
+
+    # Authenticated CRM config endpoints must persist only into test.db
+    client = _login_test_client()
+    prev_gladkaya_tok = g_store.get_setting("telegram_bot_token", "")
+    save_res = client.post(
+        "/api/telegram/tenant-config",
+        json={"bot_token": "888888:SAVED_VIA_UI_TOKEN", "admin_chat_ids": "504826449"},
+    )
+    assert save_res.status_code == 200
+    assert save_res.json()["business_type"] == "test"
+    assert save_res.json()["strict_isolation"] is True
+    assert g_store.get_setting("telegram_bot_token", "") == prev_gladkaya_tok
+
+    cfg_res = client.get("/api/telegram/tenant-config")
+    assert cfg_res.status_code == 200
+    cfg_data = cfg_res.json()
+    assert cfg_data["configured"] is True
+    assert cfg_data["source"] == "db"
+    assert cfg_data["admin_chat_ids"] == ["504826449"]
+
+    with (
+        patch("services.telegram_service.is_test_environment", return_value=False),
+        patch("services.telegram_service.requests.post", return_value=fake_resp) as mock_test_post,
+    ):
+        test_btn_res = client.post("/api/telegram/tenant-test")
+        assert test_btn_res.status_code == 200
+        assert test_btn_res.json()["sent_to"] == ["504826449"]
+        assert "888888:SAVED_VIA_UI_TOKEN" in mock_test_post.call_args[0][0]
+
+    wh_res = client.post("/api/telegram/tenant-set-webhook")
+    assert wh_res.status_code == 200
+    assert wh_res.json()["webhook_url"].endswith("/api/telegram/test/webhook")
+
+
+def test_max_personal_webhook_pause_unpause_and_alerts():
+    t_store = get_store("test")
+    client = TestClient(app)
+
+    fake_turn = MagicMock()
+    fake_turn.is_handover = False
+    fake_turn.status = "ok"
+    fake_turn.reply_text = "Здравствуйте! Свободно завтра в 15:00."
+
+    with (
+        patch("api.max_personal.process_dialog_turn", new=AsyncMock(return_value=fake_turn)) as mock_turn,
+        patch("api.max_personal.async_send_max_personal_message", new=AsyncMock(return_value={"status": "sent"})) as mock_send,
+    ):
+        in_res = client.post(
+            "/api/max-personal/test/webhook",
+            json={
+                "typeWebhook": "incomingMessageReceived",
+                "idMessage": "in-max-1001",
+                "senderData": {
+                    "chatId": "79005550111",
+                    "senderPhoneNumber": "79005550111",
+                    "senderName": "Александра",
+                },
+                "messageData": {
+                    "typeMessage": "textMessage",
+                    "textMessageData": {"textMessage": "Сколько стоит чистка лица?"},
+                },
+            },
+        )
+        assert in_res.status_code == 200
+        assert mock_turn.await_count == 1
+        turn_kwargs = mock_turn.call_args.kwargs
+        assert turn_kwargs["business_type"] == "test"
+        assert turn_kwargs["channel"] == "max_personal"
+        assert mock_send.await_count == 1
+        assert mock_send.call_args.kwargs["business_type"] == "test"
+
+    # Outgoing own bot message must NOT pause AI
+    from services.max_personal_service import register_recent_max_bot_message
+
+    register_recent_max_bot_message("79005550112", "Ответ бота MAX", id_message="bot-own-99")
+    own_res = client.post(
+        "/api/max-personal/test/webhook",
+        json={
+            "typeWebhook": "outgoingMessageReceived",
+            "idMessage": "bot-own-99",
+            "senderData": {"chatId": "79005550112", "senderPhoneNumber": "79005550112"},
+            "messageData": {"typeMessage": "textMessage", "textMessageData": {"textMessage": "Ответ бота MAX"}},
+        },
+    )
+    assert own_res.status_code == 200
+    assert own_res.json().get("reason") == "bot_own_message"
+    assert not t_store.get_session_state("max_personal_79005550112").get("ai_paused")
+
+    # Manual outgoing message from owner phone MUST pause AI and notify only `test` Telegram
+    with patch("api.max_personal.notify_admins_telegram", return_value=[504826449]) as mock_notify:
+        op_res = client.post(
+            "/api/max-personal/test/webhook",
+            json={
+                "typeWebhook": "outgoingMessageReceived",
+                "idMessage": "op-manual-101",
+                "senderData": {"chatId": "79005550113", "senderPhoneNumber": "79005550113"},
+                "messageData": {
+                    "typeMessage": "textMessage",
+                    "textMessageData": {"textMessage": "Добрый день, я ответила вручную!"},
+                },
+            },
+        )
+        assert op_res.status_code == 200
+        paused_state = t_store.get_session_state("max_personal_79005550113")
+        assert paused_state.get("ai_paused") is True
+        assert mock_notify.call_count == 1
+        assert mock_notify.call_args.kwargs["business_type"] == "test"
+        kb = mock_notify.call_args.kwargs["reply_markup"]["inline_keyboard"]
+        assert kb[0][0]["callback_data"].startswith("unpause_maxp_")
+
+    # Session disconnect alert fires strictly for business_type="test"
+    from services import max_personal_service
+
+    max_personal_service._tenant_max_session_states.pop("test", None)
+    with patch("services.telegram_service.broadcast_telegram_alert", return_value=[504826449]) as mock_alert:
+        r_ready = client.post(
+            "/api/max-personal/test/webhook",
+            json={"typeWebhook": "sessionStatusChanged", "status": "READY", "phone": "79005550000"},
+        )
+        assert r_ready.status_code == 200
+        r_disc = client.post(
+            "/api/max-personal/test/webhook",
+            json={"typeWebhook": "sessionStatusChanged", "status": "DISCONNECTED", "message": "ws closed"},
+        )
+        assert r_disc.status_code == 200
+        assert mock_alert.call_count == 1
+        assert mock_alert.call_args.kwargs["business_type"] == "test"
+        assert "maxp_check_status_test" in str(mock_alert.call_args.kwargs["reply_markup"])
+
+    # Telegram inline callback `unpause_maxp_<id>` clears pause and triggers MAX reply
+    from api.telegram import process_telegram_callback_bg
+
+    t_store.save_session_state(
+        "max_personal_79005550114",
+        {"ai_paused": True, "session_active": True, "max_chat_id": "79005550114", "client_name": "Александра"},
+    )
+    cb_payload = {
+        "id": "cb-maxp-1",
+        "data": "unpause_maxp_79005550114",
+        "message": {
+            "chat": {"id": 504826449},
+            "message_id": 77,
+            "text": "Пауза",
+        },
+    }
+    with (
+        patch("api.max_personal.trigger_max_personal_reply", new=AsyncMock()) as mock_trigger,
+        patch("api.telegram.answer_callback_query"),
+        patch("api.telegram.edit_telegram_message_text"),
+    ):
+        process_telegram_callback_bg("test", cb_payload)
+        assert t_store.get_session_state("max_personal_79005550114").get("ai_paused") is False
+        assert mock_trigger.await_count == 1
+        assert mock_trigger.call_args.args[0] == "79005550114"
+        assert mock_trigger.call_args.kwargs["business_type"] == "test"
+
+
+def test_campaign_and_operator_channel_routing_for_test():
+    from services.campaign_manager import _filter_campaign_clients, _run_campaign_thread
+    from services.reactivation_service import send_operator_message
+
+    sample_clients = {
+        "79005550199": {"name": "Тест Александра", "phone": "79005550199"},
+        "79005550198": {"name": "Тест", "phone": "79005550198"},
+    }
+    test_filtered = _filter_campaign_clients(sample_clients, business_type="test")
+    assert len(test_filtered) == 2
+
+    gladkaya_filtered = _filter_campaign_clients(sample_clients, business_type="gladkaya")
+    assert [c["phone"] for c in gladkaya_filtered] == ["79005550199"]
+
+    with (
+        patch("services.campaign_manager.load_salon_clients", return_value=[{"name": "Тест Александра", "phone": "79005550199"}]),
+        patch("services.max_personal_service.send_max_personal_message", return_value={"status": "sent"}) as mock_max_send,
+        patch("services.whatsapp_service.send_whatsapp_message") as mock_wa_send,
+        patch("services.campaign_manager.time.sleep"),
+    ):
+        _run_campaign_thread(
+            prompt="Привет, {имя}!",
+            delay_sec=0.0,
+            limit=5,
+            business_type="test",
+            raw_mode=True,
+        )
+        assert mock_max_send.call_count == 1
+        assert mock_max_send.call_args.kwargs["business_type"] == "test"
+        mock_wa_send.assert_not_called()
+
+    with (
+        patch("services.max_personal_service.send_max_personal_message", return_value={"status": "sent"}) as mock_op_max,
+        patch("services.whatsapp_service.send_whatsapp_message") as mock_op_wa,
+        patch("services.telegram_service.notify_admins_telegram", return_value=[]),
+    ):
+        msgs = send_operator_message("79005550199", "Сообщение мастера в MAX", "test")
+        assert len(msgs) >= 1
+        assert mock_op_max.call_count == 1
+        assert mock_op_max.call_args.kwargs["business_type"] == "test"
+        mock_op_wa.assert_not_called()
+
+
+def test_kb_regulations_and_crm_ui_smoke():
+    client = _login_test_client()
+
+    kb_files = client.get("/api/kb/files?business_type=test")
+    assert kb_files.status_code == 200
+    filenames = [item["filename"] for item in kb_files.json()]
+    assert "test.md" in filenames
+    assert "01_cosmetologist_template.txt" in filenames
+
+    regs = client.get("/api/kb/regulations?business_type=test")
+    assert regs.status_code == 200
+    reg_list = regs.json()
+    assert len(reg_list) >= 3
+    assert all(r["business_type"] == "test" for r in reg_list)
+
+    crm_page = client.get("/crm")
+    assert crm_page.status_code == 200
+    assert "no-store" in crm_page.headers.get("cache-control", "")
+    html = crm_page.text
+    for marker in (
+        "max-status-pill",
+        "tg-bot-pill",
+        "maxPersonalModal",
+        "tenantTelegramModal",
+        "max_personal_modal.js",
+        'id="nav-title-analytics"',
+    ):
+        assert marker in html
+
+    css_path = os.path.join(PROJECT_ROOT, "static", "css", "crm_base.css")
+    with open(css_path, "r", encoding="utf-8") as f:
+        css_text = f.read()
+    for must_have in (
+        "body.tenant-test #nav-title-analytics",
+        "body.tenant-test #wa-status-pill",
+        "body.tenant-test #bd_wa_link",
+    ):
+        assert must_have in css_text
+    for must_not_hide in (
+        "body.tenant-test #nav-bookings",
+        "body.tenant-test #section-bookings",
+        "body.tenant-test #btn-top-new-booking",
+    ):
+        assert must_not_hide not in css_text
+
+
+def test_whatsapp_status_blocked_and_bookings_isolated_for_test():
+    client = _login_test_client()
+
+    # Even when querying business_type=gladkaya directly, an authenticated `test` session
+    # must NEVER receive Gladkaya's WhatsApp status/phone.
+    wa_res = client.get("/api/whatsapp/status?business_type=gladkaya")
+    assert wa_res.status_code == 200
+    wa_data = wa_res.json()
+    assert wa_data["status"] == "DISABLED"
+    assert wa_data["authenticated"] is False
+    assert wa_data["phone"] is None
+    assert wa_data["channel"] == "max_personal"
+
+    # Bookings are visible & completely isolated in test.db
+    initial_bookings = client.get("/api/bookings")
+    assert initial_bookings.status_code == 200
+    assert initial_bookings.json() == []
+
+    future_date = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%d")
+    create_res = client.post(
+        "/api/bookings",
+        json={
+            "client_name": "Александра Репетиция",
+            "client_phone": "79005550155",
+            "service_name": "Ультразвуковая чистка",
+            "booking_date": future_date,
+            "booking_time": "14:00",
+            "amount": 3500.0,
+            "source": "max_personal",
+        },
+    )
+    assert create_res.status_code == 200
+    booking_id = create_res.json()["booking_id"]
+
+    t_bookings = client.get("/api/bookings").json()
+    assert any(b["id"] == booking_id for b in t_bookings)
+
+    g_bookings = get_store("gladkaya").get_all_bookings()
+    assert not any(b.get("client_phone") == "79005550155" for b in g_bookings)
+
+    del_res = client.delete(f"/api/bookings/{booking_id}")
+    assert del_res.status_code == 200

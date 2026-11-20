@@ -52,11 +52,14 @@ $excludePatterns = @(
     "forma\.db",
     "gladkaya\.db",
     "it_school\.db",
+    "test\.db",
     "\.db$",
     "deploy_temp\.zip",
     "yc-sa-key\.json",
     "node_modules",
     "\.wwebjs_auth",
+    "max_sessions",
+    "^tenants[\\/]",
     "logs.*\.txt$",
     "scratch",
     "deploy_staging",
@@ -109,12 +112,15 @@ scp -o StrictHostKeyChecking=no $tempZip "${SshUser}@${SshHost}:${DestDir}/deplo
 Write-Output "Extracting files and rebuilding Docker containers on VPS..."
 $remoteCommands = @"
 cd $DestDir
+mkdir -p tenants
+touch test.db
 unzip -o deploy_temp.zip
 rm deploy_temp.zip
-docker compose build web whatsapp-bridge whatsapp-bridge-forma
+docker compose build web whatsapp-bridge whatsapp-bridge-forma max-bridge-test
 docker compose up -d
 sleep 3
 docker compose exec -T web python scripts/import_cosmetics_from_excel.py || true
+docker compose exec -T web python scripts/init_test_tenant.py
 "@
 
 ssh -o StrictHostKeyChecking=no "${SshUser}@${SshHost}" $remoteCommands

@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from database import store, get_store
 from api.dependencies import verify_crm_auth
 from core.phone_utils import normalize_phone
-from core.tenant import resolve_business_type, resolve_target_store
+from core.tenant import resolve_business_type, resolve_target_store, enforce_user_business_type
 
 # Импорт сервисного слоя реактивации
 from services.reactivation_service import (
@@ -131,7 +131,7 @@ async def get_reactivation_clients(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Возвращает список клиентов для текущего мастера (тенанта) с наложением статусов из изолированной БД с учетом срока давности."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     return get_reactivation_clients_list(b_type, retention_days=retention_days)
 
 
@@ -142,7 +142,7 @@ async def get_reactivation_stats(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Вычисляет динамическую статистику для активного мастера (тенанта) с учетом срока давности записей."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     return calculate_reactivation_stats(b_type, retention_days=retention_days)
 
 
@@ -152,7 +152,7 @@ async def start_reactivation(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Генерирует сообщения для всех клиентов тенанта и сохраняет их как черновики в изолированной БД."""
-    b_type = resolve_business_type(current_user, req.business_type)
+    b_type = enforce_user_business_type(current_user, req.business_type)
     return start_reactivation_drafts(
         b_type=b_type,
         prompt=req.prompt,
@@ -170,7 +170,7 @@ async def ai_compose_message_endpoint(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Генерирует продающий текст для рассылки в WhatsApp с помощью нейросети на основе идеи или задачи пользователя."""
-    b_type = resolve_business_type(current_user, req.business_type)
+    b_type = enforce_user_business_type(current_user, req.business_type)
     task = (req.prompt or "").strip()
     if not task:
         raise HTTPException(status_code=400, detail="Задача для генерации не указана")
@@ -186,7 +186,7 @@ async def get_reactivation_chat(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Возвращает историю переписки и состояние ИИ для конкретного клиента в изолированной БД."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     return get_client_chat_details(phone, b_type)
 
 
@@ -198,7 +198,7 @@ async def toggle_ai(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Включает или выключает ИИ для конкретного клиента во всех его сессиях."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     try:
         toggle_client_ai(phone=phone, ai_paused=ai_paused, b_type=b_type)
         return {"status": "success", "ai_paused": ai_paused}
@@ -215,7 +215,7 @@ async def send_manual_message(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Отправляет ручное сообщение клиенту в WhatsApp/Telegram/MaxBot и ставит ИИ на паузу."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     try:
         messages = send_operator_message(phone=phone, text=req.text, b_type=b_type)
         return {"status": "success", "messages": messages}
@@ -232,7 +232,7 @@ async def export_reactivation_messages(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Экспортирует сгенерированные сообщения для текущего мастера (тенанта)."""
-    b_type = resolve_business_type(current_user, req.business_type)
+    b_type = enforce_user_business_type(current_user, req.business_type)
     return export_client_messages(b_type=b_type, format_type=req.format)
 
 
@@ -242,7 +242,7 @@ async def record_reactivation_order(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Регистрирует успешный заказ/запись в CRM тенанта."""
-    b_type = resolve_business_type(current_user, req.business_type)
+    b_type = enforce_user_business_type(current_user, req.business_type)
     order_id = record_client_order(
         b_type=b_type,
         name=req.name,
@@ -261,7 +261,7 @@ async def reset_client_status_and_chat(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Сбрасывает статус 'записан' (заказы и брони) и историю переписки клиента для отладки в изолированной БД."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     try:
         reset_client_status_and_chat_history(phone=phone, b_type=b_type)
         return {"status": "success", "message": "Статус и история переписки успешно сброшены"}
@@ -277,7 +277,7 @@ async def reset_client_status_only(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Сбрасывает статус 'записан' (удаляет заказы и брони) и снимает паузу ИИ, сохраняя историю сообщений клиента."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     try:
         reset_client_status_only_service(phone=phone, b_type=b_type)
         return {"status": "success", "message": "Статус клиента успешно сброшен (история сохранена)"}
@@ -293,7 +293,7 @@ async def set_client_status(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Устанавливает статус клиента вручную: 'active', 'paused', 'reactivated', 'sleeping'."""
-    b_type = resolve_business_type(current_user, req.business_type)
+    b_type = enforce_user_business_type(current_user, req.business_type)
     try:
         target_status = set_client_status_service(phone=phone, status=req.status, b_type=b_type)
         return {"status": "success", "new_status": target_status, "message": f"Статус клиента изменен на '{target_status}'"}
@@ -309,7 +309,7 @@ async def launch_reactivation_campaign_endpoint(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Запускает автоматическую рассылку персональных сообщений клиентам в WhatsApp для тенанта."""
-    b_type = resolve_business_type(current_user, req.business_type)
+    b_type = enforce_user_business_type(current_user, req.business_type)
     from services.campaign_manager import launch_campaign_async
     return launch_campaign_async(
         prompt=req.prompt,
@@ -338,7 +338,7 @@ async def get_cosmetic_purchases_endpoint(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Возвращает список покупок косметических средств и статусы напоминаний."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     target_store = get_store(b_type)
     try:
         purchases = target_store.get_all_cosmetic_purchases(client_phone=phone, tenant_id=tenant_id)
@@ -354,7 +354,7 @@ async def add_cosmetic_purchase_endpoint(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Добавляет запись о покупке косметики клиентом с расчетом даты напоминания."""
-    b_type = resolve_business_type(current_user)
+    b_type = enforce_user_business_type(current_user)
     target_store = get_store(b_type)
     try:
         purchase_id = target_store.add_cosmetic_purchase(
@@ -392,7 +392,7 @@ async def clear_client_draft(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Очищает сохраненный черновик рассылки для конкретного клиента."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     try:
         clear_client_draft_service(phone=phone, b_type=b_type)
         return {"status": "success", "message": "Черновик очищен"}
@@ -407,7 +407,7 @@ async def clear_all_drafts_endpoint(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Очищает все сохраненные черновики рассылки для текущего тенанта."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     try:
         cleared_count = clear_all_drafts_service(b_type=b_type)
         return {"status": "success", "cleared_count": cleared_count, "message": f"Очищено {cleared_count} черновиков"}
@@ -423,7 +423,7 @@ async def delete_cosmetic_purchase_endpoint(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Удаляет запись о покупке косметики."""
-    b_type = resolve_business_type(current_user, business_type)
+    b_type = enforce_user_business_type(current_user, business_type)
     target_store = get_store(b_type)
     try:
         success = target_store.delete_cosmetic_purchase(purchase_id)

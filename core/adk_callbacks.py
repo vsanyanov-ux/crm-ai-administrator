@@ -119,9 +119,10 @@ def after_tool_callback(tool_name: str, tool_args: Dict[str, Any], result: Dict[
         if "timestamp" not in result:
             result["timestamp"] = datetime.now().isoformat()
 
-    # OpenInference / Arize Phoenix Telemetry
+    # OpenInference / Arize Phoenix Telemetry (с редакцией ПДн)
     try:
         from metrics import get_tracer
+        from core.pii_guard import redact_pii
         from openinference.semconv.trace import SpanAttributes, OpenInferenceSpanKindValues
         from opentelemetry.trace import StatusCode
 
@@ -130,13 +131,13 @@ def after_tool_callback(tool_name: str, tool_args: Dict[str, Any], result: Dict[
             with tracer.start_as_current_span(f"tool:{tool_name}") as span:
                 span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, OpenInferenceSpanKindValues.TOOL.value)
                 span.set_attribute(SpanAttributes.TOOL_NAME, tool_name)
-                span.set_attribute(SpanAttributes.TOOL_PARAMETERS, json.dumps(tool_args, ensure_ascii=False))
-                span.set_attribute(SpanAttributes.OUTPUT_VALUE, json.dumps(result, ensure_ascii=False))
+                span.set_attribute(SpanAttributes.TOOL_PARAMETERS, redact_pii(json.dumps(tool_args, ensure_ascii=False)))
+                span.set_attribute(SpanAttributes.OUTPUT_VALUE, redact_pii(json.dumps(result, ensure_ascii=False)))
                 span.set_attribute("session_id", session_id)
                 span.set_attribute("business_type", business_type)
                 
                 if result.get("status") == "error":
-                    span.set_status(StatusCode.ERROR, result.get("message", "Tool execution error"))
+                    span.set_status(StatusCode.ERROR, redact_pii(result.get("message", "Tool execution error")))
                 else:
                     span.set_status(StatusCode.OK)
     except Exception as trace_err:

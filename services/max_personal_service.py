@@ -1,0 +1,469 @@
+# -*- coding: utf-8 -*-
+"""
+services/max_personal_service.py — Сервис взаимодействия с self-hosted мостом личного мессенджера MAX (PyMax).
+
+Обеспечивает:
+- Запросы к max_bridge (статус, QR-авторизация, SMS + 2FA, отправка сообщений, сброс, рестарт)
+- Дедупликацию сообщений самого бота (чтобы автоответ не ставил ИИ на паузу)
+- Строго изолированные Telegram-оповещения об отвале/восстановлении сессии и ошибках доставки
+"""
+
+import asyncio
+import logging
+import os
+import re
+import threading
+import time
+from typing import Any, Dict, Optional
+
+import requests
+
+from core.config import APP_PUBLIC_URL
+from core.tenant import resolve_business_type
+
+logger = logging.getLogger("ai_admin")
+
+_recent_max_bot_messages: Dict[str, list] = {}
+_recent_max_bot_lock = threading.Lock()
+
+_tenant_max_bridge_status: Dict[str, Dict[str, Any]] = {}
+_tenant_max_bridge_check_ts: Dict[str, float] = {}
+_max_alerts_enabled_cache: Dict[str, bool] = {}
+
+_tenant_max_session_states: Dict[str, Dict[str, Any]] = {}
+_max_alert_lock = threading.Lock()
+_COOLDOWN_ALERT_SECONDS = 3600.0
+
+
+def _canon_max_tenant(business_type: Optional[str]) -> str:
+    return resolve_business_type(business_type=business_type or "test")
+
+
+def get_max_bridge_url(business_type: str = "test") -> str:
+    """Возвращает URL микросервиса max_bridge для указанного тенанта."""
+    b_key = _canon_max_tenant(business_type)
+    for key in (
+        f"MAX_PERSONAL_BRIDGE_URL_{b_key.upper()}",
+        "MAX_PERSONAL_BRIDGE_URL",
+        "MAX_PERSONAL_BRIDGE_URL_TEST",
+    ):
+        val = os.getenv(key, "").strip()
+        if val:
+            return val.rstrip("/")
+    if os.getenv("DOCKER_CONTAINER"):
+        return "http://max-bridge-test:3005"
+    return "http://localhost:3005"
+
+
+def _normalize_text(text: str) -> str:
+    if not text:
+        return ""
+    t = text.replace("\r\n", "\n").replace("\r", "\n")
+    t = re.sub(r"[*_~`]", "", t)
+    t = re.sub(r"\s+", " ", t).strip().lower()
+    return t
+
+
+def register_recent_max_bot_message(target_id: str, text: str, id_message: str = None) -> None:
+    """Регистрирует исходящее сообщение бота в личном MAX для защиты от ложной паузы ИИ."""
+    now = time.time()
+    clean = (text or "").strip()
+    norm = _normalize_text(clean)
+    key = str(target_id or "global")
+    with _recent_max_bot_lock:
+        lst = _recent_max_bot_messages.setdefault(key, [])
+        lst.append({"text": clean, "norm": norm, "idMessage": id_message, "ts": now})
+        _recent_max_bot_messages[key] = [m for m in lst if now - m["ts"] < 300.0]
+
+
+def is_recent_max_bot_message(target_id: str, text: str = "", id_message: str = None) -> bool:
+    """Проверяет, было ли сообщение в MAX отправлено самим ботом в последние 5 минут."""
+    now = time.time()
+    clean = (text or "").strip()
+    norm = _normalize_text(clean)
+    key = str(target_id or "")
+
+    with _recent_max_bot_lock:
+        candidates = []
+        if key in _recent_max_bot_messages:
+            candidates.extend(_recent_max_bot_messages[key])
+        for k, msgs in _recent_max_bot_messages.items():
+            if k != key:
+                candidates.extend(msgs)
+
+        for m in candidates:
+            if now - m["ts"] >= 300.0:
+                continue
+            if id_message and m.get("idMessage") and str(m["idMessage"]) == str(id_message):
+                return True
+            if norm and m.get("norm") and norm == m["norm"]:
+                return True
+            if clean and m.get("text") and m["text"] == clean:
+                return True
+    return False
+
+
+def is_max_disconnect_alerts_enabled(business_type: str = "test") -> bool:
+    """Проверяет, включены ли Telegram-оповещения об отключении личного MAX для тенанта."""
+    b_key = _canon_max_tenant(business_type)
+    if b_key in _max_alerts_enabled_cache:
+        return _max_alerts_enabled_cache[b_key]
+
+    try:
+        from core.db.store import get_store
+        val = get_store(b_key).get_setting(f"max_disconnect_alerts_{b_key}", default="1")
+        enabled = str(val).strip().lower() not in ("0", "false", "no", "off")
+    except Exception as e:
+        logger.debug(f"[MAX Alerts] Не удалось прочитать настройку из БД ({b_key}): {e}")
+        enabled = True
+
+    _max_alerts_enabled_cache[b_key] = enabled
+    return enabled
+
+
+def set_max_disconnect_alerts_enabled(enabled: bool, business_type: str = "test") -> bool:
+    """Включает/отключает Telegram-оповещения об отключении личного MAX для тенанта."""
+    b_key = _canon_max_tenant(business_type)
+    val_str = "1" if enabled else "0"
+    try:
+        from core.db.store import get_store
+        get_store(b_key).set_setting(f"max_disconnect_alerts_{b_key}", val_str)
+    except Exception as e:
+        logger.error(f"[MAX Alerts] Ошибка сохранения настройки в БД ({b_key}): {e}")
+
+    _max_alerts_enabled_cache[b_key] = bool(enabled)
+    _tenant_max_bridge_check_ts[b_key] = 0.0
+    return bool(enabled)
+
+
+def send_max_session_disconnect_alert(status: str = "DISCONNECTED", details: str = "", business_type: str = "test") -> list:
+    """Отправляет алерт об отключении личного MAX СТРОГО в отдельный Telegram-бот данного тенанта."""
+    from services.telegram_service import broadcast_telegram_alert
+
+    b_key = _canon_max_tenant(business_type)
+    if not is_max_disconnect_alerts_enabled(b_key):
+        return []
+
+    status_label = {
+        "QR_READY": "Ожидается сканирование QR-кода (web.max.ru)",
+        "WAIT_CODE": "Ожидается ввод SMS-кода",
+        "WAIT_2FA": "Ожидается облачный пароль 2FA",
+        "AUTH_FAILURE": "Сбой авторизации личного MAX",
+        "DISCONNECTED": "Сессия личного MAX отключена",
+    }.get(status, status)
+
+    notify_text = (
+        f"🚨 <b>Внимание, личный MAX отключен! [{b_key}]</b>\n\n"
+        f"Статус: <b>{status_label}</b>\n"
+        f"{f'Детали: <i>{details}</i>' if details else ''}\n\n"
+        f"📱 Перейдите в Личный Кабинет ({APP_PUBLIC_URL}/crm), чтобы привязать MAX по QR или SMS."
+    )
+    reply_markup = {
+        "inline_keyboard": [
+            [{"text": "🔄 Проверить статус MAX", "callback_data": f"maxp_check_status_{b_key}"}],
+            [{"text": "🔕 Отключить оповещения MAX", "callback_data": f"maxp_mute_alerts_{b_key}"}],
+        ]
+    }
+    return broadcast_telegram_alert(text=notify_text, reply_markup=reply_markup, business_type=b_key)
+
+
+def send_max_session_recovered_alert(phone: str = None, business_type: str = "test") -> list:
+    """Отправляет уведомление о восстановлении личного MAX СТРОГО в Telegram-бот данного тенанта."""
+    from services.telegram_service import broadcast_telegram_alert
+
+    b_key = _canon_max_tenant(business_type)
+    phone_str = f"+{phone}" if phone and not str(phone).startswith("+") else (phone or "Аккаунт активен")
+    notify_text = (
+        f"✅ <b>Личный мессенджер MAX подключен! [{b_key}]</b>\n\n"
+        f"📱 <b>Аккаунт:</b> {phone_str}\n"
+        f"🟢 <i>Мост готов к приему и отправке сообщений.</i>\n\n"
+        f"🔗 <a href=\"{APP_PUBLIC_URL}/crm\">Открыть кабинет</a>"
+    )
+    return broadcast_telegram_alert(text=notify_text, business_type=b_key)
+
+
+def handle_max_session_status_change(status: str, raw_payload: dict = None, business_type: str = "test") -> bool:
+    """Обрабатывает смену статуса max_bridge с дедупликацией алертов."""
+    now = time.time()
+    raw_payload = raw_payload or {}
+    b_key = _canon_max_tenant(business_type)
+    status_upper = (status or "").upper()
+
+    with _max_alert_lock:
+        t_state = _tenant_max_session_states.setdefault(
+            b_key,
+            {
+                "current_status": "DISCONNECTED",
+                "last_disconnect_alert_ts": 0.0,
+                "last_alert_status": None,
+                "was_authenticated": False,
+            },
+        )
+        prev_status = t_state["current_status"]
+        was_auth = t_state["was_authenticated"]
+        last_alert = t_state["last_alert_status"]
+        last_disc_ts = t_state["last_disconnect_alert_ts"]
+        t_state["current_status"] = status_upper
+
+        if status_upper in ("READY", "AUTHENTICATED"):
+            if last_alert is not None or (prev_status in ("DISCONNECTED", "AUTH_FAILURE") and was_auth):
+                send_max_session_recovered_alert(phone=raw_payload.get("phone"), business_type=b_key)
+            t_state["was_authenticated"] = True
+            t_state["last_alert_status"] = None
+            t_state["last_disconnect_alert_ts"] = 0.0
+            return True
+
+        if status_upper in ("DISCONNECTED", "AUTH_FAILURE") and was_auth:
+            if not is_max_disconnect_alerts_enabled(b_key):
+                return False
+            should_alert = (
+                last_alert is None
+                or prev_status != status_upper
+                or (now - last_disc_ts) >= _COOLDOWN_ALERT_SECONDS
+            )
+            if should_alert:
+                t_state["last_disconnect_alert_ts"] = now
+                t_state["last_alert_status"] = status_upper
+                details = raw_payload.get("message") or raw_payload.get("reason") or ""
+                send_max_session_disconnect_alert(status=status_upper, details=details, business_type=b_key)
+                return True
+    return False
+
+
+def get_max_bridge_status(business_type: str = "test") -> dict:
+    """Синхронно запрашивает статус max_bridge (с кэшем 3 секунды)."""
+    b_key = _canon_max_tenant(business_type)
+    now = time.time()
+    alerts_enabled = is_max_disconnect_alerts_enabled(b_key)
+
+    last_status = _tenant_max_bridge_status.get(b_key)
+    last_check = _tenant_max_bridge_check_ts.get(b_key, 0.0)
+    if last_status and (now - last_check < 3.0):
+        last_status["alerts_enabled"] = alerts_enabled
+        return last_status
+
+    bridge_url = get_max_bridge_url(b_key)
+    try:
+        res = requests.get(f"{bridge_url}/tenants/{b_key}/status", timeout=1.0)
+        if res.status_code == 200:
+            data = res.json()
+            data["provider"] = "max-personal"
+            data["business_type"] = b_key
+            data["alerts_enabled"] = alerts_enabled
+            _tenant_max_bridge_status[b_key] = data
+            _tenant_max_bridge_check_ts[b_key] = now
+            return data
+    except Exception as e:
+        logger.debug(f"[MAX Bridge] Не удалось связаться с мостом ({b_key}) {bridge_url}: {e}")
+
+    result = {
+        "provider": "mock",
+        "status": "DISCONNECTED",
+        "authenticated": False,
+        "business_type": b_key,
+        "alerts_enabled": alerts_enabled,
+        "qr": None,
+        "phone": None,
+        "message": f"Мост личного MAX ({b_key}) не запущен по адресу {bridge_url}.",
+    }
+    _tenant_max_bridge_status[b_key] = result
+    _tenant_max_bridge_check_ts[b_key] = now
+    return result
+
+
+async def async_get_max_bridge_status(business_type: str = "test") -> dict:
+    """Асинхронно запрашивает статус max_bridge (с кэшем 3 секунды)."""
+    b_key = _canon_max_tenant(business_type)
+    now = time.time()
+    alerts_enabled = is_max_disconnect_alerts_enabled(b_key)
+
+    last_status = _tenant_max_bridge_status.get(b_key)
+    last_check = _tenant_max_bridge_check_ts.get(b_key, 0.0)
+    if last_status and (now - last_check < 3.0):
+        last_status["alerts_enabled"] = alerts_enabled
+        return last_status
+
+    import httpx
+    bridge_url = get_max_bridge_url(b_key)
+    try:
+        async with httpx.AsyncClient(timeout=1.5) as client:
+            res = await client.get(f"{bridge_url}/tenants/{b_key}/status")
+            if res.status_code == 200:
+                data = res.json()
+                data["provider"] = "max-personal"
+                data["business_type"] = b_key
+                data["alerts_enabled"] = alerts_enabled
+                _tenant_max_bridge_status[b_key] = data
+                _tenant_max_bridge_check_ts[b_key] = now
+                return data
+    except Exception as e:
+        logger.debug(f"[MAX Bridge] Не удалось связаться с мостом ({b_key}) {bridge_url}: {e}")
+
+    result = {
+        "provider": "mock",
+        "status": "DISCONNECTED",
+        "authenticated": False,
+        "business_type": b_key,
+        "alerts_enabled": alerts_enabled,
+        "qr": None,
+        "phone": None,
+        "message": f"Мост личного MAX ({b_key}) не запущен по адресу {bridge_url}.",
+    }
+    _tenant_max_bridge_status[b_key] = result
+    _tenant_max_bridge_check_ts[b_key] = now
+    return result
+
+
+async def _post_bridge(path: str, payload: Optional[dict] = None, business_type: str = "test", timeout: float = 12.0) -> dict:
+    b_key = _canon_max_tenant(business_type)
+    bridge_url = get_max_bridge_url(b_key)
+    _tenant_max_bridge_check_ts[b_key] = 0.0
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            res = await client.post(f"{bridge_url}/tenants/{b_key}{path}", json=payload or {})
+            try:
+                data = res.json()
+            except Exception:
+                data = {"status": "error", "message": res.text}
+            if res.status_code >= 400:
+                return {
+                    "status": "error",
+                    "message": data.get("detail") or data.get("message") or f"HTTP {res.status_code}",
+                }
+            data["business_type"] = b_key
+            data["alerts_enabled"] = is_max_disconnect_alerts_enabled(b_key)
+            return data
+    except Exception as e:
+        logger.warning(f"[MAX Bridge] POST {bridge_url}{path} error: {e}")
+        return {"status": "error", "message": f"Мост личного MAX недоступен по адресу {bridge_url}"}
+
+
+async def async_start_max_qr_auth(business_type: str = "test") -> dict:
+    return await _post_bridge("/auth/qr", {}, business_type=business_type, timeout=15.0)
+
+
+async def async_request_max_sms_code(phone: str, business_type: str = "test") -> dict:
+    return await _post_bridge("/auth/request-code", {"phone": phone}, business_type=business_type, timeout=15.0)
+
+
+async def async_submit_max_sms_code(code: str = "", password: str = "", business_type: str = "test") -> dict:
+    return await _post_bridge(
+        "/auth/submit-code",
+        {"code": code, "password": password},
+        business_type=business_type,
+        timeout=15.0,
+    )
+
+
+async def async_reset_max_bridge_session(business_type: str = "test") -> dict:
+    return await _post_bridge("/logout", {}, business_type=business_type, timeout=10.0)
+
+
+async def async_restart_max_bridge(business_type: str = "test") -> dict:
+    return await _post_bridge("/restart", {}, business_type=business_type, timeout=10.0)
+
+
+def notify_undelivered_max_message(chat_id: str, text: str, reason: str = "", business_type: str = "test"):
+    """Отправляет уведомление о сбое доставки в MAX СТРОГО в отдельный Telegram-бот тенанта."""
+    from services.telegram_service import broadcast_telegram_alert
+
+    b_key = _canon_max_tenant(business_type)
+    if not is_max_disconnect_alerts_enabled(b_key):
+        return
+    clean_id = str(chat_id or "").strip()
+    alert_text = (
+        f"⚠️ <b>Не удалось отправить сообщение в личный MAX! [{b_key}]</b>\n\n"
+        f"👤 <b>Получатель:</b> <code>{clean_id}</code>\n"
+        f"💬 <b>Текст:</b> <i>\"{text}\"</i>\n\n"
+        f"🚨 <b>Причина:</b> {reason or 'Мост MAX недоступен или не авторизован'}\n\n"
+        f"🔗 <a href=\"{APP_PUBLIC_URL}/crm\">Открыть кабинет и подключить MAX</a>"
+    )
+    try:
+        broadcast_telegram_alert(alert_text, business_type=b_key)
+    except Exception as tg_err:
+        logger.error(f"[MAX Personal] Ошибка отправки алерта в Telegram ({b_key}): {tg_err}")
+
+
+async def async_send_max_personal_message(
+    chat_id: str,
+    text: str,
+    phone: str = "",
+    max_retries: int = 2,
+    business_type: str = "test",
+) -> dict:
+    """Асинхронно отправляет сообщение через мост личного MAX."""
+    b_key = _canon_max_tenant(business_type)
+    target = str(chat_id or phone or "").strip()
+    register_recent_max_bot_message(target, text)
+    if phone:
+        register_recent_max_bot_message(phone, text)
+
+    bridge_url = get_max_bridge_url(b_key)
+    payload = {"chatId": str(chat_id or ""), "phone": str(phone or ""), "message": text}
+    import httpx
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        for attempt in range(1, max_retries + 1):
+            try:
+                res = await client.post(f"{bridge_url}/tenants/{b_key}/send-message", json=payload)
+                if res.status_code == 200:
+                    data = res.json()
+                    sent_id = data.get("idMessage")
+                    if sent_id:
+                        register_recent_max_bot_message(target, text, id_message=sent_id)
+                    logger.info(f"[MAX Personal {b_key}] Сообщение отправлено в {target}")
+                    return data
+                err_msg = f"Код {res.status_code}: {res.text[:150]}"
+                logger.error(f"[MAX Personal {b_key}] Ошибка отправки ({attempt}/{max_retries}): {err_msg}")
+                if attempt == max_retries:
+                    notify_undelivered_max_message(target, text, reason=err_msg, business_type=b_key)
+            except Exception as e:
+                logger.warning(f"[MAX Personal {b_key}] Исключение при отправке ({attempt}/{max_retries}): {e}")
+                if attempt == max_retries:
+                    notify_undelivered_max_message(target, text, reason=str(e), business_type=b_key)
+                    break
+                await asyncio.sleep(0.4)
+
+    logger.info(f"[MOCK MAX Personal {b_key}] Имитация отправки в {target}: {text[:80]}")
+    return {"status": "mock", "chatId": target, "business_type": b_key}
+
+
+def send_max_personal_message(
+    chat_id: str,
+    text: str,
+    phone: str = "",
+    max_retries: int = 2,
+    business_type: str = "test",
+) -> dict:
+    """Синхронно отправляет сообщение через мост личного MAX."""
+    b_key = _canon_max_tenant(business_type)
+    target = str(chat_id or phone or "").strip()
+    register_recent_max_bot_message(target, text)
+    if phone:
+        register_recent_max_bot_message(phone, text)
+
+    bridge_url = get_max_bridge_url(b_key)
+    payload = {"chatId": str(chat_id or ""), "phone": str(phone or ""), "message": text}
+    for attempt in range(1, max_retries + 1):
+        try:
+            res = requests.post(f"{bridge_url}/tenants/{b_key}/send-message", json=payload, timeout=20.0)
+            if res.status_code == 200:
+                data = res.json()
+                sent_id = data.get("idMessage")
+                if sent_id:
+                    register_recent_max_bot_message(target, text, id_message=sent_id)
+                logger.info(f"[MAX Personal {b_key}] Сообщение отправлено в {target}")
+                return data
+            err_msg = f"Код {res.status_code}: {res.text[:150]}"
+            logger.error(f"[MAX Personal {b_key}] Ошибка отправки ({attempt}/{max_retries}): {err_msg}")
+            if attempt == max_retries:
+                notify_undelivered_max_message(target, text, reason=err_msg, business_type=b_key)
+        except Exception as e:
+            logger.warning(f"[MAX Personal {b_key}] Исключение при отправке ({attempt}/{max_retries}): {e}")
+            if attempt == max_retries:
+                notify_undelivered_max_message(target, text, reason=str(e), business_type=b_key)
+                break
+            time.sleep(0.4)
+
+    logger.info(f"[MOCK MAX Personal {b_key}] Имитация отправки в {target}: {text[:80]}")
+    return {"status": "mock", "chatId": target, "business_type": b_key}

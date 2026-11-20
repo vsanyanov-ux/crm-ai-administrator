@@ -5,6 +5,7 @@ import time
 import threading
 import collections
 import asyncio
+from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Request, Query
 from fastapi.responses import HTMLResponse
@@ -12,7 +13,8 @@ from fastapi.responses import HTMLResponse
 from metrics import observe, propagate_attributes
 from database import store
 from core.db.store import get_store
-from core.tenant import resolve_business_type
+from core.tenant import resolve_business_type, get_tenant_primary_channel, enforce_user_business_type
+from core.security import verify_session_token
 from agent_manager import agent_manager
 from core.utils import is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
 from services.order_service import format_display_phone, resolve_real_phone, is_valid_phone
@@ -732,14 +734,52 @@ async def whatsapp_qr_page(tenant: str = "gladkaya", business_type: str = None):
 
 
 # ── СЛУЖЕБНЫЕ МАРШРУТЫ УПРАВЛЕНИЯ МОСТОМ ─────────────────────────────────────
-@router.get("/whatsapp/status")
-@router.get("/api/whatsapp/status")
-async def get_whatsapp_status_route(business_type: str = "gladkaya", tenant: str = None):
-    """Возвращает статус подключения WhatsApp и активный QR-код для указанного бизнеса."""
-    raw_btype = business_type or tenant or "gladkaya"
+def _resolve_whatsapp_route_tenant(
+    request: Optional[Request],
+    raw_btype: str,
+) -> tuple[str, Optional[dict]]:
+    """
+    Изолирует маршруты управления WhatsApp по подписанной cookie сессии:
+    не-админы всегда привязываются к своему тенанту и при channel != 'whatsapp'
+    получают DISABLED без обращения к чужим шлюзам.
+    """
+    if request is not None:
+        crm_cookie = request.cookies.get("crm_session")
+        if crm_cookie:
+            payload = verify_session_token(crm_cookie)
+            if payload:
+                user_biz = enforce_user_business_type(payload, raw_btype)
+                channel = get_tenant_primary_channel(user_biz)
+                if channel != "whatsapp":
+                    return user_biz, {
+                        "status": "DISABLED",
+                        "authenticated": False,
+                        "phone": None,
+                        "qr": None,
+                        "business_type": user_biz,
+                        "channel": channel,
+                        "alerts_enabled": False,
+                        "message": f"Для данного кабинета используется канал {channel}, а не WhatsApp.",
+                    }
+                return user_biz, None
+
     if not isinstance(raw_btype, str):
         raw_btype = "gladkaya"
-    b_type = resolve_business_type(business_type=raw_btype)
+    return resolve_business_type(business_type=raw_btype), None
+
+
+@router.get("/whatsapp/status")
+@router.get("/api/whatsapp/status")
+async def get_whatsapp_status_route(
+    business_type: str = "gladkaya",
+    tenant: str = None,
+    request: Request = None,
+):
+    """Возвращает статус подключения WhatsApp и активный QR-код для указанного бизнеса."""
+    raw_btype = business_type or tenant or "gladkaya"
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    if disabled_payload is not None:
+        return disabled_payload
     return await async_get_whatsapp_bridge_status(business_type=b_type)
 
 
@@ -766,7 +806,9 @@ async def request_whatsapp_code_route(request: Request):
         or request.query_params.get("tenant")
         or "gladkaya"
     )
-    b_type = resolve_business_type(business_type=raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    if disabled_payload is not None:
+        return disabled_payload
     return await async_request_whatsapp_pairing_code(phone_number, business_type=b_type)
 
 
@@ -786,7 +828,9 @@ async def restart_whatsapp_bridge_route(request: Request):
         or request.query_params.get("tenant")
         or "gladkaya"
     )
-    b_type = resolve_business_type(business_type=raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    if disabled_payload is not None:
+        return disabled_payload
     return await async_restart_whatsapp_bridge(business_type=b_type)
 
 
@@ -808,18 +852,28 @@ async def reset_whatsapp_session_route(request: Request):
         or request.query_params.get("tenant")
         or "gladkaya"
     )
-    b_type = resolve_business_type(business_type=raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    if disabled_payload is not None:
+        return disabled_payload
     return reset_whatsapp_bridge_session(business_type=b_type)
 
 
 @router.get("/whatsapp/alerts-settings")
 @router.get("/api/whatsapp/alerts-settings")
-async def get_whatsapp_alerts_settings_route(business_type: str = None, tenant: str = None):
+async def get_whatsapp_alerts_settings_route(
+    business_type: str = None,
+    tenant: str = None,
+    request: Request = None,
+):
     """Возвращает статус Telegram-оповещений о неподключенном WhatsApp для указанного бизнеса."""
     raw_btype = business_type or tenant or "gladkaya"
-    if not isinstance(raw_btype, str):
-        raw_btype = "gladkaya"
-    b_type = resolve_business_type(business_type=raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    if disabled_payload is not None:
+        return {
+            "status": "disabled",
+            "business_type": b_type,
+            "alerts_enabled": False,
+        }
     return {
         "status": "ok",
         "business_type": b_type,
@@ -843,7 +897,13 @@ async def set_whatsapp_alerts_settings_route(request: Request):
         or request.query_params.get("tenant")
         or "gladkaya"
     )
-    b_type = resolve_business_type(business_type=raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    if disabled_payload is not None:
+        return {
+            "status": "disabled",
+            "business_type": b_type,
+            "alerts_enabled": False,
+        }
 
     raw_enabled = payload.get("alerts_enabled")
     if raw_enabled is None:

@@ -38,7 +38,11 @@ function getEffectiveBusinessType() {
     if (window.currentUser && window.currentUser.business_type) {
         return window.currentUser.business_type;
     }
+    if (window.currentUser?.ui_config?.slug) {
+        return window.currentUser.ui_config.slug;
+    }
     const username = (window.currentUser?.username || '').toLowerCase();
+    if (username === 'test' || username.startsWith('test_') || username.includes('alexandra')) return 'test';
     if (username.includes('forma') || username.includes('potapova')) return 'forma';
     if (username.includes('gladkaya') || username.includes('myata')) return 'gladkaya';
     return 'gladkaya';

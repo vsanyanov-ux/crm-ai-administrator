@@ -15,8 +15,33 @@ _phoenix_client = None
 _phoenix_initialized = False
 
 
+def is_cloud_phoenix_url(base_url: str = "") -> bool:
+    """Возвращает True, если URL указывает на облачный сервис Arize Phoenix (США)."""
+    url = (base_url or os.getenv("PHOENIX_BASE_URL", PHOENIX_BASE_URL) or "").strip().lower()
+    if not url:
+        return False
+    if "arize.com" in url:
+        return True
+    local_prefixes = ("http://localhost", "https://localhost", "http://127.0.0.1", "https://127.0.0.1", "http://phoenix", "http://arize-phoenix")
+    return not url.startswith(local_prefixes)
+
+
+def is_phoenix_tracing_allowed() -> bool:
+    """
+    Защита 152-ФЗ: по умолчанию блокирует отправку трейсов в зарубежное облако (app.phoenix.arize.com),
+    если явно не задан PHOENIX_ALLOW_CLOUD=true. Локальный self-hosted Phoenix разрешён всегда.
+    """
+    base_url = os.getenv("PHOENIX_BASE_URL", PHOENIX_BASE_URL)
+    if is_cloud_phoenix_url(base_url):
+        allow_cloud = os.getenv("PHOENIX_ALLOW_CLOUD", "false").strip().lower() in ("1", "true", "yes")
+        return allow_cloud
+    return True
+
+
 def _setup_phoenix_network_proxy() -> None:
     """Настраивает прокси для доступа к Arize Phoenix Cloud, если активен локальный SSH SOCKS туннель."""
+    if not is_cloud_phoenix_url():
+        return
     import socket
     proxy_url = os.getenv("PHOENIX_PROXY", "").strip()
     if not proxy_url:
@@ -39,9 +64,17 @@ def _init_phoenix() -> None:
         return
     _phoenix_initialized = True
 
+    if not is_phoenix_tracing_allowed():
+        logger.info(
+            "Arize Phoenix Cloud (США) отключён политикой 152-ФЗ "
+            "(PHOENIX_ALLOW_CLOUD=false). Для трейсинга используйте self-hosted Phoenix в РФ."
+        )
+        return
+
     _setup_phoenix_network_proxy()
 
-    if not PHOENIX_API_KEY:
+    base_url = os.getenv("PHOENIX_BASE_URL", PHOENIX_BASE_URL)
+    if not PHOENIX_API_KEY and is_cloud_phoenix_url(base_url):
         logger.warning(
             "PHOENIX_API_KEY не задан в .env — трейсинг Phoenix отключён."
         )
@@ -50,14 +83,17 @@ def _init_phoenix() -> None:
     try:
         from phoenix.otel import register
 
-        otlp_endpoint = f"{PHOENIX_BASE_URL.rstrip('/')}/v1/traces"
+        otlp_endpoint = f"{base_url.rstrip('/')}/v1/traces"
 
-        register(
-            project_name=PHOENIX_PROJECT_NAME,
-            endpoint=otlp_endpoint,
-            api_key=PHOENIX_API_KEY,
-            protocol="http/protobuf",
-        )
+        register_kwargs = {
+            "project_name": PHOENIX_PROJECT_NAME,
+            "endpoint": otlp_endpoint,
+            "protocol": "http/protobuf",
+        }
+        if PHOENIX_API_KEY:
+            register_kwargs["api_key"] = PHOENIX_API_KEY
+
+        register(**register_kwargs)
         logger.info(
             f"Arize Phoenix успешно инициализирован. "
             f"Проект: {PHOENIX_PROJECT_NAME} | Endpoint: {otlp_endpoint}"
@@ -70,7 +106,7 @@ def get_tracer():
     """Return the OpenTelemetry tracer for this project (lazy init)."""
     global _tracer
     _init_phoenix()
-    if _tracer is None and _phoenix_initialized and PHOENIX_API_KEY:
+    if _tracer is None and _phoenix_initialized and is_phoenix_tracing_allowed() and (PHOENIX_API_KEY or not is_cloud_phoenix_url()):
         try:
             from opentelemetry import trace
 
@@ -84,15 +120,18 @@ def get_phoenix_client():
     """Return the Phoenix Client for Prompts / other REST operations (lazy init)."""
     global _phoenix_client
     if _phoenix_client is None:
-        if not PHOENIX_API_KEY:
+        if not is_phoenix_tracing_allowed():
+            return None
+        base_url = os.getenv("PHOENIX_BASE_URL", PHOENIX_BASE_URL)
+        if not PHOENIX_API_KEY and is_cloud_phoenix_url(base_url):
             return None
         _setup_phoenix_network_proxy()
         try:
             from phoenix.client import Client
 
             _phoenix_client = Client(
-                base_url=PHOENIX_BASE_URL,
-                api_key=PHOENIX_API_KEY,
+                base_url=base_url,
+                api_key=PHOENIX_API_KEY or None,
             )
             logger.info("Phoenix Client (Prompts) успешно инициализирован.")
         except Exception as e:

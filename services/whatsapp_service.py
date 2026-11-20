@@ -631,7 +631,7 @@ def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = "
             f"📱 <a href=\"{qr_url}\">Отсканируйте QR-код для возобновления работы WhatsApp</a>"
         )
     try:
-        broadcast_telegram_alert(alert_text, business_type="salon")
+        broadcast_telegram_alert(alert_text, business_type=b_key)
     except Exception as tg_err:
         logger.error(f"Ошибка отправки оповещения о недоставленном WhatsApp сообщении: {tg_err}")
 

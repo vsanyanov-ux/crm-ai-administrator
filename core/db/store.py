@@ -316,36 +316,57 @@ _STORES_CACHE = {}
 def get_store(business_type: str = None):
     """
     Фабрика хранилища по стандарту ADK (Domain Bounded Context).
-    Возвращает изолированный экземпляр базы данных для соответствующего бизнеса:
-    - 'gladkaya' / 'cosmetology' -> gladkaya.db
-    - 'forma' / 'salon' / 'potapova' -> forma.db
-    - 'it_school' / 'new_generation' / 'cyberschool' -> it_school.db
+    Возвращает изолированный экземпляр SQLiteStore для соответствующего тенанта
+    (включая любые кастомные кабинеты из `config/tenants.yaml` и `tenants/registry.yaml`).
     """
+    from core.tenant import get_tenant_db_path
+
     biz = (business_type or os.getenv("DEFAULT_BUSINESS_TYPE", "gladkaya")).lower().strip()
-    
-    if biz in ("forma", "salon", "potapova", "forma_potapova"):
-        target_db = "forma.db"
-    elif biz in ("it_school", "new_generation", "cyberschool", "school"):
-        target_db = "it_school.db"
-    elif biz in ("gladkaya", "cosmetology"):
-        target_db = "gladkaya.db"
-    else:
-        if biz.endswith(".db"):
-            target_db = biz
-        else:
-            target_db = "gladkaya.db"
+    target_db = get_tenant_db_path(biz)
+    cache_key = os.path.normpath(target_db)
 
-    if target_db not in _STORES_CACHE:
+    if cache_key not in _STORES_CACHE:
         logger.info(f"[StoreFactory] Initializing modular SQLite store for '{biz}' at {target_db}")
-        _STORES_CACHE[target_db] = SQLiteStore(target_db)
+        _STORES_CACHE[cache_key] = SQLiteStore(target_db)
 
-    return _STORES_CACHE[target_db]
+    return _STORES_CACHE[cache_key]
+
+
+def ensure_test_tenant_user() -> int:
+    """
+    Идемпотентно гарантирует наличие тестового пользователя 'test' (пароль 'test2026')
+    в изолированной базе test.db для репетиции ЛК (личный MAX + отдельный Telegram-бот).
+    """
+    from core.security import hash_password
+    t_store = get_store("test")
+    existing = t_store.get_user_by_username("test")
+    if existing:
+        return int(existing["id"])
+    # Удаляем дефолтную запись gladkaya из test.db, если _init_db создал её при первой инициализации
+    try:
+        with t_store.db.connect() as conn:
+            conn.execute("DELETE FROM users WHERE username = 'gladkaya'")
+            conn.commit()
+    except Exception:
+        pass
+    pwd_hash = hash_password("test2026")
+    user_id = t_store.create_user(
+        username="test",
+        password_hash=pwd_hash,
+        full_name="Тестовый кабинет (Репетиция: Александра)",
+        phone="",
+        salon_address="Тестовый кабинет косметолога (MAX + Telegram)",
+        role="master",
+    )
+    logger.info(f"[StoreFactory] Seeded isolated test user 'test' (ID: {user_id}) in test.db")
+    return user_id
 
 
 # Готовые именованные инстансы для прямого импорта
 gladkaya_store = get_store("gladkaya")
 forma_store = get_store("forma")
 it_school_store = get_store("it_school")
+test_store = get_store("test")
 
 # Основной store по умолчанию
 store = gladkaya_store

@@ -6,6 +6,7 @@ from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from api.dependencies import verify_crm_auth
+from core.tenant import enforce_user_business_type, is_admin_user
 from llm import clear_prompt_cache
 from rag_search import KB_DIR, load_and_index_kb, search_kb, normalize_business_type
 from database import get_store
@@ -51,19 +52,60 @@ class SimulateDialogRequest(BaseModel):
 # 1. FILES MANAGEMENT (KB & PROMPTS)
 # ====================================================================
 
-@router.get("/kb/files", dependencies=[Depends(verify_crm_auth)])
-async def get_kb_files(business_type: str = "gladkaya"):
+def _safe_kb_path(norm_bt: str, filename: str, is_prompt: bool, is_admin: bool) -> str:
+    """Строго ограничивает пути БЗ и промптов каталогом текущего тенанта (защита от path traversal и чужих ЛК)."""
+    raw_name = (filename or "").strip()
+    if not raw_name or ".." in raw_name.replace("\\", "/").split("/") or os.path.isabs(raw_name):
+        raise HTTPException(status_code=403, detail="Недопустимый путь к файлу")
+
+    if is_prompt:
+        expected_prompt = f"{norm_bt}.md"
+        clean_name = os.path.basename(raw_name)
+        if not is_admin and clean_name != expected_prompt:
+            raise HTTPException(status_code=403, detail="Доступ разрешён только к системному промпту своего кабинета")
+        prompts_root = os.path.abspath(PROMPTS_DIR)
+        candidate = os.path.abspath(os.path.join(prompts_root, clean_name))
+        if not candidate.startswith(prompts_root + os.sep):
+            raise HTTPException(status_code=403, detail="Недопустимый путь к промпту")
+        return candidate
+
+    normalized_rel = raw_name.replace("\\", "/").lstrip("/")
+    if normalized_rel.startswith(f"{norm_bt}/"):
+        normalized_rel = normalized_rel[len(norm_bt) + 1:]
+
+    if is_admin and "/" in normalized_rel:
+        kb_root = os.path.abspath(KB_DIR)
+        candidate = os.path.abspath(os.path.join(kb_root, normalized_rel))
+        if not candidate.startswith(kb_root + os.sep):
+            raise HTTPException(status_code=403, detail="Недопустимый путь к файлу БЗ")
+        return candidate
+
+    if "/" in normalized_rel:
+        raise HTTPException(status_code=403, detail="Доступ разрешён только к Базе Знаний своего кабинета")
+
+    tenant_dir = os.path.abspath(os.path.join(KB_DIR, norm_bt))
+    candidate = os.path.abspath(os.path.join(tenant_dir, normalized_rel))
+    if not candidate.startswith(tenant_dir + os.sep):
+        raise HTTPException(status_code=403, detail="Недопустимый путь к файлу БЗ")
+    return candidate
+
+
+@router.get("/kb/files")
+async def get_kb_files(
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """
-    Возвращает список файлов базы знаний (включая подпапки тенанта) + системный промпт.
+    Возвращает список файлов базы знаний и системный промпт строго текущего тенанта.
     """
-    norm_bt = normalize_business_type(business_type)
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, business_type))
+    admin_flag = is_admin_user(current_user)
     files_list = []
     
-    # 1. Добавляем системный промпт
+    # 1. Добавляем системный промпт (не-админам НЕ делаем фолбек на gladkaya.md)
     prompt_filename = f"{norm_bt}.md"
     prompt_path = os.path.join(PROMPTS_DIR, prompt_filename)
-    if not os.path.exists(prompt_path):
-        # Фолбек на gladkaya.md
+    if not os.path.exists(prompt_path) and admin_flag:
         prompt_filename = "gladkaya.md"
         prompt_path = os.path.join(PROMPTS_DIR, prompt_filename)
 
@@ -94,26 +136,18 @@ async def get_kb_files(business_type: str = "gladkaya"):
     return files_list
 
 
-@router.get("/kb/file", dependencies=[Depends(verify_crm_auth)])
-async def get_kb_file(filename: str, is_prompt: bool = False, business_type: str = "gladkaya"):
-    """
-    Возвращает содержимое текстового файла базы знаний или промпта.
-    """
-    norm_bt = normalize_business_type(business_type)
-    
-    if is_prompt:
-        file_path = os.path.join(PROMPTS_DIR, filename)
-    else:
-        # Проверяем в подпапке тенанта
-        cand1 = os.path.join(KB_DIR, norm_bt, filename)
-        cand2 = os.path.join(KB_DIR, filename)
-        if os.path.exists(cand1):
-            file_path = cand1
-        elif os.path.exists(cand2):
-            file_path = cand2
-        else:
-            file_path = cand1
-        
+@router.get("/kb/file")
+async def get_kb_file(
+    filename: str,
+    is_prompt: bool = False,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Возвращает содержимое текстового файла базы знаний или промпта текущего тенанта."""
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, business_type))
+    admin_flag = is_admin_user(current_user)
+    file_path = _safe_kb_path(norm_bt, filename, is_prompt=is_prompt, is_admin=admin_flag)
+
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail=f"Файл {filename} не найден")
         
@@ -130,27 +164,15 @@ async def get_kb_file(filename: str, is_prompt: bool = False, business_type: str
         raise HTTPException(status_code=500, detail=f"Ошибка чтения файла: {str(e)}")
 
 
-@router.post("/kb/file", dependencies=[Depends(verify_crm_auth)])
-async def save_kb_file(req: SaveFileRequest):
-    """
-    Сохраняет (создает или обновляет) файл базы знаний или промпта.
-    Сбрасывает кэш промптов ИИ и повторно индексирует BM25.
-    """
-    norm_bt = normalize_business_type(req.business_type or "gladkaya")
-    
-    if req.is_prompt:
-        file_path = os.path.join(PROMPTS_DIR, req.filename)
-    else:
-        # Если имя файла содержит подпапку или уже относится к тенанту
-        if "/" in req.filename or "\\" in req.filename:
-            file_path = os.path.join(KB_DIR, req.filename)
-        else:
-            # Сохраняем в подпапку тенанта
-            tenant_dir = os.path.join(KB_DIR, norm_bt)
-            if os.path.exists(tenant_dir):
-                file_path = os.path.join(tenant_dir, req.filename)
-            else:
-                file_path = os.path.join(KB_DIR, req.filename)
+@router.post("/kb/file")
+async def save_kb_file(
+    req: SaveFileRequest,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Сохраняет файл базы знаний или промпта строго в пространстве тенанта."""
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, req.business_type))
+    admin_flag = is_admin_user(current_user)
+    file_path = _safe_kb_path(norm_bt, req.filename, is_prompt=req.is_prompt, is_admin=admin_flag)
             
     try:
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
@@ -169,18 +191,17 @@ async def save_kb_file(req: SaveFileRequest):
         raise HTTPException(status_code=500, detail=f"Ошибка записи файла: {str(e)}")
 
 
-@router.delete("/kb/file", dependencies=[Depends(verify_crm_auth)])
-async def delete_kb_file(filename: str, is_prompt: bool = False, business_type: str = "gladkaya"):
-    """
-    Удаляет файл базы знаний или промпта.
-    """
-    norm_bt = normalize_business_type(business_type)
-    if is_prompt:
-        file_path = os.path.join(PROMPTS_DIR, filename)
-    else:
-        cand1 = os.path.join(KB_DIR, norm_bt, filename)
-        cand2 = os.path.join(KB_DIR, filename)
-        file_path = cand1 if os.path.exists(cand1) else cand2
+@router.delete("/kb/file")
+async def delete_kb_file(
+    filename: str,
+    is_prompt: bool = False,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Удаляет файл базы знаний или промпта строго в пространстве тенанта."""
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, business_type))
+    admin_flag = is_admin_user(current_user)
+    file_path = _safe_kb_path(norm_bt, filename, is_prompt=is_prompt, is_admin=admin_flag)
         
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Файл не найден")
@@ -198,23 +219,26 @@ async def delete_kb_file(filename: str, is_prompt: bool = False, business_type: 
 # 2. REGULATIONS & GUARDRAILS (CRUD)
 # ====================================================================
 
-@router.get("/kb/regulations", dependencies=[Depends(verify_crm_auth)])
-async def get_regulations(business_type: str = "gladkaya", active_only: bool = False):
-    """
-    Возвращает список бизнес-регламентов и запретов для текущего бизнеса.
-    """
-    norm_bt = normalize_business_type(business_type)
+@router.get("/kb/regulations")
+async def get_regulations(
+    business_type: Optional[str] = None,
+    active_only: bool = False,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Возвращает список бизнес-регламентов и запретов для текущего тенанта."""
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, business_type))
     store = get_store(norm_bt)
     regulations = store.regulations.list_regulations(norm_bt, active_only=active_only)
     return regulations
 
 
-@router.post("/kb/regulations", dependencies=[Depends(verify_crm_auth)])
-async def create_regulation(req: RegulationCreateRequest):
-    """
-    Создает новый бизнес-регламент / табу.
-    """
-    norm_bt = normalize_business_type(req.business_type)
+@router.post("/kb/regulations")
+async def create_regulation(
+    req: RegulationCreateRequest,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Создает новый бизнес-регламент / табу в изолированной БД тенанта."""
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, req.business_type))
     store = get_store(norm_bt)
     reg_id = store.regulations.create_regulation(
         business_type=norm_bt,
@@ -224,17 +248,19 @@ async def create_regulation(req: RegulationCreateRequest):
         severity=req.severity,
         is_active=req.is_active
     )
-    # Сбрасываем кэш промптов
     clear_prompt_cache(norm_bt)
     return {"status": "success", "id": reg_id, "message": "Регламент успешно добавлен"}
 
 
-@router.put("/kb/regulations/{reg_id}", dependencies=[Depends(verify_crm_auth)])
-async def update_regulation(reg_id: int, req: RegulationUpdateRequest, business_type: str = "gladkaya"):
-    """
-    Обновляет регламент по ID.
-    """
-    norm_bt = normalize_business_type(business_type)
+@router.put("/kb/regulations/{reg_id}")
+async def update_regulation(
+    reg_id: int,
+    req: RegulationUpdateRequest,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Обновляет регламент по ID в изолированной БД тенанта."""
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, business_type))
     store = get_store(norm_bt)
     updated = store.regulations.update_regulation(
         reg_id=reg_id,
@@ -250,12 +276,14 @@ async def update_regulation(reg_id: int, req: RegulationUpdateRequest, business_
     return {"status": "success", "message": "Регламент обновлен"}
 
 
-@router.post("/kb/regulations/{reg_id}/toggle", dependencies=[Depends(verify_crm_auth)])
-async def toggle_regulation(reg_id: int, business_type: str = "gladkaya"):
-    """
-    Включает / выключает регламент.
-    """
-    norm_bt = normalize_business_type(business_type)
+@router.post("/kb/regulations/{reg_id}/toggle")
+async def toggle_regulation(
+    reg_id: int,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Включает / выключает регламент текущего тенанта."""
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, business_type))
     store = get_store(norm_bt)
     store.regulations.toggle_regulation(reg_id)
     clear_prompt_cache(norm_bt)
@@ -263,12 +291,14 @@ async def toggle_regulation(reg_id: int, business_type: str = "gladkaya"):
     return {"status": "success", "regulation": reg}
 
 
-@router.delete("/kb/regulations/{reg_id}", dependencies=[Depends(verify_crm_auth)])
-async def delete_regulation(reg_id: int, business_type: str = "gladkaya"):
-    """
-    Удаляет регламент.
-    """
-    norm_bt = normalize_business_type(business_type)
+@router.delete("/kb/regulations/{reg_id}")
+async def delete_regulation(
+    reg_id: int,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Удаляет регламент текущего тенанта."""
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, business_type))
     store = get_store(norm_bt)
     store.regulations.delete_regulation(reg_id)
     clear_prompt_cache(norm_bt)
@@ -279,23 +309,25 @@ async def delete_regulation(reg_id: int, business_type: str = "gladkaya"):
 # 3. RAG SEARCH & PLAYGROUND SIMULATION
 # ====================================================================
 
-@router.get("/kb/search", dependencies=[Depends(verify_crm_auth)])
-async def test_kb_search(query: str, business_type: str = "gladkaya"):
-    """
-    Возвращает сырые результаты поиска в RAG (BM25) со скорами релевантности.
-    """
-    norm_bt = normalize_business_type(business_type)
+@router.get("/kb/search")
+async def test_kb_search(
+    query: str,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Возвращает результаты поиска в RAG (BM25) строго по текущему тенанту."""
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, business_type))
     chunks = search_kb(query, norm_bt, top_n=5)
     return {"query": query, "business_type": norm_bt, "chunks": chunks}
 
 
-@router.post("/kb/simulate", dependencies=[Depends(verify_crm_auth)])
-async def simulate_bot_turn(req: SimulateDialogRequest):
-    """
-    Интерактивная песочница: прогон тестового сообщения с получением ответа Киры,
-    найденных RAG-чанков и сработавших регламентов.
-    """
-    norm_bt = normalize_business_type(req.business_type)
+@router.post("/kb/simulate")
+async def simulate_bot_turn(
+    req: SimulateDialogRequest,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Интерактивная песочница строго в контексте текущего тенанта."""
+    norm_bt = normalize_business_type(enforce_user_business_type(current_user, req.business_type))
     session_id = req.session_id or f"sim_{uuid.uuid4().hex[:8]}"
     start_time = time.time()
     

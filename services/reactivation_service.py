@@ -126,49 +126,101 @@ def generate_personalized_message_salon(
     prev_service = client.get("previous_service") or last_procedure
 
     contact_footer = _get_tenant_contact_footer(b_type)
+    effective_footer = contact_footer if (include_footer and not raw_mode) else ""
     user_text = (prompt or "").strip()
 
     if not user_text:
-        return _generate_default_salon_message(b_type, name, balance, contact_footer, client.get("message"))
+        return _generate_default_salon_message(b_type, name, balance, effective_footer, client.get("message"))
 
     prompt_lower = user_text.lower()
     if prompt_lower in ("promo", "cream", "procedure", "july", "deposit", "discount"):
-        return _generate_legacy_code_salon_message(prompt_lower, name, balance, last_cream, suggested_cream, last_procedure, contact_footer)
+        return _generate_legacy_code_salon_message(prompt_lower, name, balance, last_cream, suggested_cream, last_procedure, effective_footer)
 
     text = _substitute_salon_template_vars(user_text, client, name, balance, last_cream, suggested_cream, last_procedure, prev_service)
 
     if raw_mode:
         return text.strip()
 
-    return _apply_salon_greeting_and_extras(text, user_text, name, balance, include_footer, contact_footer)
+    return _apply_salon_greeting_and_extras(text, user_text, name, balance, include_footer, contact_footer, b_type=b_type)
 
 
-def _get_tenant_contact_footer(b_type: str) -> str:
+STOP_OPT_OUT_FOOTER = "___\nЕсли вы отказываетесь получать сообщения, напишите СТОП"
+_OPT_OUT_FOOTER_RE = re.compile(
+    r"(?:отказываетесь\s+получать"
+    r"|(?:напишите|отправьте|ответьте|пришлите|введите|слово|команд[ауы])\s*[«\"'—–:-]?\s*стоп(?:\b|[»\"'.,!])"
+    r"|отпис(?:аться|ки|ка)\b.*\bстоп\b"
+    r"|\bстоп\b.*отпис(?:аться|ки|ка))",
+    re.IGNORECASE,
+)
+
+
+def _has_opt_out_footer(text: str) -> bool:
+    """Проверяет, содержит ли текст уже инструкцию отписки со словом СТОП (не путая со 'здоровье стоп' / 'СТОП-ЦЕНА')."""
+    return bool(text and _OPT_OUT_FOOTER_RE.search(text))
+
+
+def _get_tenant_footer_parts(b_type: str) -> Tuple[str, str, str]:
     if b_type in ("forma", "salon", "potapova", "forma_potapova"):
         return (
-            "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
-            "📍 Центр красоты и подологии «Форма» | г. Волгодонск, ул. Молодёжная, 7 и Ленина, 111\n"
-            "___\n"
-            "Если вы отказываетесь получать сообщения, напишите СТОП"
+            "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼",
+            "📍 Центр красоты и подологии «Форма» | г. Волгодонск, ул. Молодёжная, 7 и Ленина, 111",
+            STOP_OPT_OUT_FOOTER,
         )
     elif b_type in ("it_school", "school", "new_generation", "cyberschool"):
         return (
-            "📩 Записаться на бесплатный пробный урок можно прямо в ответном сообщении! 💻\n\n"
-            "📍 Международная КиберШкола KIBERone\n"
-            "___\n"
-            "Если вы отказываетесь получать сообщения, напишите СТОП"
+            "📩 Записаться на бесплатный пробный урок можно прямо в ответном сообщении! 💻",
+            "📍 Международная КиберШкола KIBERone",
+            STOP_OPT_OUT_FOOTER,
+        )
+    elif b_type in ("test", "test_max", "alexandra_rehearsal"):
+        return (
+            "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼",
+            "📍 Кабинет эстетической косметологии (тестовый контур)",
+            STOP_OPT_OUT_FOOTER,
         )
     return (
-        "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼\n\n"
-        "📍 ИП Гладкая | Косметология & Уход за кожей\n"
-        "___\n"
-        "Если вы отказываетесь получать сообщения, напишите СТОП"
+        "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼",
+        "📍 ИП Гладкая | Косметология & Уход за кожей",
+        STOP_OPT_OUT_FOOTER,
     )
+
+
+def _get_tenant_contact_footer(b_type: str) -> str:
+    cta_line, contact_line, stop_line = _get_tenant_footer_parts(b_type)
+    return f"{cta_line}\n\n{contact_line}\n{stop_line}"
+
+
+def _append_missing_footer_parts(text: str, b_type: str) -> str:
+    """Дописывает недостающие части подвала (призыв к записи, контакты, СТОП), не дублируя уже имеющиеся."""
+    cta_line, contact_line, stop_line = _get_tenant_footer_parts(b_type)
+    lower_res = text.lower()
+    has_cta = ("записаться" in lower_res) or ("ответном сообщении" in lower_res)
+    has_contact = "📍" in text
+    has_stop = _has_opt_out_footer(text)
+
+    footer_blocks = []
+    if not has_cta:
+        footer_blocks.append(cta_line)
+
+    bottom_lines = []
+    if not has_contact:
+        bottom_lines.append(contact_line)
+    if not has_stop:
+        bottom_lines.append(stop_line)
+
+    if bottom_lines:
+        footer_blocks.append("\n".join(bottom_lines))
+
+    if footer_blocks:
+        return text.rstrip() + "\n\n" + "\n\n".join(footer_blocks)
+    return text
 
 
 def _generate_default_salon_message(b_type: str, name: str, balance: str, contact_footer: str, client_message: str = None) -> str:
     if client_message:
-        return client_message
+        if contact_footer:
+            return _append_missing_footer_parts(client_message, b_type).strip()
+        return client_message.strip()
 
     base_greeting = f"Здравствуйте, {name}! 🌸\n\n" if name else "Здравствуйте! 🌸\n\n"
     deposit_reminder = ""
@@ -191,6 +243,12 @@ def _generate_default_salon_message(b_type: str, name: str, balance: str, contac
             "🍀 Основы искусственного интеллекта и кибербезопасности 🤖\n"
             "🍀 Бесплатный пробный урок для новых учеников! 🎁\n\n"
         )
+    elif b_type in ("test", "test_max", "alexandra_rehearsal"):
+        body = (
+            "Специальное предложение для заботы о вашей коже! ✨\n\n"
+            "🍀 Атравматичная чистка или всесезонный биоревитализирующий уход в комфортном протоколе 🌸\n"
+            "🍀 Подбор домашнего ухода с разбором ваших средств 🎁\n\n"
+        )
     else:
         body = (
             "Специальное предложение от ИП Гладкая! 🔥\n\n"
@@ -198,7 +256,7 @@ def _generate_default_salon_message(b_type: str, name: str, balance: str, contac
             "🍀 Подбор домашнего ухода и консультация косметолога в ПОДАРОК! 🎁\n"
             "🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\n"
         )
-    return base_greeting + body + deposit_reminder + contact_footer
+    return (base_greeting + body + deposit_reminder + contact_footer).strip()
 
 
 def _generate_legacy_code_salon_message(prompt_lower: str, name: str, balance: str, last_cream: str, suggested_cream: str, last_procedure: str, contact_footer: str) -> str:
@@ -226,7 +284,7 @@ def _generate_legacy_code_salon_message(prompt_lower: str, name: str, balance: s
             "🍀 Подбор домашнего ухода и консультация в ПОДАРОК! 🎁\n"
             "🍀 При записи вдвоем — дополнительный бонус для каждой! 👯‍♀️\n\n"
         )
-    return base_greeting + body + deposit_reminder + contact_footer
+    return (base_greeting + body + deposit_reminder + contact_footer).strip()
 
 
 def _substitute_salon_template_vars(user_text: str, client: dict, name: str, balance: str, last_cream: str, suggested_cream: str, last_procedure: str, prev_service: str) -> str:
@@ -267,7 +325,15 @@ def _substitute_salon_template_vars(user_text: str, client: dict, name: str, bal
     return text
 
 
-def _apply_salon_greeting_and_extras(text: str, user_text: str, name: str, balance: str, include_footer: bool, contact_footer: str) -> str:
+def _apply_salon_greeting_and_extras(
+    text: str,
+    user_text: str,
+    name: str,
+    balance: str,
+    include_footer: bool,
+    contact_footer: str,
+    b_type: str = "gladkaya",
+) -> str:
     has_explicit_name = any(tag in user_text for tag in ("{имя}", "{Имя}", "{name}", "{Name}", "{NAME}", "{{имя}}", "{{name}}"))
     if not has_explicit_name:
         greeting_pattern = r'^(здравствуйте|добрый день|добрый вечер|доброе утро|привет|доброго времени суток)[!.,\s]*'
@@ -287,9 +353,7 @@ def _apply_salon_greeting_and_extras(text: str, user_text: str, name: str, balan
             text += f"\n\n💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰"
 
     if include_footer:
-        lower_res = text.lower()
-        if "стоп" not in lower_res and "записаться" not in lower_res and "📍" not in lower_res:
-            text += "\n\n" + contact_footer
+        text = _append_missing_footer_parts(text, b_type)
 
     return text.strip()
 
@@ -353,11 +417,14 @@ def find_matching_sessions(
                             if norm_val:
                                 st_phones.add(norm_val)
                     st_chat = str(state.get("chat_id") or "")
+                    st_max_chat = str(state.get("max_chat_id") or "")
                     if norm_phone and (norm_phone in st_phones or any(norm_phone in p for p in st_phones)):
                         is_match = True
-                    elif phone_str and (phone_str in st_phones or phone_str == st_chat):
+                    elif phone_str and (phone_str in st_phones or phone_str == st_chat or phone_str == st_max_chat):
                         is_match = True
-                    elif raw_digits and len(raw_digits) >= 7 and (any(raw_digits in p for p in st_phones) or raw_digits in st_chat):
+                    elif raw_digits and len(raw_digits) >= 7 and (
+                        any(raw_digits in p for p in st_phones) or raw_digits in st_chat or raw_digits in st_max_chat
+                    ):
                         is_match = True
             except Exception as e:
                 logger.debug(f"[Reactivation] Ошибка матчинга сессии {s_id}: {e}")
@@ -374,7 +441,8 @@ def find_target_session(
     all_sessions: dict = None,
     target_store = None,
     states_cache: dict = None,
-    prefer_whatsapp: bool = True
+    prefer_whatsapp: bool = True,
+    prefer_channel: str = "whatsapp",
 ) -> Optional[str]:
     """Находит наиболее приоритетную сессию для общения с клиентом."""
     if target_store is None:
@@ -398,7 +466,14 @@ def find_target_session(
         return None
         
     norm_phone = normalized_phone or normalize_phone(phone)
-    exact_norm_sid = f"whatsapp_{norm_phone}@c.us" if norm_phone else ""
+    is_max_pref = prefer_channel == "max_personal"
+    is_maxbot_pref = prefer_channel == "maxbot"
+    if is_max_pref:
+        exact_norm_sid = f"max_personal_{norm_phone}" if norm_phone else ""
+    elif is_maxbot_pref:
+        exact_norm_sid = f"maxbot_{norm_phone}" if norm_phone else ""
+    else:
+        exact_norm_sid = f"whatsapp_{norm_phone}@c.us" if norm_phone else ""
     phone_str = str(phone) if phone else ""
     
     def sort_key(s_id):
@@ -406,7 +481,12 @@ def find_target_session(
         msg_count = len(msgs) if isinstance(msgs, list) else 0
         has_msgs = 1 if msg_count > 0 else 0
         exact_match = 1 if (s_id == exact_norm_sid or (phone_str and phone_str in s_id)) else 0
-        is_wa = 1 if (prefer_whatsapp and s_id.startswith("whatsapp_")) else 0
+        if is_max_pref:
+            is_pref_channel = 1 if s_id.startswith("max_personal_") else 0
+        elif is_maxbot_pref:
+            is_pref_channel = 1 if s_id.startswith("maxbot_") else 0
+        else:
+            is_pref_channel = 1 if (prefer_whatsapp and s_id.startswith("whatsapp_")) else 0
 
         st = states_cache.get(s_id, {})
         recency = float(st.get("last_active_time") or 0.0)
@@ -416,7 +496,7 @@ def find_target_session(
             except Exception:
                 recency = 0.0
 
-        return (is_wa, recency, has_msgs, exact_match, msg_count)
+        return (is_pref_channel, recency, has_msgs, exact_match, msg_count)
 
     matching.sort(key=sort_key, reverse=True)
     return matching[0]
@@ -568,12 +648,20 @@ def determine_client_status(
     return "sleeping"
 
 
-def get_normalized_session(phone_str: str) -> Tuple[str, str, str]:
-    """Возвращает чистый номер, chat_id и session_id."""
+def get_normalized_session(phone_str: str, channel: str = "whatsapp") -> Tuple[str, str, str]:
+    """Возвращает чистый номер, chat_id и session_id для канала ('whatsapp', 'max_personal' или 'maxbot')."""
     norm = normalize_phone(phone_str)
-    raw = phone_str.replace("@c.us", "").strip()
+    raw = str(phone_str or "").replace("@c.us", "").strip()
     digits = re.sub(r"\D", "", raw)
     clean = norm if norm else (digits if digits else raw)
+    if channel == "max_personal":
+        chat_id = clean
+        session_id = f"max_personal_{clean}"
+        return clean, chat_id, session_id
+    if channel == "maxbot":
+        chat_id = clean
+        session_id = f"maxbot_{clean}"
+        return clean, chat_id, session_id
     chat_id = f"{clean}@c.us"
     session_id = f"whatsapp_{chat_id}"
     return clean, chat_id, session_id
@@ -583,7 +671,8 @@ def get_primary_notify_info(
     matching_sessions: list,
     target_session: str,
     phone: str,
-    target_store = None
+    target_store = None,
+    default_business_type: str = "gladkaya",
 ) -> Tuple[str, str, str, str]:
     """Формирует данные для отправки уведомления в Telegram (тип бизнеса, callback, контакты, имя)."""
     from services.order_service import format_display_phone, resolve_real_phone
@@ -593,7 +682,7 @@ def get_primary_notify_info(
     
     primary_sid = target_session
     for s in matching_sessions:
-        if "@c.us" in s or s.startswith("tg_") or s.startswith("maxbot_"):
+        if "@c.us" in s or s.startswith("tg_") or s.startswith("maxbot_") or s.startswith("max_personal_"):
             primary_sid = s
             break
             
@@ -602,20 +691,31 @@ def get_primary_notify_info(
     
     if primary_sid and primary_sid.startswith("tg_"):
         parts = primary_sid.split("_", 2)
-        b_type = parts[1] if len(parts) > 2 else "gladkaya"
+        b_type = parts[1] if len(parts) > 2 else default_business_type
         tg_chat = parts[2] if len(parts) > 2 else primary_sid.replace("tg_", "")
         cb_data = f"unpause_tg_{tg_chat}"
         disp_id = f"Telegram ID: {tg_chat}"
+    elif primary_sid and primary_sid.startswith("max_personal_"):
+        max_target = primary_sid.replace("max_personal_", "")
+        b_type = default_business_type
+        real_phone = resolve_real_phone(
+            order_phone=state.get("phone") or state.get("real_phone") or state.get("client_phone"),
+            chat_id=max_target,
+            store=target_store
+        ) or phone
+        cb_target = real_phone or max_target
+        cb_data = f"unpause_maxp_{cb_target}"
+        disp_id = f"MAX: {format_display_phone(real_phone, max_target)}"
     elif primary_sid and primary_sid.startswith("maxbot_"):
         parts = primary_sid.split("_", 2)
-        b_type = parts[1] if len(parts) > 2 else "gladkaya"
+        b_type = parts[1] if len(parts) > 2 else default_business_type
         max_chat = parts[2] if len(parts) > 2 else primary_sid.replace("maxbot_", "")
         cb_data = f"unpause_max_{max_chat}"
         disp_id = f"MAX Bot ID: {max_chat}"
     else:
         wa_chat = primary_sid.replace("whatsapp_", "") if primary_sid else phone
         cb_data = f"unpause_wa_{wa_chat}"
-        b_type = "gladkaya"
+        b_type = default_business_type
         
         real_phone = resolve_real_phone(
             order_phone=state.get("phone") or state.get("real_phone") or state.get("client_phone"),
@@ -735,6 +835,9 @@ def start_reactivation_drafts(
     processed_count = 0
     reactivated_clients = []
     
+    from core.tenant import get_tenant_primary_channel
+    primary_channel = get_tenant_primary_channel(b_type)
+
     for client in clients:
         phone = client.get("phone", "").strip()
         if not phone:
@@ -748,7 +851,7 @@ def start_reactivation_drafts(
             include_footer=include_footer,
             include_name=include_name
         )
-        clean_phone, chat_id, session_id = get_normalized_session(phone)
+        clean_phone, chat_id, session_id = get_normalized_session(phone, channel=primary_channel)
         try:
             state = target_store.get_session_state(session_id)
             state["reactivation_message"] = message
@@ -781,7 +884,8 @@ def compose_ai_message(task: str, b_type: str) -> str:
     biz_names = {
         "forma": "салона красоты и центра подологии «Форма»",
         "it_school": "детской IT-школы программирования KIBERone",
-        "gladkaya": "кабинета косметологии Татьяны Гладкой"
+        "gladkaya": "кабинета косметологии Татьяны Гладкой",
+        "test": "кабинета эстетической косметологии",
     }
     biz_title = biz_names.get(b_type, "бьюти-салона")
 
@@ -815,14 +919,28 @@ def compose_ai_message(task: str, b_type: str) -> str:
 
 def get_client_chat_details(phone: str, b_type: str) -> Dict[str, Any]:
     """Возвращает сообщения, статус и контекст диалога клиента."""
+    from core.tenant import get_tenant_primary_channel
+    primary_channel = get_tenant_primary_channel(b_type)
     target_store = get_store(b_type)
     norm_phone = normalize_phone(phone)
     all_sessions = target_store.get_all_sessions()
     states_cache = target_store.get_all_session_states()
-    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache)
+    target_session = find_target_session(
+        phone,
+        norm_phone,
+        all_sessions,
+        target_store=target_store,
+        states_cache=states_cache,
+        prefer_channel=primary_channel,
+    )
     
     if not target_session:
-        clean_phone, chat_id, session_id = get_normalized_session(phone)
+        clean_phone, chat_id, session_id = get_normalized_session(phone, channel=primary_channel)
+    elif target_session.startswith("max_personal_"):
+        chat_id = target_session.replace("max_personal_", "")
+        st = states_cache.get(target_session, {})
+        real = st.get("real_phone") or st.get("phone") or st.get("client_phone")
+        clean_phone = normalize_phone(str(real)) if real else (norm_phone or chat_id)
     else:
         chat_id = target_session.replace("whatsapp_", "")
         clean_phone = norm_phone or phone
@@ -881,13 +999,15 @@ def get_client_chat_details(phone: str, b_type: str) -> Dict[str, Any]:
 
 def toggle_client_ai(phone: str, ai_paused: bool, b_type: str) -> None:
     """Переключает статус паузы ИИ для клиента и отправляет уведомление в Telegram."""
+    from core.tenant import get_tenant_primary_channel
+    primary_channel = get_tenant_primary_channel(b_type)
     target_store = get_store(b_type)
     norm_phone = normalize_phone(phone)
     all_sessions = target_store.get_all_sessions()
     matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
     
     if not matching_sessions:
-        clean_phone, chat_id, session_id = get_normalized_session(phone)
+        clean_phone, chat_id, session_id = get_normalized_session(phone, channel=primary_channel)
         matching_sessions = [session_id]
 
     for target_session in matching_sessions:
@@ -899,13 +1019,13 @@ def toggle_client_ai(phone: str, ai_paused: bool, b_type: str) -> None:
             state["last_paused_notify_time"] = time.time()
         target_store.save_session_state(target_session, state)
         
-        chat_id = target_session.replace("whatsapp_", "")
+        chat_id = target_session.replace("whatsapp_", "").replace("max_personal_", "")
         clean_phone = chat_id.replace("@c.us", "")
         logger.info(f"AI state for {clean_phone} ({target_session}, {b_type}) set to paused={ai_paused}")
 
     from services.telegram_service import notify_admins_telegram
     b_notif_type, cb_data, disp_id, client_name = get_primary_notify_info(
-        matching_sessions, matching_sessions[0], phone, target_store=target_store
+        matching_sessions, matching_sessions[0], phone, target_store=target_store, default_business_type=b_type
     )
 
     try:
@@ -945,19 +1065,28 @@ def toggle_client_ai(phone: str, ai_paused: bool, b_type: str) -> None:
 
 def send_operator_message(phone: str, text: str, b_type: str) -> List[Dict[str, Any]]:
     """Отправляет ручное сообщение оператора клиенту через соответствующий шлюз и ставит ИИ на паузу."""
+    from core.tenant import get_tenant_primary_channel
+    primary_channel = get_tenant_primary_channel(b_type)
     target_store = get_store(b_type)
     norm_phone = normalize_phone(phone)
     all_sessions = target_store.get_all_sessions()
     states_cache = target_store.get_all_session_states()
     matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache)
-    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache)
+    target_session = find_target_session(
+        phone,
+        norm_phone,
+        all_sessions,
+        target_store=target_store,
+        states_cache=states_cache,
+        prefer_channel=primary_channel,
+    )
 
     if not target_session:
-        clean_phone, chat_id, session_id = get_normalized_session(phone)
+        clean_phone, chat_id, session_id = get_normalized_session(phone, channel=primary_channel)
         target_session = session_id
         matching_sessions = [session_id]
     else:
-        chat_id = target_session.replace("whatsapp_", "")
+        chat_id = target_session.replace("whatsapp_", "").replace("max_personal_", "")
         clean_phone = chat_id.replace("@c.us", "")
 
     if target_session.startswith("tg_"):
@@ -966,15 +1095,22 @@ def send_operator_message(phone: str, text: str, b_type: str) -> List[Dict[str, 
         tg_biz = parts[1] if len(parts) > 2 else b_type
         tg_chat = parts[2] if len(parts) > 2 else target_session.replace("tg_", "")
         send_telegram_message(tg_chat, text, business_type=tg_biz)
-    elif target_session.startswith("maxbot_"):
+    elif target_session.startswith("max_personal_") or primary_channel == "max_personal":
+        from services.max_personal_service import send_max_personal_message
+        st = states_cache.get(target_session, {}) if states_cache else target_store.get_session_state(target_session)
+        max_target = str(st.get("max_chat_id") or target_session.replace("max_personal_", ""))
+        send_max_personal_message(max_target, text, phone=norm_phone or clean_phone, business_type=b_type)
+    elif target_session.startswith("maxbot_") or primary_channel == "maxbot":
         from services.maxbot_service import send_maxbot_message
+        st = states_cache.get(target_session, {}) if states_cache else target_store.get_session_state(target_session)
         parts = target_session.split("_", 2)
         max_biz = parts[1] if len(parts) > 2 else b_type
-        max_chat = parts[2] if len(parts) > 2 else target_session.replace("maxbot_", "")
+        raw_max_chat = parts[2] if len(parts) > 2 else target_session.replace("maxbot_", "")
+        max_chat = str(st.get("maxbot_chat_id") or st.get("chat_id") or raw_max_chat)
         send_maxbot_message(max_chat, text, business_type=max_biz)
     else:
         from services.whatsapp_service import send_whatsapp_message
-        send_whatsapp_message(chat_id, text)
+        send_whatsapp_message(chat_id, text, business_type=b_type)
 
     messages = target_store.get_session_messages(target_session)
     messages.append({"role": "assistant", "text": text})
@@ -992,7 +1128,7 @@ def send_operator_message(phone: str, text: str, b_type: str) -> List[Dict[str, 
 
     from services.telegram_service import notify_admins_telegram
     b_notif_type, cb_data, disp_id, client_name = get_primary_notify_info(
-        matching_sessions, target_session, phone, target_store=target_store
+        matching_sessions, target_session, phone, target_store=target_store, default_business_type=b_type
     )
 
     notify_text = (
@@ -1023,13 +1159,15 @@ def send_operator_message(phone: str, text: str, b_type: str) -> List[Dict[str, 
 
 def export_client_messages(b_type: str, format_type: str = "whatsapp") -> Dict[str, Any]:
     """Экспортирует сгенерированные сообщения для текущего тенанта."""
+    from core.tenant import get_tenant_primary_channel
+    primary_channel = get_tenant_primary_channel(b_type)
     target_store = get_store(b_type)
     clients = load_salon_clients(business_type=b_type)
     
     export_data = []
     for client in clients:
         phone = client.get("phone", "").strip()
-        clean_phone, chat_id, session_id = get_normalized_session(phone)
+        clean_phone, chat_id, session_id = get_normalized_session(phone, channel=primary_channel)
         
         try:
             state = target_store.get_session_state(session_id)
@@ -1079,8 +1217,10 @@ def record_client_order(
 
 def reset_client_status_and_chat_history(phone: str, b_type: str) -> None:
     """Сбрасывает статус 'записан' (заказы и брони) и историю переписки клиента."""
+    from core.tenant import get_tenant_primary_channel
+    primary_channel = get_tenant_primary_channel(b_type)
     target_store = get_store(b_type)
-    clean_phone, chat_id, session_id = get_normalized_session(phone)
+    clean_phone, chat_id, session_id = get_normalized_session(phone, channel=primary_channel)
     norm_phone = normalize_phone(phone)
     
     for p in set([clean_phone, phone, norm_phone, f"+{norm_phone}" if norm_phone else ""]):
@@ -1100,7 +1240,10 @@ def reset_client_status_and_chat_history(phone: str, b_type: str) -> None:
         session_id,
         f"whatsapp_{phone}@c.us",
         f"whatsapp_{norm_phone}@c.us",
-        f"whatsapp_+{norm_phone}@c.us"
+        f"whatsapp_+{norm_phone}@c.us",
+        f"max_personal_{clean_phone}",
+        f"max_personal_{norm_phone}",
+        f"max_personal_{phone}",
     ])
     for s_id in session_ids_to_clear:
         if s_id:
@@ -1111,8 +1254,10 @@ def reset_client_status_and_chat_history(phone: str, b_type: str) -> None:
 
 def reset_client_status_only_service(phone: str, b_type: str) -> None:
     """Сбрасывает статус 'записан' (удаляет заказы и брони) и снимает паузу ИИ, сохраняя историю сообщений."""
+    from core.tenant import get_tenant_primary_channel
+    primary_channel = get_tenant_primary_channel(b_type)
     target_store = get_store(b_type)
-    clean_phone, chat_id, session_id = get_normalized_session(phone)
+    clean_phone, chat_id, session_id = get_normalized_session(phone, channel=primary_channel)
     norm_phone = normalize_phone(phone)
     all_sessions = target_store.get_all_sessions()
     matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
@@ -1139,8 +1284,10 @@ def reset_client_status_only_service(phone: str, b_type: str) -> None:
 
 def set_client_status_service(phone: str, status: str, b_type: str) -> str:
     """Устанавливает статус клиента вручную: 'active', 'paused', 'reactivated', 'sleeping'."""
+    from core.tenant import get_tenant_primary_channel
+    primary_channel = get_tenant_primary_channel(b_type)
     target_store = get_store(b_type)
-    clean_phone, chat_id, session_id = get_normalized_session(phone)
+    clean_phone, chat_id, session_id = get_normalized_session(phone, channel=primary_channel)
     norm_phone = normalize_phone(phone)
     all_sessions = target_store.get_all_sessions()
     matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
@@ -1221,12 +1368,14 @@ def set_client_status_service(phone: str, status: str, b_type: str) -> str:
 
 def clear_client_draft_service(phone: str, b_type: str) -> None:
     """Очищает сохраненный черновик рассылки для конкретного клиента."""
+    from core.tenant import get_tenant_primary_channel
+    primary_channel = get_tenant_primary_channel(b_type)
     target_store = get_store(b_type)
     norm_phone = normalize_phone(phone)
     all_sessions = target_store.get_all_sessions()
     matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
     if not matching_sessions:
-        clean_phone, chat_id, session_id = get_normalized_session(phone)
+        clean_phone, chat_id, session_id = get_normalized_session(phone, channel=primary_channel)
         matching_sessions = [session_id]
 
     for s_id in matching_sessions:

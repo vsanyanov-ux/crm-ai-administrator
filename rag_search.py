@@ -85,12 +85,22 @@ def normalize_business_type(b_type: str | None) -> str:
     if not b_type:
         return "forma"
     b = str(b_type).lower().strip()
+    if b in ("test", "test_max", "alexandra_rehearsal"):
+        return "test"
     if b in ("salon", "forma"):
         return "forma"
-    if b in ("cyberschool", "new_generation"):
+    if b in ("cyberschool", "new_generation", "it_school", "school"):
         return "new_generation"
-    if b in ("gladkaya", "myata"):
+    if b in ("gladkaya", "myata", "cosmetology"):
         return "gladkaya"
+    try:
+        from core.tenant import get_all_tenants
+        tenants = get_all_tenants()
+        for slug, cfg in tenants.items():
+            if b == slug or b in cfg.get("aliases", []):
+                return "new_generation" if slug == "it_school" else slug
+    except Exception:
+        pass
     return b
 
 def process_kb_content(filename: str, content: str, business_type: str = None):
@@ -239,6 +249,15 @@ def search_kb(query: str, business_type: str = None, top_n: int = 6, min_score: 
     b_index = BM25_INDEXES.get(norm_biz) or BM25_INDEXES.get(business_type)
     b_chunks = CHUNKS_BY_BUSINESS.get(norm_biz) or CHUNKS_BY_BUSINESS.get(business_type)
     
+    # Строгая изоляция для isolated-тенантов: не подмешиваем чанки других бизнесов
+    try:
+        from core.tenant import is_strictly_isolated_tenant
+        if is_strictly_isolated_tenant(norm_biz) and (not b_index or not b_chunks):
+            return []
+    except Exception:
+        if norm_biz == "test" and (not b_index or not b_chunks):
+            return []
+
     # Фолбек на глобальный индекс, если для этого бизнеса ничего не проиндексировано
     if not b_index or not b_chunks:
         b_index = BM25_INDEX
@@ -290,6 +309,8 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
                     header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ САЛОНА ФОРМА]"
                 elif norm_biz == "gladkaya":
                     header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ КОСМЕТОЛОГИИ ИП ГЛАДКАЯ]"
+                elif norm_biz == "test":
+                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ТЕСТОВОГО КАБИНЕТА (КОСМЕТОЛОГИЯ)]"
                 elif norm_biz == "new_generation":
                     header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ IT-ШКОЛЫ НОВОЕ ПОКОЛЕНИЕ]"
                 else:
@@ -315,6 +336,8 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
         header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ САЛОНА ФОРМА]"
     elif norm_biz == "gladkaya":
         header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ КОСМЕТОЛОГИИ ИП ГЛАДКАЯ]"
+    elif norm_biz == "test":
+        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ТЕСТОВОГО КАБИНЕТА (КОСМЕТОЛОГИЯ)]"
     elif norm_biz == "new_generation":
         header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ IT-ШКОЛЫ НОВОЕ ПОКОЛЕНИЕ]"
     else:

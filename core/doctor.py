@@ -67,7 +67,7 @@ class DoctorReport:
 
 def check_sqlite_databases(project_root: str) -> List[CheckResult]:
     results = []
-    db_names = ["crm.db", "gladkaya.db", "forma.db", "it_school.db"]
+    db_names = ["crm.db", "gladkaya.db", "forma.db", "it_school.db", "test.db"]
 
     for db_name in db_names:
         db_path = os.path.join(project_root, db_name)
@@ -243,18 +243,34 @@ def _check_bridge_http_gateway() -> CheckResult:
 def _check_meta_endpoint() -> CheckResult:
     start_t = time.perf_counter()
     try:
-        sock = socket.create_connection(("web.whatsapp.com", 443), timeout=3.0)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(3.0)
+        sock.connect(("web.whatsapp.com", 443))
         sock.close()
         latency = (time.perf_counter() - start_t) * 1000
         return CheckResult(
             category="WhatsApp", name="Meta WhatsApp WebSocket Endpoint", passed=True, severity="CRITICAL",
             detail="web.whatsapp.com:443 доступен напрямую", latency_ms=round(latency, 2)
         )
-    except Exception as e:
+    except Exception as direct_err:
+        proxy = os.getenv("WHATSAPP_PROXY") or os.getenv("TELEGRAM_PROXY") or "http://172.17.0.1:10809"
+        if proxy:
+            try:
+                req = urllib.request.Request("https://web.whatsapp.com", headers={"User-Agent": "AIDoctor/1.0"})
+                proxy_handler = urllib.request.ProxyHandler({'https': proxy, 'http': proxy})
+                opener = urllib.request.build_opener(proxy_handler)
+                with opener.open(req, timeout=5.0) as resp:
+                    latency = (time.perf_counter() - start_t) * 1000
+                    return CheckResult(
+                        category="WhatsApp", name="Meta WhatsApp WebSocket Endpoint", passed=True, severity="CRITICAL",
+                        detail=f"web.whatsapp.com:443 доступен через прокси {proxy} (HTTP {resp.status})", latency_ms=round(latency, 2)
+                    )
+            except Exception:
+                pass
         return CheckResult(
             category="WhatsApp", name="Meta WhatsApp WebSocket Endpoint", passed=False, severity="CRITICAL",
-            detail=f"Не удается подключиться к web.whatsapp.com:443: {e}",
-            recommendation="Провайдер или файрвол блокирует доступ к Meta/WhatsApp! Включите VPN на сервере."
+            detail=f"Не удается подключиться к web.whatsapp.com:443: {direct_err}",
+            recommendation="Провайдер или файрвол блокирует доступ к Meta/WhatsApp! Включите WHATSAPP_PROXY на сервере."
         )
 
 
@@ -305,8 +321,14 @@ def check_external_providers() -> List[CheckResult]:
     else:
         start_t = time.perf_counter()
         try:
+            tg_proxy = os.getenv("TELEGRAM_PROXY")
+            if tg_proxy:
+                proxy_handler = urllib.request.ProxyHandler({"https": tg_proxy, "http": tg_proxy})
+                opener = urllib.request.build_opener(proxy_handler)
+            else:
+                opener = urllib.request.build_opener()
             req = urllib.request.Request(f"https://api.telegram.org/bot{tg_token}/getMe")
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
+            with opener.open(req, timeout=3.0) as resp:
                 if resp.status == 200:
                     data = json.loads(resp.read().decode())
                     username = data.get("result", {}).get("username", "Unknown")

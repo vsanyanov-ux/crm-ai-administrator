@@ -19,6 +19,7 @@
         let campaignPollIntervalId = null;
         let reactivatorTabPollIntervalId = null;
         let whatsAppStatusIntervalId = null;
+        let maxStatusIntervalId = null;
         let isAiPaused = false;
 
         // Calendar Specific States
@@ -38,6 +39,7 @@
             if (campaignPollIntervalId) { clearInterval(campaignPollIntervalId); campaignPollIntervalId = null; }
             if (reactivatorTabPollIntervalId) { clearInterval(reactivatorTabPollIntervalId); reactivatorTabPollIntervalId = null; }
             if (whatsAppStatusIntervalId) { clearInterval(whatsAppStatusIntervalId); whatsAppStatusIntervalId = null; }
+            if (maxStatusIntervalId) { clearInterval(maxStatusIntervalId); maxStatusIntervalId = null; }
         }
 
         // Global Toast Notification Helper
@@ -86,6 +88,70 @@
 
         let currentTenantUser = null;
 
+        function _resolveClientUiConfig(user) {
+            const cfg = user?.ui_config;
+            if (cfg && Array.isArray(cfg.allowed_tabs)) {
+                return {
+                    slug: String(cfg.slug || user?.business_type || 'gladkaya').toLowerCase(),
+                    displayName: cfg.display_name || user?.full_name || 'Личный кабинет',
+                    subtitle: cfg.subtitle || 'Изолированный личный кабинет',
+                    primaryChannel: String(cfg.primary_channel || 'whatsapp').toLowerCase(),
+                    allowedTabs: cfg.allowed_tabs,
+                    defaultTab: cfg.default_tab || cfg.allowed_tabs[0] || 'bookings',
+                    clientsLabel: cfg.clients_label || 'База клиентов',
+                    showTelegramSettings: Boolean(cfg.show_telegram_settings),
+                };
+            }
+            const fullName = (user?.full_name || '').toLowerCase();
+            const username = (user?.username || '').toLowerCase();
+            const bType = (user?.business_type || '').toLowerCase();
+            const isTest = bType === 'test' ||
+                           username === 'test' ||
+                           username.startsWith('test_') ||
+                           username.includes('alexandra');
+            if (isTest) {
+                return {
+                    slug: 'test',
+                    displayName: 'MAX • Тест-кабинет',
+                    subtitle: 'Репетиция: Косметолог Александра',
+                    primaryChannel: 'max_personal',
+                    allowedTabs: ['bookings', 'clients', 'reactivator', 'kb'],
+                    defaultTab: 'bookings',
+                    clientsLabel: 'База клиентов',
+                    showTelegramSettings: true,
+                };
+            }
+            const isForma = bType === 'forma' ||
+                            username.includes('forma') ||
+                            username.includes('potapova') ||
+                            fullName.includes('форма') ||
+                            fullName.includes('потапова') ||
+                            user?.user_id === 3 ||
+                            user?.id === 3;
+            if (isForma) {
+                return {
+                    slug: 'forma',
+                    displayName: 'Центр «Форма»',
+                    subtitle: 'Реактивация базы & Клиенты',
+                    primaryChannel: 'whatsapp',
+                    allowedTabs: ['reactivator', 'clients', 'kb'],
+                    defaultTab: 'reactivator',
+                    clientsLabel: 'База клиентов 360°',
+                    showTelegramSettings: false,
+                };
+            }
+            return {
+                slug: bType || 'gladkaya',
+                displayName: 'AIDA • RSI Platform',
+                subtitle: 'ИИ-экосистема бьюти-бизнеса',
+                primaryChannel: 'whatsapp',
+                allowedTabs: ['bookings', 'catalog', 'clients', 'reactivator', 'telephony', 'kb', 'analytics', 'quality', 'models'],
+                defaultTab: 'bookings',
+                clientsLabel: 'База клиентов 360°',
+                showTelegramSettings: false,
+            };
+        }
+
         function applyTenantUI(user) {
             currentTenantUser = user;
             window.currentUser = user;
@@ -95,74 +161,151 @@
                 masterNameEl.textContent = user.full_name || user.username || 'Мастер';
             }
 
-            const fullName = (user?.full_name || '').toLowerCase();
-            const username = (user?.username || '').toLowerCase();
-            const bType = (user?.business_type || '').toLowerCase();
-            const isForma = bType === 'forma' || 
-                            username.includes('forma') || 
-                            username.includes('potapova') || 
-                            fullName.includes('форма') || 
-                            fullName.includes('потапова') ||
-                            user?.user_id === 3 ||
-                            user?.id === 3;
+            const ui = _resolveClientUiConfig(user);
 
-            const navCatalog = document.getElementById('nav-catalog');
-            const navServices = document.getElementById('nav-services');
-            const navCosmetics = document.getElementById('nav-cosmetics');
-            const navTelephony = document.getElementById('nav-telephony');
-            const navQuality = document.getElementById('nav-quality');
-            const navModels = document.getElementById('nav-models');
-            const navClients = document.getElementById('nav-clients');
-            const navReactivator = document.getElementById('nav-reactivator');
-            const navBookings = document.getElementById('nav-bookings');
-            const navAnalytics = document.getElementById('nav-analytics');
+            // Очищаем предыдущие классы тенанта и канала на body
+            Array.from(document.body.classList).forEach(cls => {
+                if (cls.startsWith('tenant-') || cls.startsWith('channel-') || cls === 'has-dedicated-tg') {
+                    document.body.classList.remove(cls);
+                }
+            });
+            document.body.classList.add(`tenant-${ui.slug}`);
+            document.body.classList.add(`channel-${ui.primaryChannel.replace(/_/g, '-')}`);
+            if (ui.showTelegramSettings) {
+                document.body.classList.add('has-dedicated-tg');
+            }
 
-            if (isForma) {
-                document.body.classList.add('tenant-forma');
+            const allTabIds = ['bookings', 'catalog', 'services', 'cosmetics', 'clients', 'reactivator', 'telephony', 'kb', 'analytics', 'quality', 'models'];
+            allTabIds.forEach(tab => {
+                const navEl = document.getElementById(`nav-${tab}`);
+                if (!navEl) return;
+                if (ui.allowedTabs.includes(tab)) {
+                    navEl.style.display = '';
+                } else {
+                    navEl.style.setProperty('display', 'none', 'important');
+                }
+            });
 
-                // Для Ольги Потаповой оставляем модуль реактивации и базу клиентов
-                if (navCatalog) navCatalog.style.setProperty('display', 'none', 'important');
-                if (navServices) navServices.style.setProperty('display', 'none', 'important');
-                if (navCosmetics) navCosmetics.style.setProperty('display', 'none', 'important');
-                if (navTelephony) navTelephony.style.setProperty('display', 'none', 'important');
-                if (navQuality) navQuality.style.setProperty('display', 'none', 'important');
-                if (navModels) navModels.style.setProperty('display', 'none', 'important');
-                if (navBookings) navBookings.style.setProperty('display', 'none', 'important');
-                if (navAnalytics) navAnalytics.style.setProperty('display', 'none', 'important');
+            const navTitleAnalytics = document.getElementById('nav-title-analytics');
+            const showAiSection = ['analytics', 'quality', 'models'].some(t => ui.allowedTabs.includes(t));
+            if (navTitleAnalytics) {
+                if (showAiSection) navTitleAnalytics.style.display = '';
+                else navTitleAnalytics.style.setProperty('display', 'none', 'important');
+            }
 
-                // Активные вкладки: Рассылки и База клиентов 360°
-                if (navReactivator) navReactivator.style.display = '';
-                if (navClients) navClients.style.display = '';
+            const btnTopBooking = document.getElementById('btn-top-new-booking');
+            if (btnTopBooking) {
+                if (ui.allowedTabs.includes('bookings')) btnTopBooking.style.display = '';
+                else btnTopBooking.style.setProperty('display', 'none', 'important');
+            }
 
-                // Заголовок кабинета Ольги Потаповой
-                const titleEl = document.querySelector('.logo-text h1');
-                if (titleEl) titleEl.textContent = 'Центр «Форма»';
-                const subEl = document.querySelector('.logo-text p');
-                if (subEl) subEl.textContent = 'Реактивация базы & Клиенты (Ольга Потапова)';
+            const navClientsSpan = document.querySelector('#nav-clients span');
+            if (navClientsSpan) {
+                navClientsSpan.textContent = ui.clientsLabel;
+            }
 
-                // По умолчанию открываем модуль реактивации
-                const activeTab = document.querySelector('.main-nav-tab.active');
-                if (!activeTab || !['nav-reactivator', 'nav-clients'].includes(activeTab?.id)) {
-                    switchMainTab('reactivator');
+            const waStatusPill = document.getElementById('wa-status-pill');
+            const waAlertsPill = document.getElementById('wa-alerts-pill');
+            const maxStatusPill = document.getElementById('max-status-pill');
+            const maxBotPill = document.getElementById('maxbot-pill');
+            const tgBotPill = document.getElementById('tg-bot-pill');
+
+            const isWhatsapp = ui.primaryChannel === 'whatsapp';
+            const isMaxPersonal = ui.primaryChannel === 'max_personal';
+            const isMaxBot = ui.primaryChannel === 'maxbot';
+
+            if (waStatusPill) {
+                if (isWhatsapp) waStatusPill.style.display = '';
+                else waStatusPill.style.setProperty('display', 'none', 'important');
+            }
+            if (waAlertsPill) {
+                if (isWhatsapp) waAlertsPill.style.display = '';
+                else waAlertsPill.style.setProperty('display', 'none', 'important');
+            }
+            if (maxStatusPill) {
+                if (isMaxPersonal) maxStatusPill.style.setProperty('display', 'inline-flex', 'important');
+                else maxStatusPill.style.setProperty('display', 'none', 'important');
+            }
+            if (maxBotPill) {
+                if (isMaxBot) maxBotPill.style.setProperty('display', 'inline-flex', 'important');
+                else maxBotPill.style.setProperty('display', 'none', 'important');
+            }
+            if (tgBotPill) {
+                if (ui.showTelegramSettings) tgBotPill.style.setProperty('display', 'inline-flex', 'important');
+                else tgBotPill.style.setProperty('display', 'none', 'important');
+            }
+
+            const titleEl = document.querySelector('.logo-text h1');
+            if (titleEl) titleEl.textContent = ui.displayName;
+            const subEl = document.querySelector('.logo-text p');
+            if (subEl) subEl.textContent = ui.subtitle;
+
+            applyReactivatorChannelLabels(ui.primaryChannel);
+
+            const activeTab = document.querySelector('.main-nav-tab.active');
+            const activeName = activeTab ? activeTab.id.replace('nav-', '') : '';
+            if (!activeName || !ui.allowedTabs.includes(activeName)) {
+                switchMainTab(ui.defaultTab);
+            }
+        }
+
+        function applyReactivatorChannelLabels(channelOrFlag) {
+            const isMax = typeof channelOrFlag === 'string'
+                ? (channelOrFlag === 'max_personal' || channelOrFlag === 'maxbot')
+                : Boolean(channelOrFlag);
+            const chLabel = channelOrFlag === 'maxbot' ? 'MAX-бота' : 'MAX';
+            const headerEl = document.querySelector('.campaign-panel-header h2');
+            if (headerEl) {
+                headerEl.innerHTML = isMax
+                    ? `<i class="fas fa-paper-plane" style="color: var(--accent-purple-light);"></i> Пульт ${chLabel} Рассылки & Реактивации`
+                    : '<i class="fas fa-paper-plane" style="color: var(--accent-purple-light);"></i> Пульт WhatsApp Рассылки & Реактивации';
+            }
+            const launchBtn = document.getElementById('btn-launch-campaign');
+            if (launchBtn) {
+                const badgeEl = document.getElementById('launchBtnCountBadge');
+                const badgeOuter = badgeEl ? badgeEl.outerHTML : '<span id="launchBtnCountBadge" style="display: none; margin-left: 6px; background: rgba(255,255,255,0.25); padding: 2px 7px; border-radius: 10px; font-size: 0.8em; font-weight: 700;">0</span>';
+                launchBtn.innerHTML = isMax
+                    ? `<i class="fas fa-paper-plane"></i> Запустить в MAX ${badgeOuter}`
+                    : `<i class="fas fa-paper-plane"></i> Запустить в WA ${badgeOuter}`;
+            }
+            const placeholderP = document.querySelector('#chat-placeholder p');
+            if (placeholderP) {
+                placeholderP.textContent = isMax
+                    ? 'Выберите клиента из списка слева, чтобы открыть историю диалога в MAX'
+                    : 'Выберите клиента из списка слева, чтобы открыть историю диалога в WhatsApp';
+            }
+            const manualInput = document.getElementById('manual-message-input');
+            if (manualInput) {
+                manualInput.placeholder = isMax
+                    ? 'Напишите сообщение в MAX...'
+                    : 'Напишите сообщение в WhatsApp...';
+            }
+        }
+
+        function startTenantChannelPolling(user) {
+            if (whatsAppStatusIntervalId) { clearInterval(whatsAppStatusIntervalId); whatsAppStatusIntervalId = null; }
+            if (typeof maxStatusIntervalId !== 'undefined' && maxStatusIntervalId) { clearInterval(maxStatusIntervalId); maxStatusIntervalId = null; }
+
+            const ui = _resolveClientUiConfig(user);
+            if (ui.showTelegramSettings && typeof checkTenantTelegramConfig === 'function') {
+                checkTenantTelegramConfig();
+            }
+
+            if (ui.primaryChannel === 'max_personal') {
+                if (typeof checkMaxPersonalStatus === 'function') {
+                    checkMaxPersonalStatus();
+                    maxStatusIntervalId = setInterval(checkMaxPersonalStatus, 10000);
+                }
+            } else if (ui.primaryChannel === 'maxbot') {
+                if (typeof checkTenantMaxBotConfig === 'function') {
+                    checkTenantMaxBotConfig();
+                    maxStatusIntervalId = setInterval(checkTenantMaxBotConfig, 15000);
                 }
             } else {
-                document.body.classList.remove('tenant-forma');
-
-                // Для Татьяны Гладкой (и соло-мастеров) отображаем все вкладки
-                if (navCatalog) navCatalog.style.display = '';
-                if (navServices) navServices.style.display = '';
-                if (navCosmetics) navCosmetics.style.display = '';
-                if (navTelephony) navTelephony.style.display = '';
-                if (navQuality) navQuality.style.display = '';
-                if (navBookings) navBookings.style.display = '';
-                if (navClients) navClients.style.display = '';
-                if (navReactivator) navReactivator.style.display = '';
-                if (navAnalytics) navAnalytics.style.display = '';
-
-                const titleEl = document.querySelector('.logo-text h1');
-                if (titleEl) titleEl.textContent = 'AIDA • RSI Platform';
-                const subEl = document.querySelector('.logo-text p');
-                if (subEl) subEl.textContent = 'ИИ-экосистема бьюти-бизнеса';
+                if (typeof checkWhatsAppStatus === 'function') {
+                    checkWhatsAppStatus();
+                    whatsAppStatusIntervalId = setInterval(checkWhatsAppStatus, 10000);
+                }
             }
         }
 
@@ -178,9 +321,7 @@
                     updateMasterHeaderProfile(data.user);
                     hideLoginModal();
                     initDashboard();
-                    checkWhatsAppStatus();
-                    if (whatsAppStatusIntervalId) clearInterval(whatsAppStatusIntervalId);
-                    whatsAppStatusIntervalId = setInterval(checkWhatsAppStatus, 10000);
+                    startTenantChannelPolling(data.user);
                 } else {
                     showLoginModal();
                 }
@@ -235,9 +376,7 @@
                     updateMasterHeaderProfile(data.user);
                     hideLoginModal();
                     initDashboard();
-                    checkWhatsAppStatus();
-                    if (whatsAppStatusIntervalId) clearInterval(whatsAppStatusIntervalId);
-                    whatsAppStatusIntervalId = setInterval(checkWhatsAppStatus, 10000);
+                    startTenantChannelPolling(data.user);
                 } else {
                     errorMsg.textContent = data.detail || 'Неверный логин или пароль';
                     errorMsg.style.display = 'block';
@@ -308,20 +447,9 @@
 
         // --- Main Navigation Tabs ---
         function switchMainTab(tabName) {
-            const fullName = (currentTenantUser?.full_name || '').toLowerCase();
-            const username = (currentTenantUser?.username || '').toLowerCase();
-            const bType = (currentTenantUser?.business_type || '').toLowerCase();
-            const isForma = bType === 'forma' || 
-                            username.includes('forma') || 
-                            username.includes('potapova') || 
-                            fullName.includes('форма') || 
-                            fullName.includes('потапова') ||
-                            currentTenantUser?.user_id === 3 ||
-                            currentTenantUser?.id === 3 ||
-                            document.body.classList.contains('tenant-forma');
-
-            if (isForma && !['reactivator', 'clients'].includes(tabName)) {
-                tabName = 'reactivator';
+            const ui = _resolveClientUiConfig(currentTenantUser);
+            if (!ui.allowedTabs.includes(tabName)) {
+                tabName = ui.defaultTab;
             }
 
             document.querySelectorAll('.main-nav-tab').forEach(b => b.classList.remove('active'));
@@ -347,7 +475,9 @@
 
             const titleEl = document.getElementById('topBarTitle');
             const subEl = document.getElementById('topBarSubtitle');
-            if (titleEl && tabMeta[tabName]) titleEl.textContent = tabMeta[tabName].title;
+            if (titleEl && tabMeta[tabName]) {
+                titleEl.textContent = (tabName === 'clients') ? ui.clientsLabel : tabMeta[tabName].title;
+            }
             if (subEl && tabMeta[tabName]) subEl.textContent = tabMeta[tabName].subtitle;
 
             // Auto close mobile sidebar on navigation

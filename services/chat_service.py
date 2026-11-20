@@ -16,18 +16,20 @@ from core.config import (
 
 logger = logging.getLogger("ai_admin")
 
-def update_session_state(session_id: str, order_data: dict):
+def update_session_state(session_id: str, order_data: dict, business_type: str = None):
     """
     Обновляет накопленные в сессии сущности на основе извлеченного JSON заказа.
     """
     if not order_data:
         return
     try:
-        state = store.get_session_state(session_id)
+        from database import get_store
+        active_store = get_store(business_type) if business_type else store
+        state = active_store.get_session_state(session_id)
         for k, v in order_data.items():
             if v is not None and v != "":
                 state[k] = v
-        store.save_session_state(session_id, state)
+        active_store.save_session_state(session_id, state)
         logger.info(f"Сессия {session_id}. Обновлен Session State: {state}")
     except Exception as e:
         logger.error(f"Ошибка при обновлении session_state: {e}")
@@ -35,12 +37,14 @@ def update_session_state(session_id: str, order_data: dict):
 def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_type: str, trace_id: str = None, additional_context: str = None) -> str:
     """
     Проверяет, содержит ли ответ ИИ запрос на проверку слота [CHECK_SLOT].
-    Если содержит, запрашивает расписание из AlfaCRM, добавляет системное уведомление в историю
-    и делает повторный запрос к YandexGPT, возвращая новый ответ.
+    Если содержит, запрашивает расписание из CRM, добавляет системное уведомление в историю
+    и делает повторный запрос к LLM, возвращая новый ответ.
     В противном случае возвращает исходный ответ, добавив его в историю.
     """
+    from database import get_store
+    target_store = get_store(business_type)
     # Загружаем историю сообщений из базы данных
-    messages = store.get_session_messages(session_id)
+    messages = target_store.get_session_messages(session_id)
     agent = agent_manager.get_agent(business_type)
     
     match_slot = re.search(r"\[CHECK_SLOT\](.*?)\[/CHECK_SLOT\]", ai_raw_reply, re.DOTALL | re.IGNORECASE)
@@ -57,12 +61,16 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
 
             biz = (business_type or "gladkaya").lower().strip()
             
+            is_past = False
             if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
-                from database import get_store
                 from services.slots_service import get_local_crm_slots
-                target_store = get_store(biz)
+                from core.utils import get_msk_now
+                now_msk = get_msk_now()
+                today_str = now_msk.strftime("%Y-%m-%d")
+                now_time_str = now_msk.strftime("%H:%M")
                 free_slots, busy_slots, _ = get_local_crm_slots(target_store, req_date)
-                is_free = req_time_norm in free_slots
+                is_past = req_date < today_str or (req_date == today_str and req_time_norm <= now_time_str)
+                is_free = (not is_past) and (req_time_norm not in busy_slots) and (req_time_norm in free_slots)
             else:
                 # Только для IT-школы («Новое поколение»)
                 lessons = get_lessons_for_date(
@@ -97,20 +105,30 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
             if is_free:
                 system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} свободно. Пожалуйста, сообщи об этом клиенту и предложи продолжить запись.</system_feedback>"
                 try:
-                    state = store.get_session_state(session_id)
+                    state = target_store.get_session_state(session_id)
                     state["checked_date"] = req_date
                     state["checked_time"] = req_time
-                    store.save_session_state(session_id, state)
+                    target_store.save_session_state(session_id, state)
                 except Exception as se:
                     logger.error(f"Ошибка сохранения проверенного слота в session_state: {se}")
+            elif is_past:
+                alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон"
+                system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже прошло. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон.</system_feedback>"
+                try:
+                    state = target_store.get_session_state(session_id)
+                    state.pop("checked_date", None)
+                    state.pop("checked_time", None)
+                    target_store.save_session_state(session_id, state)
+                except Exception as se:
+                    logger.error(f"Ошибка сброса проверенного слота в session_state: {se}")
             else:
                 alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон"
                 system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже занято. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон.</system_feedback>"
                 try:
-                    state = store.get_session_state(session_id)
+                    state = target_store.get_session_state(session_id)
                     state.pop("checked_date", None)
                     state.pop("checked_time", None)
-                    store.save_session_state(session_id, state)
+                    target_store.save_session_state(session_id, state)
                 except Exception as se:
                     logger.error(f"Ошибка сброса проверенного слота в session_state: {se}")
             
@@ -119,19 +137,22 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
             if not cleaned_raw:
                 cleaned_raw = "Минутку, сейчас проверю расписание..."
             
-            # Записываем очищенный ответ ассистента в историю
-            messages.append({"role": "assistant", "text": cleaned_raw})
-            # Записываем системный ответ в историю
-            messages.append({"role": "user", "text": system_feedback})
+            # Передаем <system_feedback> только во временный контекст для LLM, не сохраняя его в БД навсегда
+            reflection_messages = [
+                m for m in messages
+                if not (isinstance(m, dict) and str(m.get("text", "")).strip().startswith("<system_feedback>"))
+            ]
+            reflection_messages.append({"role": "assistant", "text": cleaned_raw})
+            reflection_messages.append({"role": "user", "text": system_feedback})
             
             logger.info(f"Сессия {session_id}. CHECK_SLOT перехвачен. Повторный запрос к LLM с результатами расписания.")
-            history = trim_history_by_tokens(messages)
+            history = trim_history_by_tokens(reflection_messages)
             new_reply = call_yandex_gpt(YANDEX_API_KEY, YANDEX_FOLDER_ID, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
             logger.info(f"Сессия {session_id}. Повторный ответ ИИ после CHECK_SLOT: {new_reply}")
             
-            # Записываем новый ответ ассистента в историю
+            # Записываем только чистый финальный ответ ассистента в историю
             messages.append({"role": "assistant", "text": new_reply})
-            store.save_session_messages(session_id, messages)
+            target_store.save_session_messages(session_id, messages)
             return new_reply
             
         except Exception as e:
@@ -139,7 +160,7 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
             
     # Если проверки слота не было или произошла ошибка, просто сохраняем исходный ответ
     messages.append({"role": "assistant", "text": ai_raw_reply})
-    store.save_session_messages(session_id, messages)
+    target_store.save_session_messages(session_id, messages)
     return ai_raw_reply
 
 
@@ -295,7 +316,10 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
     if not req_time:
         req_time = state.get("checked_time")
 
-    req_date = resolve_date_from_trial_time(time_val, raw_checked_date)
+    explicit_date = order_data.get("booking_date") or order_data.get("date") or ""
+    req_date = resolve_date_from_trial_time(str(explicit_date), None) if explicit_date else None
+    if not req_date:
+        req_date = resolve_date_from_trial_time(time_val, raw_checked_date)
     if not req_date or not req_time:
         logger.warning(f"check_booking_slot_availability: не удалось определить дату/время для '{time_val}'")
         return True, None

@@ -124,10 +124,15 @@
                     return;
                 }
 
+                const resolvedBiz = data.business_type || (window.currentUser && window.currentUser.business_type) || 'gladkaya';
+                const ch = (window.currentUser?.ui_config?.primary_channel || '').toLowerCase();
+                const defaultSid = (ch === 'max_personal' || resolvedBiz.toLowerCase() === 'test')
+                    ? `max_personal_${phone}`
+                    : (ch === 'maxbot' ? `maxbot_${phone}` : `whatsapp_${phone}@c.us`);
                 currentChatData = {
                     phone: phone,
-                    sessionId: data.session_id || (`whatsapp_${phone}@c.us`),
-                    businessType: data.business_type || 'gladkaya',
+                    sessionId: data.session_id || defaultSid,
+                    businessType: resolvedBiz,
                     messages: data.messages || [],
                     dialogContexts: {}
                 };
@@ -264,7 +269,7 @@
                     feedback_type: feedbackType,
                     score: feedbackType === 'positive' ? 1.0 : 0.0,
                     business_type: bizType,
-                    channel: 'whatsapp',
+                    channel: (sessionId || '').startsWith('max_personal_') ? 'max_personal' : ((sessionId || '').startsWith('maxbot_') ? 'maxbot' : (window.currentUser?.ui_config?.primary_channel || ((bizType || '').toLowerCase() === 'test' ? 'max_personal' : 'whatsapp'))),
                     promote_to_few_shot: (feedbackType === 'positive')
                 };
 
@@ -351,7 +356,7 @@
                     feedback_type: 'correction',
                     score: 1.0,
                     business_type: businessType || 'gladkaya',
-                    channel: 'whatsapp',
+                    channel: (sessionId || '').startsWith('max_personal_') ? 'max_personal' : ((sessionId || '').startsWith('maxbot_') ? 'maxbot' : (window.currentUser?.ui_config?.primary_channel || ((businessType || '').toLowerCase() === 'test' ? 'max_personal' : 'whatsapp'))),
                     promote_to_few_shot: true
                 };
 
@@ -452,8 +457,34 @@
                         msg = `Здравствуйте! 🌸\n\n` + msg;
                     }
                 }
-                if (inclFooter && !lower.includes('стоп')) {
-                    msg += '\n\n📩 Записаться можно прямо в ответном сообщении! ☝🏼\n___\nЕсли вы отказываетесь получать сообщения, напишите СТОП';
+                if (inclFooter) {
+                    const currentBiz = ((window.currentUser && window.currentUser.business_type) || 'gladkaya').toLowerCase();
+                    let ctaLine = '📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼';
+                    let contactLine = '📍 ИП Гладкая | Косметология & Уход за кожей';
+                    if (['forma', 'salon', 'potapova', 'forma_potapova'].includes(currentBiz)) {
+                        contactLine = '📍 Центр красоты и подологии «Форма» | г. Волгодонск, ул. Молодёжная, 7 и Ленина, 111';
+                    } else if (['it_school', 'school', 'new_generation', 'cyberschool'].includes(currentBiz)) {
+                        ctaLine = '📩 Записаться на бесплатный пробный урок можно прямо в ответном сообщении! 💻';
+                        contactLine = '📍 Международная КиберШкола KIBERone';
+                    } else if (['test', 'test_max', 'alexandra_rehearsal'].includes(currentBiz)) {
+                        contactLine = '📍 Кабинет эстетической косметологии (тестовый контур)';
+                    }
+                    const stopLine = '___\nЕсли вы отказываетесь получать сообщения, напишите СТОП';
+
+                    const hasOptOutRegex = /(?:отказываетесь\s+получать|(?:напишите|отправьте|ответьте|пришлите|введите|слово|команд[ауы])\s*[«"'—–:-]?\s*стоп(?:\s|$|[»"'.,!])|отпис(?:аться|ки|ка).*стоп|стоп.*отпис(?:аться|ки|ка))/i;
+                    const hasCta = lower.includes('записаться') || lower.includes('ответном сообщении');
+                    const hasContact = msg.includes('📍');
+                    const hasStop = hasOptOutRegex.test(msg);
+
+                    const footerBlocks = [];
+                    if (!hasCta) footerBlocks.push(ctaLine);
+                    const bottomLines = [];
+                    if (!hasContact) bottomLines.push(contactLine);
+                    if (!hasStop) bottomLines.push(stopLine);
+                    if (bottomLines.length > 0) footerBlocks.push(bottomLines.join('\n'));
+                    if (footerBlocks.length > 0) {
+                        msg = msg.trimEnd() + '\n\n' + footerBlocks.join('\n\n');
+                    }
                 }
             }
             return msg;

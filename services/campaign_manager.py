@@ -224,13 +224,16 @@ CAMPAIGN_EXCLUDED_PHONES = {
 }
 
 
-def _filter_campaign_clients(clients_by_phone: dict) -> list:
+def _filter_campaign_clients(clients_by_phone: dict, business_type: str = "gladkaya") -> list:
+    from core.tenant import is_strictly_isolated_tenant
+    is_test_tenant = is_strictly_isolated_tenant(business_type)
     filtered_clients = []
     for c in clients_by_phone.values():
         name_lower = (c.get("name") or "").lower().strip()
         norm_p = normalize_phone(c.get("phone", ""))
-        if any(kw in name_lower for kw in ("тестовый", "рескедьюл", "лид со звонка")) or name_lower in ("тест", "test"):
-            continue
+        if not is_test_tenant:
+            if any(kw in name_lower for kw in ("тестовый", "рескедьюл", "лид со звонка")) or name_lower in ("тест", "test"):
+                continue
         if is_client_opted_out(client=c):
             continue
         if not norm_p or not is_valid_phone(norm_p, allow_dummy=False) or norm_p in CAMPAIGN_EXCLUDED_PHONES:
@@ -241,13 +244,8 @@ def _filter_campaign_clients(clients_by_phone: dict) -> list:
 
 def load_salon_clients(business_type: str = "gladkaya") -> list:
     """Загружает список клиентов из SQLite БД CRM и объединяет с данными таблиц в database/<business_type>/."""
-    b_type = (business_type or "gladkaya").lower().strip()
-    if b_type in ("forma", "salon", "potapova", "forma_potapova"):
-        target_biz = "forma"
-    elif b_type in ("it_school", "new_generation", "cyberschool", "school"):
-        target_biz = "it_school"
-    else:
-        target_biz = "gladkaya"
+    from core.tenant import resolve_business_type
+    target_biz = resolve_business_type(business_type=business_type)
 
     prev_service = "Косметология / Уход за кожей"
     if target_biz == "forma":
@@ -285,7 +283,7 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
         logger.error(f"Error loading clients from DB for '{target_biz}': {e}")
 
     _enrich_clients_from_csv(target_biz, clients_by_phone, prev_service)
-    return _filter_campaign_clients(clients_by_phone)
+    return _filter_campaign_clients(clients_by_phone, business_type=target_biz)
 
 def generate_personal_message(
     fio: str,
@@ -346,8 +344,13 @@ def _run_campaign_thread(
     include_name: bool = True
 ):
     from services.whatsapp_service import send_whatsapp_message
+    from services.max_personal_service import send_max_personal_message
+    from services.maxbot_service import send_maxbot_message
+    from core.tenant import get_tenant_primary_channel, resolve_business_type
     from database import get_store
 
+    business_type = resolve_business_type(business_type=business_type)
+    primary_channel = get_tenant_primary_channel(business_type)
     target_store = get_store(business_type)
     clients = load_salon_clients(business_type=business_type)
     if target_phones:
@@ -358,13 +361,17 @@ def _run_campaign_thread(
     if limit and limit > 0:
         clients = clients[:limit]
 
+    channel_label = (
+        "личный MAX" if primary_channel == "max_personal"
+        else ("MAX-бот" if primary_channel == "maxbot" else "WhatsApp")
+    )
     with _campaign_lock:
         _campaign_state["is_running"] = True
         _campaign_state["total"] = len(clients)
         _campaign_state["processed"] = 0
         _campaign_state["sent"] = 0
         _campaign_state["failed"] = 0
-        _campaign_state["logs"] = [f"Запуск рассылки по {len(clients)} контактам (задержка {delay_sec}с)..."]
+        _campaign_state["logs"] = [f"Запуск рассылки ({channel_label}) по {len(clients)} контактам (задержка {delay_sec}с)..."]
 
     user_prompt_clean = (prompt or "").strip()
 
@@ -375,8 +382,15 @@ def _run_campaign_thread(
         if not norm_phone:
             continue
 
-        chat_id = f"{norm_phone}@c.us"
-        session_id = f"whatsapp_{chat_id}"
+        if primary_channel == "max_personal":
+            chat_id = norm_phone
+            session_id = f"max_personal_{norm_phone}"
+        elif primary_channel == "maxbot":
+            chat_id = norm_phone
+            session_id = f"maxbot_{norm_phone}"
+        else:
+            chat_id = f"{norm_phone}@c.us"
+            session_id = f"whatsapp_{chat_id}"
 
         # Получаем состояние сессии
         try:
@@ -419,16 +433,28 @@ def _run_campaign_thread(
                     include_name=include_name
                 )
 
-        log_entry = f"[{idx}/{len(clients)}] Отправка для {name} (+{norm_phone})..."
+        log_entry = f"[{idx}/{len(clients)}] Отправка ({channel_label}) для {name} (+{norm_phone})..."
         logger.info(log_entry)
 
         with _campaign_lock:
             _campaign_state["logs"].append(log_entry)
 
         try:
-            res = send_whatsapp_message(chat_id, message)
+            if primary_channel == "max_personal":
+                target_max_chat = str(state.get("max_chat_id") or norm_phone)
+                res = send_max_personal_message(target_max_chat, message, phone=norm_phone, business_type=business_type)
+                if isinstance(res, dict) and res.get("chatId"):
+                    state["max_chat_id"] = str(res["chatId"])
+                    state["chat_id"] = str(res["chatId"])
+            elif primary_channel == "maxbot":
+                target_maxbot_chat = str(state.get("maxbot_chat_id") or state.get("chat_id") or norm_phone)
+                res = send_maxbot_message(target_maxbot_chat, message, business_type=business_type)
+            else:
+                res = send_whatsapp_message(chat_id, message, business_type=business_type)
             
-            # Обновляем сессию клиента
+            # Обновляем сессию клиента и сбрасываем устаревшие черновики прошлых записей
+            for stale_key in ("checked_date", "checked_time", "booking_time", "crm_order_id", "last_notified_service"):
+                state.pop(stale_key, None)
             state["session_active"] = True
             state["ai_paused"] = False # Бот ответит если клиент напишет
             state["last_campaign_send"] = time.time()
@@ -438,10 +464,10 @@ def _run_campaign_thread(
             state["client_phone"] = norm_phone
             if name and str(name).strip().lower() not in ("клиент", "оператор", "администратор"):
                 state["client_name"] = name
-            target_store.save_session_state(session_id, state)
-
-            # Сохраняем исходящее сообщение в историю
+            # Сохраняем исходящее сообщение в историю и фиксируем точку отсчёта новой рассылки для LLM
             msgs = target_store.get_session_messages(session_id)
+            state["broadcast_reset_index"] = len(msgs)
+            target_store.save_session_state(session_id, state)
             msgs.append({"role": "assistant", "text": message})
             target_store.save_session_messages(session_id, msgs)
 

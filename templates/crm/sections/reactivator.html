@@ -81,11 +81,11 @@
                     </div>
                     <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
                         <label style="display: flex; align-items: center; gap: 0.35rem; cursor: pointer; user-select: none;">
-                            <input type="checkbox" id="broadcast-opt-name" checked>
+                            <input type="checkbox" id="broadcast-opt-name" checked onchange="onBroadcastOptionChange()">
                             <span>По имени ({имя})</span>
                         </label>
                         <label style="display: flex; align-items: center; gap: 0.35rem; cursor: pointer; user-select: none;">
-                            <input type="checkbox" id="broadcast-opt-footer" checked>
+                            <input type="checkbox" id="broadcast-opt-footer" checked onchange="onBroadcastOptionChange()">
                             <span>Подпись и контакты (СТОП)</span>
                         </label>
                         <label style="display: flex; align-items: center; gap: 0.35rem; cursor: pointer; user-select: none;" title="Отправить текст строго слово в слово без добавления приветствия и подписи">

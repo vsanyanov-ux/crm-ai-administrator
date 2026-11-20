@@ -382,8 +382,8 @@ def construct_effective_system_prompt(
             
     if session_id:
         try:
-            from database import store
-            state = store.get_session_state(session_id)
+            from database import get_store
+            state = get_store(business_type).get_session_state(session_id)
             if state:
                 active_state = {k: v for k, v in state.items() if v is not None and v != ""}
                 if active_state:
@@ -564,6 +564,9 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
         "Content-Type": "application/json"
     }
 
+    from core.pii_guard import PIIMaskingContext, redact_pii
+    pii_ctx = PIIMaskingContext.from_session(business_type=business_type, session_id=session_id, provider="deepseek")
+
     model_name = os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL)
     if DEEPSEEK_USE_MESSAGES:
         messages = [{"role": "system", "content": prompt}]
@@ -576,14 +579,14 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
                 messages.append({"role": role, "content": content})
         payload = {
             "model": model_name,
-            "messages": messages,
+            "messages": pii_ctx.mask_messages(messages),
             "temperature": 0.3,
             "max_tokens": 4000
         }
     else:
         payload = {
             "model": model_name,
-            "input": build_conversation_input(prompt, history),
+            "input": pii_ctx.mask_text(build_conversation_input(prompt, history)),
             "temperature": 0.3,
             "max_tokens": 4000
         }
@@ -598,7 +601,7 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
             with tracer.start_as_current_span("deepseek-generation", kind=SpanKind.CLIENT) as span:
                 span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, "LLM")
                 span.set_attribute(SpanAttributes.LLM_MODEL_NAME, model_name)
-                span.set_attribute(SpanAttributes.INPUT_VALUE, str(payload.get("messages") or payload.get("input", "")))
+                span.set_attribute(SpanAttributes.INPUT_VALUE, redact_pii(str(payload.get("messages") or payload.get("input", ""))))
                 span.set_attribute(SpanAttributes.INPUT_MIME_TYPE, OpenInferenceMimeTypeValues.JSON.value)
                 if session_id:
                     span.set_attribute(SpanAttributes.SESSION_ID, session_id)
@@ -606,7 +609,7 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
                     ok, text, in_tok, out_tok = _send_deepseek_http_request(url, headers, payload)
                     if ok:
                         in_cost, out_cost = calculate_cost_usd(model_name, in_tok, out_tok)
-                        span.set_attribute(SpanAttributes.OUTPUT_VALUE, text)
+                        span.set_attribute(SpanAttributes.OUTPUT_VALUE, redact_pii(text))
                         span.set_attribute(SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value)
                         span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_PROMPT, in_tok)
                         span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_COMPLETION, out_tok)
@@ -615,7 +618,7 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
                         span.set_attribute(SpanAttributes.LLM_COST_COMPLETION, out_cost)
                         span.set_attribute(SpanAttributes.LLM_COST_TOTAL, in_cost + out_cost)
                         span.set_status(StatusCode.OK)
-                        return LLMResponse(text, in_tok, out_tok, constructed_prompt=prompt)
+                        return LLMResponse(pii_ctx.unmask_text(text), in_tok, out_tok, constructed_prompt=prompt)
                     else:
                         span.set_status(StatusCode.ERROR, text)
                         span.set_attribute("error", True)
@@ -631,7 +634,7 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
     # Фолбек вызова без Phoenix
     try:
         ok, text, in_tok, out_tok = _send_deepseek_http_request(url, headers, payload)
-        return LLMResponse(text, in_tok, out_tok, constructed_prompt=prompt)
+        return LLMResponse(pii_ctx.unmask_text(text) if ok else text, in_tok, out_tok, constructed_prompt=prompt)
     except Exception as e:
         logger.exception("Исключение при обращении к DeepSeek")
         return LLMResponse(f"Ошибка при подключении к DeepSeek: {str(e)}", 0, 0, constructed_prompt=prompt)
@@ -657,6 +660,8 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
             logger.warning(f"Основная модель DeepSeek вернула ошибку или пустой ответ: '{raw_res}'. Активируем Smart Fallback (Qwen) через AI-Tunnel...")
             try:
                 from core.llm_router import execute_model_request, get_router_config, classify_message_complexity, calculate_cost_rub
+                from core.pii_guard import PIIMaskingContext
+                fb_pii_ctx = PIIMaskingContext.from_session(business_type=business_type, session_id=session_id, provider="qwen")
                 prompt = construct_effective_system_prompt(business_type, session_id, additional_context)
                 last_user_msg = ""
                 for m in reversed(history):
@@ -673,12 +678,13 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
                     messages.append({"role": msg["role"], "content": msg.get("text", "").strip() or "..."})
                 
                 base_url = os.getenv("DEEPSEEK_API_URL", "https://api.aitunnel.ru/v1").replace("/chat/completions", "")
-                fb_res = execute_model_request(effective_key, base_url, fallback_model, messages, timeout_sec=12.0)
+                fb_res = execute_model_request(effective_key, base_url, fallback_model, fb_pii_ctx.mask_messages(messages), timeout_sec=12.0)
                 
                 if fb_res.get("success") and fb_res.get("text"):
                     logger.info(f"✅ Успешный перехват Fallback! Модель: {fallback_model}, Latency: {fb_res['elapsed_sec']}s, Cost: {fb_res['cost_rub']} RUB")
                     from core.adk_callbacks import apply_response_guardrail
-                    fb_guarded = apply_response_guardrail(fb_res["text"], history, business_type)
+                    fb_unmasked = fb_pii_ctx.unmask_text(fb_res["text"])
+                    fb_guarded = apply_response_guardrail(fb_unmasked, history, business_type)
                     return LLMResponse(fb_guarded, fb_res["input_tokens"], fb_res["output_tokens"], constructed_prompt=prompt)
             except Exception as fb_err:
                 logger.error(f"Ошибка каскадного Fallback: {fb_err}")
@@ -689,14 +695,16 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
             logger.error(f"Исключение при вызове DeepSeek: {ds_err}. Пробуем экстренный Fallback...")
             try:
                 from core.llm_router import execute_model_request
+                from core.pii_guard import PIIMaskingContext
+                fb_pii_ctx = PIIMaskingContext.from_session(business_type=business_type, session_id=session_id, provider="qwen")
                 prompt = construct_effective_system_prompt(business_type, session_id, additional_context)
                 messages = [{"role": "system", "content": prompt}]
                 for msg in history:
                     messages.append({"role": msg["role"], "content": msg.get("text", "").strip() or "..."})
                 base_url = os.getenv("DEEPSEEK_API_URL", "https://api.aitunnel.ru/v1").replace("/chat/completions", "")
-                fb_res = execute_model_request(effective_key, base_url, "qwen-2.5-32b-instruct", messages, timeout_sec=12.0)
+                fb_res = execute_model_request(effective_key, base_url, "qwen-2.5-32b-instruct", fb_pii_ctx.mask_messages(messages), timeout_sec=12.0)
                 if fb_res.get("success") and fb_res.get("text"):
-                    return LLMResponse(fb_res["text"], fb_res["input_tokens"], fb_res["output_tokens"], constructed_prompt=prompt)
+                    return LLMResponse(fb_pii_ctx.unmask_text(fb_res["text"]), fb_res["input_tokens"], fb_res["output_tokens"], constructed_prompt=prompt)
             except Exception as fb_err:
                 logger.error(f"[LLM Fallback] Ошибка вызова аварийной модели: {fb_err}", exc_info=True)
             return LLMResponse("Ошибка: Сервис временно недоступен. Попробуйте позже.", 0, 0)

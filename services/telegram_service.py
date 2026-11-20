@@ -19,6 +19,17 @@ def is_test_environment() -> bool:
         or "pytest" in sys.modules
     )
 
+def get_telegram_proxies() -> dict | None:
+    """Возвращает прокси для Telegram API, если задан TELEGRAM_PROXY."""
+    proxy = os.getenv("TELEGRAM_PROXY")
+    if proxy:
+        return {"http": proxy, "https": proxy}
+    return None
+
+def get_telegram_proxy_url() -> str | None:
+    """Возвращает URL прокси для httpx клиентов Telegram."""
+    return os.getenv("TELEGRAM_PROXY")
+
 def markdown_to_html(text: str) -> str:
     """
     Преобразует базовые теги Markdown в HTML, которые поддерживаются Telegram.
@@ -79,6 +90,10 @@ async def async_send_telegram_message(
 
     token = get_telegram_token(business_type)
     if not token or "your_telegram" in token:
+        from core.tenant import is_strictly_isolated_tenant
+        if is_strictly_isolated_tenant(business_type):
+            logger.warning(f"[Telegram Isolated] Токен отдельного бота для '{business_type}' не настроен — сообщение в chat_id {chat_id} НЕ отправлено в общий бот.")
+            return False
         logger.warning(f"[MOCK] Telegram Token для {business_type} отсутствует. Имитируем отправку сообщения в chat_id {chat_id}: {text}")
         return True
 
@@ -93,7 +108,7 @@ async def async_send_telegram_message(
         payload["reply_markup"] = reply_markup
 
     import httpx
-    async with httpx.AsyncClient(timeout=5.0) as client:
+    async with httpx.AsyncClient(timeout=5.0, proxy=get_telegram_proxy_url()) as client:
         for attempt in range(1, max_retries + 1):
             try:
                 res = await client.post(url, json=payload, timeout=5.0)
@@ -130,6 +145,10 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
 
     token = get_telegram_token(business_type)
     if not token or "your_telegram" in token:
+        from core.tenant import is_strictly_isolated_tenant
+        if is_strictly_isolated_tenant(business_type):
+            logger.warning(f"[Telegram Isolated] Токен отдельного бота для '{business_type}' не настроен — сообщение в chat_id {chat_id} НЕ отправлено в общий бот.")
+            return
         logger.warning(f"[MOCK] Telegram Token для {business_type} отсутствует. Имитируем отправку сообщения в chat_id {chat_id}: {text}")
         return
         
@@ -146,7 +165,7 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
     for attempt in range(1, max_retries + 1):
         try:
             logger.info(f"Отправка сообщения в Telegram chat_id {chat_id} (попытка {attempt}/{max_retries}): {text[:100]}...")
-            res = requests.post(url, json=payload, timeout=3)
+            res = requests.post(url, json=payload, timeout=5, proxies=get_telegram_proxies())
             if res.status_code != 200:
                 logger.error(f"Ошибка отправки в Telegram (попытка {attempt}): {res.status_code}, Ответ: {res.text}")
                 
@@ -156,7 +175,7 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
                     plain_payload = payload.copy()
                     plain_payload.pop("parse_mode", None)
                     plain_payload["text"] = re.sub(r"<[^>]*>", "", text)
-                    res_plain = requests.post(url, json=plain_payload, timeout=3)
+                    res_plain = requests.post(url, json=plain_payload, timeout=5, proxies=get_telegram_proxies())
                     if res_plain.status_code == 200:
                         logger.info("Сообщение успешно отправлено в Telegram в текстовом режиме без HTML.")
                         return
@@ -178,10 +197,18 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
 def broadcast_telegram_alert(text: str, reply_markup: dict = None, business_type: str = "salon") -> list:
     """
     Рассылает экстренное системное уведомление / алерт всем администраторам и разработчикам
-    (из get_alert_telegram_chat_ids()).
+    (из get_alert_telegram_chat_ids(business_type=...)).
     """
     from core.config import get_alert_telegram_chat_ids
-    chat_ids = get_alert_telegram_chat_ids()
+    from core.tenant import is_strictly_isolated_tenant
+    if is_strictly_isolated_tenant(business_type):
+        token = get_telegram_token(business_type)
+        if not token or "your_telegram" in token:
+            logger.warning(f"[Alert Isolated] Пропуск рассылки алерта для '{business_type}': отдельный бот еще не настроен.")
+            return []
+        chat_ids = get_alert_telegram_chat_ids(business_type=business_type)
+    else:
+        chat_ids = get_alert_telegram_chat_ids()
     if not chat_ids:
         logger.warning(f"[Alert] Нет заданных TELEGRAM_ADMIN_CHAT_ID / TELEGRAM_DEV_CHAT_ID для рассылки алерта: {text[:80]}")
         return []
@@ -206,7 +233,15 @@ async def async_broadcast_telegram_alert(text: str, reply_markup: dict = None, b
     Асинхронно рассылает экстренное системное уведомление / алерт всем администраторам и разработчикам.
     """
     from core.config import get_alert_telegram_chat_ids
-    chat_ids = get_alert_telegram_chat_ids()
+    from core.tenant import is_strictly_isolated_tenant
+    if is_strictly_isolated_tenant(business_type):
+        token = get_telegram_token(business_type)
+        if not token or "your_telegram" in token:
+            logger.warning(f"[Alert Isolated] Пропуск асинхронного алерта для '{business_type}': отдельный бот еще не настроен.")
+            return []
+        chat_ids = get_alert_telegram_chat_ids(business_type=business_type)
+    else:
+        chat_ids = get_alert_telegram_chat_ids()
     if not chat_ids:
         logger.warning(f"[Alert] Нет заданных TELEGRAM_ADMIN_CHAT_ID / TELEGRAM_DEV_CHAT_ID для рассылки алерта: {text[:80]}")
         return []
@@ -233,7 +268,15 @@ def notify_admins_telegram(text: str, reply_markup: dict = None, business_type: 
     всем настроенным администраторам и мастерам (из get_admin_telegram_chat_ids() или get_alert_telegram_chat_ids()).
     """
     from core.config import get_admin_telegram_chat_ids, get_alert_telegram_chat_ids
-    chat_ids = get_admin_telegram_chat_ids() or get_alert_telegram_chat_ids()
+    from core.tenant import is_strictly_isolated_tenant
+    if is_strictly_isolated_tenant(business_type):
+        token = get_telegram_token(business_type)
+        if not token or "your_telegram" in token:
+            logger.warning(f"[NotifyAdmins Isolated] Пропуск уведомления для '{business_type}': отдельный бот еще не настроен.")
+            return []
+        chat_ids = get_admin_telegram_chat_ids(business_type=business_type) or get_alert_telegram_chat_ids(business_type=business_type)
+    else:
+        chat_ids = get_admin_telegram_chat_ids() or get_alert_telegram_chat_ids()
     if not chat_ids:
         logger.warning(f"[NotifyAdmins] Нет заданных TELEGRAM_ADMIN_CHAT_ID для рассылки уведомления: {text[:80]}")
         return []
@@ -258,7 +301,15 @@ async def async_notify_admins_telegram(text: str, reply_markup: dict = None, bus
     Асинхронно рассылает операционное уведомление всем администраторам и мастерам.
     """
     from core.config import get_admin_telegram_chat_ids, get_alert_telegram_chat_ids
-    chat_ids = get_admin_telegram_chat_ids() or get_alert_telegram_chat_ids()
+    from core.tenant import is_strictly_isolated_tenant
+    if is_strictly_isolated_tenant(business_type):
+        token = get_telegram_token(business_type)
+        if not token or "your_telegram" in token:
+            logger.warning(f"[NotifyAdmins Isolated] Пропуск асинхронного уведомления для '{business_type}': отдельный бот еще не настроен.")
+            return []
+        chat_ids = get_admin_telegram_chat_ids(business_type=business_type) or get_alert_telegram_chat_ids(business_type=business_type)
+    else:
+        chat_ids = get_admin_telegram_chat_ids() or get_alert_telegram_chat_ids()
     if not chat_ids:
         logger.warning(f"[NotifyAdmins] Нет заданных TELEGRAM_ADMIN_CHAT_ID для асинхронной рассылки: {text[:80]}")
         return []
@@ -287,7 +338,7 @@ async def async_download_telegram_file(token: str, file_id: str) -> bytes | None
         return None
     import httpx
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=15.0, proxy=get_telegram_proxy_url()) as client:
             file_info_url = f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}"
             res = await client.get(file_info_url, timeout=15.0)
             if res.status_code == 200:
@@ -322,7 +373,7 @@ async def async_answer_callback_query(
         payload["show_alert"] = True
 
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=5.0, proxy=get_telegram_proxy_url()) as client:
             res = await client.post(url, json=payload, timeout=5.0)
             return res.status_code == 200
     except Exception as e:
@@ -350,7 +401,7 @@ def answer_callback_query(
         payload["show_alert"] = True
 
     try:
-        res = httpx.post(url, json=payload, timeout=5.0)
+        res = httpx.post(url, json=payload, timeout=5.0, proxy=get_telegram_proxy_url())
         return res.status_code == 200
     except Exception as e:
         logger.error(f"[Telegram Callback] Ошибка ответа на callback_query: {e}")
@@ -382,7 +433,7 @@ async def async_edit_telegram_message_text(
         payload["reply_markup"] = reply_markup
 
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=5.0, proxy=get_telegram_proxy_url()) as client:
             res = await client.post(url, json=payload, timeout=5.0)
             return res.status_code == 200
     except Exception as e:
@@ -415,7 +466,7 @@ def edit_telegram_message_text(
         payload["reply_markup"] = reply_markup
 
     try:
-        res = httpx.post(url, json=payload, timeout=5.0)
+        res = httpx.post(url, json=payload, timeout=5.0, proxy=get_telegram_proxy_url())
         return res.status_code == 200
     except Exception as e:
         logger.error(f"[Telegram Edit] Ошибка редактирования сообщения: {e}")

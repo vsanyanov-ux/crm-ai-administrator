@@ -10,7 +10,8 @@ from core.security import (
     is_rate_limited,
     record_failed_attempt
 )
-from database import store, gladkaya_store, forma_store, it_school_store, get_store
+from database import store, gladkaya_store, forma_store, it_school_store, test_store, get_store, ensure_test_tenant_user
+from core.tenant import get_all_tenants, get_tenant_ui_config, resolve_business_type, resolve_tenant_from_username
 import os
 
 logger = logging.getLogger("ai_admin")
@@ -30,27 +31,54 @@ ALIAS_MAP = {
     "гладкая": "gladkaya",
     "татьяна": "gladkaya",
     "tatiana": "gladkaya",
+    "тест": "test",
+    "test_max": "test",
 }
 
+
+def _iter_tenant_stores():
+    """Возвращает пары (tenant_slug, SQLiteStore) для всех зарегистрированных тенантов без дублей БД."""
+    seen_dbs = set()
+    pairs = []
+    tenants = get_all_tenants()
+    for slug in tenants:
+        try:
+            s = get_store(slug)
+            db_key = os.path.normpath(getattr(getattr(s, "db", None), "db_path", slug))
+            if db_key not in seen_dbs:
+                seen_dbs.add(db_key)
+                pairs.append((slug, s))
+        except Exception:
+            continue
+    return pairs
+
+
 def find_user_by_username(username: str):
-    """Ищет пользователя во всех изолированных базах данных с поддержкой синонимов и алиасов."""
+    """Ищет пользователя во всех изолированных базах данных (включая кастомные тенанты) с поддержкой алиасов."""
     if not username:
         return None
     
     clean_u = username.strip()
     u_lower = clean_u.lower()
+    if u_lower in ("test", "тест", "test_max"):
+        ensure_test_tenant_user()
     
     candidates = [clean_u]
     if u_lower in ALIAS_MAP and ALIAS_MAP[u_lower] not in candidates:
         candidates.append(ALIAS_MAP[u_lower])
-        
-    stores = [gladkaya_store, forma_store, it_school_store]
-    
+
+    # Если логин сопоставим с конкретным тенантом — сначала ищем именно в его БД
+    preferred_slug = resolve_tenant_from_username(clean_u)
+    store_pairs = _iter_tenant_stores()
+    if preferred_slug:
+        store_pairs.sort(key=lambda pair: 0 if pair[0] == preferred_slug else 1)
+
     for cand in candidates:
-        for s in stores:
+        for slug, s in store_pairs:
             try:
                 user = s.get_user_by_username(cand)
                 if user:
+                    user["_tenant_slug"] = slug
                     return user
             except Exception:
                 continue
@@ -75,11 +103,11 @@ def find_user_by_id(user_id: int, username: str = None):
         user = find_user_by_username(username)
         if user:
             return user
-    stores = [gladkaya_store, forma_store, it_school_store]
-    for s in stores:
+    for slug, s in _iter_tenant_stores():
         try:
             user = s.get_user_by_id(user_id)
             if user:
+                user["_tenant_slug"] = slug
                 return user
         except Exception:
             continue
@@ -128,14 +156,13 @@ async def login(req: LoginRequest, request: Request, response: Response):
     role = user.get("role", "master")
     full_name = user.get("full_name") or username
 
-    u_lower = username.lower()
-    if "potapova" in u_lower or "forma" in u_lower or user_id == 3:
-        business_type = "forma"
-    elif "school" in u_lower or "generation" in u_lower or user_id == 2:
-        business_type = "it_school"
+    tenant_slug = user.get("_tenant_slug") or resolve_tenant_from_username(username)
+    if tenant_slug:
+        business_type = tenant_slug
     else:
-        business_type = "gladkaya"
+        business_type = resolve_business_type({"user_id": user_id, "username": username})
 
+    ui_config = get_tenant_ui_config(business_type)
     token = create_session_token(user_id=user_id, username=username, role=role, ttl_seconds=86400, business_type=business_type)
     
     # Устанавливаем HttpOnly cookie
@@ -156,7 +183,8 @@ async def login(req: LoginRequest, request: Request, response: Response):
             "username": username,
             "full_name": full_name,
             "role": role,
-            "business_type": business_type
+            "business_type": business_type,
+            "ui_config": ui_config,
         },
         "message": "Авторизация прошла успешно."
     }
@@ -213,14 +241,11 @@ async def check_auth(request: Request, crm_session: str | None = Cookie(None)):
         if db_user:
             full_name = db_user.get("full_name") or db_user.get("username")
             user_payload["full_name"] = full_name
-        if "business_type" not in user_payload:
-            u_lower = username.lower()
-            if "potapova" in u_lower or "forma" in u_lower or user_id == 3:
-                user_payload["business_type"] = "forma"
-            elif "school" in u_lower or "generation" in u_lower or user_id == 2:
-                user_payload["business_type"] = "it_school"
-            else:
-                user_payload["business_type"] = "gladkaya"
+            if not user_payload.get("business_type") and db_user.get("_tenant_slug"):
+                user_payload["business_type"] = db_user["_tenant_slug"]
+        if not user_payload.get("business_type"):
+            user_payload["business_type"] = resolve_business_type({"user_id": user_id, "username": username})
+        user_payload["ui_config"] = get_tenant_ui_config(user_payload["business_type"])
         return {"authenticated": True, "user": user_payload}
 
     return {"authenticated": False}

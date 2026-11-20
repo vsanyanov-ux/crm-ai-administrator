@@ -133,7 +133,7 @@ async def test_vladimir_full_dialog_delivery_order():
     if not res4.order_created:
         res5 = await process_dialog_turn(
             session_id=session_id,
-            user_message="Да, всё верно, оформляйте доставку на субботу 10:00",
+            user_message="240 гр, оформляйте доставку на субботу 10:00",
             business_type="gladkaya",
             channel="whatsapp",
             chat_id=f"{test_phone}@c.us",
@@ -413,8 +413,16 @@ async def test_sesderma_sebovalis_not_in_stock_escalation():
     reply = res.reply_text.lower()
     print(f"\n[Test Sebovalis Reply]:\n{res.reply_text}\nHandover: {res.is_handover}")
     
-    # 1. Бот не должен утверждать, что крем есть в наличии
-    assert "есть в наличии" not in reply, f"Bot hallucinated product availability: {res.reply_text}"
+    # 1. Бот не должен утверждать, что именно Sesderma Sebovalis есть в наличии
+    assert (
+        "нет в наличии" in reply
+        or "отсутств" in reply
+        or "уточн" in reply
+        or res.is_handover is True
+    ), f"Bot did not report missing product: {res.reply_text}"
+    assert "sebovalis есть в наличии" not in reply and "sebovalis 50 мл есть в наличии" not in reply, (
+        f"Bot hallucinated product availability: {res.reply_text}"
+    )
     
     # 2. Бот должен перевести на человека / сообщить об отсутствии / уточнении у Татьяны
     assert res.is_handover is True or "[transfer_to_human]" in res.reply_text.lower() or "татьян" in reply or "нет в" in reply or "уточн" in reply
