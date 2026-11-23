@@ -1,5 +1,10 @@
 # История изменений (Changelog)
 
+## [4.45.0] — 2026-11-23
+### 📦 v4.45.0 Release
+
+* **Version bump and GitHub release**: Initial release tag v4.45.0
+
 ## [4.44.0] — 2026-11-20
 ### 🇷🇺 Локализация инфраструктуры по 152-ФЗ, Мульти-тенантность и Бесшовная миграция WhatsApp
 * **100% соответствие 152-ФЗ РФ (Локализация персональных данных) (`deploy/crm-nginx-ru.conf`, `deploy/deploy_ru_vps.ps1`, `core/pii_guard.py`, `tests/test_pii_guard.py`)**:
