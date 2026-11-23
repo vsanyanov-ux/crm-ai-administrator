@@ -3,10 +3,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Самовосстановление: подменяем старый недействительный API-ключ DeepSeek на новый
-if os.getenv("DEEPSEEK_API_KEY") == "sk-aitunnel-vFHtSCJ0HsZ6YAGE4eF1I2ojVLkLOnUY":
-    os.environ["DEEPSEEK_API_KEY"] = "sk-aitunnel-Oi3qZ3jAzCVV9Drr04YLdvYpfzHRCdqK"
-
 # Настройки AI Tunnel (STT Whisper & DeepSeek)
 AITUNNEL_API_KEY = os.getenv("AITUNNEL_API_KEY") or os.getenv("DEEPSEEK_API_KEY", "")
 AITUNNEL_BASE_URL = os.getenv("AITUNNEL_BASE_URL", "https://api.aitunnel.ru/v1").rstrip("/")

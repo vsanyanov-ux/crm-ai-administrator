@@ -14,8 +14,15 @@ load_dotenv()
 logger = logging.getLogger("ai_admin")
 
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "")
-CRM_PASSWORD = os.getenv("CRM_PASSWORD", "gladkaya2026")
+CRM_PASSWORD = os.getenv("CRM_PASSWORD", "")
 SESSION_SECRET_KEY = os.getenv("SESSION_SECRET_KEY", "")
+
+if not CRM_PASSWORD:
+    logger.warning(
+        "CRM_PASSWORD не задан в переменных окружения (.env). "
+        "Вход по глобальному паролю CRM будет недоступен. "
+        "Задайте CRM_PASSWORD в .env для продакшена."
+    )
 
 if not SESSION_SECRET_KEY:
     # Инициализация секретного ключа для сессий (авто-генерация при перезапуске сервера если не задан)

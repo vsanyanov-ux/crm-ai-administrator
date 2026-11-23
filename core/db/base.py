@@ -280,6 +280,7 @@ class DatabaseConnection:
                     category TEXT DEFAULT 'Услуги',
                     name TEXT NOT NULL,
                     price REAL NOT NULL,
+                    price_max REAL,
                     duration_min INTEGER DEFAULT 60,
                     description TEXT DEFAULT '',
                     indications TEXT DEFAULT '',
@@ -375,7 +376,8 @@ class DatabaseConnection:
                 "ALTER TABLE cosmetic_purchases ADD COLUMN price REAL DEFAULT 0.0",
                 "ALTER TABLE dialog_feedback ADD COLUMN tenant_id INTEGER DEFAULT 1",
                 "ALTER TABLE dialog_feedback ADD COLUMN dialog_context TEXT",
-                "ALTER TABLE few_shot_examples ADD COLUMN tenant_id INTEGER DEFAULT 1"
+                "ALTER TABLE few_shot_examples ADD COLUMN tenant_id INTEGER DEFAULT 1",
+                "ALTER TABLE services ADD COLUMN price_max REAL"
             ):
                 try:
                     conn.execute(migration)
@@ -386,7 +388,7 @@ class DatabaseConnection:
             user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             if user_count == 0:
                 from core.security import hash_password, CRM_PASSWORD
-                default_hash = hash_password(CRM_PASSWORD or "gladkaya2026")
+                default_hash = hash_password(CRM_PASSWORD or "changeme_in_production")
                 conn.execute(
                     "INSERT INTO users (username, password_hash, full_name, salon_address, role) VALUES (?, ?, ?, ?, ?)",
                     ("gladkaya", default_hash, "Татьяна Гладкая", "г. Волгодонск, проспект Строителей, 8 (салон «Мята»)", "admin")
