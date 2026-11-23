@@ -30,49 +30,7 @@ def get_telegram_proxy_url() -> str | None:
     """Возвращает URL прокси для httpx клиентов Telegram."""
     return os.getenv("TELEGRAM_PROXY")
 
-def markdown_to_html(text: str) -> str:
-    """
-    Преобразует базовые теги Markdown в HTML, которые поддерживаются Telegram.
-    При этом сохраняет уже существующие валидные HTML-теги (например, <i>),
-    и экранирует прочие символы <, > и & во избежание ошибок парсинга Telegram API.
-    """
-    tag_pattern = re.compile(
-        r"<\/?(?:b|strong|i|em|u|ins|s|strike|del|span|tg-spoiler|a|code|pre|blockquote)(?:\s+[^>]+)?/?>",
-        re.IGNORECASE
-    )
-    
-    placeholders = []
-    def tag_replacer(match):
-        placeholders.append(match.group(0))
-        return f"HTMLTAGPLACEHOLDER{len(placeholders) - 1}XYZ"
-        
-    # Заменяем валидные HTML-теги на плейсхолдеры
-    text_with_placeholders = tag_pattern.sub(tag_replacer, text)
-    
-    # Экранируем спецсимволы в оставшемся тексте
-    escaped_text = text_with_placeholders.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    
-    # Преобразуем Markdown разметку в HTML
-    # Блоки кода (```)
-    escaped_text = re.compile(r"```(?:[a-zA-Z]*\n)?(.*?)```", re.DOTALL).sub(r"<pre>\1</pre>", escaped_text)
-    # Инлайн-код (`code`)
-    escaped_text = re.compile(r"`([^`\n]+)`").sub(r"<code>\1</code>", escaped_text)
-    # Жирный (**text**)
-    escaped_text = re.compile(r"\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*").sub(r"<b>\1</b>", escaped_text)
-    # Курсив (*text*)
-    escaped_text = re.compile(r"\*(?=\S)([^\n*]+?)(?<=\S)\*").sub(r"<i>\1</i>", escaped_text)
-    # Подчеркивание (__text__)
-    escaped_text = re.compile(r"__(?=\S)([^\n_]+?)(?<=\S)__").sub(r"<u>\1</u>", escaped_text)
-    # Зачеркивание (~~text~~)
-    escaped_text = re.compile(r"~~(?=\S)([^\n~]+?)(?<=\S)~~").sub(r"<s>\1</s>", escaped_text)
-    # Ссылки ([text](url))
-    escaped_text = re.compile(r"\[([^\]\n]+)\]\(([^)\n]+)\)").sub(r'<a href="\2">\1</a>', escaped_text)
-    
-    # Восстанавливаем оригинальные HTML-теги из плейсхолдеров
-    for i, original_tag in enumerate(placeholders):
-        escaped_text = escaped_text.replace(f"HTMLTAGPLACEHOLDER{i}XYZ", original_tag)
-        
-    return escaped_text
+from core.formatting import markdown_to_html, strip_all_formatting
 
 async def async_send_telegram_message(
     chat_id: int,
@@ -265,23 +223,29 @@ async def async_broadcast_telegram_alert(text: str, reply_markup: dict = None, b
 def notify_admins_telegram(text: str, reply_markup: dict = None, business_type: str = "salon") -> list:
     """
     Рассылает операционное уведомление (новый заказ, запись, запрос человека [TRANSFER_TO_HUMAN], отмена, пауза ИИ)
-    всем настроенным администраторам и мастерам (из get_admin_telegram_chat_ids() или get_alert_telegram_chat_ids()).
+    всем настроенным администраторам и мастерам (в Telegram и/или в MAX через общий бот оповещений).
     """
+    from services.maxbot_service import notify_admins_max
+    sent_max = []
+    try:
+        sent_max = notify_admins_max(text=text, reply_markup=reply_markup, business_type=business_type)
+    except Exception as max_err:
+        logger.warning(f"[NotifyAdmins] Ошибка отправки уведомления в MAX: {max_err}")
+
     from core.config import get_admin_telegram_chat_ids, get_alert_telegram_chat_ids
     from core.tenant import is_strictly_isolated_tenant
     if is_strictly_isolated_tenant(business_type):
         token = get_telegram_token(business_type)
         if not token or "your_telegram" in token:
-            logger.warning(f"[NotifyAdmins Isolated] Пропуск уведомления для '{business_type}': отдельный бот еще не настроен.")
-            return []
+            logger.info(f"[NotifyAdmins Isolated] Telegram-бот для '{business_type}' не настроен (отправлено в MAX: {len(sent_max)}).")
+            return sent_max
         chat_ids = get_admin_telegram_chat_ids(business_type=business_type) or get_alert_telegram_chat_ids(business_type=business_type)
     else:
         chat_ids = get_admin_telegram_chat_ids() or get_alert_telegram_chat_ids()
     if not chat_ids:
-        logger.warning(f"[NotifyAdmins] Нет заданных TELEGRAM_ADMIN_CHAT_ID для рассылки уведомления: {text[:80]}")
-        return []
+        return sent_max
 
-    sent = []
+    sent = list(sent_max)
     for cid in chat_ids:
         try:
             send_telegram_message(
@@ -298,23 +262,28 @@ def notify_admins_telegram(text: str, reply_markup: dict = None, business_type: 
 
 async def async_notify_admins_telegram(text: str, reply_markup: dict = None, business_type: str = "salon") -> list:
     """
-    Асинхронно рассылает операционное уведомление всем администраторам и мастерам.
+    Асинхронно рассылает операционное уведомление всем администраторам и мастерам (Telegram + MAX).
     """
+    from services.maxbot_service import notify_admins_max
+    sent_max = []
+    try:
+        sent_max = notify_admins_max(text=text, reply_markup=reply_markup, business_type=business_type)
+    except Exception as max_err:
+        logger.warning(f"[NotifyAdmins Async] Ошибка отправки уведомления в MAX: {max_err}")
+
     from core.config import get_admin_telegram_chat_ids, get_alert_telegram_chat_ids
     from core.tenant import is_strictly_isolated_tenant
     if is_strictly_isolated_tenant(business_type):
         token = get_telegram_token(business_type)
         if not token or "your_telegram" in token:
-            logger.warning(f"[NotifyAdmins Isolated] Пропуск асинхронного уведомления для '{business_type}': отдельный бот еще не настроен.")
-            return []
+            return sent_max
         chat_ids = get_admin_telegram_chat_ids(business_type=business_type) or get_alert_telegram_chat_ids(business_type=business_type)
     else:
         chat_ids = get_admin_telegram_chat_ids() or get_alert_telegram_chat_ids()
     if not chat_ids:
-        logger.warning(f"[NotifyAdmins] Нет заданных TELEGRAM_ADMIN_CHAT_ID для асинхронной рассылки: {text[:80]}")
-        return []
+        return sent_max
 
-    sent = []
+    sent = list(sent_max)
     for cid in chat_ids:
         try:
             success = await async_send_telegram_message(

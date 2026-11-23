@@ -8,7 +8,7 @@ import threading
 from datetime import datetime, timedelta
 
 from typing import Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
 from core.config import (
     YANDEX_API_KEY, YANDEX_FOLDER_ID, APP_PUBLIC_URL, get_maxbot_token, get_maxbot_bot_name
@@ -50,6 +50,9 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
         return {"status": "ignored"}
         
     chat_id = str(chat.get("id") or "").strip()
+    is_user = chat.get("is_user")
+    if is_user is None:
+        is_user = (chat.get("chat_type") == "dialog")
     from_user = update.get("from", {})
     first_name = from_user.get("display_name") or from_user.get("name") or from_user.get("login", "Клиент")
     text = update.get("text", "")
@@ -72,9 +75,11 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
                 session_state = tenant_store.get_session_state(session_id)
                 session_state["ai_paused"] = False
                 session_state["session_active"] = True
+                session_state["maxbot_is_user"] = is_user
+                session_state["client_name"] = first_name
                 tenant_store.save_session_state(session_id, session_state)
                 welcome_text = agent.welcome_message.format(first_name=first_name)
-                send_maxbot_message(chat_id, welcome_text, business_type=business_type)
+                send_maxbot_message(chat_id, welcome_text, business_type=business_type, is_user=is_user)
                 return {"status": "ok"}
             
             is_unpause_trigger = update.get("is_unpause_trigger", False)
@@ -97,10 +102,11 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
                 return {"status": "ignored", "reason": "ai_paused"}
 
             latest_state["last_ai_response_time"] = time.time()
+            latest_state["maxbot_is_user"] = is_user
             tenant_store.save_session_state(session_id, latest_state)
 
             if dialog_res.reply_text and dialog_res.status not in ("ignored", "paused"):
-                send_maxbot_message(chat_id, dialog_res.reply_text, business_type=business_type)
+                send_maxbot_message(chat_id, dialog_res.reply_text, business_type=business_type, is_user=is_user)
 
             return {"status": "ok"}
     except Exception as e:
@@ -160,10 +166,192 @@ async def trigger_maxbot_reply(chat_id: str, business_type: str = "gladkaya", ba
     await maxbot_webhook_inner(business_type, mock_update, background_tasks)
 
 
+async def execute_unpause_for_channel(callback_data: str, business_type: str = "gladkaya") -> tuple[bool, str]:
+    """
+    Снимает паузу и запускает автоответ в соответствующем канале (WhatsApp, MAX Bot, MAX Personal, Telegram).
+    """
+    business_type = resolve_business_type(business_type=business_type)
+    data = (callback_data or "").strip()
+
+    if data.startswith("unpause_wa_") or data.startswith("unpause_wh_"):
+        wa_chat_id = data.replace("unpause_wa_", "").replace("unpause_wh_", "")
+        session_id = f"whatsapp_{wa_chat_id}"
+        from api.telegram import _unpause_session_for_channel
+        session_state = _unpause_session_for_channel(wa_chat_id, session_id, business_type=business_type)
+        from api.whatsapp import trigger_whatsapp_reply
+        client_name = session_state.get("client_name") or "Клиент"
+        await trigger_whatsapp_reply(wa_chat_id, client_name, business_type=business_type)
+        return True, "WhatsApp"
+
+    elif data.startswith("unpause_maxp_"):
+        max_chat_id = data.replace("unpause_maxp_", "")
+        session_id = f"max_personal_{max_chat_id}"
+        from api.telegram import _unpause_session_for_channel
+        session_state = _unpause_session_for_channel(max_chat_id, session_id, business_type=business_type)
+        from api.max_personal import trigger_max_personal_reply
+        client_name = session_state.get("client_name") or "Клиент"
+        await trigger_max_personal_reply(max_chat_id, sender_name=client_name, business_type=business_type)
+        return True, "MAX (личный)"
+
+    elif data.startswith("unpause_max_") or data.startswith("unpause_ma_"):
+        max_chat_id = data.replace("unpause_max_", "").replace("unpause_ma_", "")
+        session_id = f"maxbot_{max_chat_id}"
+        from api.telegram import _unpause_session_for_channel
+        _unpause_session_for_channel(max_chat_id, session_id, business_type=business_type)
+        await trigger_maxbot_reply(max_chat_id, business_type)
+        return True, "MAX Bot"
+
+    elif data.startswith("unpause_tg_") or data.startswith("unpause_te_"):
+        tg_chat_id = data.replace("unpause_tg_", "").replace("unpause_te_", "")
+        session_id = f"tg_{business_type}_{tg_chat_id}"
+        from api.telegram import _unpause_session_for_channel
+        _unpause_session_for_channel(tg_chat_id, session_id, business_type=business_type)
+        from api.telegram import trigger_telegram_reply
+        await trigger_telegram_reply(tg_chat_id, business_type)
+        return True, "Telegram"
+
+    return False, "Неизвестный канал"
+
+
+@router.post("/maxbot/notify/webhook")
+async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks = None):
+    """
+    Вебхук для общего бота уведомлений мастеров se15084870_1_bot.
+    Обрабатывает:
+    - /start [tenant_id] -> привязка мастера (user_id в MAX) к тенанту.
+    - /unpause [callback_data] -> снятие клиента с паузы и запуск автоответа ИИ.
+    """
+    try:
+        update = await request.json()
+    except Exception:
+        return {"status": "ignored", "reason": "invalid_json"}
+
+    logger.info(f"[MaxNotifyWebhook] Получен вебхук: {update}")
+
+    chat = update.get("chat") or {}
+    from_user = update.get("from") or {}
+    user_id = from_user.get("id") or chat.get("id")
+    if not user_id:
+        return {"status": "ignored", "reason": "no_user_id"}
+
+    user_name = from_user.get("display_name") or from_user.get("name") or "Мастер"
+    raw_text = (update.get("text") or update.get("payload") or "").strip()
+    cmd = raw_text.lower()
+
+    from services.maxbot_service import send_max_notify_message
+
+    # 1. Привязка мастера к тенанту по /start [tenant]
+    if cmd.startswith("/start") or update.get("update_type") == "bot_started":
+        parts = raw_text.split()
+        target_tenant = "test"
+        if len(parts) > 1 and parts[1].strip():
+            candidate = parts[1].strip().lower()
+            from core.tenant import get_all_tenants
+            if candidate in get_all_tenants() or candidate in ("test", "gladkaya", "forma"):
+                target_tenant = candidate
+
+        tenant_store = get_store(target_tenant)
+        existing = tenant_store.get_setting("max_admin_chat_ids", "") or ""
+        u_list = [p.strip() for p in existing.replace(";", ",").split(",") if p.strip()]
+        u_str = str(user_id)
+        if u_str not in u_list:
+            u_list.append(u_str)
+            tenant_store.set_setting("max_admin_chat_ids", ",".join(u_list))
+
+        welcome_text = (
+            f"Здравствуйте, {user_name}! 🌸\n\n"
+            f"Ваш аккаунт в МАКС успешно подключен к системе уведомлений кабинета (<b>{target_tenant}</b>)!\n\n"
+            f"Сюда будут поступать новые записи, заказы и клиенты, требующие вашего внимания.\n\n"
+            f"• Чтобы включить ИИ для клиента, нажмите на команду в уведомлении или отправьте <code>/unpause</code>."
+        )
+        send_max_notify_message(user_id, welcome_text, is_user=True)
+        return {"status": "ok", "action": "bound_tenant", "tenant": target_tenant, "user_id": user_id}
+
+    # 2. Снятие ИИ с паузы по /unpause [callback_data]
+    if cmd.startswith("/unpause"):
+        parts = raw_text.split(maxsplit=1)
+        cb_data = ""
+        if len(parts) > 1:
+            cb_data = parts[1].strip()
+        elif "_" in raw_text:
+            cb_data = raw_text.lstrip("/")
+
+        # Определяем тенант мастера (ищем в каком тенанте зарегистрирован этот user_id)
+        target_tenant = "test"
+        from core.tenant import get_all_tenants
+        for t_candidate in get_all_tenants():
+            t_s = get_store(t_candidate)
+            configured = t_s.get_setting("max_admin_chat_ids", "") or ""
+            if str(user_id) in configured:
+                target_tenant = t_candidate
+                break
+
+        tenant_store = get_store(target_tenant)
+
+        # Если конкретный ID сессии не передан, ищем последнюю сессию на паузе в этом тенанте
+        if not cb_data or cb_data == "unpause":
+            paused_sid = None
+            try:
+                with tenant_store.db.connect() as conn:
+                    rows = conn.execute(
+                        "SELECT session_id, session_state_json FROM sessions ORDER BY updated_at DESC LIMIT 20"
+                    ).fetchall()
+                    import json
+                    for sid, st_json in rows:
+                        st = json.loads(st_json) if isinstance(st_json, str) else (st_json or {})
+                        if st.get("ai_paused"):
+                            paused_sid = sid
+                            break
+            except Exception as e_find:
+                logger.warning(f"[MaxNotifyWebhook] Ошибка поиска сессии на паузе: {e_find}")
+
+            if paused_sid:
+                if paused_sid.startswith("tg_"):
+                    # tg_{business_type}_{chat_id}
+                    parts_tg = paused_sid.split("_")
+                    chat_id_tg = parts_tg[-1]
+                    cb_data = f"unpause_tg_{chat_id_tg}"
+                elif paused_sid.startswith("maxbot_"):
+                    cb_data = f"unpause_max_{paused_sid.replace('maxbot_', '')}"
+                elif paused_sid.startswith("whatsapp_"):
+                    cb_data = f"unpause_wa_{paused_sid.replace('whatsapp_', '')}"
+                elif paused_sid.startswith("max_personal_"):
+                    cb_data = f"unpause_maxp_{paused_sid.replace('max_personal_', '')}"
+
+        if cb_data:
+            success, channel_name = await execute_unpause_for_channel(cb_data, business_type=target_tenant)
+            if success:
+                send_max_notify_message(
+                    user_id,
+                    f"🟢 <b>ИИ включен обратно ({channel_name})!</b>\n\nАссистент возобновил автоответы и ответит на последнее сообщение клиента.",
+                    is_user=True,
+                )
+                return {"status": "ok", "action": "unpaused", "channel": channel_name}
+
+        send_max_notify_message(
+            user_id,
+            "ℹ️ <b>Активных диалогов на паузе не найдено</b> либо сессия уже возобновлена.",
+            is_user=True,
+        )
+        return {"status": "ok", "action": "no_paused_session"}
+
+    # Другой текст - подсказка
+    help_text = (
+        f"🤖 <b>AIDA Alert</b> — бот уведомлений для мастеров.\n\n"
+        f"Доступные команды:\n"
+        f"• <code>/unpause</code> — включить ИИ для последнего клиента на паузе\n"
+        f"• <code>/start test</code> — привязать кабинет к тенанту 'test'\n"
+        f"• <code>/start gladkaya</code> — привязать кабинет к тенанту 'gladkaya'"
+    )
+    send_max_notify_message(user_id, help_text, is_user=True)
+    return {"status": "ok", "action": "help"}
+
+
 @router.post("/maxbot/{business_type}/webhook")
 async def maxbot_webhook(business_type: str, update: dict, background_tasks: BackgroundTasks):
     """
     Основной вебхук с дедупликацией для MaxBot (Messenger MAX).
+    Обрабатывает события message_created и bot_started.
     """
     business_type = resolve_business_type(business_type=business_type)
     tenant_store = get_store(business_type)
@@ -174,25 +362,63 @@ async def maxbot_webhook(business_type: str, update: dict, background_tasks: Bac
         
     logger.info(f"Получен внешний вебхук от MaxBot ({business_type}): {update}")
     
-    message = update.get("message")
-    if not message:
-        return {"status": "ignored"}
-        
-    body = message.get("body", {})
-    update_id = body.get("mid")
+    update_type = update.get("update_type")
     
-    recipient = message.get("recipient", {})
-    sender = message.get("sender", {})
-    
-    chat_id = recipient.get("chat_id")
-    if not chat_id and message.get("recipient", {}).get("chat_type") == "dialog":
-        chat_id = sender.get("user_id")
+    # 1. Обработка события bot_started (нажатие кнопки «Начать» / диплинк)
+    if update_type == "bot_started":
+        chat_id = str(
+            update.get("chat_id")
+            or update.get("user_id")
+            or (update.get("user") or {}).get("user_id")
+            or ""
+        ).strip()
+        if not chat_id:
+            return {"status": "ignored"}
+        user_info = update.get("user") or {}
+        first_name = user_info.get("first_name") or user_info.get("name") or "Клиент"
+        update_id = f"bot_started_{chat_id}_{update.get('timestamp') or int(time.time() * 1000)}"
         
-    if not chat_id:
-        chat_id = sender.get("user_id")
+        internal_update = {
+            "chat": {"id": chat_id, "is_user": True, "chat_type": "dialog"},
+            "from": {
+                "display_name": first_name,
+                "name": first_name,
+                "login": str(user_info.get("user_id", "") or user_info.get("username", ""))
+            },
+            "text": "/start"
+        }
+    else:
+        # 2. Обработка обычного сообщения (message_created или прямой объект message)
+        message = update.get("message")
+        if not message:
+            return {"status": "ignored"}
+            
+        body = message.get("body", {})
+        update_id = body.get("mid")
         
-    if not chat_id:
-        return {"status": "ignored"}
+        recipient = message.get("recipient", {})
+        sender = message.get("sender", {})
+        
+        chat_type = recipient.get("chat_type")
+        is_dialog = (chat_type == "dialog") or not recipient.get("chat_id")
+        
+        chat_id = str(sender.get("user_id") if is_dialog else recipient.get("chat_id") or sender.get("user_id") or "").strip()
+        if not chat_id:
+            return {"status": "ignored"}
+            
+        internal_update = {
+            "chat": {
+                "id": chat_id,
+                "is_user": is_dialog,
+                "chat_type": chat_type or ("dialog" if is_dialog else "chat")
+            },
+            "from": {
+                "display_name": sender.get("first_name", "") or sender.get("name", ""),
+                "name": sender.get("name", "Клиент"),
+                "login": str(sender.get("user_id", "") or sender.get("userId", ""))
+            },
+            "text": body.get("text", "")
+        }
         
     session_id = f"maxbot_{chat_id}"
     
@@ -227,15 +453,6 @@ async def maxbot_webhook(business_type: str, update: dict, background_tasks: Bac
             logger.error(f"Error checking/saving update_id state in store: {state_err}")
             
     try:
-        internal_update = {
-            "chat": {"id": chat_id},
-            "from": {
-                "display_name": sender.get("first_name", ""),
-                "name": sender.get("name", "Клиент"),
-                "login": sender.get("userId", "")
-            },
-            "text": body.get("text", "")
-        }
         return await maxbot_webhook_inner(business_type, internal_update, background_tasks)
     finally:
         if update_id:
@@ -258,7 +475,7 @@ async def maxbot_webhook(business_type: str, update: dict, background_tasks: Bac
                 logger.error(f"Error saving final update state: {e}")
 
 
-# ── CRM НАСТРОЙКА ОФИЦИАЛЬНОГО MAX-БОТА ТЕНАНТА ─────────────────────────────
+# ── CRM НАСТРОЙКА И РЕГИСТРАЦИЯ ОФИЦИАЛЬНОГО MAX-БОТА ТЕНАНТА ────────────────
 
 class TenantMaxBotConfigRequest(BaseModel):
     bot_token: Optional[str] = None
@@ -299,6 +516,75 @@ def _build_tenant_maxbot_status(b_type: str) -> dict:
     }
 
 
+async def register_maxbot_webhook_for_tenant(business_type: str, custom_token: Optional[str] = None) -> dict:
+    """Регистрирует /api/maxbot/{business_type}/webhook в MAX Platform API с очисткой устаревших подписок."""
+    import urllib.parse
+    import httpx
+
+    b_type = resolve_business_type(business_type=business_type)
+    token = (custom_token or get_maxbot_token(b_type) or "").strip()
+    if not token or "your_maxbot" in token:
+        raise HTTPException(status_code=400, detail=f"Токен MAX-бота для '{b_type}' не настроен.")
+
+    webhook_url = f"{APP_PUBLIC_URL}/api/maxbot/{b_type}/webhook"
+    if is_test_environment():
+        return {
+            "status": "success",
+            "business_type": b_type,
+            "webhook_url": webhook_url,
+            "configured": True,
+            "mock": True,
+        }
+
+    api_url = "https://platform-api.max.ru/subscriptions"
+    headers = {
+        "Authorization": token,
+        "Content-Type": "application/json; charset=utf-8",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            # 1. Получаем текущие подписки и удаляем устаревшие
+            try:
+                get_res = await client.get(api_url, headers=headers)
+                if get_res.status_code == 200:
+                    subs = get_res.json().get("subscriptions", [])
+                    for s in subs:
+                        s_url = s.get("url")
+                        if s_url != webhook_url:
+                            del_url = f"{api_url}?url={urllib.parse.quote(s_url, safe='')}"
+                            try:
+                                await client.delete(del_url, headers=headers)
+                                logger.info(f"[MaxBot] Удалена устаревшая подписка {s_url}")
+                            except Exception as del_err:
+                                logger.warning(f"[MaxBot] Не удалось удалить устаревшую подписку {s_url}: {del_err}")
+            except Exception as e_clean:
+                logger.warning(f"[MaxBot] Не удалось проверить старые подписки: {e_clean}")
+
+            # 2. Создаем подписку на актуальный webhook_url
+            payload = {
+                "url": webhook_url,
+                "update_types": ["message_created", "bot_started"],
+            }
+            post_res = await client.post(api_url, json=payload, headers=headers)
+            if post_res.status_code not in (200, 201):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Ошибка регистрации вебхука в MAX API ({post_res.status_code}): {post_res.text}",
+                )
+            resp_data = post_res.json()
+            return {
+                "status": "success",
+                "business_type": b_type,
+                "webhook_url": webhook_url,
+                "maxbot_response": resp_data,
+            }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка вызова MAX API subscriptions: {e}")
+
+
 @router.get("/maxbot/tenant-config")
 async def get_tenant_maxbot_config(
     business_type: Optional[str] = None,
@@ -314,13 +600,36 @@ async def save_tenant_maxbot_config(
     req: TenantMaxBotConfigRequest,
     current_user: dict = Depends(verify_crm_auth),
 ):
-    """Сохраняет токен и имя официального MAX-бота в изолированную БД текущего тенанта."""
+    """Сохраняет токен и имя официального MAX-бота в изолированную БД текущего тенанта и регистрирует вебхук."""
     b_type = enforce_user_business_type(current_user, req.business_type)
     tenant_store = get_store(b_type)
     if req.bot_token is not None:
         tenant_store.set_setting("maxbot_token", req.bot_token.strip())
     if req.bot_name is not None:
         tenant_store.set_setting("maxbot_bot_name", req.bot_name.strip())
+
+    webhook_reg_result = None
+    effective_token = get_maxbot_token(b_type)
+    if effective_token and "your_maxbot" not in effective_token:
+        try:
+            webhook_reg_result = await register_maxbot_webhook_for_tenant(b_type, custom_token=effective_token)
+        except Exception as e:
+            logger.warning(f"[MaxBot] Не удалось автоматически зарегистрировать вебхук при сохранении настроек: {e}")
+            webhook_reg_result = {"status": "warning", "error": str(e)}
+
     status_data = _build_tenant_maxbot_status(b_type)
     status_data["status"] = "success"
+    if webhook_reg_result:
+        status_data["webhook_registration"] = webhook_reg_result
     return status_data
+
+
+@router.post("/maxbot/tenant-set-webhook")
+async def set_tenant_maxbot_webhook(
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Регистрирует webhook /api/maxbot/{business_type}/webhook строго на боте текущего тенанта."""
+    b_type = enforce_user_business_type(current_user, business_type)
+    return await register_maxbot_webhook_for_tenant(b_type)
+

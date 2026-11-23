@@ -43,10 +43,12 @@ def clean_test_db_state():
     t_store = get_store("test")
     prev_token = t_store.get_setting("telegram_bot_token", "")
     prev_chats = t_store.get_setting("telegram_admin_chat_ids", "504826449")
+    prev_max_chats = t_store.get_setting("max_admin_chat_ids", "")
     prev_alerts = t_store.get_setting("max_disconnect_alerts_enabled", "1")
     yield
     t_store.set_setting("telegram_bot_token", prev_token or "")
     t_store.set_setting("telegram_admin_chat_ids", prev_chats or "504826449")
+    t_store.set_setting("max_admin_chat_ids", prev_max_chats or "")
     t_store.set_setting("max_disconnect_alerts_enabled", prev_alerts or "1")
     with t_store.db.connect() as conn:
         conn.execute("DELETE FROM bookings")
@@ -93,6 +95,7 @@ def test_strict_telegram_bot_and_chat_id_isolation(monkeypatch):
     g_store = get_store("gladkaya")
     t_store.set_setting("telegram_bot_token", "")
     t_store.set_setting("telegram_admin_chat_ids", "")
+    t_store.set_setting("max_admin_chat_ids", "")
 
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "8710398250:GLOBAL_PROD_TOKEN")
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN_GLADKAYA", "8710398250:GLADKAYA_PROD_TOKEN")
@@ -309,7 +312,7 @@ def test_campaign_and_operator_channel_routing_for_test():
 
     with (
         patch("services.campaign_manager.load_salon_clients", return_value=[{"name": "Тест Александра", "phone": "79005550199"}]),
-        patch("services.max_personal_service.send_max_personal_message", return_value={"status": "sent"}) as mock_max_send,
+        patch("services.maxbot_service.send_maxbot_message", return_value={"status": "sent"}) as mock_max_send,
         patch("services.whatsapp_service.send_whatsapp_message") as mock_wa_send,
         patch("services.campaign_manager.time.sleep"),
     ):
@@ -325,7 +328,7 @@ def test_campaign_and_operator_channel_routing_for_test():
         mock_wa_send.assert_not_called()
 
     with (
-        patch("services.max_personal_service.send_max_personal_message", return_value={"status": "sent"}) as mock_op_max,
+        patch("services.maxbot_service.send_maxbot_message", return_value={"status": "sent"}) as mock_op_max,
         patch("services.whatsapp_service.send_whatsapp_message") as mock_op_wa,
         patch("services.telegram_service.notify_admins_telegram", return_value=[]),
     ):
@@ -378,6 +381,8 @@ def test_kb_regulations_and_crm_ui_smoke():
         "body.tenant-test #nav-bookings",
         "body.tenant-test #section-bookings",
         "body.tenant-test #btn-top-new-booking",
+        "body.tenant-test #nav-catalog",
+        "body.tenant-test #section-catalog",
     ):
         assert must_not_hide not in css_text
 
@@ -393,12 +398,25 @@ def test_whatsapp_status_blocked_and_bookings_isolated_for_test():
     assert wa_data["status"] == "DISABLED"
     assert wa_data["authenticated"] is False
     assert wa_data["phone"] is None
-    assert wa_data["channel"] == "max_personal"
+    assert wa_data["channel"] == "maxbot"
 
     # Bookings are visible & completely isolated in test.db
     initial_bookings = client.get("/api/bookings")
     assert initial_bookings.status_code == 200
     assert initial_bookings.json() == []
+    # Ensure foreign Gladkaya clients are strictly NOT present in test bookings
+    assert not any(b.get("client_name") in ("Любовь Денисова", "Яна Колдомасова") for b in initial_bookings.json())
+
+    # Catalog services for test tenant must return Alexandra's procedures and 0 Gladkaya services
+    services_res = client.get("/api/services")
+    assert services_res.status_code == 200
+    services_data = services_res.json()
+    assert len(services_data) == 18
+    assert all(s.get("business_type") == "test" for s in services_data)
+    service_names = [s.get("name") for s in services_data]
+    assert "Комбинированная чистка лица на космецевтике Gigi" in service_names
+    assert "Желтый (ретиноловый) пилинг срединный" in service_names
+    assert "Увеличение губ (препарат Корея)" in service_names
 
     future_date = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%d")
     create_res = client.post(
@@ -424,3 +442,138 @@ def test_whatsapp_status_blocked_and_bookings_isolated_for_test():
 
     del_res = client.delete(f"/api/bookings/{booking_id}")
     assert del_res.status_code == 200
+
+
+def test_maxbot_bot_started_event_and_personal_addressing():
+    """
+    Проверяет:
+    1. Событие `bot_started` (нажатие кнопки «Начать» в MAX) корректно очищает сессию и шлет welcome message с is_user=True
+    2. Событие `message_created` из личного диалога (chat_type='dialog') шлет ответ строго на user_id с is_user=True
+    """
+    t_store = get_store("test")
+    client = TestClient(app)
+
+    # 1. bot_started
+    with patch("api.maxbot.send_maxbot_message") as mock_send_welcome:
+        res_start = client.post(
+            "/api/maxbot/test/webhook",
+            json={
+                "update_type": "bot_started",
+                "chat_id": 99887766,
+                "user_id": 99887766,
+                "user": {
+                    "user_id": 99887766,
+                    "first_name": "Екатерина",
+                    "username": "katya_test",
+                },
+            },
+        )
+        assert res_start.status_code == 200
+        assert mock_send_welcome.call_count == 1
+        args, kwargs = mock_send_welcome.call_args
+        assert args[0] == "99887766"
+        assert kwargs.get("business_type") == "test"
+        assert kwargs.get("is_user") is True
+        st = t_store.get_session_state("maxbot_99887766")
+        assert st.get("session_active") is True
+        assert st.get("maxbot_is_user") is True
+
+    # 2. 1-on-1 dialogue message_created
+    fake_turn = MagicMock()
+    fake_turn.is_handover = False
+    fake_turn.status = "ok"
+    fake_turn.reply_text = "Конечно, пилинг стоит 3 800 ₽ по акции!"
+
+    with (
+        patch("api.maxbot.process_dialog_turn", new=AsyncMock(return_value=fake_turn)) as mock_turn,
+        patch("api.maxbot.send_maxbot_message") as mock_reply,
+    ):
+        res_msg = client.post(
+            "/api/maxbot/test/webhook",
+            json={
+                "update_type": "message_created",
+                "message": {
+                    "sender": {
+                        "user_id": 99887766,
+                        "first_name": "Екатерина",
+                    },
+                    "recipient": {
+                        "chat_type": "dialog",
+                    },
+                    "body": {
+                        "mid": "mid-katya-101",
+                        "text": "Сколько стоит пилинг?",
+                    },
+                },
+            },
+        )
+        assert res_msg.status_code == 200
+        assert mock_turn.await_count == 1
+        assert mock_reply.call_count == 1
+        r_args, r_kwargs = mock_reply.call_args
+        assert r_args[0] == "99887766"
+        assert r_args[1] == "Конечно, пилинг стоит 3 800 ₽ по акции!"
+        assert r_kwargs.get("is_user") is True
+        assert r_kwargs.get("business_type") == "test"
+
+
+def test_maxbot_service_user_id_fallback_logic():
+    """
+    Проверяет, что send_maxbot_message при 404 на одном параметре адресации
+    автоматически переключается на альтернативный параметр (user_id <-> chat_id).
+    """
+    from services.maxbot_service import send_maxbot_message
+
+    t_store = get_store("test")
+    t_store.set_setting("maxbot_token", "LIVE_TOKEN_FOR_UNIT_TEST")
+
+    mock_resp_404 = MagicMock()
+    mock_resp_404.status_code = 404
+    mock_resp_404.text = '{"code":"error.not.found","message":"chat.not.found"}'
+
+    mock_resp_200 = MagicMock()
+    mock_resp_200.status_code = 200
+    mock_resp_200.text = '{"success":true}'
+
+    with (
+        patch("services.maxbot_service.is_test_environment", return_value=False),
+        patch("services.maxbot_service.requests.post", side_effect=[mock_resp_404, mock_resp_200]) as mock_post,
+    ):
+        # When is_user=False, starts with chat_id, gets 404, falls back to user_id
+        res = send_maxbot_message("12345678", "Привет!", business_type="test", is_user=False)
+        assert res["status"] == "sent"
+        assert res["param"] == "user_id=12345678"
+        assert mock_post.call_count == 2
+        first_url = mock_post.call_args_list[0][0][0]
+        second_url = mock_post.call_args_list[1][0][0]
+        assert "chat_id=12345678" in first_url
+        assert "user_id=12345678" in second_url
+
+
+def test_maxbot_tenant_set_webhook_endpoint_and_auto_registration():
+    """
+    Проверяет эндпоинт /api/maxbot/tenant-set-webhook и авто-привязку вебхука
+    при сохранении настроек в /api/maxbot/tenant-config.
+    """
+    client = _login_test_client()
+
+    # Проверка ручной привязки вебхука
+    wh_res = client.post("/api/maxbot/tenant-set-webhook")
+    assert wh_res.status_code == 200
+    wh_data = wh_res.json()
+    assert wh_data["status"] == "success"
+    assert wh_data["business_type"] == "test"
+    assert wh_data["webhook_url"].endswith("/api/maxbot/test/webhook")
+
+    # Проверка сохранения настроек с авто-привязкой вебхука
+    save_res = client.post(
+        "/api/maxbot/tenant-config",
+        json={"bot_token": "f9LHodD0cOKwIBggkMFSFOnRnOdY3RCQwEe7ofTO_vM5B0I8hWzjBANIBywOBcF7JYQimXBHXjaZwn9pba-N", "bot_name": "se15084870_bot"},
+    )
+    assert save_res.status_code == 200
+    save_data = save_res.json()
+    assert save_data["configured"] is True
+    assert save_data["bot_name"] == "se15084870_bot"
+    assert save_data["webhook_url"].endswith("/api/maxbot/test/webhook")
+    assert save_data.get("webhook_registration", {}).get("status") == "success"
+

@@ -33,14 +33,13 @@ def get_telegram_token(business_type: str) -> str:
     is_isolated = is_strictly_isolated_tenant(resolved) or is_strictly_isolated_tenant(raw_lower)
 
     # 1. Проверяем динамический токен в изолированной БД тенанта (настроенный через ЛК)
-    if resolved in ("test", "gladkaya", "forma", "it_school"):
-        try:
-            from core.db.store import get_store
-            db_token = (get_store(resolved).get_setting("telegram_bot_token", "") or "").strip()
-            if db_token:
-                return db_token
-        except Exception:
-            pass
+    try:
+        from core.db.store import get_store
+        db_token = (get_store(resolved).get_setting("telegram_bot_token", "") or "").strip()
+        if db_token:
+            return db_token
+    except Exception:
+        pass
 
     # 2. Проверяем переменную окружения вида TELEGRAM_BOT_TOKEN_<TENANT>
     b_upper = resolved.upper()
@@ -61,6 +60,47 @@ def get_telegram_token(business_type: str) -> str:
 MAXBOT_TOKEN = os.getenv("MAXBOT_TOKEN", "")
 MAXBOT_BOT_NAME = os.getenv("MAXBOT_BOT_NAME", "id614312877742_bot")
 MAXBOT_BUSINESS_TYPE = os.getenv("MAXBOT_BUSINESS_TYPE", "gladkaya")
+
+MAX_NOTIFY_BOT_TOKEN = os.getenv("MAX_NOTIFY_BOT_TOKEN", "").strip()
+MAX_NOTIFY_BOT_NAME = os.getenv("MAX_NOTIFY_BOT_NAME", "se15084870_1_bot").strip()
+
+
+def get_max_notify_token() -> str:
+    """Возвращает токен общего бота оповещений мастеров в MAX."""
+    return (os.getenv("MAX_NOTIFY_BOT_TOKEN") or MAX_NOTIFY_BOT_TOKEN).strip()
+
+
+def get_max_notify_bot_name() -> str:
+    """Возвращает юзернейм общего бота оповещений мастеров в MAX."""
+    return (os.getenv("MAX_NOTIFY_BOT_NAME") or MAX_NOTIFY_BOT_NAME).strip()
+
+
+def get_admin_max_chat_ids(business_type: str = None) -> list:
+    """
+    Возвращает список user_id / chat_id в MAX для отправки операционных уведомлений мастеру.
+    Проверяет настройки БД тенанта (max_admin_chat_ids) -> ENV переменные.
+    """
+    if not business_type:
+        business_type = "gladkaya"
+    from core.tenant import resolve_business_type
+    resolved = resolve_business_type(business_type=business_type)
+
+    try:
+        from core.db.store import get_store
+        db_raw = (get_store(resolved).get_setting("max_admin_chat_ids", "") or "").strip()
+        if db_raw:
+            parts = [p.strip() for p in db_raw.replace(";", ",").split(",") if p.strip()]
+            if parts:
+                return parts
+    except Exception:
+        pass
+
+    b_upper = resolved.upper()
+    env_raw = os.getenv(f"MAX_ADMIN_USER_IDS_{b_upper}") or os.getenv(f"MAX_ADMIN_CHAT_IDS_{b_upper}") or os.getenv("MAX_ADMIN_USER_IDS", "")
+    if env_raw:
+        return [p.strip() for p in env_raw.replace(";", ",").split(",") if p.strip()]
+
+    return []
 
 def get_maxbot_token(business_type: str) -> str:
     """Возвращает токен MaxBot для конкретного тенанта (DB -> ENV -> global для non-isolated)."""
