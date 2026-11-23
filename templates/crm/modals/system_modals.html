@@ -293,32 +293,61 @@
     <div class="modal-overlay" id="tenantMaxBotModal">
         <div class="modal" style="max-width: 520px;">
             <div class="modal-header">
-                <h2><i class="fas fa-robot" style="color: #a78bfa; margin-right: 6px;"></i> Официальный MAX-бот</h2>
+                <h2><i class="fas fa-robot" style="color: #a78bfa; margin-right: 6px;"></i> Настройка MAX-бота & Оповещений</h2>
                 <button class="btn-close" onclick="closeTenantMaxBotModal()">✕</button>
             </div>
 
             <div style="padding: 10px 12px; border-radius: 10px; background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.28); color: #ddd6fe; font-size: 0.8rem; line-height: 1.45; margin-bottom: 12px;">
                 <i class="fas fa-plug" style="margin-right: 6px;"></i>
-                Укажите токен официального бота платформы MAX — вся история диалогов, база клиентов, рассылки и Telegram-оповещения продолжат работать без изменений.
+                Укажите токен официального бота MAX или привяжите ваш аккаунт к общему боту оповещений платформы — бронирования, заказы и паузы ИИ будут приходить прямо в MAX.
             </div>
 
-            <div id="maxbot-modal-current-info" style="padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); font-size: 0.8rem; color: #cbd5e1; margin-bottom: 12px; line-height: 1.5;">
+            <!-- Disconnect & Unconfigured Bot Alert Toggle -->
+            <div id="maxbotAlertsToggleContainer" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; text-align: left;">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                    <div style="font-size: 0.83rem; font-weight: 600; color: #f0f6fc; display: flex; align-items: center; gap: 6px;">
+                        <i id="maxbotModalAlertIcon" class="fas fa-bell" style="color: #4ade80;"></i> Оповещение о ненастроенном боте
+                    </div>
+                    <div style="font-size: 0.74rem; color: #94a3b8;">
+                        Показывать предупреждение в шапке и слать алерты, если бот не настроен
+                    </div>
+                </div>
+                <button type="button" id="maxbotModalAlertBtn" onclick="handleToggleMaxBotAlerts(event)" class="btn-secondary" style="white-space: nowrap; padding: 6px 12px; font-size: 0.8rem; border-radius: 8px; background: rgba(34, 197, 94, 0.14); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35);">
+                    <i class="fas fa-bell"></i> Включено
+                </button>
+            </div>
+
+            <div id="maxbot-modal-current-info" style="padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); font-size: 0.8rem; color: #cbd5e1; margin-bottom: 12px; line-height: 1.5; text-align: left;">
                 Загрузка конфигурации...
             </div>
 
-            <div class="form-group" style="margin-bottom: 12px;">
+            <div class="form-group" style="margin-bottom: 12px; text-align: left;">
                 <label style="font-size: 0.82rem; color: var(--text-muted);">Токен MAX Bot API</label>
-                <input type="text" id="maxbot-token-input" placeholder="Вставьте токен официального MAX-бота" style="width: 100%; margin-top: 4px; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+                <input type="text" id="maxbot-token-input" placeholder="Вставьте токен официального MAX-бота (или оставьте пустым)" style="width: 100%; margin-top: 4px; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
             </div>
 
-            <div class="form-group" style="margin-bottom: 14px;">
+            <div class="form-group" style="margin-bottom: 12px; text-align: left;">
                 <label style="font-size: 0.82rem; color: var(--text-muted);">Имя / ID бота (опционально)</label>
                 <input type="text" id="maxbot-name-input" placeholder="my_clinic_max_bot" style="width: 100%; margin-top: 4px; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
             </div>
 
-            <div style="display: flex; gap: 8px;">
+            <div class="form-group" style="margin-bottom: 14px; text-align: left;">
+                <label style="font-size: 0.82rem; color: var(--text-muted); display: flex; justify-content: space-between;">
+                    <span>MAX User ID / Chat ID получателей оповещений</span>
+                    <span style="color: #a78bfa; font-size: 0.76rem;">(через запятую)</span>
+                </label>
+                <input type="text" id="maxbot-admin-chat-ids-input" placeholder="например, 99887766 или отправьте /start в бот оповещений" style="width: 100%; margin-top: 4px; padding: 0.65rem 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-size: 0.88rem;">
+            </div>
+
+            <div style="display: flex; flex-wrap: wrap; gap: 8px;">
                 <button type="button" id="maxbot-save-btn" class="btn-primary" onclick="handleSaveTenantMaxBotConfig()" style="flex: 1; justify-content: center;">
-                    <i class="fas fa-save"></i> Сохранить токен MAX-бота
+                    <i class="fas fa-save"></i> Сохранить
+                </button>
+                <button type="button" id="maxbot-test-btn" class="btn-secondary" onclick="handleSendTenantMaxBotTest()" style="justify-content: center;" title="Отправить тестовое оповещение в MAX">
+                    <i class="fas fa-paper-plane"></i> Тест MAX
+                </button>
+                <button type="button" id="maxbot-set-webhook-btn" class="btn-secondary" onclick="handleSetTenantMaxBotWebhook()" style="justify-content: center;" title="Зарегистрировать или обновить вебхук в MAX API">
+                    <i class="fas fa-link"></i> Webhook
                 </button>
                 <button type="button" class="btn-secondary" onclick="closeTenantMaxBotModal()" style="justify-content: center;">
                     Закрыть

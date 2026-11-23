@@ -88,11 +88,10 @@ def is_recent_bot_message(chat_id: str, text: str = "", id_message: str = None) 
 
 def convert_markdown_to_whatsapp(text: str) -> str:
     """
-    Конвертирует markdown-разметку в формат WhatsApp API.
+    Конвертирует markdown-разметку в формат WhatsApp API через единый адаптер.
     """
-    text = re.sub(r'\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*', r'*\1*', text)
-    text = re.sub(r'~~(?=\S)([^\n~]+?)(?<=\S)~~', r'~\1~', text)
-    return text
+    from core.formatting import markdown_to_whatsapp
+    return markdown_to_whatsapp(text)
 
 _last_bridge_status = None
 _last_bridge_check_ts = 0.0
@@ -173,8 +172,9 @@ def get_qr_scan_url(business_type: str = None) -> str:
     Для каждого тенанта передает явный параметр ?tenant=
     """
     from core.config import APP_PUBLIC_URL
+    base_url = os.getenv("APP_PUBLIC_URL", APP_PUBLIC_URL).rstrip("/")
     b_key = "forma" if (business_type or "").lower() in ("forma", "potapova") else "gladkaya"
-    return f"{APP_PUBLIC_URL}/whatsapp/qr?tenant={b_key}"
+    return f"{base_url}/whatsapp/qr?tenant={b_key}"
 
 def send_whatsapp_session_disconnect_alert(status: str = "QR_READY", details: str = "", qr_data_url: str = None, business_type: str = "gladkaya") -> list:
     """
@@ -833,9 +833,9 @@ async def process_whatsapp_media_message(update: dict, chat_id: str, session_id:
             audio_bytes = await async_download_whatsapp_media(download_url)
 
         if audio_bytes:
-            from services.stt_service import transcribe_audio
-            logger.info(f"[WhatsApp STT] Распознавание голосового сообщения для {chat_id} (размер: {len(audio_bytes)} байт)...")
-            transcribed = transcribe_audio(audio_bytes, mime_type=mime_type)
+            from services.stt_service import async_transcribe_audio
+            logger.info(f"[WhatsApp STT] Распознавание голосового сообщения для {chat_id} (размер: {len(audio_bytes)} байт, tenant={business_type})...")
+            transcribed = await async_transcribe_audio(audio_bytes, mime_type=mime_type, business_type=business_type)
             if transcribed and transcribed.strip():
                 text = transcribed.strip()
                 logger.info(f"🎤 [WhatsApp STT] Успешно распознано голосовое от {chat_id}: '{text}'")
@@ -873,9 +873,9 @@ async def process_whatsapp_media_message(update: dict, chat_id: str, session_id:
             image_bytes = await async_download_whatsapp_media(download_url)
 
         if image_bytes:
-            from services.vision_service import describe_cosmetics_image
+            from services.vision_service import async_describe_cosmetics_image
             logger.info(f"[WhatsApp Vision] Распознавание фото для {chat_id} (размер: {len(image_bytes)} байт)...")
-            cosmetics_info = describe_cosmetics_image(image_bytes, mime_type=mime_type)
+            cosmetics_info = await async_describe_cosmetics_image(image_bytes, mime_type=mime_type)
             if cosmetics_info and cosmetics_info.strip():
                 if caption:
                     text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nВопрос клиента: {caption}"

@@ -323,11 +323,15 @@ async def launch_reactivation_campaign_endpoint(
     )
 
 
-@router.get("/reactivation/campaign_status", dependencies=[Depends(verify_crm_auth)])
-async def get_campaign_status_endpoint():
-    """Возвращает прогресс выполнения активной рассылки и последние логи."""
+@router.get("/reactivation/campaign_status")
+async def get_campaign_status_endpoint(
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Возвращает прогресс выполнения активной рассылки и последние логи с учетом тенанта."""
+    b_type = enforce_user_business_type(current_user, business_type)
     from services.campaign_manager import get_campaign_status
-    return get_campaign_status()
+    return get_campaign_status(business_type=b_type)
 
 
 @router.get("/cosmetics/purchases")

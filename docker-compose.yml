@@ -8,8 +8,6 @@ services:
     volumes:
       - ./crm.db:/app/crm.db
       - ./gladkaya.db:/app/gladkaya.db
-      - ./forma.db:/app/forma.db
-      - ./it_school.db:/app/it_school.db
       - ./test.db:/app/test.db
       - ./tenants:/app/tenants
       - ./media_29036565:/app/media_29036565
@@ -19,14 +17,16 @@ services:
       - DOCKER_CONTAINER=true
       - WHATSAPP_BRIDGE_URL=http://whatsapp-bridge:3001
       - WHATSAPP_BRIDGE_URL_GLADKAYA=http://whatsapp-bridge:3001
-      - WHATSAPP_BRIDGE_URL_FORMA=http://whatsapp-bridge-forma:3001
       - MAX_PERSONAL_BRIDGE_URL=http://max-bridge-test:3005
       - MAX_PERSONAL_BRIDGE_URL_TEST=http://max-bridge-test:3005
+      - PHOENIX_BASE_URL=http://phoenix:6006
+      - PHOENIX_PROJECT_NAME=Reactivator
+      - PHOENIX_ALLOW_CLOUD=false
     restart: always
     depends_on:
       - whatsapp-bridge
-      - whatsapp-bridge-forma
       - max-bridge-test
+      - phoenix
 
   whatsapp-bridge:
     build: ./whatsapp_bridge
@@ -37,25 +37,7 @@ services:
       - whatsapp-auth-data:/app/.wwebjs_auth
     environment:
       - FASTAPI_WEBHOOK_URL=http://web:8080/api/whatsapp/gladkaya/webhook
-      - WHATSAPP_PROXY=http://172.17.0.1:10809
-    restart: always
-    healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 25s
-
-  whatsapp-bridge-forma:
-    build: ./whatsapp_bridge
-    container_name: whatsapp-bridge-forma
-    ports:
-      - "3004:3001"
-    volumes:
-      - whatsapp-auth-forma:/app/.wwebjs_auth
-    environment:
-      - FASTAPI_WEBHOOK_URL=http://web:8080/api/whatsapp/forma/webhook
-      - WHATSAPP_PROXY=http://172.17.0.1:10809
+      - WHATSAPP_PROXY=${WHATSAPP_PROXY_GLADKAYA:-${WHATSAPP_PROXY:-http://172.17.0.1:10809}}
     restart: always
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));"]
@@ -103,8 +85,22 @@ services:
       timeout: 10s
       retries: 3
 
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    container_name: phoenix
+    ports:
+      - "6006:6006"
+      - "4317:4317"
+    environment:
+      - PHOENIX_ENABLE_AUTH=false
+      - PHOENIX_PORT=6006
+      - PHOENIX_GRPC_PORT=4317
+    volumes:
+      - phoenix-data:/root/.phoenix
+    restart: always
+
 volumes:
   uptime-kuma-data:
   whatsapp-auth-data:
-  whatsapp-auth-forma:
   max-auth-test:
+  phoenix-data:

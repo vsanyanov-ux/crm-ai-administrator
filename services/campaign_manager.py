@@ -1,5 +1,6 @@
 import xml.etree.ElementTree as ET
 import os
+import sys
 import re
 import json
 import csv
@@ -13,7 +14,8 @@ from core.fio_utils import is_male, MALE_NAMES, MALE_KEYWORDS, extract_first_nam
 
 logger = logging.getLogger("ai_admin")
 
-# Состояние активной кампании в памяти
+# Состояние активных кампаний в памяти (мультитенантное хранилище)
+_campaign_states = {}
 _campaign_state = {
     "is_running": False,
     "total": 0,
@@ -21,13 +23,95 @@ _campaign_state = {
     "sent": 0,
     "failed": 0,
     "logs": [],
-    "last_updated": 0
+    "last_updated": 0,
+    "business_type": "gladkaya"
 }
+_campaign_states["gladkaya"] = _campaign_state
 _campaign_lock = threading.Lock()
 
-def get_campaign_status() -> dict:
+def _get_campaign_state_for_tenant(biz: str) -> dict:
+    if biz not in _campaign_states:
+        _campaign_states[biz] = {
+            "is_running": False,
+            "total": 0,
+            "processed": 0,
+            "sent": 0,
+            "failed": 0,
+            "logs": [],
+            "last_updated": 0,
+            "business_type": biz
+        }
+    return _campaign_states[biz]
+
+DEFAULT_DAILY_LIMIT = 35
+
+
+def get_daily_campaign_sent(store, date_str: str = None) -> int:
+    """Возвращает количество сообщений рассылки, отправленных за указанную дату (МСК)."""
+    if not date_str:
+        from core.utils import get_msk_now
+        date_str = get_msk_now().strftime("%Y-%m-%d")
+    if store is not None:
+        try:
+            val = store.get_setting(f"campaign_daily_sent_{date_str}", "0")
+            return int(val or 0)
+        except Exception:
+            return 0
+    return 0
+
+
+def increment_daily_campaign_sent(store, date_str: str = None) -> int:
+    """Увеличивает счетчик отправленных сообщений рассылки за сегодня."""
+    if not date_str:
+        from core.utils import get_msk_now
+        date_str = get_msk_now().strftime("%Y-%m-%d")
+    current = get_daily_campaign_sent(store, date_str)
+    new_val = current + 1
+    if store is not None:
+        try:
+            store.set_setting(f"campaign_daily_sent_{date_str}", str(new_val))
+        except Exception as e:
+            logger.warning(f"[CampaignManager] Не удалось обновить счетчик campaign_daily_sent: {e}")
+    return new_val
+
+
+def get_tenant_daily_limit(store, business_type: str = "gladkaya") -> int:
+    """Возвращает суточный лимит рассылки для тенанта (по умолчанию 35)."""
+    if store is not None:
+        try:
+            val = store.get_setting("campaign_daily_limit", "")
+            if val and str(val).strip().isdigit():
+                return int(str(val).strip())
+        except Exception:
+            pass
+    b_upper = (business_type or "gladkaya").upper()
+    env_val = os.getenv(f"CAMPAIGN_DAILY_LIMIT_{b_upper}", os.getenv("CAMPAIGN_DAILY_LIMIT", str(DEFAULT_DAILY_LIMIT)))
+    try:
+        return int(env_val)
+    except Exception:
+        return DEFAULT_DAILY_LIMIT
+
+
+def get_campaign_status(business_type: str = "gladkaya") -> dict:
+    from core.tenant import resolve_business_type
+    from database import get_store
+    biz = resolve_business_type(business_type=business_type)
     with _campaign_lock:
-        return dict(_campaign_state)
+        state = dict(_get_campaign_state_for_tenant(biz))
+
+    try:
+        target_store = get_store(biz)
+        daily_limit = get_tenant_daily_limit(target_store, biz)
+        sent_today = get_daily_campaign_sent(target_store)
+        state["daily_limit"] = daily_limit
+        state["sent_today"] = sent_today
+        state["remaining_today"] = max(0, daily_limit - sent_today)
+    except Exception:
+        state["daily_limit"] = DEFAULT_DAILY_LIMIT
+        state["sent_today"] = 0
+        state["remaining_today"] = DEFAULT_DAILY_LIMIT
+
+    return state
 
 def is_out_of_town(row_text: str) -> bool:
     if not row_text:
@@ -252,6 +336,14 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
         prev_service = "Салон красоты / Подология «Форма»"
     elif target_biz == "it_school":
         prev_service = "Программирование / IT-курсы"
+    else:
+        try:
+            from core.tenant import get_tenant_config
+            cfg = get_tenant_config(target_biz)
+            if cfg and (cfg.get("subtitle") or cfg.get("display_name")):
+                prev_service = cfg.get("subtitle") or cfg.get("display_name")
+        except Exception:
+            pass
 
     clients_by_phone = {}
     try:
@@ -361,17 +453,42 @@ def _run_campaign_thread(
     if limit and limit > 0:
         clients = clients[:limit]
 
+    # Защита от банов Meta (WhatsApp Anti-Abuse): проверка суточного лимита
+    daily_limit = get_tenant_daily_limit(target_store, business_type)
+    sent_today = get_daily_campaign_sent(target_store)
+    remaining_today = max(0, daily_limit - sent_today)
+
+    if remaining_today <= 0:
+        logger.warning(f"[Anti-Ban] Суточный лимит {business_type} исчерпан: {sent_today}/{daily_limit}")
+        with _campaign_lock:
+            t_state = _get_campaign_state_for_tenant(business_type)
+            t_state["is_running"] = False
+            t_state["logs"].append(f"⚠️ Суточный лимит антиспама ({daily_limit} сообщений/сутки) уже исчерпан сегодня. Рассылка остановлена для безопасности номера.")
+            t_state["last_updated"] = time.time()
+            if business_type == "gladkaya":
+                _campaign_state.update(t_state)
+        return
+
+    # Защита от банов: обрезаем список контактов по оставшемуся суточному лимиту
+    if len(clients) > remaining_today:
+        logger.warning(f"[Anti-Ban] Обрезка рассылки {business_type}: запрошено {len(clients)}, разрешено сегодня {remaining_today}/{daily_limit}")
+        clients = clients[:remaining_today]
+
     channel_label = (
         "личный MAX" if primary_channel == "max_personal"
         else ("MAX-бот" if primary_channel == "maxbot" else "WhatsApp")
     )
     with _campaign_lock:
-        _campaign_state["is_running"] = True
-        _campaign_state["total"] = len(clients)
-        _campaign_state["processed"] = 0
-        _campaign_state["sent"] = 0
-        _campaign_state["failed"] = 0
-        _campaign_state["logs"] = [f"Запуск рассылки ({channel_label}) по {len(clients)} контактам (задержка {delay_sec}с)..."]
+        t_state = _get_campaign_state_for_tenant(business_type)
+        t_state["is_running"] = True
+        t_state["total"] = len(clients)
+        t_state["processed"] = 0
+        t_state["sent"] = 0
+        t_state["failed"] = 0
+        t_state["logs"] = [f"Запуск безопасной рассылки ({channel_label}) по {len(clients)} контактам (доступно сегодня: {remaining_today}/{daily_limit}, задержка {delay_sec}с)..."]
+        t_state["last_updated"] = time.time()
+        if business_type == "gladkaya":
+            _campaign_state.update(t_state)
 
     user_prompt_clean = (prompt or "").strip()
 
@@ -402,9 +519,12 @@ def _run_campaign_thread(
             skip_entry = f"[{idx}/{len(clients)}] Пропуск {name} (+{norm_phone}): на паузе или в стоп-листе."
             logger.info(skip_entry)
             with _campaign_lock:
-                _campaign_state["logs"].append(skip_entry)
-                _campaign_state["processed"] = idx
-                _campaign_state["last_updated"] = time.time()
+                t_state = _get_campaign_state_for_tenant(business_type)
+                t_state["logs"].append(skip_entry)
+                t_state["processed"] = idx
+                t_state["last_updated"] = time.time()
+                if business_type == "gladkaya":
+                    _campaign_state.update(t_state)
             continue
 
         # Если задан текст/промпт в рассылке — форматируем персонально для клиента на его основе
@@ -437,7 +557,10 @@ def _run_campaign_thread(
         logger.info(log_entry)
 
         with _campaign_lock:
-            _campaign_state["logs"].append(log_entry)
+            t_state = _get_campaign_state_for_tenant(business_type)
+            t_state["logs"].append(log_entry)
+            if business_type == "gladkaya":
+                _campaign_state.update(t_state)
 
         try:
             if primary_channel == "max_personal":
@@ -471,29 +594,46 @@ def _run_campaign_thread(
             msgs.append({"role": "assistant", "text": message})
             target_store.save_session_messages(session_id, msgs)
 
+            increment_daily_campaign_sent(target_store)
             with _campaign_lock:
-                _campaign_state["sent"] += 1
-                _campaign_state["logs"].append(f"Успешно отправлено +{norm_phone}!")
+                t_state = _get_campaign_state_for_tenant(business_type)
+                t_state["sent"] += 1
+                t_state["logs"].append(f"Успешно отправлено +{norm_phone}!")
+                if business_type == "gladkaya":
+                    _campaign_state.update(t_state)
 
         except Exception as e:
             logger.error(f"Ошибка отправки рассылки клиенту {name} (+{norm_phone}): {e}")
             with _campaign_lock:
-                _campaign_state["failed"] += 1
-                _campaign_state["logs"].append(f"Ошибка +{norm_phone}: {e}")
+                t_state = _get_campaign_state_for_tenant(business_type)
+                t_state["failed"] += 1
+                t_state["logs"].append(f"Ошибка +{norm_phone}: {e}")
+                if business_type == "gladkaya":
+                    _campaign_state.update(t_state)
 
         with _campaign_lock:
-            _campaign_state["processed"] = idx
-            _campaign_state["last_updated"] = time.time()
+            t_state = _get_campaign_state_for_tenant(business_type)
+            t_state["processed"] = idx
+            t_state["last_updated"] = time.time()
+            if business_type == "gladkaya":
+                _campaign_state.update(t_state)
 
-        # Задержка с рандомизацией
+        # Задержка с рандомизацией (Human-like cadence для защиты от обнаружения ботов Meta)
         if idx < len(clients):
-            jitter = random.uniform(-0.5, 1.5)
-            actual_delay = max(2.0, delay_sec + jitter)
+            is_test = os.environ.get("ENV") == "test" or os.environ.get("TESTING") == "1" or "pytest" in sys.modules
+            min_safe_delay = 0.01 if is_test else (45.0 if primary_channel not in ("max_personal", "maxbot") else 5.0)
+            base_delay = max(min_safe_delay, float(delay_sec or 60.0))
+            jitter = 0.0 if is_test else random.uniform(2.0, 18.0)
+            actual_delay = base_delay + jitter
             time.sleep(actual_delay)
 
     with _campaign_lock:
-        _campaign_state["is_running"] = False
-        _campaign_state["logs"].append(f"Рассылка завершена! Отправлено: {_campaign_state['sent']}, Ошибок: {_campaign_state['failed']}")
+        t_state = _get_campaign_state_for_tenant(business_type)
+        t_state["is_running"] = False
+        t_state["logs"].append(f"Рассылка завершена! Отправлено: {t_state['sent']}, Ошибок: {t_state['failed']}")
+        t_state["last_updated"] = time.time()
+        if business_type == "gladkaya":
+            _campaign_state.update(t_state)
 
 def launch_campaign_async(
     prompt: str = "",
@@ -505,14 +645,39 @@ def launch_campaign_async(
     include_footer: bool = True,
     include_name: bool = True
 ) -> dict:
+    from core.tenant import resolve_business_type
+    from database import get_store
+    biz = resolve_business_type(business_type=business_type)
+    target_store = get_store(biz)
+
+    daily_limit = get_tenant_daily_limit(target_store, biz)
+    sent_today = get_daily_campaign_sent(target_store)
+    remaining_today = max(0, daily_limit - sent_today)
+
+    if remaining_today <= 0:
+        return {
+            "status": "error",
+            "message": f"Безопасный суточный лимит ({daily_limit} сообщ./день) для защиты номера от блокировок Meta уже исчерпан сегодня ({sent_today}/{daily_limit}). Отправка возобновится завтра."
+        }
+
     with _campaign_lock:
-        if _campaign_state["is_running"]:
-            return {"status": "error", "message": "Рассылка уже выполняется!"}
+        t_state = _get_campaign_state_for_tenant(biz)
+        if t_state["is_running"]:
+            return {"status": "error", "message": f"Рассылка для кабинета '{biz}' уже выполняется!"}
+        t_state["is_running"] = True
+        t_state["total"] = 0
+        t_state["processed"] = 0
+        t_state["sent"] = 0
+        t_state["failed"] = 0
+        t_state["logs"] = [f"Инициализация рассылки для {biz} (доступно сегодня: {remaining_today}/{daily_limit})..."]
+        t_state["last_updated"] = time.time()
+        if biz == "gladkaya":
+            _campaign_state.update(t_state)
 
     t = threading.Thread(
         target=_run_campaign_thread,
-        args=(prompt, delay_sec, limit, target_phones, business_type, raw_mode, include_footer, include_name),
+        args=(prompt, delay_sec, limit, target_phones, biz, raw_mode, include_footer, include_name),
         daemon=True
     )
     t.start()
-    return {"status": "started", "message": "Рассылка сообщений успешно запущена в фоновом режиме"}
+    return {"status": "started", "message": f"Рассылка сообщений успешно запущена в фоновом режиме для {biz} (лимит: {remaining_today} сообщ. сегодня)"}

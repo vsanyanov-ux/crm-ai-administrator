@@ -20,6 +20,11 @@ class CosmeticsRepository:
     def _ensure_catalog_seeded(self):
         """Гарантирует стартовое наполнение каталога профессиональной косметики."""
         try:
+            db_path = getattr(self.db, "db_path", "") or ""
+            db_name = os.path.basename(str(db_path)).lower()
+            # Сеем дефолтную косметику только в основную базу gladkaya.db / crm.db или in-memory
+            if db_name and db_name not in ("gladkaya.db", "crm.db", ":memory:"):
+                return
             with self.db.connect() as conn:
                 count = conn.execute("SELECT COUNT(*) FROM cosmetics_catalog WHERE business_type = 'gladkaya'").fetchone()[0]
                 if count == 0:

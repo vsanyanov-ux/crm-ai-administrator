@@ -3,7 +3,7 @@
 Проверяет:
 1. AST-поиск N+1 антипаттернов (вызовы БД/хранилища внутри циклов for/while)
 2. AST-поиск блокирующих вызовов (time.sleep, open, requests) внутри async def
-3. Проверка индексов в схемах SQLite баз данных (gladkaya.db, forma.db, it_school.db)
+3. Проверка индексов в схемах SQLite баз данных (gladkaya.db, test.db)
 4. Бенчмарк всех зарегистрированных GET эндпоинтов с замером времени ответа
 """
 
@@ -142,7 +142,7 @@ def scan_sqlite_indexes():
     print("📊 2. АУДИТ ИНДЕКСОВ И СХЕМЫ SQLITE")
     print("="*70)
     
-    db_files = ["gladkaya.db", "forma.db", "it_school.db"]
+    db_files = ["gladkaya.db", "test.db"]
     for db_name in db_files:
         db_path = PROJECT_ROOT / db_name
         if not db_path.exists():

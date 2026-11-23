@@ -160,7 +160,7 @@ def get_slots_for_business(business_type: str, date_str: str, store = None, excl
     Возвращает (free_slots, busy_slots).
     """
     biz = (business_type or "gladkaya").lower().strip()
-    if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
+    if biz not in ("it_school", "school", "cyberschool", "new_generation"):
         if not store:
             from database import get_store
             store = get_store(biz)
@@ -233,7 +233,7 @@ def get_free_slots_cached(date_str: str) -> list[str]:
 def get_multiple_free_slots(dates: list[str], business_type: str = "gladkaya", store = None) -> dict[str, list[str]]:
     """Получает свободные слоты для нескольких дат мгновенно."""
     biz = (business_type or "gladkaya").lower().strip()
-    if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
+    if biz not in ("it_school", "school", "cyberschool", "new_generation"):
         if not store:
             from database import get_store
             store = get_store(biz)

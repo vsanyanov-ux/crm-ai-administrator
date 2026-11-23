@@ -10,7 +10,7 @@ from core.security import (
     is_rate_limited,
     record_failed_attempt
 )
-from database import store, gladkaya_store, forma_store, it_school_store, test_store, get_store, ensure_test_tenant_user
+from database import store, gladkaya_store, test_store, get_store, ensure_test_tenant_user
 from core.tenant import get_all_tenants, get_tenant_ui_config, resolve_business_type, resolve_tenant_from_username
 import os
 
@@ -18,15 +18,6 @@ logger = logging.getLogger("ai_admin")
 router = APIRouter()
 
 ALIAS_MAP = {
-    "forma": "olga_potapova",
-    "форма": "olga_potapova",
-    "olga": "olga_potapova",
-    "potapova": "olga_potapova",
-    "потапова": "olga_potapova",
-    "school": "elena_cosmetologist",
-    "школа": "elena_cosmetologist",
-    "it_school": "elena_cosmetologist",
-    "elena": "elena_cosmetologist",
     "gladkaya": "gladkaya",
     "гладкая": "gladkaya",
     "татьяна": "gladkaya",

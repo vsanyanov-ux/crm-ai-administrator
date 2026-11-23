@@ -134,16 +134,38 @@ function createClient() {
         '--disable-blink-features=AutomationControlled'
     ];
 
-    const proxyServer = process.env.WHATSAPP_PROXY || process.env.HTTPS_PROXY || process.env.HTTP_PROXY;
+    let proxyServer = process.env.WHATSAPP_PROXY || process.env.HTTPS_PROXY || process.env.HTTP_PROXY;
+    let proxyAuth = null;
     if (proxyServer) {
-        console.log(`[WhatsApp Bridge] Using proxy for Chromium: ${proxyServer}`);
+        try {
+            const parsedUrl = new URL(proxyServer);
+            if (parsedUrl.username && parsedUrl.password) {
+                proxyAuth = {
+                    username: decodeURIComponent(parsedUrl.username),
+                    password: decodeURIComponent(parsedUrl.password)
+                };
+                parsedUrl.username = '';
+                parsedUrl.password = '';
+                proxyServer = parsedUrl.toString().replace(/\/$/, '');
+            }
+        } catch (e) {
+            // Not a valid full URL (e.g. host:port), keep raw
+        }
+        console.log(`[WhatsApp Bridge] Using proxy for Chromium: ${proxyServer}${proxyAuth ? ' (with credentials)' : ''}`);
         puppeteerArgs.push(`--proxy-server=${proxyServer}`);
+    }
+    if (process.env.WHATSAPP_PROXY_USERNAME && process.env.WHATSAPP_PROXY_PASSWORD) {
+        proxyAuth = {
+            username: process.env.WHATSAPP_PROXY_USERNAME,
+            password: process.env.WHATSAPP_PROXY_PASSWORD
+        };
     }
 
     const newClient = new Client({
         authStrategy: new LocalAuth({ dataPath: './.wwebjs_auth' }),
         authTimeoutMs: 600000,
         qrMaxRetries: 0,
+        proxyAuthentication: proxyAuth || undefined,
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
         webVersionCache: {
             type: 'none'

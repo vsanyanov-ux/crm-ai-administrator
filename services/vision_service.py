@@ -118,3 +118,13 @@ def describe_cosmetics_image(image_bytes: bytes, mime_type: str = "image/jpeg") 
 
     logger.error("[Vision] Все модели распознавания изображений завершились неудачей.")
     return None
+
+
+async def async_describe_cosmetics_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> Optional[str]:
+    """
+    Асинхронная неблокирующая обертка для распознавания косметических средств в пуле потоков.
+    Исключает задержки Event Loop при сетевых запросах к Vision API (DeepSeek V4 Vision / GPT-4o-mini).
+    """
+    import asyncio
+    return await asyncio.to_thread(describe_cosmetics_image, image_bytes, mime_type=mime_type)
+

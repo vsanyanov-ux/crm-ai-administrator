@@ -3,10 +3,19 @@
     [string]$SshHost = "156-67-63-13.nip.io", # Primary platform VPS host
     [string]$DestDir = "/app/crm-backend",
 
-    [switch]$SkipEvals
+    [switch]$SkipEvals,
+    [switch]$ForceDeployToOldTurkey
 )
 
 $ErrorActionPreference = "Stop"
+
+if (-not $ForceDeployToOldTurkey) {
+    Write-Host "🛑 ДЕПЛОЙ НА ТУРЕЦКИЙ СЕРВЕР ЗАБЛОКИРОВАН!" -ForegroundColor Red
+    Write-Host "Проект Аида перенесен на российский сервер." -ForegroundColor Yellow
+    Write-Host "👉 Для актуального деплоя используйте: .\deploy\deploy_ru_vps.ps1" -ForegroundColor Green
+    Write-Host "(Если вам действительно нужен деплой на старый турецкий сервер, передайте флаг -ForceDeployToOldTurkey)" -ForegroundColor DarkGray
+    exit 1
+}
 
 $ProjectRoot = (Resolve-Path "$PSScriptRoot\..").Path
 
@@ -116,7 +125,7 @@ mkdir -p tenants
 touch test.db
 unzip -o deploy_temp.zip
 rm deploy_temp.zip
-docker compose build web whatsapp-bridge whatsapp-bridge-forma max-bridge-test
+docker compose build web whatsapp-bridge max-bridge-test
 docker compose up -d
 sleep 3
 docker compose exec -T web python scripts/import_cosmetics_from_excel.py || true

@@ -32,7 +32,7 @@ from core.utils import (
     extract_unanswered_user_messages,
     is_human_handover_requested,
 )
-from metrics import observe, propagate_attributes
+from metrics import observe, propagate_attributes, annotate_current_span
 from services.dialog_engine import process_dialog_turn
 from services.max_personal_service import (
     async_get_max_bridge_status,
@@ -176,6 +176,14 @@ async def max_personal_webhook_inner(
                 client_name=sender_name,
                 is_unpause_trigger=is_unpause_trigger,
                 trace_id=trace_id,
+            )
+
+            # Phoenix: показываем реальный диалог (вопрос клиента ➔ ответ ИИ)
+            # прямо на корневом спане вебхука, а не пустую строку kind=unknown.
+            annotate_current_span(
+                input_value=text,
+                output_value=dialog_res.reply_text,
+                session_id=session_id,
             )
 
             latest_state = tenant_store.get_session_state(session_id) or {}

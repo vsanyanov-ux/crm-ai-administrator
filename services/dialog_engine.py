@@ -2,6 +2,7 @@ import os
 import re
 import uuid
 import time
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -235,7 +236,7 @@ def build_proactive_schedule_context(
             except Exception:
                 d_label = d_str
                 
-            if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
+            if biz not in ("it_school", "school", "cyberschool", "new_generation"):
                 if biz in ("gladkaya", "salon", "cosmetology") and dt_obj and dt_obj.weekday() == 6:
                     day_line = f"- {d_label}: Индивидуальное согласование (НЕ выходной!). Связаться с Татьяной, возможно, она сможет принять."
                     lines.append(day_line)
@@ -282,21 +283,23 @@ def build_proactive_schedule_context(
             + "\n"
             + "\n".join(lines) +
             "\n\n⚠️ КРИТИЧЕСКИ ВАЖНЫЕ ПРАВИЛА РАСПИСАНИЯ:\n"
-            "1. Категорически ЗАПРЕЩЕНО соглашаться, подтверждать запись или выводить тег [ORDER_JSON] на время, которое УЖЕ ЗАНЯТО в расписании (например, если во вторник 18:00 занято)!\n"
-            "2. Если клиент просит записать или перенести на занятый слот (например, «А на вторник на 18:00 можно?»):\n"
-            "   - Вежливо сообщите клиенту, что время 18:00 во вторник уже занято!\n"
-            "   - Сразу предложите альтернативные свободные окна на этот день из списка выше.\n"
+            "1. Категорически ЗАПРЕЩЕНО соглашаться, подтверждать запись или выводить тег [ORDER_JSON] на время, которое УЖЕ ЗАНЯТО в расписании!\n"
+            "2. Если клиент просит записать или перенести на занятый слот:\n"
+            "   - Вежливо сообщите клиенту, что запрошенное время уже занято.\n"
+            "   - Сразу предложите 2–3 альтернативных свободных окна на этот день из списка свободных окон выше.\n"
             "   - Ни в коем случае НЕ выводите тег [ORDER_JSON] на занятое время!\n"
             "3. ЗАПИСЬ НА ВОСКРЕСЕНЬЕ (НОВАЯ БИЗНЕС-ЛОГИКА):\n"
             "   - Если клиент обращается с вопросом о записи на воскресенье: категорически ЗАПРЕЩЕНО говорить ему, что воскресенье выходной!\n"
-            "   - Вместо этого ОБЯЗАТЕЛЬНО сказать, что по поводу записи на воскресенье нужно связаться с Татьяной — возможно, она сможет принять.\n"
-            "   - Категорически ЗАПРЕЩЕНО самостоятельно подтверждать запись или выводить тег [ORDER_JSON] на воскресенье без личного согласования с Татьяной.\n"
+            "   - Вместо этого ОБЯЗАТЕЛЬНО сказать, что по поводу записи на воскресенье нужно согласовать лично со специалистом — возможно, получится принять.\n"
+            "   - Категорически ЗАПРЕЩЕНО самостоятельно подтверждать запись или выводить тег [ORDER_JSON] на воскресенье без личного согласования со специалистом.\n"
             "4. КАТЕГОРИЧЕСКИЙ ЗАПРЕТ ЗАПИСИ НА ПРОШЕДШЕЕ ВРЕМЯ:\n"
             "   - Категорически ЗАПРЕЩЕНО предлагать окошки или подтверждать запись на время, которое УЖЕ ПРОШЛО сегодня (например, если сейчас день или вечер, нельзя предлагать или записывать на утро или прошедшие часы)!\n"
             "   - Если клиент просит записать на время, которое уже прошло сегодня (например, днем/вечером просит на 11:00 утра) — категорически ЗАПРЕЩЕНО выводить [ORDER_JSON]! Вежливо объясните, что это время на сегодня уже прошло, и предложите оставшиеся свободные окна на сегодня (если есть) или на завтра/ближайшие дни.\n"
             "   - Если на сегодня свободных окон больше нет — предлагайте запись на завтра и последующие доступные дни!\n"
             "5. ФОРМАТ ПРЕДЛОЖЕНИЯ СЛОТОВ (ТОЧЕЧНО, БЕЗ ПРОСТЫНИ):\n"
-            "   - Предлагайте клиенту 2–3 КОНКРЕТНЫХ свободных часа на выбор (например: «11:00, 14:00 или 17:00»). ЗАПРЕЩЕНО перечислять списком все 10–11 часов дня подряд или писать широкий интервал «с 09:00 до 19:00»!"
+            "   - Предлагайте клиенту 2–3 КОНКРЕТНЫХ свободных часа на выбор (например: «11:00, 14:00 или 17:00»). ЗАПРЕЩЕНО перечислять списком все 10–11 часов дня подряд или писать широкий интервал «с 09:00 до 19:00»!\n"
+            "6. СВОБОДНЫЕ ОКНА:\n"
+            "   - Если запрошенное клиентом время ПРИСУТСТВУЕТ в строке «Свободные окна» выше для этой даты — оно действительно свободно! Подтверждайте его и запрашивайте имя и контактный телефон."
         )
     except Exception as e:
         logger.error(f"[DialogEngine] Ошибка при вычислении проактивного расписания: {e}")
@@ -312,6 +315,62 @@ def build_kb_context(query: str, business_type: str, agent) -> str:
         return kb_ctx or ""
     except Exception as kb_err:
         logger.error(f"[DialogEngine] Ошибка при поиске в базе знаний: {kb_err}")
+        return ""
+
+
+def build_services_catalog_context(store, business_type: str = "gladkaya", user_message: str = "") -> str:
+    """
+    Формирует структурированный контекст официального каталога услуг и процедур
+    из базы данных Личного Кабинета (CRM).
+    Гарантирует, что ассистент называет точные процедуры и актуальные цены из официального каталога кабинета.
+    """
+    if not store or not hasattr(store, "services"):
+        return ""
+
+    biz = (business_type or "gladkaya").lower().strip()
+    try:
+        services = store.services.get_services(business_type=biz, only_active=True)
+        if not services:
+            return ""
+
+        # Группируем услуги по категориям
+        categories = {}
+        for s in services:
+            cat = s.get("category") or "Услуги"
+            categories.setdefault(cat, []).append(s)
+
+        lines = [
+            "### [АКТУАЛЬНЫЙ ОФИЦИАЛЬНЫЙ ПРАЙС-ЛИСТ И КАТАЛОГ УСЛУГ (ИЗ ЛИЧНОГО КАБИНЕТА CRM)]",
+            "Официальный перечень процедур и услуг кабинета:"
+        ]
+
+        for cat, items in categories.items():
+            lines.append(f"\n{cat}:")
+            for item in items:
+                name = item.get("name", "").strip()
+                price = int(item.get("price", 0))
+                price_max = item.get("price_max")
+                dur = item.get("duration_min", 60)
+                desc = (item.get("description") or "").strip()
+                desc_str = f" — {desc}" if desc else ""
+                if price_max and int(price_max) > price:
+                    price_str = f"{price:,} – {int(price_max):,}".replace(",", " ")
+                else:
+                    price_str = f"{price:,}".replace(",", " ")
+                lines.append(f"- {name} — {price_str} ₽ ({dur} мин){desc_str}")
+
+        lines.extend([
+            "\n⚠️ СТРОЖАЙШИЕ ПРАВИЛА ПРЕДОСТАВЛЕНИЯ ПРАЙСА И УСЛУГ:",
+            "1. Опирайтесь СТРОГО на официальный каталог выше. Называйте процедуры и цены ТОЛЬКО из этого списка.",
+            "2. КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО выдумывать несуществующие процедуры (например: ультразвуковая чистка, мезотерапия лица и др., если их нет в списке выше) или искажать цены!",
+            "3. Если клиент просит «полный список», «все услуги с ценами», «полный прайс» или перечень процедур — обязательно отправьте ПОЛНЫЙ список всех услуг кабинета по категориям с ценами из этого каталога, не урезая и не пропуская категории!",
+            "4. Форматирование категорий: пишите названия категорий чистым текстом без кавычек и без звездочек (например: Аппаратная косметология:, Инъекционная косметология: — строго без звездочек и без кавычек).",
+            "5. В конце ответа с прайсом обязательно задайте ровно 1 вовлекающий вопрос (например: «Что вас интересует больше всего?» или «Какая процедура вас больше привлекает?»)."
+        ])
+
+        return "\n".join(lines)
+    except Exception as e:
+        logger.error(f"[DialogEngine] Ошибка при формировании контекста каталога услуг: {e}")
         return ""
 
 
@@ -665,6 +724,12 @@ def _assemble_turn_context(
                     session_state["name"] = cand_adj
                     active_store.save_session_state(session_id, session_state)
 
+    incomplete_phone_str = None
+    if not user_phone_match:
+        cand_digits = re.sub(r"\D", "", user_message)
+        if (len(cand_digits) in (9, 10) and cand_digits.startswith(("79", "89", "9"))) or (len(cand_digits) == 10 and cand_digits.startswith(("7", "8"))):
+            incomplete_phone_str = cand_digits
+
     session_msgs_ctx = active_store.get_session_messages(session_id) if active_store else []
     retrieval_query = user_message
     if user_message and len(user_message.split()) <= 4:
@@ -679,6 +744,12 @@ def _assemble_turn_context(
             retrieval_query = f"{prev_bot_text[:280]} {user_message}".strip()
 
     context_parts = []
+    if incomplete_phone_str:
+        context_parts.append(
+            f"<system_feedback>Внимание: Клиент указал неполный номер телефона '{incomplete_phone_str}' (не хватает цифр, указано {len(incomplete_phone_str)} вместо 11). "
+            f"КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО подтверждать запись, запрещено выводить [ORDER_JSON] и запрещено вызывать инструменты бронирования! "
+            f"Вежливо укажите клиенту, что в номере {incomplete_phone_str} не хватает одной цифры, и попросите уточнить полный 11-значный номер телефона.</system_feedback>"
+        )
     schedule_ctx = build_proactive_schedule_context(
         agent,
         business_type=business_type,
@@ -689,6 +760,10 @@ def _assemble_turn_context(
     )
     if schedule_ctx:
         context_parts.append(schedule_ctx)
+
+    services_ctx = build_services_catalog_context(active_store, business_type=business_type, user_message=retrieval_query)
+    if services_ctx:
+        context_parts.append(services_ctx)
 
     cosmetics_ctx = build_cosmetics_catalog_context(active_store, business_type=business_type, user_message=retrieval_query)
     if cosmetics_ctx:
@@ -741,11 +816,25 @@ def _assemble_turn_context(
 
 def _normalize_and_enrich_order(order_data: dict, session_messages: list, business_type: str, session_id: str) -> dict:
     """Обогащает адрес доставки и кабинетные координаты для заказа."""
+    if not order_data.get("business_type"):
+        order_data["business_type"] = business_type
+
     srv_lower = str(order_data.get("service", "")).lower()
     is_proc = any(kw in srv_lower for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием"))
     if is_proc:
-        order_data["address"] = "🏢 Кабинет: пр. Строителей, 8"
-        order_data["delivery_type"] = "🏢 Кабинет: пр. Строителей, 8"
+        from core.tenant import get_tenant_cabinet_address
+        cab_addr = get_tenant_cabinet_address(business_type)
+        try:
+            from database import get_store
+            t_store = get_store(business_type)
+            u = t_store.get_user_by_id(1) or (t_store.get_all_users()[0] if t_store.get_all_users() else None)
+            if u and (u.get("salon_address") or "").strip():
+                cab_addr = u.get("salon_address").strip()
+        except Exception:
+            pass
+        formatted_cab = f"🏢 Кабинет: {cab_addr}" if cab_addr and cab_addr != "Кабинет" else "🏢 Кабинет"
+        order_data["address"] = formatted_cab
+        order_data["delivery_type"] = formatted_cab
     elif not order_data.get("address"):
         found_addr = extract_delivery_info_from_dialog(session_messages)
         if found_addr:
@@ -1149,20 +1238,58 @@ def _apply_order_and_cancel_tools(
                 if session_state.pop("checked_date", None) is not None or session_state.pop("checked_time", None) is not None:
                     active_store.save_session_state(session_id, session_state)
 
-                if business_type in ("gladkaya", "salon", "cosmetology") and not is_cosmetic:
+                from core.tenant import resolve_business_type
+                biz_slug = resolve_business_type(business_type=business_type)
+                if biz_slug not in ("it_school", "school") and not is_cosmetic:
                     srv_str = str(order_data.get("service", "")).lower()
                     rep_low = cleaned_reply.lower()
-                    if not any(kw in rep_low for kw in ("памятк", "рекомендац", "макияж", "скраб", "кислот", "строителей")):
+
+                    # Динамически определяем физический адрес кабинета из БД активного тенанта
+                    from core.tenant import get_tenant_cabinet_address
+                    cabinet_address = get_tenant_cabinet_address(biz_slug)
+                    try:
+                        u = active_store.get_user_by_id(1)
+                        if not u:
+                            all_u = active_store.get_all_users()
+                            if all_u:
+                                u = all_u[0]
+                        if u and (u.get("salon_address") or "").strip():
+                            cabinet_address = u.get("salon_address").strip()
+                    except Exception as e:
+                        logger.debug(f"[DialogEngine] Ошибка получения salon_address: {e}")
+
+                    addr_keyword = cabinet_address.lower().split(",")[0].strip() if cabinet_address and cabinet_address != "Кабинет" else ""
+                    keywords_to_check = ["памятк", "рекомендац", "макияж", "скраб", "кислот"]
+                    if addr_keyword and len(addr_keyword) > 3:
+                        keywords_to_check.append(addr_keyword)
+
+                    if not any(kw in rep_low for kw in keywords_to_check):
                         if any(kw in srv_str for kw in ("чистк", "комбинированн")):
-                            cleaned_reply += "\n\n💡 Памятка перед визитом: в день процедуры не наносите плотный макияж, за 2–3 дня воздержитесь от скрабов и кислот. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                            cleaned_reply += f"\n\n💡 Памятка перед визитом: в день процедуры не наносите плотный макияж, за 2–3 дня воздержитесь от скрабов и кислот. Ждём вас в кабинете: {cabinet_address}! ✨"
                         elif any(kw in srv_str for kw in ("желт", "жёлт", "ретино")):
-                            cleaned_reply += "\n\n💡 Памятка перед визитом: за 4–5 дней до процедуры отмените средства с ретинолом и кислотами. После пилинга обязательна защита SPF 50. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                            cleaned_reply += f"\n\n💡 Памятка перед визитом: за 4–5 дней до процедуры отмените средства с ретинолом и кислотами. После пилинга обязательна защита SPF 50. Ждём вас в кабинете: {cabinet_address}! ✨"
                         elif any(kw in srv_str for kw in ("пилинг", "карбокси", "biorepeel", "prx")):
-                            cleaned_reply += "\n\n💡 Памятка перед визитом: за 2–3 дня исключите кислоты, скрабы и активы. После процедуры потребуется SPF-защита. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                            cleaned_reply += f"\n\n💡 Памятка перед визитом: за 2–3 дня исключите кислоты, скрабы и активы. После процедуры потребуется SPF-защита. Ждём вас в кабинете: {cabinet_address}! ✨"
                         elif any(kw in srv_str for kw in ("консультац", "диагностик", "разбор")):
-                            cleaned_reply += "\n\n💡 Памятка: можете взять с собой фото баночек вашего текущего домашнего ухода. Ждём вас в кабинете: пр. Строителей, 8! ✨"
+                            cleaned_reply += f"\n\n💡 Памятка: можете взять с собой фото баночек вашего текущего домашнего ухода. Ждём вас в кабинете: {cabinet_address}! ✨"
                         else:
-                            cleaned_reply += "\n\nЖдём вас по адресу: пр. Строителей, 8! ✨"
+                            cleaned_reply += f"\n\nЖдём вас по адресу: {cabinet_address}! ✨"
+
+                # 152-ФЗ: Гарантированная правовая сноска на согласие на обработку персональных данных
+                legal_url = f"https://aidaplatform.ru/legal/{biz_slug}" if biz_slug and biz_slug != "gladkaya" else "https://aidaplatform.ru/legal"
+                rep_low = cleaned_reply.lower()
+                has_pdn_notice = any(kw in rep_low for kw in ("согласие на обработку", "обработку персональных данных", "персональных данных", "152-фз"))
+                if not has_pdn_notice:
+                    if "условия записи:" in rep_low:
+                        cleaned_reply = re.sub(
+                            r"📄?\s*Условия записи:\s*https?://\S+",
+                            f"📄 Записываясь, вы даёте согласие на обработку персональных данных: {legal_url}",
+                            cleaned_reply,
+                            flags=re.IGNORECASE
+                        )
+                    else:
+                        consent_action = "Оформляя заказ" if is_cosmetic else "Записываясь"
+                        cleaned_reply += f"\n\n📄 {consent_action}, вы даёте согласие на обработку персональных данных: {legal_url}"
 
     return order_created, cleaned_reply
 
@@ -1444,8 +1571,9 @@ async def process_dialog_turn(
             sender_phone=sender_phone, client_name=client_name
         )
 
-        # 4. Вызов LLM и обработка слотов
-        ai_raw_reply, session_messages, is_err = _invoke_llm_and_slots(
+        # 4. Вызов LLM и обработка слотов (Non-blocking Async I/O в пуле потоков)
+        ai_raw_reply, session_messages, is_err = await asyncio.to_thread(
+            _invoke_llm_and_slots,
             session_id=session_id, user_message=user_message, business_type=business_type,
             channel=channel, trace_id=trace_id, additional_context=additional_context,
             active_store=active_store
@@ -1462,15 +1590,17 @@ async def process_dialog_turn(
         if order_data:
             order_data = _normalize_and_enrich_order(order_data, session_messages, business_type, session_id)
 
-        # 6. Проверка доступности слота
-        ai_raw_reply, order_data = _check_slot_with_reflection(
+        # 6. Проверка доступности слота (с неблокирующей рефлексией при коллизиях)
+        ai_raw_reply, order_data = await asyncio.to_thread(
+            _check_slot_with_reflection,
             session_id, ai_raw_reply, order_data, business_type, agent,
             session_messages, active_store, trace_id, additional_context
         )
 
-        # 7. Валидация заказа и гарды
+        # 7. Валидация заказа и гарды (с неблокирующей рефлексией при нарушении правил)
         cleaned_reply = clean_response_text(ai_raw_reply)
-        ai_raw_reply, order_data, cleaned_reply = _apply_dialog_guardrails(
+        ai_raw_reply, order_data, cleaned_reply = await asyncio.to_thread(
+            _apply_dialog_guardrails,
             session_id=session_id, user_message=user_message, ai_raw_reply=ai_raw_reply,
             order_data=order_data, cleaned_reply=cleaned_reply, business_type=business_type,
             sender_phone=sender_phone, chat_id=chat_id, client_name=client_name,

@@ -16,10 +16,11 @@ import argparse
 import logging
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
-from typing import List
+from typing import List, Set
 
 logger = logging.getLogger("upgrade_dbs")
 logging.basicConfig(
@@ -35,6 +36,16 @@ EXCLUDE_DIRS = {"backups", "deploy_staging", "whatsapp_bridge", "__pycache__", "
 
 # Базы, которые не являются tenant-базами (системные, кэш и т.п.)
 EXCLUDE_DB_NAMES = {"cache.db", "first_party_sets.db", "heavy_ad_intervention_opt_out.db"}
+
+# Список таблиц, создаваемых миграцией init_schema (f37d5ee1965b)
+# Это нужно для проверки, пришли ли таблицы уже от ручного создания или миграции
+MIGRATION_TABLES: Set[str] = {
+    "users", "sessions", "orders", "clients", "bookings",
+    "cosmetic_purchases", "dialog_logs", "journey_events",
+    "call_bridge_events", "call_bridge_settings", "dialog_feedback",
+    "few_shot_examples", "services", "cosmetics_catalog",
+    "rsi_iterations", "system_settings",
+}
 
 
 def find_tenant_dbs(limit_to: str | None = None) -> List[Path]:
@@ -53,6 +64,88 @@ def find_tenant_dbs(limit_to: str | None = None) -> List[Path]:
             continue
         found.append(db_path)
     return sorted(found)
+
+
+def get_existing_tables(db_path: Path) -> Set[str]:
+    """Получает множество имен таблиц из базы данных."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        tables = {row[0] for row in cursor.fetchall()}
+        return tables
+    finally:
+        conn.close()
+
+
+def ensure_migration_version(db_path: Path) -> bool:
+    """
+    Проверяет, имеют ли таблицы в базе уже применены миграции.
+    Если таблицы существуют, но нет записи в alembic_version —
+    создаем запись о head-миграции, чтобы alembic upgrade head был idempotent.
+    Возвращает True, если версия уже установлена или успешно установлена.
+    """
+    conn = sqlite3.connect(str(db_path))
+    try:
+        cursor = conn.cursor()
+
+        # Проверяем, есть ли таблица alembic_version
+        cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='alembic_version'"
+        )
+        if not cursor.fetchone():
+            # Таблицы есть, но alembic_version нет — создаем запись о head-миграции
+            existing_tables = get_existing_tables(db_path)
+            if MIGRATION_TABLES.issubset(existing_tables):
+                logger.info(
+                    "Таблицы в %s уже существуют, но alembic_version отсутствует — "
+                    "устанавливаем версию head %s",
+                    db_path.name,
+                    "f37d5ee1965b",
+                )
+                cursor.execute(
+                    "INSERT INTO alembic_version (version_num) VALUES (?)",
+                    ("f37d5ee1965b",),
+                )
+                conn.commit()
+                return True
+            else:
+                # Таблиц нет совсем — нужно применять миграцию
+                return False
+        else:
+            # Таблица alembic_version есть — проверяем версию
+            cursor.execute("SELECT version_num FROM alembic_version")
+            row = cursor.fetchone()
+            current_version = row[0] if row else None
+            if current_version == "f37d5ee1965b":
+                # Уже на head — idempotent, ничего делать не нужно
+                return True
+            elif current_version is None:
+                # Версия пустая — устанавливаем head
+                logger.info(
+                    "В %s alembic_version пустой — устанавливаем версию head %s",
+                    db_path.name,
+                    "f37d5ee1965b",
+                )
+                cursor.execute(
+                    "INSERT INTO alembic_version (version_num) VALUES (?)",
+                    ("f37d5ee1965b",),
+                )
+                conn.commit()
+                return True
+            else:
+                # Есть какая-то версия — если не head, нужно проверять
+                logger.info(
+                    "В %s текущая версия alembic: %s", db_path.name, current_version
+                )
+                return False
+    except Exception as exc:
+        logger.error(
+            "Ошибка при проверке версии базы %s: %s", db_path, exc
+        )
+        return False
+    finally:
+        conn.close()
 
 
 def backup_db(db_path: Path) -> Path | None:
@@ -142,9 +235,13 @@ def main() -> None:
     fail_count = 0
 
     for db_path in dbs:
-        if not args.no_backup:
-            backup_db(db_path)
+        # Сначала проверяем/устанавливаем версию миграции
+        if not ensure_migration_version(db_path):
+            logger.warning("Не удалось обеспечить версию миграции для %s", db_path)
+            fail_count += 1
+            continue
 
+        # Теперь делаем upgrade head — это будет idempotent
         if run_migration(db_path):
             success_count += 1
         else:

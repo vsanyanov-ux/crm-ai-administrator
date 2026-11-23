@@ -35,6 +35,13 @@
                     <label>Сумма чека / услуги (₽)</label>
                     <input type="number" id="m_amount" placeholder="0" min="0" step="100">
                 </div>
+                <div class="form-group">
+                    <label>Способ записи</label>
+                    <select id="m_source" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem; color: white; outline: none;">
+                        <option value="manual" selected>✍️ Вручную (Администратор)</option>
+                        <option value="ai_assistant">🤖 Ассистент</option>
+                    </select>
+                </div>
                 <button type="submit" class="btn-primary" style="width: 100%; justify-content: center; margin-top: 0.5rem;">
                     Сохранить запись
                 </button>
@@ -95,6 +102,10 @@
                 <div class="booking-detail-row">
                     <span class="label"><i class="fas fa-info-circle"></i> Статус:</span>
                     <span class="value" id="bd_status_badge">—</span>
+                </div>
+                <div class="booking-detail-row">
+                    <span class="label"><i class="fas fa-robot"></i> Источник записи:</span>
+                    <span class="value" id="bd_source_badge">—</span>
                 </div>
                 <div class="booking-detail-row" id="bd_notes_row">
                     <span class="label"><i class="fas fa-sticky-note"></i> Заметка:</span>
@@ -168,6 +179,13 @@
                         <option value="confirmed">✅ Подтверждена</option>
                         <option value="completed">💼 Проведено</option>
                         <option value="cancelled">❌ Отменено</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Способ записи</label>
+                    <select id="eb_source" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem; color: white; outline: none;">
+                        <option value="ai_assistant">🤖 Ассистент</option>
+                        <option value="manual">✍️ Вручную (Администратор)</option>
                     </select>
                 </div>
                 <div class="form-group">

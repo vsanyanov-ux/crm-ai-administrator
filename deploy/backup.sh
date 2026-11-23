@@ -17,7 +17,7 @@ BACKUP_TAR="$BACKUP_DIR/db_backup_$TIMESTAMP.tar"
 echo "=== Starting Backup: $(date) ==="
 
 # 1. Perform SQLite hot backup for all database files
-for db in "$PROJECT_DIR"/crm.db "$PROJECT_DIR"/gladkaya.db "$PROJECT_DIR"/forma.db "$PROJECT_DIR"/it_school.db; do
+for db in "$PROJECT_DIR"/crm.db "$PROJECT_DIR"/gladkaya.db "$PROJECT_DIR"/test.db; do
     if [ -f "$db" ]; then
         dbname=$(basename "$db")
         echo "Creating hot copy of $dbname..."

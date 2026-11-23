@@ -1,0 +1,102 @@
+# -*- coding: utf-8 -*-
+"""
+Универсальный канальный адаптер форматирования сообщений (Omnichannel Message Formatter).
+Преобразует канонический Markdown от LLM в нативный формат каждого мессенджера:
+- MAX: HTML-разметка (<b>жирный</b>, <i>курсив</i>, <code>код</code>) с экранированием.
+- Telegram: HTML-разметка (<b>жирный</b>, <i>курсив</i>, <code>код</code>, <a>ссылки</a>).
+- WhatsApp: Нативный WhatsApp-синтаксис (*жирный*, _курсив_, ~зачеркнутый~, ```код```) с зачисткой HTML-тегов.
+"""
+
+import re
+from typing import Optional
+
+
+def markdown_to_html(text: str) -> str:
+    """
+    Преобразует Markdown в валидный HTML для Telegram Bot API и MAX Bot API.
+    Сохраняет существующие безопасные HTML-теги, экранирует прочие символы <, > и &.
+    """
+    if not text:
+        return ""
+
+    tag_pattern = re.compile(
+        r"<\/?(?:b|strong|i|em|u|ins|s|strike|del|span|tg-spoiler|a|code|pre|blockquote)(?:\s+[^>]+)?/?>",
+        re.IGNORECASE
+    )
+
+    placeholders = []
+    def tag_replacer(match):
+        placeholders.append(match.group(0))
+        return f"HTMLTAGPLACEHOLDER{len(placeholders) - 1}XYZ"
+
+    # Сохраняем уже существующие валидные HTML-теги
+    text_with_placeholders = tag_pattern.sub(tag_replacer, text)
+
+    # Экранируем спецсимволы в оставшемся тексте
+    escaped_text = text_with_placeholders.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    # Преобразуем Markdown разметку в HTML
+    # Блоки кода (```)
+    escaped_text = re.compile(r"```(?:[a-zA-Z]*\n)?(.*?)```", re.DOTALL).sub(r"<pre>\1</pre>", escaped_text)
+    # Инлайн-код (`code`)
+    escaped_text = re.compile(r"`([^`\n]+)`").sub(r"<code>\1</code>", escaped_text)
+    # Жирный (**text**)
+    escaped_text = re.compile(r"\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*").sub(r"<b>\1</b>", escaped_text)
+    # Курсив (*text*)
+    escaped_text = re.compile(r"\*(?=\S)([^\n*]+?)(?<=\S)\*").sub(r"<i>\1</i>", escaped_text)
+    # Подчеркивание (__text__)
+    escaped_text = re.compile(r"__(?=\S)([^\n_]+?)(?<=\S)__").sub(r"<u>\1</u>", escaped_text)
+    # Зачеркивание (~~text~~)
+    escaped_text = re.compile(r"~~(?=\S)([^\n~]+?)(?<=\S)~~").sub(r"<s>\1</s>", escaped_text)
+    # Ссылки ([text](url))
+    escaped_text = re.compile(r"\[([^\]\n]+)\]\(([^)\n]+)\)").sub(r'<a href="\2">\1</a>', escaped_text)
+
+    # Восстанавливаем оригинальные HTML-теги из плейсхолдеров
+    for i, original_tag in enumerate(placeholders):
+        escaped_text = escaped_text.replace(f"HTMLTAGPLACEHOLDER{i}XYZ", original_tag)
+
+    return escaped_text
+
+
+def markdown_to_whatsapp(text: str) -> str:
+    """
+    Конвертирует стандартный Markdown в нативную разметку WhatsApp:
+    - **жирный** -> *жирный*
+    - ~~зачеркнутый~~ -> ~зачеркнутый~
+    - Зачищает случайные HTML-теги (<b>, </b>, <i> и т.д.), которые WhatsApp не умеет отображать.
+    """
+    if not text:
+        return ""
+
+    # Сначала преобразуем HTML-теги (если они есть) в нативный WhatsApp
+    clean = re.sub(r"<\/?(?:b|strong)>", "*", text)
+    clean = re.sub(r"<\/?(?:i|em)>", "_", clean)
+    clean = re.sub(r"<\/?(?:s|strike|del)>", "~", clean)
+    # Удаляем прочие неподдерживаемые HTML-теги
+    clean = re.sub(r"<[^>]+>", "", clean)
+
+    # Преобразуем двойные звездочки Markdown в одинарные для WhatsApp
+    clean = re.sub(r"\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*", r"*\1*", clean)
+    # Зачеркивание Markdown (~~text~~ -> ~text~)
+    clean = re.sub(r"~~(?=\S)([^\n~]+?)(?<=\S)~~", r"~\1~", clean)
+
+    return clean
+
+
+def strip_all_formatting(text: str) -> str:
+    """
+    Полностью удаляет все теги разметки (HTML и Markdown), возвращая чистый текст.
+    Используется для fallback-отправки при ошибках разметки.
+    """
+    if not text:
+        return ""
+    # Удаляем HTML-теги
+    clean = re.sub(r"<[^>]+>", "", text)
+    # Удаляем звёздочки Markdown
+    clean = re.sub(r"\*{1,3}([^*\n]+?)\*{1,3}", r"\1", clean)
+    # Удаляем подчеркивания и зачеркивания
+    clean = re.sub(r"__(?=\S)([^\n_]+?)(?<=\S)__", r"\1", clean)
+    clean = re.sub(r"~~(?=\S)([^\n~]+?)(?<=\S)~~", r"\1", clean)
+    # Удаляем бэктики кода
+    clean = re.sub(r"`{1,3}([^`\n]+?)`{1,3}", r"\1", clean)
+    return clean.strip()

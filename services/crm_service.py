@@ -326,12 +326,14 @@ class Bitrix24CRMConnector(BaseCRMConnector):
 
 class LocalCRMConnector(BaseCRMConnector):
     """
-    Коннектор к собственной локальной мини-CRM Татьяны Гладкой (SQLite / YDB).
+    Коннектор к собственной локальной мини-CRM кабинета мастера (SQLite / YDB).
     Сохраняет заказы в таблицу `orders`, клиентов в `clients` и автоматически
     ставит покупки косметики на 45-дневный контроль в `cosmetic_purchases`.
     """
     @observe_crm_sync
     def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
+        from core.tenant import resolve_business_type, get_tenant_cabinet_address
+        resolved_biz = resolve_business_type(business_type=business_type)
         client_name = order_data.get("client_name") or order_data.get("name") or (extra_info.get("first_name") if extra_info else "Клиент")
         phone = order_data.get("phone") or order_data.get("client_phone") or ""
         service = order_data.get("service") or order_data.get("items") or "Консультация"
@@ -339,11 +341,13 @@ class LocalCRMConnector(BaseCRMConnector):
             service = ", ".join(service)
 
         booking_time = order_data.get("booking_time") or order_data.get("appointment_time") or ""
-        address = order_data.get("address") or order_data.get("delivery_type") or "г. Волгодонск, пр. Строителей, 8"
+        cab_addr = get_tenant_cabinet_address(resolved_biz)
+        default_addr = f"🏢 Кабинет: {cab_addr}" if cab_addr and not cab_addr.startswith("🏢") and cab_addr != "Кабинет" else (cab_addr if cab_addr and cab_addr.startswith("🏢") else "🏢 Кабинет")
+        address = order_data.get("address") or order_data.get("delivery_type") or default_addr
         descr = order_data.get("descr") or order_data.get("notes") or ""
 
-        target_store = get_store(business_type)
-        logger.info(f"Сессия {session_id}. Сохранение заявки в базу '{business_type}' (client={client_name}, phone={phone})...")
+        target_store = get_store(resolved_biz)
+        logger.info(f"Сессия {session_id}. Сохранение заявки в базу '{resolved_biz}' (client={client_name}, phone={phone})...")
 
         try:
             # 1. Добавляем/обновляем клиента в изолированной базе
@@ -352,7 +356,7 @@ class LocalCRMConnector(BaseCRMConnector):
                     name=client_name,
                     phone=phone,
                     balance="0.00",
-                    source=f"assistant_{business_type or 'local'}"
+                    source=f"assistant_{resolved_biz or 'local'}"
                 )
 
             # 2. Формируем запись для таблицы orders
@@ -362,7 +366,7 @@ class LocalCRMConnector(BaseCRMConnector):
 
             raw_amount = order_data.get("amount") or order_data.get("price") or 0.0
             order_dict = {
-                "business_type": business_type or "gladkaya",
+                "business_type": resolved_biz,
                 "name": client_name,
                 "phone": phone,
                 "address": address,
@@ -426,7 +430,7 @@ class LocalCRMConnector(BaseCRMConnector):
                         
                     notify_admins_telegram(
                         text=notify_text,
-                        business_type=business_type or "gladkaya"
+                        business_type=resolved_biz
                     )
                     logger.info(f"Сессия {session_id}. Telegram-уведомление (новый={is_new}) о заказе #{order_id} отправлено администраторам.")
                 except Exception as tg_err:

@@ -23,7 +23,7 @@ BASE_TENANTS_PATH = PROJECT_ROOT / "config" / "tenants.yaml"
 RUNTIME_TENANTS_PATH = PROJECT_ROOT / "tenants" / "registry.yaml"
 
 DEFAULT_TENANT = "gladkaya"
-SUPPORTED_TENANTS = ("gladkaya", "forma", "it_school", "test")
+SUPPORTED_TENANTS = ("gladkaya", "test")
 STRICTLY_ISOLATED_TENANTS = ("test",)
 
 _TENANTS_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
@@ -47,6 +47,7 @@ _BUILTIN_FALLBACK_TENANTS: Dict[str, Dict[str, Any]] = {
         "display_name": "AIDA • RSI Platform",
         "subtitle": "ИИ-экосистема бьюти-бизнеса",
         "db_file": "gladkaya.db",
+        "cabinet_address": "пр. Строителей, 8",
         "primary_channel": "whatsapp",
         "strict_telegram_isolation": False,
         "ui_profile": "full",
@@ -57,38 +58,11 @@ _BUILTIN_FALLBACK_TENANTS: Dict[str, Dict[str, Any]] = {
         "aliases": ["cosmetology", "salon", "default"],
         "usernames": ["gladkaya"],
     },
-    "forma": {
-        "display_name": "Центр «Форма»",
-        "subtitle": "Реактивация базы & Клиенты (Ольга Потапова)",
-        "db_file": "forma.db",
-        "primary_channel": "whatsapp",
-        "strict_telegram_isolation": False,
-        "ui_profile": "forma",
-        "allowed_tabs": ["reactivator", "clients", "kb"],
-        "default_tab": "reactivator",
-        "clients_label": "База клиентов 360°",
-        "show_telegram_settings": False,
-        "aliases": ["potapova", "forma_potapova"],
-        "usernames": ["olga_potapova", "forma"],
-    },
-    "it_school": {
-        "display_name": "IT-школа «Новое поколение»",
-        "subtitle": "ИИ-администратор образовательного центра",
-        "db_file": "it_school.db",
-        "primary_channel": "whatsapp",
-        "strict_telegram_isolation": False,
-        "ui_profile": "full",
-        "allowed_tabs": list(_DEFAULT_ALLOWED_TABS),
-        "default_tab": "bookings",
-        "clients_label": "База клиентов 360°",
-        "show_telegram_settings": False,
-        "aliases": ["school", "new_generation", "cyberschool"],
-        "usernames": ["elena_cosmetologist", "it_school"],
-    },
     "test": {
         "display_name": "MAX • Тест-кабинет",
         "subtitle": "Репетиция: Косметолог Александра",
         "db_file": "test.db",
+        "cabinet_address": "Кабинет косметолога (Александра)",
         "primary_channel": "max_personal",
         "strict_telegram_isolation": True,
         "ui_profile": "compact",
@@ -135,10 +109,10 @@ def _normalize_tenant_entry(slug: str, raw: Dict[str, Any]) -> Dict[str, Any]:
     entry.setdefault("subtitle", "Изолированный личный кабинет")
     entry.setdefault(
         "db_file",
-        f"{clean_slug}.db" if clean_slug in ("gladkaya", "forma", "it_school", "test") else f"tenants/{clean_slug}.db",
+        f"{clean_slug}.db" if clean_slug in ("gladkaya", "test") else f"tenants/{clean_slug}.db",
     )
     entry["primary_channel"] = str(entry.get("primary_channel") or "whatsapp").lower().strip()
-    entry["strict_telegram_isolation"] = bool(entry.get("strict_telegram_isolation", clean_slug not in ("gladkaya", "forma", "it_school")))
+    entry["strict_telegram_isolation"] = bool(entry.get("strict_telegram_isolation", clean_slug not in ("gladkaya",)))
     entry.setdefault("ui_profile", "compact" if entry["primary_channel"] != "whatsapp" else "full")
     allowed_tabs = list(entry.get("allowed_tabs") or _COMPACT_ALLOWED_TABS)
     entry["allowed_tabs"] = allowed_tabs
@@ -148,6 +122,11 @@ def _normalize_tenant_entry(slug: str, raw: Dict[str, Any]) -> Dict[str, Any]:
     entry["default_tab"] = default_tab
     entry.setdefault("clients_label", "База клиентов" if entry["ui_profile"] == "compact" else "База клиентов 360°")
     entry["show_telegram_settings"] = bool(entry.get("show_telegram_settings", entry["strict_telegram_isolation"]))
+    entry["show_maxbot_settings"] = bool(entry.get("show_maxbot_settings", False))
+    entry.setdefault(
+        "cabinet_address",
+        "пр. Строителей, 8" if clean_slug == "gladkaya" else ""
+    )
     entry["aliases"] = [str(a).lower().strip() for a in (entry.get("aliases") or []) if str(a).strip()]
     entry["usernames"] = [str(u).lower().strip() for u in (entry.get("usernames") or []) if str(u).strip()]
     return entry
@@ -197,10 +176,6 @@ def resolve_tenant_from_username(username: Optional[str]) -> Optional[str]:
 
     if u_lower == "test" or u_lower.startswith("test_") or "alexandra" in u_lower:
         return "test"
-    if "potapova" in u_lower or "forma" in u_lower:
-        return "forma"
-    if "school" in u_lower or "generation" in u_lower or "cyberschool" in u_lower:
-        return "it_school"
     if "gladkaya" in u_lower:
         return "gladkaya"
     return None
@@ -222,10 +197,6 @@ def resolve_business_type(
         b_lower = str(business_type).lower().strip()
         if b_lower in ("test", "test_max", "alexandra_rehearsal"):
             return "test"
-        if b_lower in ("forma", "potapova", "forma_potapova"):
-            return "forma"
-        if b_lower in ("it_school", "school", "new_generation", "cyberschool"):
-            return "it_school"
         if b_lower in ("gladkaya", "cosmetology"):
             return "gladkaya"
         for slug, cfg in tenants.items():
@@ -245,10 +216,6 @@ def resolve_business_type(
         if matched:
             return matched
 
-        if user_id == 3:
-            return "forma"
-        if user_id == 2:
-            return "it_school"
         if user_id == 1:
             return "gladkaya"
 
@@ -297,6 +264,7 @@ def get_tenant_ui_config(business_type: Optional[str] = None) -> Dict[str, Any]:
         "default_tab": cfg["default_tab"],
         "clients_label": cfg["clients_label"],
         "show_telegram_settings": cfg["show_telegram_settings"],
+        "show_maxbot_settings": bool(cfg.get("show_maxbot_settings", False)),
     }
 
 
@@ -320,7 +288,7 @@ def is_strictly_isolated_tenant(business_type: Optional[str] = None) -> bool:
     canon = resolve_business_type(business_type=b_lower) if b_lower else ""
     if canon in tenants:
         return bool(tenants[canon].get("strict_telegram_isolation", False))
-    return bool(b_lower and b_lower not in ("gladkaya", "forma", "it_school", "salon", "default"))
+    return bool(b_lower and b_lower not in ("gladkaya", "test", "salon", "default"))
 
 
 def get_tenant_primary_channel(business_type: Optional[str] = None) -> str:
@@ -349,3 +317,18 @@ def enforce_target_store(
 
     b_type = enforce_user_business_type(current_user, requested_business_type)
     return get_store(b_type)
+
+
+def get_tenant_cabinet_address(business_type: Optional[str] = None) -> str:
+    """
+    Возвращает физический адрес кабинета для активного тенанта.
+    Для ИП Гладкая: 'пр. Строителей, 8'.
+    Для остальных тенантов: их индивидуальный адрес из tenants.yaml / БД.
+    """
+    cfg = get_tenant_config(business_type)
+    if cfg and cfg.get("cabinet_address"):
+        return str(cfg["cabinet_address"]).strip()
+    b_type = resolve_business_type(business_type=business_type)
+    if b_type == "gladkaya":
+        return "пр. Строителей, 8"
+    return "Кабинет"

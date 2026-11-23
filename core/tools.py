@@ -34,8 +34,9 @@ class CosmeticOrderInput(BaseModel):
     items: Optional[Union[List[str], str]] = Field(default_factory=list, description="Список наименований косметических средств (например: ['AIVA Redness Serum', 'UTE Shampoo'])")
     service: Optional[str] = Field(default="", description="Наименование услуги или средств (алиас для items)")
     address: Optional[str] = Field(default="", description="Адрес доставки или самовывоза")
-    delivery_type: str = Field(default="Самовывоз (пр. Строителей, 8)", description="Способ получения: самовывоз из кабинета или адрес доставки")
+    delivery_type: str = Field(default="Самовывоз", description="Способ получения: самовывоз из кабинета или адрес доставки")
     booking_time: Optional[str] = Field(default="", description="Желаемая дата и время самовывоза или доставки")
+    business_type: Optional[str] = Field(default=None, description="Тип бизнеса / тенант")
     amount: Optional[float] = Field(default=0.0, description="Сумма заказа в рублях (если известна)")
     notes: Optional[str] = Field(default="", description="Дополнительные пожелания к заказу")
 
@@ -47,13 +48,13 @@ class AppointmentBookingInput(BaseModel):
     appointment_time: Optional[str] = Field(default="", description="Желаемая дата и время записи (например: '2026-08-25 14:00' или 'суббота, 15:00')")
     booking_time: Optional[str] = Field(default="", description="Желаемая дата и время записи (алиас для appointment_time)")
     address: Optional[str] = Field(default="", description="Адрес проведения или доставки")
-    business_type: str = Field(default="gladkaya", description="Тип бизнеса: gladkaya, forma или new_generation")
+    business_type: Optional[str] = Field(default=None, description="Тип бизнеса / тенант")
     amount: Optional[float] = Field(default=0.0, description="Стоимость услуги в рублях (если известна)")
     notes: Optional[str] = Field(default="", description="Дополнительные примечания к записи")
 
 
 class SlotCheckInput(BaseModel):
-    business_type: str = Field(default="gladkaya", description="Тип бизнеса: gladkaya, forma или new_generation")
+    business_type: Optional[str] = Field(default=None, description="Тип бизнеса / тенант")
     date: Optional[str] = Field(default=None, description="Дата для проверки свободных слотов в формате YYYY-MM-DD")
     service: Optional[str] = Field(default=None, description="Наименование услуги для учета длительности")
 
@@ -66,20 +67,22 @@ class CancelBookingInput(BaseModel):
     phone: Optional[str] = Field(default="", description="Контактный номер телефона клиента, на который оформлена запись")
     client_name: Optional[str] = Field(default="", description="Имя клиента")
     booking_time: Optional[str] = Field(default="", description="Дата и время отменяемой записи")
-    business_type: str = Field(default="gladkaya", description="Тип бизнеса")
+    business_type: Optional[str] = Field(default=None, description="Тип бизнеса / тенант")
     reason: Optional[str] = Field(default="", description="Причина отмены записи")
     confirmed: Optional[bool] = Field(default=True, description="Флаг подтверждения отмены клиентом")
 
 
 # --- Tool Implementation Functions ---
 
-def tool_create_cosmetic_order(order: Union[CosmeticOrderInput, Dict[str, Any]], session_id: str = "tool_call") -> Dict[str, Any]:
+def tool_create_cosmetic_order(order: Union[CosmeticOrderInput, Dict[str, Any]], session_id: str = "tool_call", business_type: Optional[str] = None) -> Dict[str, Any]:
     """
-    Оформляет заказ на косметику для мини-CRM Татьяны Гладкой.
+    Оформляет заказ на косметику для мини-CRM Татьяны Гладкой (или активного тенанта).
     Сохраняет заказ в таблицу `orders`, регистрирует клиента в `clients`
     и автоматически ставит позиции на 45-дневный контроль расхода в `cosmetic_purchases`.
     """
     if isinstance(order, dict):
+        if business_type and not order.get("business_type"):
+            order["business_type"] = business_type
         order = CosmeticOrderInput(**order)
 
     norm_phone = normalize_phone(order.phone)
@@ -109,9 +112,11 @@ def tool_create_cosmetic_order(order: Union[CosmeticOrderInput, Dict[str, Any]],
 
     items_str = ", ".join(items_list) if items_list else "Косметика"
     booking_time_str = order.booking_time or ""
-    delivery_target = order.address or order.delivery_type or "Самовывоз (пр. Строителей, 8)"
+    delivery_target = order.address or order.delivery_type or "Самовывоз"
 
-    connector = get_crm_connector("gladkaya")
+    from core.tenant import resolve_business_type
+    target_biz = resolve_business_type(business_type=business_type or getattr(order, "business_type", None))
+    connector = get_crm_connector(target_biz)
     payload = {
         "client_name": order.client_name,
         "phone": norm_phone,
@@ -123,15 +128,17 @@ def tool_create_cosmetic_order(order: Union[CosmeticOrderInput, Dict[str, Any]],
         "amount": float(order.amount or 0.0)
     }
     
-    result = connector.send_lead(payload, "gladkaya", session_id)
+    result = connector.send_lead(payload, target_biz, session_id)
     return result
 
 
-def tool_book_appointment(booking: Union[AppointmentBookingInput, Dict[str, Any]], session_id: str = "tool_call") -> Dict[str, Any]:
+def tool_book_appointment(booking: Union[AppointmentBookingInput, Dict[str, Any]], session_id: str = "tool_call", business_type: Optional[str] = None) -> Dict[str, Any]:
     """
     Записывает клиента на процедуру, бьюти-услугу или пробный урок в CRM.
     """
     if isinstance(booking, dict):
+        if business_type and not booking.get("business_type"):
+            booking["business_type"] = business_type
         booking = AppointmentBookingInput(**booking)
 
     norm_phone = normalize_phone(booking.phone)
@@ -142,8 +149,10 @@ def tool_book_appointment(booking: Union[AppointmentBookingInput, Dict[str, Any]
         }
 
     resolved_time = booking.booking_time or booking.appointment_time or ""
+    from core.tenant import resolve_business_type
+    target_biz = resolve_business_type(business_type=business_type or getattr(booking, "business_type", None))
 
-    connector = get_crm_connector(booking.business_type)
+    connector = get_crm_connector(target_biz)
     payload = {
         "client_name": booking.client_name,
         "phone": norm_phone,
@@ -154,26 +163,32 @@ def tool_book_appointment(booking: Union[AppointmentBookingInput, Dict[str, Any]
         "amount": float(booking.amount or 0.0)
     }
 
-    result = connector.send_lead(payload, booking.business_type, session_id)
+    result = connector.send_lead(payload, target_biz, session_id)
     return result
 
 
-def tool_check_schedule_slots(req: Union[SlotCheckInput, Dict[str, Any]]) -> Dict[str, Any]:
+def tool_check_schedule_slots(req: Union[SlotCheckInput, Dict[str, Any]], session_id: str = "tool_call", business_type: Optional[str] = None) -> Dict[str, Any]:
     """
     Проверяет свободные слоты в расписании для выбранного направления.
     """
     if isinstance(req, dict):
+        if business_type and not req.get("business_type"):
+            req["business_type"] = business_type
         req = SlotCheckInput(**req)
 
-    slots = get_multiple_free_slots(days_ahead=7, count_per_day=3)
+    from datetime import datetime, timedelta
+    from core.tenant import resolve_business_type
+    target_biz = resolve_business_type(business_type=business_type or getattr(req, "business_type", None))
+    dates = [(datetime.now() + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(1, 8)]
+    slots = get_multiple_free_slots(dates=dates, business_type=target_biz)
     return {
         "status": "success",
-        "business_type": req.business_type,
+        "business_type": target_biz,
         "available_slots": slots
     }
 
 
-def tool_request_human_handover(req: Union[HumanHandoverInput, Dict[str, Any]]) -> Dict[str, Any]:
+def tool_request_human_handover(req: Union[HumanHandoverInput, Dict[str, Any]], session_id: str = "tool_call", business_type: Optional[str] = None) -> Dict[str, Any]:
     """
     Выполняет эскалацию диалога на старшего администратора / Татьяну.
     """
@@ -187,29 +202,33 @@ def tool_request_human_handover(req: Union[HumanHandoverInput, Dict[str, Any]]) 
     }
 
 
-def tool_cancel_appointment(req: Union[CancelBookingInput, Dict[str, Any]], session_id: str = "tool_call") -> Dict[str, Any]:
+def tool_cancel_appointment(req: Union[CancelBookingInput, Dict[str, Any]], session_id: str = "tool_call", business_type: Optional[str] = None) -> Dict[str, Any]:
     """
     Отменяет ранее созданную запись клиента в CRM и локальной базе данных.
     """
     if isinstance(req, dict):
+        if business_type and not req.get("business_type"):
+            req["business_type"] = business_type
         req = CancelBookingInput(**req)
 
     from services.order_service import cancel_booking_by_ai
     
     clean_chat = session_id.replace("whatsapp_", "").replace("telegram_", "").replace("maxbot_", "") if session_id else ""
+    from core.tenant import resolve_business_type
+    target_biz = resolve_business_type(business_type=business_type or getattr(req, "business_type", None))
     cancel_payload = {
         "phone": req.phone or "",
         "client_name": req.client_name or "",
         "booking_time": req.booking_time or "",
         "reason": req.reason or "Отмена по запросу клиента",
-        "business_type": req.business_type
+        "business_type": target_biz
     }
     
     result = cancel_booking_by_ai(
         cancel_data=cancel_payload,
         sender_phone=req.phone or "",
         chat_id=clean_chat,
-        business_type=req.business_type,
+        business_type=target_biz,
         session_id=session_id
     )
     return result
@@ -273,6 +292,10 @@ def execute_tool_call(tool_name: str, tool_args: Dict[str, Any], session_id: str
         logger.warning(f"Неизвестный инструмент: {tool_name}")
         return {"status": "error", "message": f"Unknown tool: {tool_name}"}
 
+    # Ensure business_type is populated in tool_args
+    if isinstance(tool_args, dict) and not tool_args.get("business_type"):
+        tool_args["business_type"] = business_type
+
     # 1. ADK Before-Tool Guardrail Hook
     guard_res = before_tool_callback(tool_name, tool_args, session_id=session_id, business_type=business_type)
     if not guard_res.proceed:
@@ -282,11 +305,14 @@ def execute_tool_call(tool_name: str, tool_args: Dict[str, Any], session_id: str
         }
 
     effective_args = guard_res.modified_args or tool_args
+    if isinstance(effective_args, dict) and not effective_args.get("business_type"):
+        effective_args["business_type"] = business_type
+
     func = TOOLS_REGISTRY[tool_name]
     
     try:
-        if tool_name in ("create_cosmetic_order", "book_cabinet_appointment", "cancel_appointment"):
-            raw_result = func(effective_args, session_id=session_id)
+        if tool_name in ("create_cosmetic_order", "book_cabinet_appointment", "cancel_appointment", "check_schedule_slots", "request_human_handover"):
+            raw_result = func(effective_args, session_id=session_id, business_type=business_type)
         else:
             raw_result = func(effective_args)
             

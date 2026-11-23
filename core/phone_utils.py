@@ -16,7 +16,13 @@ def normalize_phone(phone: str) -> str:
         if digits.startswith("7"):
             return digits
     elif len(digits) == 10:
-        return "7" + digits
+        if digits.startswith("9"):
+            return "7" + digits
+        elif digits.startswith(("3", "4")):
+            return "7" + digits
+        # 10 цифр, начинающихся с 7 или 8 (например 7989112233 или 8989112233) — это неполный номер РФ!
+        # Категорически запрещено приписывать спереди '7', превращая его в '77...' (несуществующий код)!
+        return digits
     elif len(digits) > 11 and digits.startswith("7"):
         return digits
     
@@ -79,7 +85,11 @@ def is_valid_phone(phone: str, allow_dummy: bool = False) -> bool:
         return False
         
     # Проверяем российские и СНГ телефонные префиксы (+7 9xx, +7 8xx, +7 3xx, +7 4xx, +7 7xx)
-    if not (digits.startswith("79") or digits.startswith("78") or digits.startswith("73") or digits.startswith("74") or digits.startswith("77")):
+    if digits.startswith("77"):
+        # В Казахстане коды операторов 70x, 74x, 77x, 71x-78x. Префикса 779 не существует!
+        if digits.startswith("779"):
+            return False
+    elif not (digits.startswith("79") or digits.startswith("78") or digits.startswith("73") or digits.startswith("74")):
         return False
         
     if digits.startswith("75179"):

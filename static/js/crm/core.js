@@ -100,6 +100,7 @@
                     defaultTab: cfg.default_tab || cfg.allowed_tabs[0] || 'bookings',
                     clientsLabel: cfg.clients_label || 'База клиентов',
                     showTelegramSettings: Boolean(cfg.show_telegram_settings),
+                    showMaxBotSettings: Boolean(cfg.show_maxbot_settings),
                 };
             }
             const fullName = (user?.full_name || '').toLowerCase();
@@ -115,10 +116,11 @@
                     displayName: 'MAX • Тест-кабинет',
                     subtitle: 'Репетиция: Косметолог Александра',
                     primaryChannel: 'max_personal',
-                    allowedTabs: ['bookings', 'clients', 'reactivator', 'kb'],
-                    defaultTab: 'bookings',
+                    allowedTabs: ['bookings', 'catalog', 'clients', 'reactivator', 'kb'],
+                    defaultTab: 'catalog',
                     clientsLabel: 'База клиентов',
-                    showTelegramSettings: true,
+                    showTelegramSettings: false,
+                    showMaxBotSettings: true,
                 };
             }
             const isForma = bType === 'forma' ||
@@ -208,11 +210,13 @@
             const waAlertsPill = document.getElementById('wa-alerts-pill');
             const maxStatusPill = document.getElementById('max-status-pill');
             const maxBotPill = document.getElementById('maxbot-pill');
+            const maxBotAlertsPill = document.getElementById('maxbot-alerts-pill');
             const tgBotPill = document.getElementById('tg-bot-pill');
 
             const isWhatsapp = ui.primaryChannel === 'whatsapp';
             const isMaxPersonal = ui.primaryChannel === 'max_personal';
             const isMaxBot = ui.primaryChannel === 'maxbot';
+            const showMaxBot = isMaxBot || Boolean(ui.showMaxBotSettings);
 
             if (waStatusPill) {
                 if (isWhatsapp) waStatusPill.style.display = '';
@@ -227,8 +231,12 @@
                 else maxStatusPill.style.setProperty('display', 'none', 'important');
             }
             if (maxBotPill) {
-                if (isMaxBot) maxBotPill.style.setProperty('display', 'inline-flex', 'important');
+                if (showMaxBot) maxBotPill.style.setProperty('display', 'inline-flex', 'important');
                 else maxBotPill.style.setProperty('display', 'none', 'important');
+            }
+            if (maxBotAlertsPill) {
+                if (showMaxBot) maxBotAlertsPill.style.setProperty('display', 'inline-flex', 'important');
+                else maxBotAlertsPill.style.setProperty('display', 'none', 'important');
             }
             if (tgBotPill) {
                 if (ui.showTelegramSettings) tgBotPill.style.setProperty('display', 'inline-flex', 'important');
@@ -289,6 +297,9 @@
             const ui = _resolveClientUiConfig(user);
             if (ui.showTelegramSettings && typeof checkTenantTelegramConfig === 'function') {
                 checkTenantTelegramConfig();
+            }
+            if ((ui.showMaxBotSettings || ui.primaryChannel === 'maxbot') && typeof checkTenantMaxBotConfig === 'function') {
+                checkTenantMaxBotConfig();
             }
 
             if (ui.primaryChannel === 'max_personal') {

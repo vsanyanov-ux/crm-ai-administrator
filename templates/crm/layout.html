@@ -18,7 +18,7 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
     
-    <link rel="stylesheet" href="/static/css/crm_base.css?v=4.46.0">
+    <link rel="stylesheet" href="/static/css/crm_base.css?v=4.47.0">
     <link rel="stylesheet" href="/static/css/crm_reactivator.css?v=4.35.4">
     <link rel="stylesheet" href="/static/css/crm_kb.css?v=4.35.4">
 </head>
@@ -157,10 +157,16 @@
                     </div>
 
                     <!-- Official MAX Bot API Pill -->
-                    <div id="maxbot-pill" class="wa-status-pill wa-status-disconnected" onclick="showTenantMaxBotModal()" style="display: none;">
+                    <div id="maxbot-pill" class="wa-status-pill wa-status-disconnected" onclick="showTenantMaxBotModal()" style="display: none;" title="Настроить MAX-бота для этого кабинета">
                         <i class="fas fa-robot"></i>
                         <span id="maxbot-pill-text">MAX-бот: Проверка...</span>
                     </div>
+
+                    <!-- Official MAX Bot Disconnect & Unconfigured Alerts Toggle Button -->
+                    <button type="button" id="maxbot-alerts-pill" class="wa-status-pill" onclick="handleToggleMaxBotAlerts(event)" title="Отключить или включить оповещения о том, что MAX-бот не настроен" style="display: none; background: rgba(168, 85, 247, 0.14); color: #c084fc; border-color: rgba(168, 85, 247, 0.35);">
+                        <i id="maxbot-alerts-icon" class="fas fa-bell"></i>
+                        <span id="maxbot-alerts-text">Оповещения MAX: Вкл</span>
+                    </button>
 
                     <!-- Dedicated Tenant Telegram Bot Settings Button -->
                     <button type="button" id="tg-bot-pill" class="wa-status-pill" onclick="showTenantTelegramModal()" title="Настроить отдельный Telegram-бот и chat_id этого кабинета" style="display: none; background: rgba(56, 189, 248, 0.14); color: #38bdf8; border-color: rgba(56, 189, 248, 0.35);">
@@ -201,8 +207,8 @@
     <!-- CRM JavaScript Modules (Modular v4.46.0) -->
     <script src="/static/js/crm/fio_utils.js?v=4.38.0"></script>
     <script src="/static/js/crm/core.js?v=4.46.0"></script>
-    <script src="/static/js/crm/bookings.js?v=4.38.0"></script>
-    <script src="/static/js/crm/calendar.js?v=4.38.0"></script>
+    <script src="/static/js/crm/bookings.js?v=4.47.0"></script>
+    <script src="/static/js/crm/calendar.js?v=4.47.0"></script>
     <script src="/static/js/crm/reactivator.js?v=4.46.0"></script>
     <script src="/static/js/crm/reactivator_chat.js?v=4.46.0"></script>
     <script src="/static/js/crm/whatsapp_modal.js?v=4.46.0"></script>

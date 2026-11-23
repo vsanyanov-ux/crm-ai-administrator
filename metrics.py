@@ -139,24 +139,119 @@ def get_phoenix_client():
     return _phoenix_client
 
 
-def observe(name: str):
+_UNSET = object()
+
+
+def _extract_output(result: Any) -> Optional[str]:
+    """Достаёт текст ответа ИИ из результата функции (DialogResult/dict/str)."""
+    if result is None:
+        return None
+    if isinstance(result, str):
+        return result
+    if isinstance(result, dict):
+        return result.get("reply") or result.get("reply_text") or result.get("text")
+    return getattr(result, "reply_text", None)
+
+
+def annotate_current_span(
+    input_value: str = None,
+    output_value: str = None,
+    session_id: str = None,
+    span_kind: str = None,
+) -> bool:
+    """
+    Проставляет OpenInference-атрибуты (kind / input / output / session.id)
+    на текущий активный span. Возвращает True, если атрибуты записаны.
+
+    Нужно, чтобы корневые спаны вебхуков показывали реальный диалог
+    (сообщение клиента ➔ ответ ИИ) прямо в Phoenix Spans/Sessions,
+    а не пустые строки с kind="unknown".
+    Безопасно вызывать при выключенном трейсинге (вернёт False).
+    """
+    try:
+        from opentelemetry import trace
+        from openinference.semconv.trace import SpanAttributes, OpenInferenceMimeTypeValues
+
+        span = trace.get_current_span()
+        if not span or not span.is_recording():
+            return False
+
+        if span_kind:
+            span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, span_kind)
+        if session_id:
+            span.set_attribute(SpanAttributes.SESSION_ID, str(session_id))
+        if input_value:
+            span.set_attribute(SpanAttributes.INPUT_VALUE, str(input_value))
+            span.set_attribute(
+                SpanAttributes.INPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value
+            )
+        if output_value:
+            span.set_attribute(SpanAttributes.OUTPUT_VALUE, str(output_value))
+            span.set_attribute(
+                SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value
+            )
+        return True
+    except Exception as exc:
+        logger.debug(f"annotate_current_span: не удалось записать атрибуты спана: {exc}")
+        return False
+
+
+def observe(name: str, span_kind: str = "CHAIN"):
     """
     Decorator to observe/trace a function using OpenTelemetry.
-    Sets span status to OK on success and ERROR on exception so Phoenix
-    populates the status column instead of showing '—'.
+
+    - Проставляет OpenInference span kind (по умолчанию CHAIN), чтобы Phoenix
+      показывал осмысленный тип спана вместо "unknown".
+    - Автоматически переносит вход/выход диалога (`user_message` ➔ ответ ИИ)
+      и `session.id` в атрибуты спана, чтобы диалоги читались в Spans/Sessions.
+    - Ставит статус OK/ERROR, чтобы колонка статуса не была пустой.
     """
     def decorator(func):
         import functools
         import asyncio
         from opentelemetry.trace import SpanKind, StatusCode
 
+        def _annotate(span, kwargs, result=_UNSET):
+            try:
+                from openinference.semconv.trace import SpanAttributes, OpenInferenceMimeTypeValues
+
+                span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, span_kind)
+
+                session_id = kwargs.get("session_id")
+                if session_id:
+                    span.set_attribute(SpanAttributes.SESSION_ID, str(session_id))
+
+                input_value = (
+                    kwargs.get("user_message")
+                    or kwargs.get("message")
+                    or kwargs.get("text")
+                    or kwargs.get("query")
+                )
+                if input_value:
+                    span.set_attribute(SpanAttributes.INPUT_VALUE, str(input_value))
+                    span.set_attribute(
+                        SpanAttributes.INPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value
+                    )
+
+                if result is not _UNSET:
+                    output_value = _extract_output(result)
+                    if output_value:
+                        span.set_attribute(SpanAttributes.OUTPUT_VALUE, str(output_value))
+                        span.set_attribute(
+                            SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value
+                        )
+            except Exception as exc:
+                logger.debug(f"Не удалось проаннотировать span '{name}': {exc}")
+
         @functools.wraps(func)
         async def async_wrapper(*args, **kwargs):
             tracer = get_tracer()
             if tracer:
                 with tracer.start_as_current_span(name, kind=SpanKind.SERVER) as span:
+                    _annotate(span, kwargs)
                     try:
                         result = await func(*args, **kwargs)
+                        _annotate(span, kwargs, result)
                         span.set_status(StatusCode.OK)
                         return result
                     except Exception as exc:
@@ -170,8 +265,10 @@ def observe(name: str):
             tracer = get_tracer()
             if tracer:
                 with tracer.start_as_current_span(name, kind=SpanKind.SERVER) as span:
+                    _annotate(span, kwargs)
                     try:
                         result = func(*args, **kwargs)
+                        _annotate(span, kwargs, result)
                         span.set_status(StatusCode.OK)
                         return result
                     except Exception as exc:

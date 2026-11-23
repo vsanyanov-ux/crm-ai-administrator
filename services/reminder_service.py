@@ -10,14 +10,57 @@ from core.utils import get_msk_now
 logger = logging.getLogger("ai_admin")
 
 
-def get_booking_place_name(booking: dict) -> str:
+def _is_store_mocked() -> bool:
+    """Проверяет, заменен ли store тестовым моком (unittest / pytest)."""
+    return (
+        type(store).__name__ == "MagicMock"
+        or hasattr(store, "_mock_return_value")
+        or hasattr(store, "_mock_wraps")
+    )
+
+
+def _get_target_stores(business_type: str = None) -> list:
+    """
+    Возвращает список кортежей (b_slug, target_store) для сканирования напоминаний.
+    В тестовом режиме (когда store замокан или подменен) возвращает один кортеж с активным store.
+    В рабочем режиме возвращает все зарегистрированные тенанты или один указанный.
+    """
+    from core.db.store import gladkaya_store
+    if store is not gladkaya_store or _is_store_mocked():
+        return [(business_type or "gladkaya", store)]
+
+    from core.tenant import get_all_tenants, resolve_business_type
+    from core.db.store import get_store
+
+    if business_type:
+        slug = resolve_business_type(business_type)
+        return [(slug, get_store(slug))]
+
+    all_tenants = get_all_tenants()
+    res = []
+    for slug in all_tenants.keys():
+        try:
+            res.append((slug, get_store(slug)))
+        except Exception as e:
+            logger.warning(f"[AutoReminder] Не удалось загрузить store для '{slug}': {e}")
+    if not res:
+        res = [("gladkaya", store)]
+    return res
+
+
+def get_booking_place_name(booking: dict, target_store=None) -> str:
     """
     Определяет динамическое название салона, мастера или направления бизнеса для напоминания
     на основе tenant_id и профиля пользователя в БД.
     """
+    s = target_store or store
     tenant_id = booking.get("tenant_id", 1) or 1
     try:
-        user = store.get_user_by_id(tenant_id)
+        user = s.get_user_by_id(tenant_id)
+        if not user:
+            all_u = s.get_all_users()
+            if all_u:
+                user = all_u[0]
         if user:
             salon_addr = (user.get("salon_address") or "").strip()
             full_name = (user.get("full_name") or "").strip()
@@ -26,7 +69,7 @@ def get_booking_place_name(booking: dict) -> str:
                 return "в салон «Форма»"
             if "гладкая" in full_name.lower() or "гладкая" in salon_addr.lower():
                 return "к косметологу Татьяне Гладкой"
-            if salon_addr and not salon_addr.startswith("г.") and not salon_addr.startswith("ул."):
+            if salon_addr and not salon_addr.startswith("г.") and not salon_addr.startswith("ул.") and not salon_addr.startswith("пр"):
                 return f"в «{salon_addr}»"
             if full_name:
                 return f"к мастеру {full_name}"
@@ -36,15 +79,28 @@ def get_booking_place_name(booking: dict) -> str:
     return "на процедуру"
 
 
-def get_booking_address(booking: dict) -> str:
+def get_booking_address(booking: dict, target_store=None) -> str:
     """
     Определяет точный физический адрес для 2-часового напоминания о визите.
     Динамически берет адрес из профиля пользователя/мастера в БД, либо
     использует официальный адрес соответствующего филиала/кабинета.
     """
+    s = target_store or store
     tenant_id = booking.get("tenant_id", 1) or 1
+    db_path = getattr(s, "db_path", "")
+    from core.tenant import resolve_business_type, get_tenant_cabinet_address
+    b_type = ""
+    if db_path:
+        import os
+        base_slug = os.path.basename(str(db_path)).replace(".db", "")
+        b_type = resolve_business_type(business_type=base_slug)
+
     try:
-        user = store.get_user_by_id(tenant_id)
+        user = s.get_user_by_id(tenant_id)
+        if not user:
+            all_u = s.get_all_users()
+            if all_u:
+                user = all_u[0]
         if user:
             salon_addr = (user.get("salon_address") or "").strip()
             full_name = (user.get("full_name") or "").strip()
@@ -58,13 +114,18 @@ def get_booking_address(booking: dict) -> str:
     except Exception as e:
         logger.debug(f"[AutoReminder] Ошибка получения адреса филиала {tenant_id}: {e}")
 
-    if tenant_id == 2:
-        return "г. Волгодонск, ул. Молодёжная, 7 / ул. Ленина, 111 (салон «Форма»)"
-    elif tenant_id == 3:
-        return "г. Волгодонск, пр-т Строителей, 2Б (IT-Центр)"
+    cab = get_tenant_cabinet_address(b_type) if b_type else ""
+    if cab and cab != "Кабинет":
+        return cab
 
-    # По умолчанию для флагманского кабинета косметологии Татьяны Гладкой
-    return "г. Волгодонск, проспект Строителей, 8 (салон «Мята»)"
+    if tenant_id == 2 or b_type == "forma":
+        return "г. Волгодонск, ул. Молодёжная, 7 / ул. Ленина, 111 (салон «Форма»)"
+    elif tenant_id == 3 or b_type == "it_school":
+        return "г. Волгодонск, пр-т Строителей, 2Б (IT-Центр)"
+    elif b_type == "gladkaya":
+        return "г. Волгодонск, проспект Строителей, 8 (салон «Мята»)"
+
+    return "Кабинет"
 
 
 def parse_booking_datetime(booking: dict) -> datetime | None:
@@ -91,16 +152,17 @@ def parse_booking_datetime(booking: dict) -> datetime | None:
     return None
 
 
-def _send_booking_message(booking: dict, message_text: str, reminder_tag: str) -> bool:
+def _send_booking_message(booking: dict, message_text: str, reminder_tag: str, business_type: str = "gladkaya", target_store=None) -> bool:
     """
     Универсальная отправка напоминания в WhatsApp или Telegram с сохранением в историю диалога.
     """
     raw_phone = booking.get("client_phone", "")
     booking_id = booking.get("id")
     sent = False
+    s = target_store or store
 
     from services.campaign_manager import is_client_opted_out
-    if raw_phone and is_client_opted_out(store=store, phone=raw_phone):
+    if raw_phone and is_client_opted_out(store=s, phone=raw_phone):
         logger.info(f"[AutoReminder] Клиент {raw_phone} в стоп-листе. Напоминание ({reminder_tag}, Запись ID {booking_id}) пропущено.")
         return False
 
@@ -109,160 +171,162 @@ def _send_booking_message(booking: dict, message_text: str, reminder_tag: str) -
         phone = normalize_phone(raw_phone)
         whatsapp_chat_id = f"{phone}@c.us"
         try:
-            send_whatsapp_message(whatsapp_chat_id, message_text)
+            send_whatsapp_message(whatsapp_chat_id, message_text, business_type=business_type)
             sent = True
-            logger.info(f"[AutoReminder] WhatsApp напоминание ({reminder_tag}) отправлено клиенту {phone} (Запись ID {booking_id})")
+            logger.info(f"[AutoReminder] WhatsApp напоминание ({reminder_tag}, {business_type}) отправлено клиенту {phone} (Запись ID {booking_id})")
         except Exception as we:
-            logger.error(f"[AutoReminder] Ошибка отправки WhatsApp ({reminder_tag}) клиенту {phone}: {we}")
+            logger.error(f"[AutoReminder] Ошибка отправки WhatsApp ({reminder_tag}, {business_type}) клиенту {phone}: {we}")
 
     # 2. Если указан цифровой telegram_chat_id
     elif raw_phone and str(raw_phone).isdigit() and len(str(raw_phone)) > 5:
         try:
-            send_telegram_message(int(raw_phone), message_text)
+            send_telegram_message(int(raw_phone), message_text, business_type=business_type)
             sent = True
-            logger.info(f"[AutoReminder] Telegram напоминание ({reminder_tag}) отправлено в chat_id {raw_phone} (Запись ID {booking_id})")
+            logger.info(f"[AutoReminder] Telegram напоминание ({reminder_tag}, {business_type}) отправлено в chat_id {raw_phone} (Запись ID {booking_id})")
         except Exception as te:
-            logger.error(f"[AutoReminder] Ошибка отправки Telegram ({reminder_tag}) в chat_id {raw_phone}: {te}")
+            logger.error(f"[AutoReminder] Ошибка отправки Telegram ({reminder_tag}, {business_type}) в chat_id {raw_phone}: {te}")
 
     if sent:
         # Сохраняем в контекст сессии ИИ
         try:
             phone_key = normalize_phone(raw_phone) if is_valid_phone(raw_phone, allow_dummy=True) else str(raw_phone)
             session_id = f"whatsapp_{phone_key}@c.us" if is_valid_phone(raw_phone, allow_dummy=True) else str(raw_phone)
-            store.append_session_message(session_id, "assistant", message_text)
+            s.append_session_message(session_id, "assistant", message_text)
         except Exception as se:
             logger.debug(f"[AutoReminder] Не удалось записать в сессию: {se}")
 
     return sent
 
 
-def check_and_send_24h_reminders() -> int:
+def check_and_send_24h_reminders(business_type: str = None) -> int:
     """
-    Проверяет все записи клиентов в БД и отправляет напоминание за 24 часа
+    Проверяет все записи клиентов в БД всех активных тенантов и отправляет напоминание за 24 часа
     (для записей, до которых осталось от 18 до 28 часов по местному времени МСК), если напоминание ещё не отправлялось.
     Возвращает количество отправленных напоминаний.
     """
     now = get_msk_now()
     sent_count = 0
 
-    try:
-        bookings = store.get_all_bookings()
-    except Exception as e:
-        logger.error(f"[AutoReminder] Ошибка при получении списка записей из БД: {e}")
-        return 0
-
-    for booking in bookings:
+    for b_slug, t_store in _get_target_stores(business_type):
         try:
-            status = str(booking.get("status", "")).lower()
-            if status in ("cancelled", "completed", "отменен", "выполнен"):
-                continue
+            bookings = t_store.get_all_bookings()
+        except Exception as e:
+            logger.error(f"[AutoReminder] Ошибка при получении списка записей из БД ({b_slug}): {e}")
+            continue
 
-            if booking.get("reminder_sent_24h"):
-                continue
+        for booking in bookings:
+            try:
+                status = str(booking.get("status", "")).lower()
+                if status in ("cancelled", "completed", "отменен", "выполнен"):
+                    continue
 
-            booking_dt = parse_booking_datetime(booking)
-            if not booking_dt:
-                continue
+                if booking.get("reminder_sent_24h"):
+                    continue
 
-            time_diff = booking_dt - now
+                booking_dt = parse_booking_datetime(booking)
+                if not booking_dt:
+                    continue
 
-            # Защита: не отправлять напоминания для уже наступивших/прошедших записей
-            if time_diff.total_seconds() <= 0:
-                continue
+                time_diff = booking_dt - now
 
-            # Окно отправки: от 18 до 28 часов до приёма
-            if timedelta(hours=18) <= time_diff <= timedelta(hours=28):
-                client_name = booking.get("client_name") or "уважаемый клиент"
-                service_name = booking.get("service_name") or "приём"
-                formatted_date = booking_dt.strftime("%d.%m.%Y")
-                formatted_time = booking_dt.strftime("%H:%M")
-                place_text = get_booking_place_name(booking)
+                # Защита: не отправлять напоминания для уже наступивших/прошедших записей
+                if time_diff.total_seconds() <= 0:
+                    continue
 
-                message_text = (
-                    f"Здравствуйте, {client_name}! 👋\n\n"
-                    f"Напоминаем, что вы записаны {place_text}:\n"
-                    f"🗓 Дата: завтра ({formatted_date})\n"
-                    f"⏰ Время: {formatted_time}\n"
-                    f"💆‍♀️ Услуга: {service_name}\n\n"
-                    f"Пожалуйста, подтвердите ваш визит ответным сообщением или предупредите, если планируете перенести запись. До встречи! ❤️"
-                )
+                # Окно отправки: от 18 до 28 часов до приёма
+                if timedelta(hours=18) <= time_diff <= timedelta(hours=28):
+                    client_name = booking.get("client_name") or "уважаемый клиент"
+                    service_name = booking.get("service_name") or "приём"
+                    formatted_date = booking_dt.strftime("%d.%m.%Y")
+                    formatted_time = booking_dt.strftime("%H:%M")
+                    place_text = get_booking_place_name(booking, target_store=t_store)
 
-                if _send_booking_message(booking, message_text, reminder_tag="24h"):
-                    booking_id = booking.get("id")
-                    if booking_id:
-                        store.mark_booking_reminder_sent(booking_id, reminder_type="24h")
-                    sent_count += 1
+                    message_text = (
+                        f"Здравствуйте, {client_name}! 👋\n\n"
+                        f"Напоминаем, что вы записаны {place_text}:\n"
+                        f"🗓 Дата: завтра ({formatted_date})\n"
+                        f"⏰ Время: {formatted_time}\n"
+                        f"💆‍♀️ Услуга: {service_name}\n\n"
+                        f"Пожалуйста, подтвердите ваш визит ответным сообщением или предупредите, если планируете перенести запись. До встречи! ❤️"
+                    )
 
-        except Exception as item_err:
-            logger.error(f"[AutoReminder] Ошибка при обработке записи ID {booking.get('id')} (24h): {item_err}")
+                    if _send_booking_message(booking, message_text, reminder_tag="24h", business_type=b_slug, target_store=t_store):
+                        booking_id = booking.get("id")
+                        if booking_id:
+                            t_store.mark_booking_reminder_sent(booking_id, reminder_type="24h")
+                        sent_count += 1
+
+            except Exception as item_err:
+                logger.error(f"[AutoReminder] Ошибка при обработке записи ID {booking.get('id')} ({b_slug}, 24h): {item_err}")
 
     return sent_count
 
 
-def check_and_send_2h_reminders() -> int:
+def check_and_send_2h_reminders(business_type: str = None) -> int:
     """
-    Проверяет все записи клиентов в БД и отправляет экспресс-напоминание за 2 часа до визита
+    Проверяет все записи клиентов в БД всех активных тенантов и отправляет экспресс-напоминание за 2 часа до визита
     (для записей, до которых осталось от 30 минут до 2.5 часов по местному времени МСК) с указанием адреса кабинета/салона.
     Возвращает количество отправленных напоминаний.
     """
     now = get_msk_now()
     sent_count = 0
 
-    try:
-        bookings = store.get_all_bookings()
-    except Exception as e:
-        logger.error(f"[AutoReminder] Ошибка при получении списка записей из БД: {e}")
-        return 0
-
-    for booking in bookings:
+    for b_slug, t_store in _get_target_stores(business_type):
         try:
-            status = str(booking.get("status", "")).lower()
-            if status in ("cancelled", "completed", "отменен", "выполнен"):
-                continue
+            bookings = t_store.get_all_bookings()
+        except Exception as e:
+            logger.error(f"[AutoReminder] Ошибка при получении списка записей из БД ({b_slug}): {e}")
+            continue
 
-            if booking.get("reminder_sent_2h"):
-                continue
+        for booking in bookings:
+            try:
+                status = str(booking.get("status", "")).lower()
+                if status in ("cancelled", "completed", "отменен", "выполнен"):
+                    continue
 
-            booking_dt = parse_booking_datetime(booking)
-            if not booking_dt:
-                continue
+                if booking.get("reminder_sent_2h"):
+                    continue
 
-            time_diff = booking_dt - now
+                booking_dt = parse_booking_datetime(booking)
+                if not booking_dt:
+                    continue
 
-            # Защита: ни в коем случае не отправлять 2-часовое напоминание для уже наступивших/прошедших записей
-            if time_diff.total_seconds() <= 0:
-                continue
+                time_diff = booking_dt - now
 
-            # Окно отправки: от 30 минут до 2 часов 30 минут до приёма
-            if timedelta(minutes=30) <= time_diff <= timedelta(hours=2, minutes=30):
-                client_name = booking.get("client_name") or "уважаемый клиент"
-                service_name = booking.get("service_name") or "приём"
-                formatted_time = booking_dt.strftime("%H:%M")
-                place_text = get_booking_place_name(booking)
-                address_text = get_booking_address(booking)
+                # Защита: ни в коем случае не отправлять 2-часовое напоминание для уже наступивших/прошедших записей
+                if time_diff.total_seconds() <= 0:
+                    continue
 
-                message_text = (
-                    f"Здравствуйте, {client_name}! 👋\n\n"
-                    f"Ждём вас сегодня {place_text} через 2 часа:\n"
-                    f"⏰ Время: {formatted_time}\n"
-                    f"💆‍♀️ Услуга: {service_name}\n"
-                    f"📍 Адрес: {address_text}\n\n"
-                    f"Если у вас возникнут сложности с поиском входа или вы задерживаетесь, пожалуйста, напишите нам! До скорой встречи! ❤️"
-                )
+                # Окно отправки: от 30 минут до 2 часов 30 минут до приёма
+                if timedelta(minutes=30) <= time_diff <= timedelta(hours=2, minutes=30):
+                    client_name = booking.get("client_name") or "уважаемый клиент"
+                    service_name = booking.get("service_name") or "приём"
+                    formatted_time = booking_dt.strftime("%H:%M")
+                    place_text = get_booking_place_name(booking, target_store=t_store)
+                    address_text = get_booking_address(booking, target_store=t_store)
 
-                if _send_booking_message(booking, message_text, reminder_tag="2h"):
-                    booking_id = booking.get("id")
-                    if booking_id:
-                        store.mark_booking_reminder_sent(booking_id, reminder_type="2h")
-                    sent_count += 1
+                    message_text = (
+                        f"Здравствуйте, {client_name}! 👋\n\n"
+                        f"Ждём вас сегодня {place_text} через 2 часа:\n"
+                        f"⏰ Время: {formatted_time}\n"
+                        f"💆‍♀️ Услуга: {service_name}\n"
+                        f"📍 Адрес: {address_text}\n\n"
+                        f"Если у вас возникнут сложности с поиском входа или вы задерживаетесь, пожалуйста, напишите нам! До скорой встречи! ❤️"
+                    )
 
-        except Exception as item_err:
-            logger.error(f"[AutoReminder] Ошибка при обработке записи ID {booking.get('id')} (2h): {item_err}")
+                    if _send_booking_message(booking, message_text, reminder_tag="2h", business_type=b_slug, target_store=t_store):
+                        booking_id = booking.get("id")
+                        if booking_id:
+                            t_store.mark_booking_reminder_sent(booking_id, reminder_type="2h")
+                        sent_count += 1
+
+            except Exception as item_err:
+                logger.error(f"[AutoReminder] Ошибка при обработке записи ID {booking.get('id')} ({b_slug}, 2h): {item_err}")
 
     return sent_count
 
 
-def check_and_send_noshow_followups() -> int:
+def check_and_send_noshow_followups(business_type: str = None) -> int:
     """
     Проверяет записи, время которых уже прошло (от 1 часа до 6 часов назад),
     но клиент не пришел (статус не 'completed'/'выполнен'/'отменен'),
@@ -271,66 +335,67 @@ def check_and_send_noshow_followups() -> int:
     now = datetime.now()
     sent_count = 0
 
-    try:
-        bookings = store.get_all_bookings()
-    except Exception as e:
-        logger.error(f"[AutoReminder] Ошибка при получении списка записей из БД для No-Show: {e}")
-        return 0
-
-    for booking in bookings:
+    for b_slug, t_store in _get_target_stores(business_type):
         try:
-            status = str(booking.get("status", "")).strip().lower()
-            if status in ("completed", "выполнен", "выполнено", "проведено", "завершен", "оплачено", "cancelled", "отменен", "отменено", "отменена"):
-                continue
+            bookings = t_store.get_all_bookings()
+        except Exception as e:
+            logger.error(f"[AutoReminder] Ошибка при получении списка записей из БД для No-Show ({b_slug}): {e}")
+            continue
 
-            if booking.get("reminder_sent_noshow"):
-                continue
+        for booking in bookings:
+            try:
+                status = str(booking.get("status", "")).strip().lower()
+                if status in ("completed", "выполнен", "выполнено", "проведено", "завершен", "оплачено", "cancelled", "отменен", "отменено", "отменена"):
+                    continue
 
-            booking_dt = parse_booking_datetime(booking)
-            if not booking_dt:
-                continue
+                if booking.get("reminder_sent_noshow"):
+                    continue
 
-            # Окно отправки: прошло от 1 часа до 6 часов после запланированного времени визита
-            time_passed = now - booking_dt
-            if timedelta(hours=1) <= time_passed <= timedelta(hours=6):
-                client_name = booking.get("client_name") or "уважаемый клиент"
-                service_name = booking.get("service_name") or "приём"
-                place_text = get_booking_place_name(booking)
+                booking_dt = parse_booking_datetime(booking)
+                if not booking_dt:
+                    continue
 
-                message_text = (
-                    f"Здравствуйте, {client_name}! 👋\n\n"
-                    f"Мы ждали вас сегодня {place_text} на процедуру {service_name}, но вы не смогли подойти.\n"
-                    f"Очень надеемся, что у вас всё в порядке! ❤️\n\n"
-                    f"Подскажите, пожалуйста, перенести вашу запись на другой удобный день на этой или следующей неделе? "
-                    f"Я с удовольствием помогу подобрать удобное свободное окошко!"
-                )
+                # Окно отправки: прошло от 1 часа до 6 часов после запланированного времени визита
+                time_passed = now - booking_dt
+                if timedelta(hours=1) <= time_passed <= timedelta(hours=6):
+                    client_name = booking.get("client_name") or "уважаемый клиент"
+                    service_name = booking.get("service_name") or "приём"
+                    place_text = get_booking_place_name(booking, target_store=t_store)
 
-                if _send_booking_message(booking, message_text, reminder_tag="noshow"):
-                    booking_id = booking.get("id")
-                    if booking_id:
-                        store.mark_booking_reminder_sent(booking_id, reminder_type="noshow")
-                        # Мягко обновляем статус записи на no_show, если он еще стоял как new/pending/confirmed
-                        if status in ("new", "pending", "confirmed", "ожидает", "подтверждена"):
-                            try:
-                                store.update_booking_status(booking_id, "no_show")
-                            except Exception as e:
-                                logger.debug(f"[AutoReminder] Не удалось перевести статус записи {booking_id} в no_show: {e}")
-                    sent_count += 1
+                    message_text = (
+                        f"Здравствуйте, {client_name}! 👋\n\n"
+                        f"Мы ждали вас сегодня {place_text} на процедуру {service_name}, но вы не смогли подойти.\n"
+                        f"Очень надеемся, что у вас всё в порядке! ❤️\n\n"
+                        f"Подскажите, пожалуйста, перенести вашу запись на другой удобный день на этой или следующей неделе? "
+                        f"Я с удовольствием помогу подобрать удобное свободное окошко!"
+                    )
 
-        except Exception as item_err:
-            logger.error(f"[AutoReminder] Ошибка при обработке записи ID {booking.get('id')} (noshow): {item_err}")
+                    if _send_booking_message(booking, message_text, reminder_tag="noshow", business_type=b_slug, target_store=t_store):
+                        booking_id = booking.get("id")
+                        if booking_id:
+                            t_store.mark_booking_reminder_sent(booking_id, reminder_type="noshow")
+                            # Мягко обновляем статус записи на no_show, если он еще стоял как new/pending/confirmed
+                            if status in ("new", "pending", "confirmed", "ожидает", "подтверждена"):
+                                try:
+                                    t_store.update_booking_status(booking_id, "no_show")
+                                except Exception as e:
+                                    logger.debug(f"[AutoReminder] Не удалось перевести статус записи {booking_id} в no_show: {e}")
+                        sent_count += 1
+
+            except Exception as item_err:
+                logger.error(f"[AutoReminder] Ошибка при обработке записи ID {booking.get('id')} ({b_slug}, noshow): {item_err}")
 
     return sent_count
 
 
-def check_and_send_all_booking_reminders() -> dict:
+def check_and_send_all_booking_reminders(business_type: str = None) -> dict:
     """
     Запускает комплексную проверку всех типов напоминаний о визитах (за 24 часа, за 2 часа и No-Show фоллоу-апы).
     Возвращает статистику отправки.
     """
-    sent_24h = check_and_send_24h_reminders()
-    sent_2h = check_and_send_2h_reminders()
-    sent_noshow = check_and_send_noshow_followups()
+    sent_24h = check_and_send_24h_reminders(business_type=business_type)
+    sent_2h = check_and_send_2h_reminders(business_type=business_type)
+    sent_noshow = check_and_send_noshow_followups(business_type=business_type)
     return {
         "sent_24h": sent_24h,
         "sent_2h": sent_2h,

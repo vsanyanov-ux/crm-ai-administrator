@@ -1,6 +1,6 @@
 import os
 import uuid
-from metrics import get_tracer, observe, propagate_attributes
+from metrics import get_tracer, observe, propagate_attributes, annotate_current_span
 import logging
 import tempfile
 import time
@@ -57,9 +57,9 @@ async def _handle_telegram_voice_msg(voice: dict, chat_id: int, business_type: s
         )
         return None, {"status": "ok", "reason": "download_failed"}
 
-    from services.stt_service import transcribe_audio
-    logger.info(f"[Telegram STT] Распознавание голосового сообщения для chat_id={chat_id} (размер: {len(audio_bytes)} байт)...")
-    transcribed = transcribe_audio(audio_bytes, mime_type=voice.get("mime_type", "audio/ogg"))
+    from services.stt_service import async_transcribe_audio
+    logger.info(f"[Telegram STT] Распознавание голосового сообщения для chat_id={chat_id} (размер: {len(audio_bytes)} байт, tenant={business_type})...")
+    transcribed = await async_transcribe_audio(audio_bytes, mime_type=voice.get("mime_type", "audio/ogg"), business_type=business_type)
     if transcribed and transcribed.strip():
         text = transcribed.strip()
         logger.info(f"🎤 [Telegram STT] Успешно распознано голосовое от {chat_id}: '{text}'")
@@ -90,9 +90,9 @@ async def _handle_telegram_photo_msg(photo: list, caption: str, chat_id: int, bu
         )
         return None, {"status": "ok", "reason": "download_failed"}
 
-    from services.vision_service import describe_cosmetics_image
+    from services.vision_service import async_describe_cosmetics_image
     logger.info(f"[Telegram Vision] Распознавание фото для chat_id={chat_id} (размер: {len(image_bytes)} байт)...")
-    cosmetics_info = describe_cosmetics_image(image_bytes)
+    cosmetics_info = await async_describe_cosmetics_image(image_bytes)
     if cosmetics_info and cosmetics_info.strip():
         if caption:
             text = f"[Клиент прислал фото средства:\n{cosmetics_info.strip()}]\nВопрос клиента: {caption}"
@@ -179,6 +179,14 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                 client_name=first_name,
                 is_unpause_trigger=is_unpause_trigger,
                 trace_id=trace_id
+            )
+
+            # Phoenix: показываем реальный диалог (вопрос клиента ➔ ответ ИИ)
+            # прямо на корневом спане вебхука, а не пустую строку kind=unknown.
+            annotate_current_span(
+                input_value=text,
+                output_value=dialog_res.reply_text,
+                session_id=session_id,
             )
 
             if dialog_res.reply_text and dialog_res.status not in ("ignored", "paused"):

@@ -1,0 +1,19 @@
+tenants:
+  alexandra_tmp:
+    display_name: Косметолог Александра
+    subtitle: Личный кабинет косметолога
+    db_file: tenants/alexandra_tmp.db
+    primary_channel: max_personal
+    strict_telegram_isolation: true
+    ui_profile: compact
+    allowed_tabs:
+    - bookings
+    - clients
+    - reactivator
+    - kb
+    default_tab: bookings
+    clients_label: База клиентов
+    show_telegram_settings: true
+    aliases: []
+    usernames:
+    - alexandra_tmp

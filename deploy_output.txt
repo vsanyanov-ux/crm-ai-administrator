@@ -1,0 +1,56 @@
+=== Starting Russian VPS Deployment ===
+Target: ubuntu@185.149.147.251:/app/crm-backend
+?? Quality Gate: Running Pre-Deploy System Doctor Diagnostics...
+
+[1m==============================================================[0m
+[1mSYSTEM DOCTOR: ╨ƒ╨á╨ò╨Æ╨ò╨¥╨ó╨ÿ╨Æ╨¥╨É╨» ╨ö╨ÿ╨É╨ô╨¥╨₧╨í╨ó╨ÿ╨Ü╨É ╨í╨ÿ╨í╨ó╨ò╨£╨½[0m
+[1m==============================================================[0m
+
+
+[1m[Database][0m
+  [92m[PASS][0m SQLite: crm.db integrity (4.44 ms)
+         PRAGMA integrity_check = OK (672 KB)
+  [92m[PASS][0m SQLite: crm.db WAL Mode
+         WAL (Write-Ahead Logging) ╨░╨║╤é╨╕╨▓╨╡╨╜, ╨║╨╛╨╜╨║╤â╤Ç╨╡╨╜╤é╨╜╤ï╨╣ ╨┤╨╛╤ü╤é╤â╨┐ ╨╖╨░╤ë╨╕╤ë╨╡╨╜
+  [92m[PASS][0m SQLite: gladkaya.db integrity (14.99 ms)
+         PRAGMA integrity_check = OK (4232 KB)
+  [92m[PASS][0m SQLite: gladkaya.db WAL Mode
+         WAL (Write-Ahead Logging) ╨░╨║╤é╨╕╨▓╨╡╨╜, ╨║╨╛╨╜╨║╤â╤Ç╨╡╨╜╤é╨╜╤ï╨╣ ╨┤╨╛╤ü╤é╤â╨┐ ╨╖╨░╤ë╨╕╤ë╨╡╨╜
+  [92m[PASS][0m SQLite: test.db integrity (2.87 ms)
+         PRAGMA integrity_check = OK (356 KB)
+  [92m[PASS][0m SQLite: test.db WAL Mode
+         WAL (Write-Ahead Logging) ╨░╨║╤é╨╕╨▓╨╡╨╜, ╨║╨╛╨╜╨║╤â╤Ç╨╡╨╜╤é╨╜╤ï╨╣ ╨┤╨╛╤ü╤é╤â╨┐ ╨╖╨░╤ë╨╕╤ë╨╡╨╜
+
+[1m[WhatsApp][0m
+  [93m[WARN][0m Stale Lockfiles Check
+         ╨₧╨▒╨╜╨░╤Ç╤â╨╢╨╡╨╜╨╛ 1 lock-╤ä╨░╨╣╨╗╨╛╨▓ ╨▓ ╨┐╨░╨┐╨║╨╡ ╤ü╨╡╤ü╤ü╨╕╨╕
+         [1m╨á╨╡╨║╨╛╨╝╨╡╨╜╨┤╨░╤å╨╕╤Å:[0m ╨ƒ╤Ç╨╕ ╨╖╨░╨▓╨╕╤ü╨░╨╜╨╕╨╕ ╤ü╨╡╤ü╤ü╨╕╨╕ ╨╛╤ç╨╕╤ü╤é╨╕╤é╨╡ lock-╤ä╨░╨╣╨╗╤ï ╨╕╨╗╨╕ ╨▓╤ï╨╖╨╛╨▓╨╕╤é╨╡ reset-session.
+  [92m[PASS][0m Chromium Fingerprint & Anti-Bot
+         User-Agent ╨╜╨░╤ü╤é╤Ç╨╛╨╡╨╜ ╨┐╨╛╨┤ Windows 10 Chrome, platform spoofed (Win32)
+  [93m[WARN][0m WhatsApp Bridge Gateway Health
+         ╨¢╨╛╨║╨░╨╗╤î╨╜╤ï╨╣ ╨╝╨╛╤ü╤é WhatsApp Bridge ╨╜╨╡╨┤╨╛╤ü╤é╤â╨┐╨╡╨╜ ╨┐╨╛ ╨┐╨╛╤Ç╤é╨░╨╝ 3001/3002
+         [1m╨á╨╡╨║╨╛╨╝╨╡╨╜╨┤╨░╤å╨╕╤Å:[0m ╨ù╨░╨┐╤â╤ü╤é╨╕╤é╨╡ ╨╝╨╛╤ü╤é ╤ç╨╡╤Ç╨╡╨╖ docker-compose up -d whatsapp-bridge ╨╕╨╗╨╕ node index.js
+  [91m[FAIL CRITICAL][0m Meta WhatsApp WebSocket Endpoint
+         ╨¥╨╡ ╤â╨┤╨░╨╡╤é╤ü╤Å ╨┐╨╛╨┤╨║╨╗╤Ä╤ç╨╕╤é╤î╤ü╤Å ╨║ web.whatsapp.com:443: timed out
+         [1m╨á╨╡╨║╨╛╨╝╨╡╨╜╨┤╨░╤å╨╕╤Å:[0m ╨ƒ╤Ç╨╛╨▓╨░╨╣╨┤╨╡╤Ç ╨╕╨╗╨╕ ╤ä╨░╨╣╤Ç╨▓╨╛╨╗ ╨▒╨╗╨╛╨║╨╕╤Ç╤â╨╡╤é ╨┤╨╛╤ü╤é╤â╨┐ ╨║ Meta/WhatsApp! ╨Æ╨║╨╗╤Ä╤ç╨╕╤é╨╡ WHATSAPP_PROXY ╨╜╨░ ╤ü╨╡╤Ç╨▓╨╡╤Ç╨╡.
+
+[1m[AI Provider][0m
+  [92m[PASS][0m DeepSeek / AITunnel API Key
+         ╨Ü╨╗╤Ä╤ç ╨╛╨▒╨╜╨░╤Ç╤â╨╢╨╡╨╜ (sk-ait...CdqK)
+
+[1m[Telegram][0m
+  [93m[WARN][0m Telegram Bot Token & Connectivity
+         ╨í╨╡╤é╨╡╨▓╨░╤Å ╨╛╤ê╨╕╨▒╨║╨░ ╨┐╤Ç╨╛╨▓╨╡╤Ç╨║╨╕ Telegram: <urlopen error timed out>
+         [1m╨á╨╡╨║╨╛╨╝╨╡╨╜╨┤╨░╤å╨╕╤Å:[0m ╨ƒ╤Ç╨╛╨▓╨╡╤Ç╤î╤é╨╡ ╨┤╨╛╤ü╤é╤â╨┐╨╜╨╛╤ü╤é╤î api.telegram.org ╤ü ╤à╨╛╤ü╤é╨░.
+
+[1m[Alerting][0m
+  [92m[PASS][0m Admin Alert Channels
+         ╨¥╨░╤ü╤é╤Ç╨╛╨╡╨╜╤ï ╤ç╨░╤é╤ï ╨╛╨┐╨╛╨▓╨╡╤ë╨╡╨╜╨╕╨╣: 504826449,1424993494
+
+[1m--------------------------------------------------------------[0m
+[1m╨ÿ╨ó╨₧╨ô╨₧╨Æ╨½╨Ö ╨ÿ╨¥╨ö╨ò╨Ü╨í ╨ù╨ö╨₧╨á╨₧╨Æ╨¼╨» ╨í╨ÿ╨í╨ó╨ò╨£╨½:[0m [93m[1m70.0%[0m
+   ╨Æ╤ü╨╡╨│╨╛ ╨┐╤Ç╨╛╨▓╨╡╤Ç╨╛╨║: 13 | ╨ú╤ü╨┐╨╡╤ê╨╜╨╛: 9 | ╨Ü╤Ç╨╕╤é╨╕╤ç╨╡╤ü╨║╨╕╤à ╨╛╤ê╨╕╨▒╨╛╨║: 1 | ╨ƒ╤Ç╨╡╨┤╤â╨┐╤Ç╨╡╨╢╨┤╨╡╨╜╨╕╨╣: 3
+[1m--------------------------------------------------------------[0m
+
+?? DEPLOYMENT BLOCKED! System Doctor reported critical errors.
+Fix issues or use 'deploy_ru_vps.ps1 -SkipEvals' for emergency deployment.

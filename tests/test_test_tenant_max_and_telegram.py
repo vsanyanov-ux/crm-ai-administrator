@@ -252,6 +252,8 @@ def test_max_personal_webhook_pause_unpause_and_alerts():
     # Session disconnect alert fires strictly for business_type="test"
     from services import max_personal_service
 
+    t_store.set_setting("max_disconnect_alerts_test", "1")
+    max_personal_service._max_alerts_enabled_cache["test"] = True
     max_personal_service._tenant_max_session_states.pop("test", None)
     with patch("services.telegram_service.broadcast_telegram_alert", return_value=[504826449]) as mock_alert:
         r_ready = client.post(
@@ -360,8 +362,11 @@ def test_kb_regulations_and_crm_ui_smoke():
     html = crm_page.text
     for marker in (
         "max-status-pill",
+        "maxbot-pill",
+        "maxbot-alerts-pill",
         "tg-bot-pill",
         "maxPersonalModal",
+        "tenantMaxBotModal",
         "tenantTelegramModal",
         "max_personal_modal.js",
         'id="nav-title-analytics"',
@@ -576,4 +581,69 @@ def test_maxbot_tenant_set_webhook_endpoint_and_auto_registration():
     assert save_data["bot_name"] == "se15084870_bot"
     assert save_data["webhook_url"].endswith("/api/maxbot/test/webhook")
     assert save_data.get("webhook_registration", {}).get("status") == "success"
+
+
+def test_maxbot_tenant_config_alerts_toggle_and_test_endpoint():
+    """
+    Проверяет:
+    1. GET /api/maxbot/tenant-config возвращает admin_chat_ids, notify_bot_name и alerts_enabled
+    2. POST /api/maxbot/tenant-toggle-alerts переключает статус оповещений о ненастроенном боте
+    3. POST /api/maxbot/tenant-config сохраняет admin_chat_ids и alerts_enabled в test.db
+    4. POST /api/maxbot/tenant-test отправляет тестовое уведомление в MAX
+    5. UI-конфиг тенанта test содержит show_telegram_settings=False и show_maxbot_settings=True
+    """
+    client = _login_test_client()
+    t_store = get_store("test")
+    t_store.set_setting("maxbot_alerts_enabled", "1")
+
+    # 1. Проверяем начальное состояние конфигурации MAX-бота
+    cfg_res = client.get("/api/maxbot/tenant-config")
+    assert cfg_res.status_code == 200
+    cfg_data = cfg_res.json()
+    assert cfg_data["business_type"] == "test"
+    assert "alerts_enabled" in cfg_data
+    assert "notify_bot_name" in cfg_data
+
+    # 2. Переключаем алерт о ненастроенном боте в выключенное состояние
+    toggle_res1 = client.post("/api/maxbot/tenant-toggle-alerts")
+    assert toggle_res1.status_code == 200
+    assert toggle_res1.json()["alerts_enabled"] is False
+    assert t_store.get_setting("maxbot_alerts_enabled") == "0"
+
+    # Переключаем обратно во включенное состояние
+    toggle_res2 = client.post("/api/maxbot/tenant-toggle-alerts")
+    assert toggle_res2.status_code == 200
+    assert toggle_res2.json()["alerts_enabled"] is True
+    assert t_store.get_setting("maxbot_alerts_enabled") == "1"
+
+    # 3. Сохраняем admin_chat_ids и отключаем оповещение
+    save_res = client.post(
+        "/api/maxbot/tenant-config",
+        json={
+            "admin_chat_ids": "99887766, 11223344",
+            "alerts_enabled": False,
+        },
+    )
+    assert save_res.status_code == 200
+    save_data = save_res.json()
+    assert save_data["admin_chat_ids"] == ["99887766", "11223344"]
+    assert save_data["alerts_enabled"] is False
+    assert t_store.get_setting("max_admin_chat_ids") == "99887766, 11223344"
+
+    # 4. Проверяем тестовое сообщение
+    with patch("services.maxbot_service.notify_admins_max", return_value=["99887766"]) as mock_notify:
+        test_res = client.post("/api/maxbot/tenant-test")
+        assert test_res.status_code == 200
+        assert test_res.json()["status"] == "success"
+        assert test_res.json()["sent_to"] == ["99887766"]
+        assert mock_notify.call_count == 1
+        assert mock_notify.call_args.kwargs["business_type"] == "test"
+
+    # 5. Проверяем /api/auth/check: show_telegram_settings=False, show_maxbot_settings=True
+    auth_res = client.get("/api/auth/check")
+    assert auth_res.status_code == 200
+    ui_cfg = auth_res.json()["user"]["ui_config"]
+    assert ui_cfg["show_telegram_settings"] is False
+    assert ui_cfg["show_maxbot_settings"] is True
+
 

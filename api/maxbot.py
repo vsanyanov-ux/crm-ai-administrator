@@ -1,6 +1,6 @@
 import os
 import uuid
-from metrics import get_tracer, observe, propagate_attributes
+from metrics import get_tracer, observe, propagate_attributes, annotate_current_span
 import logging
 import tempfile
 import time
@@ -93,6 +93,14 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
                 client_name=first_name,
                 is_unpause_trigger=is_unpause_trigger,
                 trace_id=trace_id
+            )
+
+            # Phoenix: показываем реальный диалог (вопрос клиента ➔ ответ ИИ)
+            # прямо на корневом спане вебхука, а не пустую строку kind=unknown.
+            annotate_current_span(
+                input_value=text,
+                output_value=dialog_res.reply_text,
+                session_id=session_id,
             )
 
             # Проверяем состояние паузы перед отправкой
@@ -228,27 +236,38 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
 
     logger.info(f"[MaxNotifyWebhook] Получен вебхук: {update}")
 
-    chat = update.get("chat") or {}
-    from_user = update.get("from") or {}
-    user_id = from_user.get("id") or chat.get("id")
+    message_obj = update.get("message") or {}
+    body_obj = message_obj.get("body") or {}
+    sender_obj = message_obj.get("sender") or update.get("from") or {}
+    recipient_obj = message_obj.get("recipient") or update.get("chat") or {}
+
+    user_id = sender_obj.get("user_id") or sender_obj.get("id") or recipient_obj.get("chat_id") or recipient_obj.get("id")
     if not user_id:
         return {"status": "ignored", "reason": "no_user_id"}
 
-    user_name = from_user.get("display_name") or from_user.get("name") or "Мастер"
-    raw_text = (update.get("text") or update.get("payload") or "").strip()
+    user_name = sender_obj.get("first_name") or sender_obj.get("display_name") or sender_obj.get("name") or "Мастер"
+    raw_text = (body_obj.get("text") or update.get("text") or update.get("payload") or "").strip()
     cmd = raw_text.lower()
+    clean_cmd = cmd.lstrip("/").replace("-", " ").replace("_", " ")
 
     from services.maxbot_service import send_max_notify_message
 
-    # 1. Привязка мастера к тенанту по /start [tenant]
-    if cmd.startswith("/start") or update.get("update_type") == "bot_started":
-        parts = raw_text.split()
+    # 1. Привязка мастера к тенанту по /start [tenant] (поддерживает /start test, start-тест, старт тест)
+    if clean_cmd.startswith("start") or clean_cmd.startswith("старт") or update.get("update_type") == "bot_started":
+        parts = clean_cmd.split()
         target_tenant = "test"
         if len(parts) > 1 and parts[1].strip():
             candidate = parts[1].strip().lower()
-            from core.tenant import get_all_tenants
-            if candidate in get_all_tenants() or candidate in ("test", "gladkaya", "forma"):
-                target_tenant = candidate
+            if candidate in ("тест", "test"):
+                target_tenant = "test"
+            elif candidate in ("гладкая", "gladkaya"):
+                target_tenant = "gladkaya"
+            elif candidate in ("форма", "forma"):
+                target_tenant = "forma"
+            else:
+                from core.tenant import get_all_tenants
+                if candidate in get_all_tenants():
+                    target_tenant = candidate
 
         tenant_store = get_store(target_tenant)
         existing = tenant_store.get_setting("max_admin_chat_ids", "") or ""
@@ -268,7 +287,7 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         return {"status": "ok", "action": "bound_tenant", "tenant": target_tenant, "user_id": user_id}
 
     # 2. Снятие ИИ с паузы по /unpause [callback_data]
-    if cmd.startswith("/unpause"):
+    if clean_cmd.startswith("unpause") or clean_cmd.startswith("включить"):
         parts = raw_text.split(maxsplit=1)
         cb_data = ""
         if len(parts) > 1:
@@ -481,6 +500,8 @@ class TenantMaxBotConfigRequest(BaseModel):
     bot_token: Optional[str] = None
     bot_name: Optional[str] = None
     business_type: Optional[str] = None
+    admin_chat_ids: Optional[str] = None
+    alerts_enabled: Optional[bool] = None
 
 
 def _mask_maxbot_token(token: str) -> str:
@@ -492,6 +513,8 @@ def _mask_maxbot_token(token: str) -> str:
 
 
 def _build_tenant_maxbot_status(b_type: str) -> dict:
+    from core.config import get_max_notify_bot_name
+    from services.max_personal_service import is_max_disconnect_alerts_enabled
     tenant_store = get_store(b_type)
     db_token = (tenant_store.get_setting("maxbot_token", "") or "").strip()
     env_token = (os.getenv(f"MAXBOT_TOKEN_{b_type.upper()}") or "").strip()
@@ -506,6 +529,26 @@ def _build_tenant_maxbot_status(b_type: str) -> dict:
     else:
         source = "none"
 
+    admin_chat_ids_str = (tenant_store.get_setting("max_admin_chat_ids", "") or "").strip()
+    if not admin_chat_ids_str:
+        admin_chat_ids_str = (
+            os.getenv(f"MAX_ADMIN_USER_IDS_{b_type.upper()}")
+            or os.getenv(f"MAX_ADMIN_CHAT_IDS_{b_type.upper()}")
+            or os.getenv("MAX_ADMIN_USER_IDS", "")
+            or ""
+        ).strip()
+    admin_chat_ids = (
+        [p.strip() for p in admin_chat_ids_str.replace(";", ",").split(",") if p.strip()]
+        if admin_chat_ids_str
+        else []
+    )
+
+    alerts_val = tenant_store.get_setting("maxbot_alerts_enabled", "")
+    if alerts_val:
+        alerts_enabled = alerts_val != "0"
+    else:
+        alerts_enabled = is_max_disconnect_alerts_enabled(b_type)
+
     return {
         "business_type": b_type,
         "configured": bool(effective_token and "your_maxbot" not in effective_token),
@@ -513,6 +556,10 @@ def _build_tenant_maxbot_status(b_type: str) -> dict:
         "source": source,
         "bot_name": get_maxbot_bot_name(b_type),
         "webhook_url": f"{APP_PUBLIC_URL}/api/maxbot/{b_type}/webhook",
+        "admin_chat_ids": admin_chat_ids,
+        "admin_chat_ids_str": admin_chat_ids_str,
+        "alerts_enabled": alerts_enabled,
+        "notify_bot_name": get_max_notify_bot_name(),
     }
 
 
@@ -600,13 +647,22 @@ async def save_tenant_maxbot_config(
     req: TenantMaxBotConfigRequest,
     current_user: dict = Depends(verify_crm_auth),
 ):
-    """Сохраняет токен и имя официального MAX-бота в изолированную БД текущего тенанта и регистрирует вебхук."""
+    """Сохраняет токен, имя, chat_id и статус алертов MAX-бота в изолированную БД тенанта и регистрирует вебхук."""
     b_type = enforce_user_business_type(current_user, req.business_type)
     tenant_store = get_store(b_type)
     if req.bot_token is not None:
         tenant_store.set_setting("maxbot_token", req.bot_token.strip())
     if req.bot_name is not None:
         tenant_store.set_setting("maxbot_bot_name", req.bot_name.strip())
+    if req.admin_chat_ids is not None:
+        tenant_store.set_setting("max_admin_chat_ids", req.admin_chat_ids.strip())
+    if req.alerts_enabled is not None:
+        tenant_store.set_setting("maxbot_alerts_enabled", "1" if req.alerts_enabled else "0")
+        try:
+            from services.max_personal_service import set_max_disconnect_alerts_enabled
+            set_max_disconnect_alerts_enabled(bool(req.alerts_enabled), business_type=b_type)
+        except Exception as e:
+            logger.warning(f"[MaxBot] Ошибка обновления max_disconnect_alerts_enabled: {e}")
 
     webhook_reg_result = None
     effective_token = get_maxbot_token(b_type)
@@ -622,6 +678,58 @@ async def save_tenant_maxbot_config(
     if webhook_reg_result:
         status_data["webhook_registration"] = webhook_reg_result
     return status_data
+
+
+@router.post("/maxbot/tenant-toggle-alerts")
+async def toggle_tenant_maxbot_alerts(
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Переключает статус оповещений о том, что MAX-бот не настроен или отключен."""
+    b_type = enforce_user_business_type(current_user, business_type)
+    tenant_store = get_store(b_type)
+    from services.max_personal_service import is_max_disconnect_alerts_enabled, set_max_disconnect_alerts_enabled
+    alerts_val = tenant_store.get_setting("maxbot_alerts_enabled", "")
+    current_val = (alerts_val != "0") if alerts_val else is_max_disconnect_alerts_enabled(b_type)
+    next_val = not current_val
+    tenant_store.set_setting("maxbot_alerts_enabled", "1" if next_val else "0")
+    set_max_disconnect_alerts_enabled(next_val, business_type=b_type)
+    status_data = _build_tenant_maxbot_status(b_type)
+    status_data["status"] = "success"
+    status_data["alerts_enabled"] = next_val
+    return status_data
+
+
+@router.post("/maxbot/tenant-test")
+async def send_tenant_maxbot_test(
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Отправляет тестовое уведомление в MAX мастеру/администратору текущего кабинета."""
+    b_type = enforce_user_business_type(current_user, business_type)
+    from services.maxbot_service import notify_admins_max
+    from core.config import get_max_notify_bot_name
+    test_msg = (
+        f"✅ <b>Тест оповещений MAX ({b_type})</b>\n\n"
+        f"Этот сигнал отправлен из личного кабинета <code>{b_type}</code>.\n"
+        f"🔔 Оповещения о заказах, бронированиях и паузах ИИ будут приходить сюда."
+    )
+    sent = notify_admins_max(text=test_msg, business_type=b_type)
+    if not sent:
+        notify_bot = get_max_notify_bot_name()
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Получатели в MAX не найдены. Отправьте команду '/start {b_type}' "
+                f"боту @{notify_bot} в MAX или укажите ваш ID в настройках."
+            ),
+        )
+    return {
+        "status": "success",
+        "business_type": b_type,
+        "sent_to": [str(c) for c in sent],
+        "message": f"Тестовое сообщение успешно отправлено в MAX (получатели: {', '.join(str(c) for c in sent)})",
+    }
 
 
 @router.post("/maxbot/tenant-set-webhook")

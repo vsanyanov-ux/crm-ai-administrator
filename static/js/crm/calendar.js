@@ -187,9 +187,15 @@
                 const fullClientName = escapeHtml(b.client_name || 'Клиент');
                 const fullServiceName = escapeHtml(itemInfo.cleanName || b.service_name || '');
 
+                const isAi = typeof window.isAiBooking === 'function' ? window.isAiBooking(b.source) : (!b.source || b.source === 'ai_assistant');
+                const sourceIcon = isAi 
+                    ? '<i class="fas fa-robot" style="color: #c084fc; font-size: 0.72rem; margin-right: 2px;" title="Записано ассистентом"></i>' 
+                    : '<i class="fas fa-user-edit" style="color: #94a3b8; font-size: 0.72rem; margin-right: 2px;" title="Записано вручную"></i>';
+                const sourceText = isAi ? '[Ассистент]' : '[Ручная]';
+
                 return `
-                    <div class="cal-event-chip ${statusCls}" onclick="showBookingDetailsModal(${b.id}, event)" title="${timeStr} — ${fullClientName} (${fullServiceName})">
-                        <b>${timeStr}</b> ${escapeHtml(clientDisplayName)}: ${escapeHtml(cleanServiceName)}
+                    <div class="cal-event-chip ${statusCls}" onclick="showBookingDetailsModal(${b.id}, event)" title="${timeStr} ${sourceText} — ${fullClientName} (${fullServiceName})">
+                        <b>${timeStr}</b> ${sourceIcon}${escapeHtml(clientDisplayName)}: ${escapeHtml(cleanServiceName)}
                     </div>
                 `;
             }).join('');
@@ -283,10 +289,16 @@
                                 const fullClientName = escapeHtml(b.client_name || 'Клиент');
                                 const fullServiceName = escapeHtml(itemInfo.cleanName || b.service_name || '');
 
+                                const isAi = typeof window.isAiBooking === 'function' ? window.isAiBooking(b.source) : (!b.source || b.source === 'ai_assistant');
+                                const sourceIcon = isAi 
+                                    ? '<i class="fas fa-robot" style="color: #c084fc; font-size: 0.68rem; margin-left: 2px;" title="Записано ассистентом"></i>' 
+                                    : '<i class="fas fa-user-edit" style="color: #94a3b8; font-size: 0.68rem; margin-left: 2px;" title="Записано вручную"></i>';
+                                const sourceText = isAi ? '[Ассистент]' : '[Ручная]';
+
                                 return `
-                                    <div class="cal-week-event-card ${statusCls}" onclick="showBookingDetailsModal(${b.id}, event)" title="${timeStr} — ${fullClientName} (${fullServiceName})">
+                                    <div class="cal-week-event-card ${statusCls}" onclick="showBookingDetailsModal(${b.id}, event)" title="${timeStr} ${sourceText} — ${fullClientName} (${fullServiceName})">
                                         <div class="cal-week-card-title" style="font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                                            <i class="fas fa-clock" style="font-size: 0.7rem; opacity: 0.85;"></i> ${timeStr} ${escapeHtml(clientDisplayName)}
+                                            <i class="fas fa-clock" style="font-size: 0.7rem; opacity: 0.85;"></i> ${timeStr} ${sourceIcon} ${escapeHtml(clientDisplayName)}
                                         </div>
                                         <div style="font-size: 0.72rem; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                                             ${escapeHtml(cleanServiceName)}
@@ -372,6 +384,7 @@
                                 </div>
 
                                 <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+                                    ${typeof window.getBookingSourceBadge === 'function' ? window.getBookingSourceBadge(b.source) : ''}
                                     ${statusBadge}
                                     <button class="btn-action" style="padding: 0.35rem 0.65rem; font-size: 0.8rem;" onclick="showBookingDetailsModal(${b.id}, event); event.stopPropagation();">
                                         <i class="fas fa-eye"></i> Детали

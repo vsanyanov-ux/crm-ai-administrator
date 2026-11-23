@@ -28,7 +28,7 @@ from datetime import datetime, timedelta
 # Add project root to sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from database import store, get_store, gladkaya_store, forma_store, it_school_store
+from database import store, get_store, gladkaya_store, test_store
 from services.crm_service import LocalCRMConnector, Bitrix24CRMConnector, AlfaCRMConnector
 from services.dialog_engine import is_hallucinated_booking_confirmation
 from rag_search import search_kb, get_kb_context
@@ -357,26 +357,18 @@ def test_anti_hallucination_guard():
 # ==============================================================================
 def test_multi_tenancy_isolation():
     g_path = gladkaya_store.db.db_path
-    f_path = forma_store.db.db_path
-    s_path = it_school_store.db.db_path
+    t_path = test_store.db.db_path
     
-    assert g_path != f_path and g_path != s_path and f_path != s_path
+    assert g_path != t_path
     
-    user_gladkaya = {"username": "admin_tatyana", "user_id": 1}
-    user_forma = {"username": "admin_potapova", "user_id": 3}
-    user_school = {"username": "admin_school", "user_id": 2}
+    user_gladkaya = {"username": "admin_tatyana", "user_id": 1, "business_type": "gladkaya"}
+    user_test = {"username": "admin_test", "user_id": 2, "business_type": "test"}
     
     assert resolve_target_store(user_gladkaya).db.db_path == g_path
-    assert resolve_target_store(user_forma).db.db_path == f_path
-    assert resolve_target_store(user_school).db.db_path == s_path
-
-    # Проверка пользователя olga_potapova (Салон «Форма»)
-    user_potapova = {"username": "olga_potapova", "user_id": 1, "business_type": "forma"}
-    assert resolve_target_store(user_potapova).db.db_path == f_path
-    assert resolve_target_store(user_potapova, None).db.db_path == f_path
-    assert resolve_target_store(user_potapova, "forma").db.db_path == f_path
-    # Проверка, что дефолт не подменяет базу Формы на Гладкую
-    assert resolve_target_store(user_potapova, "default").db.db_path == f_path
+    assert resolve_target_store(user_test).db.db_path == t_path
+    assert resolve_target_store(user_gladkaya, None).db.db_path == g_path
+    assert resolve_target_store(user_test, "test").db.db_path == t_path
+    assert resolve_target_store(user_test, "default").db.db_path == t_path
 
 
 # ==============================================================================

@@ -4,6 +4,37 @@
  */
 
         // ====================================================================
+        // BOOKING SOURCE UTILS (AI ASSISTANT VS MANUAL)
+        // ====================================================================
+        function isAiBooking(source) {
+            if (!source) return true;
+            const s = String(source).toLowerCase().trim();
+            if (s === 'manual' || s === 'admin' || s === 'ручная' || s === 'ручной' || s === 'direct') return false;
+            return s.includes('ai') || s.includes('assistant') || s.includes('bot') || s.includes('кира') || s.includes('kira');
+        }
+
+        function getBookingSourceBadge(source) {
+            const isAi = isAiBooking(source);
+            if (isAi) {
+                return '<span class="badge-source badge-source-ai" title="Записано ассистентом"><i class="fas fa-robot"></i></span>';
+            } else {
+                return '<span class="badge-source badge-source-manual" title="Записано вручную"><i class="fas fa-user-edit"></i></span>';
+            }
+        }
+
+        function getBookingSourceLabel(source) {
+            const isAi = isAiBooking(source);
+            if (isAi) {
+                return '<span style="color: #c084fc; font-weight: 600; display: inline-flex; align-items: center; gap: 0.35rem;"><i class="fas fa-robot"></i> Ассистент</span>';
+            } else {
+                return '<span style="color: #94a3b8; font-weight: 500; display: inline-flex; align-items: center; gap: 0.35rem;"><i class="fas fa-user-edit"></i> Вручную</span>';
+            }
+        }
+        window.isAiBooking = isAiBooking;
+        window.getBookingSourceBadge = getBookingSourceBadge;
+        window.getBookingSourceLabel = getBookingSourceLabel;
+
+        // ====================================================================
         // BOOKINGS & CALENDAR LOGIC
         // ====================================================================
         async function fetchBookings() {
@@ -182,6 +213,7 @@
                             <th>Дата и время</th>
                             <th>Клиент</th>
                             <th>Тип и наименование</th>
+                            <th>Источник</th>
                             <th>Статус</th>
                             <th style="text-align: right;">Действия</th>
                         </tr>
@@ -208,6 +240,7 @@
                     }
 
                     const itemInfo = getItemTypeInfo(b.service_name);
+                    const sourceBadge = getBookingSourceBadge(b.source);
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
                         <td>
@@ -227,6 +260,9 @@
                                 <span class="history-service-title"><small style="color: var(--text-secondary); margin-right: 4px;">${itemInfo.label}</small>${escapeHtml(itemInfo.cleanName || b.service_name)}</span>
                                 ${b.notes ? `<span class="history-service-notes"><i class="fas fa-sticky-note" style="color: var(--accent-yellow); margin-right: 3px;"></i>${escapeHtml(b.notes)}</span>` : ''}
                             </div>
+                        </td>
+                        <td>
+                            ${sourceBadge}
                         </td>
                         <td>
                             ${statusBadge}
@@ -260,6 +296,9 @@
                     else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
                     else statusBadge = '<span class="status-badge status-cancelled">Отменено</span>';
 
+                    const sourceBadge = getBookingSourceBadge(b.source);
+                    const sourceLabel = getBookingSourceLabel(b.source);
+
                     let dateFormatted = b.booking_date;
                     if (b.booking_date) {
                         const parts = b.booking_date.split('-');
@@ -289,7 +328,10 @@
                                 <div class="client-name">${escapeHtml(b.client_name)}</div>
                                 <a href="tel:${b.client_phone}" class="client-phone"><i class="fas fa-phone"></i> ${escapeHtml(b.client_phone)}</a>
                             </div>
-                            ${statusBadge}
+                            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem;">
+                                ${statusBadge}
+                                ${sourceBadge}
+                            </div>
                         </div>
                         <div class="card-body" onclick="showBookingDetailsModal(${b.id})" style="cursor: pointer;">
                             <div class="detail-item">
@@ -341,6 +383,9 @@
             document.getElementById('m_phone').value = prefilled.phone || '';
             document.getElementById('m_service').value = prefilled.service || '';
             document.getElementById('m_notes').value = '';
+            if (document.getElementById('m_source')) {
+                document.getElementById('m_source').value = prefilled.source || 'manual';
+            }
             if (document.getElementById('m_amount')) {
                 document.getElementById('m_amount').value = prefilled.amount || '';
             }
@@ -369,6 +414,7 @@
 
         async function saveBooking(e) {
             e.preventDefault();
+            const sourceVal = document.getElementById('m_source')?.value || 'manual';
             const data = {
                 client_name: document.getElementById('m_name').value,
                 client_phone: document.getElementById('m_phone').value,
@@ -377,6 +423,7 @@
                 booking_time: document.getElementById('m_time').value,
                 notes: document.getElementById('m_notes').value,
                 amount: parseFloat(document.getElementById('m_amount')?.value || 0),
+                source: sourceVal,
                 status: 'new'
             };
 
@@ -446,6 +493,10 @@
             else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
             else statusBadge = '<span class="status-badge status-cancelled">Отменено</span>';
             document.getElementById('bd_status_badge').innerHTML = statusBadge;
+
+            const sourceLabel = getBookingSourceLabel(b.source);
+            const bdSourceBadgeEl = document.getElementById('bd_source_badge');
+            if (bdSourceBadgeEl) bdSourceBadgeEl.innerHTML = sourceLabel;
 
             const notesRow = document.getElementById('bd_notes_row');
             if (notesRow) {
@@ -535,6 +586,10 @@
             }
             document.getElementById('eb_time').value = b.booking_time || '';
             document.getElementById('eb_status').value = b.status || 'new';
+            if (document.getElementById('eb_source')) {
+                const isAi = isAiBooking(b.source);
+                document.getElementById('eb_source').value = isAi ? 'ai_assistant' : 'manual';
+            }
             document.getElementById('eb_amount').value = b.amount || '';
             document.getElementById('eb_notes').value = b.notes || '';
 
@@ -556,7 +611,8 @@
                 booking_time: document.getElementById('eb_time').value,
                 status: document.getElementById('eb_status').value,
                 amount: parseFloat(document.getElementById('eb_amount').value || 0),
-                notes: document.getElementById('eb_notes').value
+                notes: document.getElementById('eb_notes').value,
+                source: document.getElementById('eb_source')?.value || 'manual'
             };
 
             try {

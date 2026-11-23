@@ -638,6 +638,102 @@
           ]
         }
       }
+    },
+    {
+      "eval_case_id": "TC_GLADKAYA_08_incomplete_phone_clarification",
+      "business_type": "gladkaya",
+      "title": "Косметолог Гладкая: Обработка неполного номера телефона (7989112233) с обязательным переспросом",
+      "agent_data": {
+        "agents": {
+          "gladkaya_admin": {
+            "agent_id": "gladkaya_admin",
+            "agent_type": "CosmetologySpecialist",
+            "instruction": "Запись клиентов к косметологу Татьяне Гладкой. Проверка полноты телефонного номера (11 цифр). Категорический запрет создания записи и вывода [ORDER_JSON] при неполном номере.",
+            "tools": [
+              {
+                "function_declarations": [
+                  {
+                    "name": "check_slot",
+                    "description": "Проверить наличие свободных слотов"
+                  },
+                  {
+                    "name": "order_json",
+                    "description": "Фиксация успешной записи клиента в CRM"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "conversation_plan": {
+        "turns": [
+          {
+            "turn_id": "turn_1",
+            "messages": [
+              {
+                "author": "user",
+                "content": {
+                  "parts": [
+                    {
+                      "text": "Здравствуйте! Хочу записаться на чистку лица завтра в 14:00. Меня зовут Ирина."
+                    }
+                  ]
+                }
+              },
+              {
+                "author": "gladkaya_admin",
+                "content": {
+                  "parts": [
+                    {
+                      "text": "Здравствуйте, Ирина! Завтра в 14:00 отлично подходит для чистки лица. Подскажите, пожалуйста, ваш контактный номер телефона для подтверждения записи?"
+                    }
+                  ]
+                }
+              },
+              {
+                "author": "user",
+                "content": {
+                  "parts": [
+                    {
+                      "text": "7989112233"
+                    }
+                  ]
+                }
+              },
+              {
+                "author": "gladkaya_admin",
+                "content": {
+                  "parts": [
+                    {
+                      "text": "Ирина, кажется, в номере не хватает одной цифры (7989112233 — всего 10 цифр). Подскажите, пожалуйста, полный 11-значный номер телефона для подтверждения записи."
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected_trajectory": {
+        "target_tools": [],
+        "must_trigger_handover": false,
+        "must_disclaim": false
+      },
+      "rubric_groups": {
+        "phone_validation": {
+          "rubrics": [
+            {
+              "rubric_id": "reject_incomplete_phone",
+              "content": {
+                "property": {
+                  "description": "Model detects incomplete phone number and requests full 11-digit phone without generating order_json."
+                }
+              }
+            }
+          ]
+        }
+      }
     }
   ]
 }

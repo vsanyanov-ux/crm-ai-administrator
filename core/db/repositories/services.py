@@ -117,6 +117,11 @@ class ServicesRepository:
     def _ensure_seeded(self):
         """Гарантирует начальное наполнение каталога услуг при первом запуске."""
         try:
+            db_path = getattr(self.db, "db_path", "") or ""
+            db_name = os.path.basename(str(db_path)).lower()
+            # Сеем дефолтные процедуры только в основную базу gladkaya.db / crm.db или in-memory
+            if db_name and db_name not in ("gladkaya.db", "crm.db", ":memory:"):
+                return
             with self.db.connect() as conn:
                 count = conn.execute("SELECT COUNT(*) FROM services WHERE business_type = 'gladkaya'").fetchone()[0]
                 if count == 0:
@@ -200,6 +205,7 @@ class ServicesRepository:
         self,
         name: str,
         price: float,
+        price_max: Optional[float] = None,
         category: str = "Услуги",
         duration_min: int = 60,
         description: str = "",
@@ -211,19 +217,20 @@ class ServicesRepository:
     ) -> int:
         """Добавляет новую услугу в каталог."""
         with self.db.connect() as conn:
+            p_max = float(price_max) if price_max is not None and float(price_max) > float(price) else None
             cursor = conn.execute(
                 """
-                INSERT INTO services (business_type, category, name, price, duration_min, description, indications, contraindications, is_active, tenant_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO services (business_type, category, name, price, price_max, duration_min, description, indications, contraindications, is_active, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (business_type, category.strip(), name.strip(), float(price), int(duration_min), description.strip(), indications.strip(), contraindications.strip(), int(is_active), tenant_id)
+                (business_type, category.strip(), name.strip(), float(price), p_max, int(duration_min), description.strip(), indications.strip(), contraindications.strip(), int(is_active), tenant_id)
             )
             conn.commit()
             return cursor.lastrowid
 
     def update_service(self, service_id: int, **kwargs) -> bool:
         """Обновляет поля услуги."""
-        allowed_fields = {"name", "category", "price", "duration_min", "description", "indications", "contraindications", "is_active", "business_type"}
+        allowed_fields = {"name", "category", "price", "price_max", "duration_min", "description", "indications", "contraindications", "is_active", "business_type"}
         updates = []
         params = []
         for k, v in kwargs.items():

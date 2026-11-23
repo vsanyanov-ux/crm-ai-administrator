@@ -88,7 +88,7 @@ async def root_aida():
 @app.get("/onboarding")
 @app.get("/framework")
 async def root_onboarding():
-    """Интерактивный фреймворк и методология онбординга Киры."""
+    """Интерактивный фреймворк и методология онбординга AI-Администратора."""
     onboarding_path = os.path.join(static_dir, "onboarding.html")
     if os.path.exists(onboarding_path):
         return FileResponse(
@@ -136,8 +136,9 @@ async def root_whatsapp_qr(tenant: str = "gladkaya", business_type: str = None):
 async def crm_dashboard(request: Request):
     if templates and os.path.exists(os.path.join(templates_dir, "crm", "layout.html")):
         return templates.TemplateResponse(
-            "crm/layout.html",
-            {"request": request},
+            request=request,
+            name="crm/layout.html",
+            context={"request": request},
             headers={
                 "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
                 "Pragma": "no-cache",
@@ -238,6 +239,29 @@ async def legal_offer_page(request: Request, tenant: str = None, tenant_slug: st
     if os.path.exists(legal_path):
         return FileResponse(legal_path, headers=no_cache_headers)
     return {"message": "Legal page: legal.html не найден"}
+
+@app.get("/b2b-offer")
+@app.get("/b2b")
+@app.get("/legal/b2b")
+@app.get("/partner-offer")
+async def b2b_offer_page(request: Request):
+    """
+    Публичная B2B-оферта на предоставление доступа к платформе AIDA (SaaS)
+    и Поручение на обработку персональных данных (ч. 3 ст. 6 152-ФЗ).
+    Единая публичная оферта для всех партнеров, студий и мастеров.
+    """
+    no_cache_headers = {
+        "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+        "Pragma": "no-cache",
+        "Expires": "0"
+    }
+    if templates and os.path.exists(os.path.join(templates_dir, "b2b_offer.html")):
+        return templates.TemplateResponse(request=request, name="b2b_offer.html", context={"request": request}, headers=no_cache_headers)
+
+    b2b_path = os.path.join(static_dir, "b2b_offer.html")
+    if os.path.exists(b2b_path):
+        return FileResponse(b2b_path, headers=no_cache_headers)
+    return {"message": "B2B offer page: b2b_offer.html не найден"}
 
 @app.get("/strategy", include_in_schema=False)
 async def strategy_dashboard_page(request: Request, pin: str = None, key: str = None, logout: int = None):

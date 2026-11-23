@@ -26,7 +26,7 @@ class BookingCreateRequest(BaseModel):
     notes: str = ""
     status: str = "new"
     amount: float = 0.0
-    source: str = "ai_assistant"
+    source: str = "manual"
     business_type: Optional[str] = None
 
 
@@ -83,6 +83,7 @@ class ClientUpdateRequest(BaseModel):
 class ServiceCreateRequest(BaseModel):
     name: str
     price: float
+    price_max: Optional[float] = None
     category: str = "Услуги"
     duration_min: int = 60
     description: str = ""
@@ -95,6 +96,7 @@ class ServiceCreateRequest(BaseModel):
 class ServiceUpdateRequest(BaseModel):
     name: Optional[str] = None
     price: Optional[float] = None
+    price_max: Optional[float] = None
     category: Optional[str] = None
     duration_min: Optional[int] = None
     description: Optional[str] = None
@@ -326,6 +328,7 @@ async def create_service_endpoint(
     service_id = target_store.services.add_service(
         name=req.name,
         price=req.price,
+        price_max=req.price_max,
         category=req.category,
         duration_min=req.duration_min,
         description=req.description,

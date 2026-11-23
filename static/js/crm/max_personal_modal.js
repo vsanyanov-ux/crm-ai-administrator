@@ -398,22 +398,114 @@ async function handleRegisterTenantTelegramWebhook() {
 
 /* ---------- Official MAX Bot API Modal ---------- */
 
+let currentMaxBotConfigState = null;
+
+function _updateMaxBotAlertsUI(enabled) {
+    const isEnabled = enabled !== false;
+    const pill = document.getElementById('maxbot-alerts-pill');
+    const pillIcon = document.getElementById('maxbot-alerts-icon');
+    const pillText = document.getElementById('maxbot-alerts-text');
+    if (pill && pillIcon && pillText) {
+        if (isEnabled) {
+            pillIcon.className = 'fas fa-bell';
+            pillText.textContent = 'Оповещения MAX: Вкл';
+            pill.style.background = 'rgba(168, 85, 247, 0.14)';
+            pill.style.color = '#c084fc';
+            pill.style.borderColor = 'rgba(168, 85, 247, 0.35)';
+            pill.title = 'Оповещения о ненастроенном боте включены (нажмите, чтобы отключить)';
+        } else {
+            pillIcon.className = 'fas fa-bell-slash';
+            pillText.textContent = 'Оповещения MAX: Откл';
+            pill.style.background = 'rgba(148, 163, 184, 0.12)';
+            pill.style.color = '#94a3b8';
+            pill.style.borderColor = 'rgba(148, 163, 184, 0.25)';
+            pill.title = 'Оповещения о ненастроенном боте отключены (нажмите, чтобы включить)';
+        }
+    }
+
+    const modalBtn = document.getElementById('maxbotModalAlertBtn');
+    const modalIcon = document.getElementById('maxbotModalAlertIcon');
+    if (modalBtn) {
+        if (isEnabled) {
+            modalBtn.innerHTML = '<i class="fas fa-bell"></i> Включено';
+            modalBtn.style.background = 'rgba(34, 197, 94, 0.14)';
+            modalBtn.style.color = '#4ade80';
+            modalBtn.style.borderColor = 'rgba(34, 197, 94, 0.35)';
+        } else {
+            modalBtn.innerHTML = '<i class="fas fa-bell-slash"></i> Отключено';
+            modalBtn.style.background = 'rgba(148, 163, 184, 0.12)';
+            modalBtn.style.color = '#94a3b8';
+            modalBtn.style.borderColor = 'rgba(148, 163, 184, 0.25)';
+        }
+    }
+    if (modalIcon) {
+        if (isEnabled) {
+            modalIcon.className = 'fas fa-bell';
+            modalIcon.style.color = '#4ade80';
+        } else {
+            modalIcon.className = 'fas fa-bell-slash';
+            modalIcon.style.color = '#94a3b8';
+        }
+    }
+}
+
+async function handleToggleMaxBotAlerts(event = null) {
+    if (event) event.stopPropagation();
+    try {
+        const res = await fetch('/api/maxbot/tenant-toggle-alerts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Не удалось переключить статус оповещений MAX');
+        currentMaxBotConfigState = data;
+        _updateMaxBotAlertsUI(data.alerts_enabled !== false);
+        await checkTenantMaxBotConfig();
+        if (typeof showToast === 'function') {
+            const msg = data.alerts_enabled !== false
+                ? 'Оповещения MAX-бота включены'
+                : 'Оповещение о том, что бот не настроен, отключено';
+            showToast(msg, 'info');
+        }
+    } catch (e) {
+        console.error('Ошибка переключения алертов MAX-бота', e);
+        if (typeof showToast === 'function') showToast(e.message || 'Ошибка переключения оповещений', 'error');
+    }
+}
+
 async function checkTenantMaxBotConfig() {
     try {
         const res = await fetch('/api/maxbot/tenant-config');
         if (!res.ok) return null;
         const data = await res.json();
+        currentMaxBotConfigState = data;
         const pill = document.getElementById('maxbot-pill');
         const pillText = document.getElementById('maxbot-pill-text');
+        const alertsEnabled = data.alerts_enabled !== false;
+
         if (pill && pillText) {
             if (data.configured) {
                 pill.className = 'wa-status-pill wa-status-ready';
+                pill.style.background = '';
+                pill.style.color = '';
+                pill.style.borderColor = '';
                 pillText.textContent = data.bot_name ? `MAX-бот: ${data.bot_name}` : 'MAX-бот: Активен';
+            } else if (!alertsEnabled) {
+                // Предупреждение отключено пользователем: показываем нейтральную кнопку настройки без паники
+                pill.className = 'wa-status-pill';
+                pill.style.background = 'rgba(148, 163, 184, 0.12)';
+                pill.style.color = '#94a3b8';
+                pill.style.borderColor = 'rgba(148, 163, 184, 0.25)';
+                pillText.textContent = 'MAX-бот: Настройка';
             } else {
                 pill.className = 'wa-status-pill wa-status-disconnected';
+                pill.style.background = '';
+                pill.style.color = '';
+                pill.style.borderColor = '';
                 pillText.textContent = 'MAX-бот: Не настроен';
             }
         }
+        _updateMaxBotAlertsUI(alertsEnabled);
         _renderTenantMaxBotInfo(data);
         return data;
     } catch (e) {
@@ -425,15 +517,28 @@ async function checkTenantMaxBotConfig() {
 function _renderTenantMaxBotInfo(data) {
     const infoEl = document.getElementById('maxbot-modal-current-info');
     const nameInput = document.getElementById('maxbot-name-input');
+    const chatInput = document.getElementById('maxbot-admin-chat-ids-input');
     if (nameInput && data?.bot_name && !nameInput.value) {
         nameInput.value = data.bot_name;
     }
+    if (chatInput && data?.admin_chat_ids_str !== undefined && !chatInput.value) {
+        chatInput.value = data.admin_chat_ids_str || '';
+    }
     if (!infoEl || !data) return;
 
+    const alertStatusText = data.alerts_enabled !== false
+        ? '<span style="color: #4ade80;">Включено</span>'
+        : '<span style="color: #94a3b8;">Отключено</span>';
+    const chatsDisplay = data.admin_chat_ids_str || 'не задан (отправьте /start в бот оповещений)';
+    const notifyBotLine = data.notify_bot_name ? `@${_escapeMaxHtml(data.notify_bot_name)}` : 'общий бот платформы';
+
     infoEl.innerHTML = `
-        <div><strong>Статус:</strong> ${data.configured ? 'Настроен' : 'Ожидает токен'} (${_escapeMaxHtml(data.source || 'none')})</div>
+        <div><strong>Статус бота:</strong> ${data.configured ? 'Настроен' : 'Ожидает токен'} (${_escapeMaxHtml(data.source || 'none')})</div>
         <div><strong>Токен:</strong> ${_escapeMaxHtml(data.token_masked || 'не задан')}</div>
         <div><strong>Имя бота:</strong> ${_escapeMaxHtml(data.bot_name || '—')}</div>
+        <div><strong>Получатели алертов (MAX ID):</strong> ${_escapeMaxHtml(chatsDisplay)}</div>
+        <div><strong>Оповещение о ненастроенном боте:</strong> ${alertStatusText}</div>
+        <div><strong>Бот оповещений платформы:</strong> <code>${notifyBotLine}</code> (команда: <code>/start ${data.business_type || 'test'}</code>)</div>
         <div><strong>Webhook:</strong> <span style="word-break: break-all;">${_escapeMaxHtml(data.webhook_url || '')}</span></div>
     `;
 }
@@ -443,7 +548,11 @@ async function showTenantMaxBotModal() {
     if (modal) modal.classList.add('active');
     const tokenInput = document.getElementById('maxbot-token-input');
     if (tokenInput) tokenInput.value = '';
-    await checkTenantMaxBotConfig();
+    const data = await checkTenantMaxBotConfig();
+    const chatInput = document.getElementById('maxbot-admin-chat-ids-input');
+    if (chatInput && data?.admin_chat_ids_str !== undefined) {
+        chatInput.value = data.admin_chat_ids_str || '';
+    }
 }
 
 function closeTenantMaxBotModal() {
@@ -454,6 +563,7 @@ function closeTenantMaxBotModal() {
 async function handleSaveTenantMaxBotConfig() {
     const botToken = (document.getElementById('maxbot-token-input')?.value || '').trim();
     const botName = (document.getElementById('maxbot-name-input')?.value || '').trim();
+    const adminChatIds = (document.getElementById('maxbot-admin-chat-ids-input')?.value || '').trim();
     const btn = document.getElementById('maxbot-save-btn');
     if (btn) btn.disabled = true;
     try {
@@ -463,15 +573,57 @@ async function handleSaveTenantMaxBotConfig() {
             body: JSON.stringify({
                 bot_token: botToken || null,
                 bot_name: botName || null,
+                admin_chat_ids: adminChatIds,
             }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Ошибка сохранения токена MAX-бота');
+        if (!res.ok) throw new Error(data.detail || 'Ошибка сохранения настроек MAX-бота');
+        currentMaxBotConfigState = data;
         _renderTenantMaxBotInfo(data);
         await checkTenantMaxBotConfig();
-        if (typeof showToast === 'function') showToast('Настройки официального MAX-бота сохранены', 'success');
+        if (typeof showToast === 'function') {
+            const extra = data.webhook_registration?.status === 'success' ? ' и вебхук привязан' : '';
+            showToast(`Настройки MAX-бота успешно сохранены${extra}`, 'success');
+        }
     } catch (e) {
         if (typeof showToast === 'function') showToast(e.message || 'Ошибка сохранения MAX-бота', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function handleSendTenantMaxBotTest() {
+    const btn = document.getElementById('maxbot-test-btn');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch('/api/maxbot/tenant-test', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Не удалось отправить тест в MAX');
+        if (typeof showToast === 'function') {
+            showToast(`Тест отправлен в MAX (получатели: ${data.sent_to?.join(', ')})`, 'success');
+        }
+    } catch (e) {
+        if (typeof showToast === 'function') showToast(e.message || 'Ошибка отправки теста в MAX', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function handleSetTenantMaxBotWebhook() {
+    const btn = document.getElementById('maxbot-set-webhook-btn');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch('/api/maxbot/tenant-set-webhook', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Ошибка регистрации вебхука');
+        if (typeof showToast === 'function') {
+            showToast(`Вебхук MAX успешно привязан: ${data.webhook_url}`, 'success');
+        }
+        await checkTenantMaxBotConfig();
+    } catch (e) {
+        if (typeof showToast === 'function') {
+            showToast(e.message || 'Ошибка привязки вебхука MAX', 'error');
+        }
     } finally {
         if (btn) btn.disabled = false;
     }

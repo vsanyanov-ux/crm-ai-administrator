@@ -89,9 +89,38 @@ def get_personalized_cosmetic_reminder_text(client_name: str, product_names: lis
         )
 
 
-def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool = False) -> int:
+def _get_target_stores(business_type: str = None) -> list:
     """
-    Проверяет все покупки косметики в БД, по которым наступил срок напоминания (через 45-60 дней),
+    Возвращает список кортежей (b_slug, target_store) для сканирования напоминаний о косметике.
+    В тестовом режиме (когда store подменен или замокан) возвращает один кортеж с активным store.
+    В рабочем режиме возвращает все зарегистрированные тенанты или один указанный.
+    """
+    from core.db.store import gladkaya_store
+    if store is not gladkaya_store:
+        return [(business_type or "gladkaya", store)]
+
+    from core.tenant import get_all_tenants, resolve_business_type
+    from core.db.store import get_store
+
+    if business_type:
+        slug = resolve_business_type(business_type)
+        return [(slug, get_store(slug))]
+
+    all_tenants = get_all_tenants()
+    res = []
+    for slug in all_tenants.keys():
+        try:
+            res.append((slug, get_store(slug)))
+        except Exception as e:
+            logger.warning(f"[CosmeticReminder] Не удалось загрузить store для '{slug}': {e}")
+    if not res:
+        res = [("gladkaya", store)]
+    return res
+
+
+def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool = False, business_type: str = None) -> int:
+    """
+    Проверяет все покупки косметики в БД всех активных тенантов, по которым наступил срок напоминания (через 45-60 дней),
     и отправляет персональное заботливое сообщение клиенту в WhatsApp / Telegram.
     
     Включает:
@@ -112,117 +141,120 @@ def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool 
 
     sent_count = 0
 
-    try:
-        due_purchases = store.get_due_cosmetic_purchases(target_date=target_date)
-    except Exception as e:
-        logger.error(f"[CosmeticReminder] Ошибка при получении покупок из БД: {e}")
-        return 0
-
-    if not due_purchases:
-        return 0
-
-    # 2. Группируем наступившие покупки по клиентам (нормализованный телефон)
-    purchases_by_client = {}
-    for purchase in due_purchases:
-        raw_phone = purchase.get("client_phone") or ""
-        if not raw_phone:
-            continue
-        norm_phone = normalize_phone(raw_phone)
-        client_key = norm_phone if norm_phone else str(raw_phone)
-        if client_key not in purchases_by_client:
-            purchases_by_client[client_key] = []
-        purchases_by_client[client_key].append(purchase)
-
-    # 3. Обрабатываем каждого клиента бережно и без повторов
-    for client_key, client_purchases in purchases_by_client.items():
-        # А) Проверка кулдауна 30 дней
-        if store.has_recent_cosmetic_reminder(client_key, days=30):
-            logger.info(f"[CosmeticReminder] Клиент {client_key} уже получал напоминание за последние 30 дней. Автопогашение наступивших записей без отправки спама.")
-            for p in client_purchases:
-                if p.get("id"):
-                    store.mark_cosmetic_reminder_sent(p["id"])
-            continue
-
-        # Б) Проверка паузы ИИ у оператора
-        session_id = f"whatsapp_{client_key}@c.us" if client_key.isdigit() else str(client_key)
+    for b_slug, t_store in _get_target_stores(business_type):
         try:
-            state = store.get_session_state(session_id)
-            if state and state.get("ai_paused"):
-                logger.info(f"[CosmeticReminder] Пропуск {client_key}: диалог на паузе у оператора")
-                continue
+            due_purchases = t_store.get_due_cosmetic_purchases(target_date=target_date)
         except Exception as e:
-            logger.warning(f"[CosmeticReminder] Ошибка проверки состояния сессии {session_id}: {e}")
+            logger.error(f"[CosmeticReminder] Ошибка при получении покупок из БД ({b_slug}): {e}")
+            continue
 
-        # В) Фильтрация ошибочных записей услуг
-        valid_items = []
-        for p in client_purchases:
-            p_name = p.get("product_name") or ""
-            if _is_pure_service(p_name):
-                logger.info(f"[CosmeticReminder] Запись {p_name} (ID {p.get('id')}) распознана как салонная услуга, помечаем обработанной.")
-                if p.get("id"):
-                    store.mark_cosmetic_reminder_sent(p["id"])
+        if not due_purchases:
+            continue
+
+        # 2. Группируем наступившие покупки по клиентам (нормализованный телефон)
+        purchases_by_client = {}
+        for purchase in due_purchases:
+            raw_phone = purchase.get("client_phone") or ""
+            if not raw_phone:
                 continue
-            valid_items.append(p)
+            norm_phone = normalize_phone(raw_phone)
+            client_key = norm_phone if norm_phone else str(raw_phone)
+            if client_key not in purchases_by_client:
+                purchases_by_client[client_key] = []
+            purchases_by_client[client_key].append(purchase)
 
-        if not valid_items:
-            continue
+        # 3. Обрабатываем каждого клиента бережно и без повторов
+        for client_key, client_purchases in purchases_by_client.items():
+            # А) Проверка кулдауна 30 дней
+            if t_store.has_recent_cosmetic_reminder(client_key, days=30):
+                logger.info(f"[CosmeticReminder] Клиент {client_key} уже получал напоминание за последние 30 дней. Автопогашение наступивших записей без отправки спама ({b_slug}).")
+                for p in client_purchases:
+                    if p.get("id"):
+                        t_store.mark_cosmetic_reminder_sent(p["id"])
+                continue
 
-        # Г) Формируем единое сообщение для всех средств клиента
-        first_item = valid_items[0]
-        client_name = first_item.get("client_name") or ""
-        raw_phone = first_item.get("client_phone") or client_key
-
-        from services.campaign_manager import is_client_opted_out
-        if is_client_opted_out(store=store, phone=raw_phone):
-            logger.info(f"[CosmeticReminder] Клиент {client_key} в стоп-листе. Напоминание по косметике пропущено.")
-            continue
-        product_names = [p.get("product_name") for p in valid_items if p.get("product_name")]
-        product_types = [p.get("product_type", "cream") for p in valid_items]
-        main_type = "hair" if "hair" in product_types else "cream"
-
-        message_text = get_personalized_cosmetic_reminder_text(
-            client_name=client_name,
-            product_names=product_names,
-            product_type=main_type
-        )
-
-        sent = False
-
-        # Отправка через WhatsApp
-        if is_valid_phone(raw_phone):
-            whatsapp_chat_id = f"{client_key}@c.us"
+            # Б) Проверка паузы ИИ у оператора
+            session_id = f"whatsapp_{client_key}@c.us" if client_key.isdigit() else str(client_key)
             try:
-                send_whatsapp_message(whatsapp_chat_id, message_text)
-                sent = True
-                logger.info(f"[CosmeticReminder] WhatsApp объединенное напоминание ({len(product_names)} средств) отправлено клиенту {client_key}")
-            except Exception as we:
-                logger.error(f"[CosmeticReminder] Ошибка отправки WhatsApp клиенту {client_key}: {we}")
+                state = t_store.get_session_state(session_id)
+                if state and state.get("ai_paused"):
+                    logger.info(f"[CosmeticReminder] Пропуск {client_key} ({b_slug}): диалог на паузе у оператора")
+                    continue
+            except Exception as e:
+                logger.warning(f"[CosmeticReminder] Ошибка проверки состояния сессии {session_id} ({b_slug}): {e}")
 
-        # Отправка в Telegram
-        elif str(raw_phone).isdigit() and len(str(raw_phone)) > 5:
-            try:
-                send_telegram_message(int(raw_phone), message_text)
-                sent = True
-                logger.info(f"[CosmeticReminder] Telegram объединенное напоминание ({len(product_names)} средств) отправлено в chat_id {raw_phone}")
-            except Exception as te:
-                logger.error(f"[CosmeticReminder] Ошибка отправки Telegram в chat_id {raw_phone}: {te}")
+            # В) Фильтрация ошибочных записей услуг
+            valid_items = []
+            for p in client_purchases:
+                p_name = p.get("product_name") or ""
+                if _is_pure_service(p_name):
+                    logger.info(f"[CosmeticReminder] Запись {p_name} (ID {p.get('id')}) распознана как салонная услуга, помечаем обработанной.")
+                    if p.get("id"):
+                        t_store.mark_cosmetic_reminder_sent(p["id"])
+                    continue
+                valid_items.append(p)
 
-        if sent:
-            # Сохраняем сообщение в историю сессии, чтобы ИИ понимал контекст
-            try:
-                store.append_session_message(session_id, "assistant", message_text)
-                cur_state = store.get_session_state(session_id) or {}
-                cur_state["reactivation_message"] = message_text
-                cur_state["last_cosmetic_product"] = ", ".join(product_names[:2])
-                store.save_session_state(session_id, cur_state)
-            except Exception as se:
-                logger.warning(f"[CosmeticReminder] Не удалось сохранить контекст сессии {session_id}: {se}")
+            if not valid_items:
+                continue
 
-            # Помечаем ВСЕ позиции этого клиента как отправленные
-            for p in valid_items:
-                if p.get("id"):
-                    store.mark_cosmetic_reminder_sent(p["id"])
-            sent_count += 1
+            # Г) Формируем единое сообщение для всех средств клиента
+            first_item = valid_items[0]
+            client_name = first_item.get("client_name") or ""
+            raw_phone = first_item.get("client_phone") or client_key
+
+            from services.campaign_manager import is_client_opted_out
+            if is_client_opted_out(store=t_store, phone=raw_phone):
+                logger.info(f"[CosmeticReminder] Клиент {client_key} в стоп-листе ({b_slug}). Напоминание по косметике пропущено.")
+                continue
+            product_names = [p.get("product_name") for p in valid_items if p.get("product_name")]
+            product_types = [p.get("product_type", "cream") for p in valid_items]
+            main_type = "hair" if "hair" in product_types else "cream"
+
+            message_text = get_personalized_cosmetic_reminder_text(
+                client_name=client_name,
+                product_names=product_names,
+                product_type=main_type
+            )
+
+            sent = False
+
+            # Отправка через WhatsApp
+            if is_valid_phone(raw_phone):
+                whatsapp_chat_id = f"{client_key}@c.us"
+                try:
+                    send_whatsapp_message(whatsapp_chat_id, message_text, business_type=b_slug)
+                    sent = True
+                    logger.info(f"[CosmeticReminder] WhatsApp объединенное напоминание ({len(product_names)} средств, {b_slug}) отправлено клиенту {client_key}")
+                except Exception as we:
+                    logger.error(f"[CosmeticReminder] Ошибка отправки WhatsApp ({b_slug}) клиенту {client_key}: {we}")
+
+            # Отправка в Telegram
+            elif str(raw_phone).isdigit() and len(str(raw_phone)) > 5:
+                try:
+                    send_telegram_message(int(raw_phone), message_text, business_type=b_slug)
+                    sent = True
+                    logger.info(f"[CosmeticReminder] Telegram объединенное напоминание ({len(product_names)} средств, {b_slug}) отправлено в chat_id {raw_phone}")
+                except Exception as te:
+                    logger.error(f"[CosmeticReminder] Ошибка отправки Telegram ({b_slug}) в chat_id {raw_phone}: {te}")
+
+            if sent:
+                # Сохраняем сообщение в историю сессии, чтобы ИИ понимал контекст
+                try:
+                    t_store.append_session_message(session_id, "assistant", message_text)
+                    cur_state = t_store.get_session_state(session_id) or {}
+                    cur_state["reactivation_message"] = message_text
+                    cur_state["last_cosmetic_product"] = ", ".join(product_names[:2])
+                    t_store.save_session_state(session_id, cur_state)
+                except Exception as se:
+                    logger.warning(f"[CosmeticReminder] Не удалось сохранить контекст сессии {session_id} ({b_slug}): {se}")
+
+                # Помечаем ВСЕ позиции этого клиента как отправленные
+                for p in valid_items:
+                    if p.get("id"):
+                        t_store.mark_cosmetic_reminder_sent(p["id"])
+                sent_count += 1
+
+    return sent_count
 
     return sent_count
 

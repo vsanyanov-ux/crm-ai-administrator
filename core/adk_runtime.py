@@ -107,6 +107,25 @@ class ADKAgentRunner:
         # 6. Clean output text for user consumption
         result.reply_text = llm.clean_response_text(raw_reply)
 
+        # 6.5. 152-ФЗ: Гарантированная правовая сноска на согласие на обработку персональных данных
+        if result.order_created:
+            from core.tenant import resolve_business_type
+            biz_slug = resolve_business_type(business_type=self.business_type)
+            legal_url = f"https://aidaplatform.ru/legal/{biz_slug}" if biz_slug and biz_slug != "gladkaya" else "https://aidaplatform.ru/legal"
+            rep_low = result.reply_text.lower()
+            if not any(kw in rep_low for kw in ("согласие на обработку", "обработку персональных данных", "персональных данных", "152-фз")):
+                if "условия записи:" in rep_low:
+                    result.reply_text = re.sub(
+                        r"📄?\s*Условия записи:\s*https?://\S+",
+                        f"📄 Записываясь, вы даёте согласие на обработку персональных данных: {legal_url}",
+                        result.reply_text,
+                        flags=re.IGNORECASE
+                    )
+                else:
+                    is_cosm = self.business_type in ("gladkaya", "salon", "cosmetology") and "items" in (result.order_data or {})
+                    consent_action = "Оформляя заказ" if is_cosm else "Записываясь"
+                    result.reply_text += f"\n\n📄 {consent_action}, вы даёте согласие на обработку персональных данных: {legal_url}"
+
         # 7. Apply ADK Runtime Reflexion (In-Flight Critic & Self-Refine)
         try:
             from core.adk_reflexion import apply_runtime_reflexion

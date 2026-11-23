@@ -724,6 +724,18 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
 call_yandex_gpt = call_llm
 
 
+async def async_call_llm(*args, **kwargs) -> str:
+    """
+    Асинхронная неблокирующая обертка вызова LLM (DeepSeek / YandexGPT) в системном пуле потоков.
+    Исключает блокировку Event Loop FastAPI во время генерации ответа модели.
+    """
+    import asyncio
+    return await asyncio.to_thread(call_llm, *args, **kwargs)
+
+
+async_call_yandex_gpt = async_call_llm
+
+
 def extract_order_json(text: str) -> dict:
     """
     Ищет теги [ORDER_JSON] и [/ORDER_JSON] в тексте и парсит JSON, 
@@ -874,7 +886,10 @@ def clean_response_text(text: str) -> str:
         parts = re.split(hp, cleaned, flags=re.IGNORECASE)
         if len(parts) > 1:
             cleaned = parts[0]
-            
+
+    # 3. Нормализация Markdown-выделения (убираем экранирующие бэкслеши от LLM: \*\* -> **)
+    cleaned = cleaned.replace(r"\*\*", "**")
+
     return cleaned.strip()
 
 

@@ -335,20 +335,25 @@ def get_store(business_type: str = None):
 def ensure_test_tenant_user() -> int:
     """
     Идемпотентно гарантирует наличие тестового пользователя 'test' (пароль 'test2026')
-    в изолированной базе test.db для репетиции ЛК (личный MAX + отдельный Telegram-бот).
+    в изолированной базе test.db для репетиции ЛК (личный MAX + отдельный Telegram-бот),
+    а также очищает чужие записи и услуги из Гладкой.
     """
     from core.security import hash_password
     t_store = get_store("test")
-    existing = t_store.get_user_by_username("test")
-    if existing:
-        return int(existing["id"])
-    # Удаляем дефолтную запись gladkaya из test.db, если _init_db создал её при первой инициализации
+    # Очищаем чужие данные Гладкой из тестовой базы
     try:
         with t_store.db.connect() as conn:
             conn.execute("DELETE FROM users WHERE username = 'gladkaya'")
+            conn.execute("DELETE FROM bookings WHERE client_name IN ('Любовь Денисова', 'Яна Колдомасова') OR client_phone IN ('79518288197', '89508402038')")
+            conn.execute("DELETE FROM services WHERE business_type = 'gladkaya'")
+            conn.execute("DELETE FROM cosmetics_catalog WHERE business_type = 'gladkaya'")
             conn.commit()
     except Exception:
         pass
+
+    existing = t_store.get_user_by_username("test")
+    if existing:
+        return int(existing["id"])
     pwd_hash = hash_password("test2026")
     user_id = t_store.create_user(
         username="test",
@@ -364,8 +369,8 @@ def ensure_test_tenant_user() -> int:
 
 # Готовые именованные инстансы для прямого импорта
 gladkaya_store = get_store("gladkaya")
-forma_store = get_store("forma")
-it_school_store = get_store("it_school")
+forma_store = None  # Выведен из эксплуатации по запросу
+it_school_store = None  # Выведен из эксплуатации по запросу
 test_store = get_store("test")
 
 # Основной store по умолчанию

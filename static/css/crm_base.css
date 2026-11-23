@@ -15,18 +15,12 @@
             display: none !important;
         }
 
-        /* Multi-tenancy: Тестовый ЛК (Заявки + Клиенты + Рассылки + База Знаний; без Аналитики ИИ; MAX вместо WA) */
-        body.tenant-test #nav-catalog,
-        body.tenant-test #nav-services,
-        body.tenant-test #nav-cosmetics,
+        /* Multi-tenancy: Тестовый ЛК (Заявки + Каталог + Клиенты + Рассылки + База Знаний; без Аналитики ИИ; MAX вместо WA) */
         body.tenant-test #nav-telephony,
         body.tenant-test #nav-title-analytics,
         body.tenant-test #nav-analytics,
         body.tenant-test #nav-quality,
         body.tenant-test #nav-models,
-        body.tenant-test #section-catalog,
-        body.tenant-test #section-services,
-        body.tenant-test #section-cosmetics,
         body.tenant-test #section-telephony,
         body.tenant-test #section-analytics,
         body.tenant-test #section-quality,
@@ -1004,6 +998,31 @@
         .status-confirmed { background: rgba(16, 185, 129, 0.15); color: var(--accent-green); border: 1px solid rgba(16, 185, 129, 0.3); }
         .status-completed { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
         .status-cancelled { background: rgba(239, 68, 68, 0.15); color: var(--accent-red); border: 1px solid rgba(239, 68, 68, 0.3); }
+
+        .badge-source {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.25rem 0.65rem;
+            border-radius: 20px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            white-space: nowrap;
+        }
+
+        .badge-source-ai {
+            background: linear-gradient(135deg, rgba(168, 85, 247, 0.22), rgba(99, 102, 241, 0.2));
+            color: #c084fc;
+            border: 1px solid rgba(168, 85, 247, 0.45);
+            box-shadow: 0 0 10px rgba(168, 85, 247, 0.18);
+        }
+
+        .badge-source-manual {
+            background: rgba(148, 163, 184, 0.14);
+            color: #94a3b8;
+            border: 1px solid rgba(148, 163, 184, 0.3);
+        }
 
         .card-body {
             background: rgba(0, 0, 0, 0.2);

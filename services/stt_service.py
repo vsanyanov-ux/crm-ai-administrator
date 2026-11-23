@@ -152,15 +152,78 @@ def transcribe_audio_yandex(audio_bytes: bytes, mime_type: str = "") -> str | No
     return None
 
 
-def transcribe_audio(audio_bytes: bytes, mime_type: str = "") -> str | None:
+def is_strict_rf_stt(business_type: str = "") -> bool:
+    """
+    152-ФЗ / Медицинская тайна: определяет, заблокирован ли вызов зарубежного Whisper
+    и требуется ли строгое использование отечественного Yandex SpeechKit.
+    
+    Условия активации строгого режима:
+    1. Переменные окружения:
+       - STT_PROVIDER in ("yandex", "speechkit", "rf")
+       - STT_FORCE_YANDEX == "true"
+       - STT_ALLOW_FOREIGN == "false"
+       - STRICT_RF_ONLY == "true"
+    2. Флаги в конфигурации тенанта (config/tenants.yaml):
+       - is_medical: true
+       - stt_provider: "yandex"
+       - strict_rf_only: true
+    3. Тип бизнеса содержит маркеры медицинской организации:
+       - "med", "clinic", "стомат", "клиник", "мед", "doctor", "госпитал"
+    """
+    # 1. Глобальные ENV
+    stt_provider = os.getenv("STT_PROVIDER", "").strip().lower()
+    if stt_provider in ("yandex", "speechkit", "rf"):
+        return True
+
+    if os.getenv("STT_FORCE_YANDEX", "").strip().lower() in ("1", "true", "yes"):
+        return True
+
+    if os.getenv("STT_ALLOW_FOREIGN", "true").strip().lower() in ("0", "false", "no"):
+        return True
+
+    if os.getenv("STRICT_RF_ONLY", "").strip().lower() in ("1", "true", "yes"):
+        return True
+
+    # 2. Проверка по тенанту
+    if business_type:
+        b_low = str(business_type).strip().lower()
+        try:
+            from core.tenant import get_tenant_config
+            cfg = get_tenant_config(b_low)
+            if cfg.get("is_medical") or cfg.get("strict_rf_only") or cfg.get("stt_provider") == "yandex":
+                return True
+        except Exception:
+            pass
+
+        # 3. Эвристика по наименованию тенанта
+        med_keywords = (
+            "med", "clinic", "клиник", "стомат", "мед", "doctor", "госпитал",
+            "dent", "stomatol", "hospital", "health", "врач"
+        )
+        if any(kw in b_low for kw in med_keywords):
+            return True
+
+    return False
+
+
+def transcribe_audio(audio_bytes: bytes, mime_type: str = "", business_type: str = "") -> str | None:
     """
     Основная функция транскрибации аудио:
-    1. AI Tunnel (Whisper large-v3-turbo / whisper-1)
-    2. Fallback на Yandex SpeechKit при сбое
+    1. Для медклиник / 152-ФЗ строгого режима: ИСКЛЮЧИТЕЛЬНО Yandex SpeechKit (Whisper заблокирован).
+    2. Для обычных тенантов: AI Tunnel (Whisper large-v3-turbo / whisper-1)
+       с автоматическим Fallback на Yandex SpeechKit при сбое.
     """
     if not audio_bytes or len(audio_bytes) < 100:
         logger.warning("[STT] Аудиофайл пуст или слишком мал для распознавания.")
         return None
+
+    # Проверка строгой изоляции ПДн / медклиники
+    if is_strict_rf_stt(business_type):
+        logger.info(
+            f"🔒 [STT 152-ФЗ / Медклиника] Включен строгий отечественный режим (tenant='{business_type}'). "
+            "Аудио направляется исключительно в Yandex SpeechKit (Whisper AI Tunnel отключен)."
+        )
+        return transcribe_audio_yandex(audio_bytes, mime_type=mime_type)
 
     # 1. Приоритет: AI Tunnel Whisper
     text = transcribe_audio_aitunnel(audio_bytes, mime_type=mime_type)
@@ -173,3 +236,13 @@ def transcribe_audio(audio_bytes: bytes, mime_type: str = "") -> str | None:
         return text
 
     return None
+
+
+async def async_transcribe_audio(audio_bytes: bytes, mime_type: str = "", business_type: str = "") -> str | None:
+    """
+    Асинхронная неблокирующая обертка для распознавания речи в системном пуле потоков.
+    Гарантирует отсутствие блокировок Event Loop FastAPI при вызове Yandex SpeechKit или Whisper.
+    """
+    import asyncio
+    return await asyncio.to_thread(transcribe_audio, audio_bytes, mime_type=mime_type, business_type=business_type)
+

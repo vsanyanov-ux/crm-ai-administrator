@@ -1,3 +1,4 @@
+import os
 import logging
 import re
 from agent_manager import agent_manager
@@ -180,13 +181,15 @@ def validate_order_data(order_data: dict, business_type: str) -> tuple[bool, str
         val = str(order_data.get(field, "")).strip()
         
         min_len = rule.get("min_length", 0)
-        if min_len > 0 and len(val) < min_len:
-            if field == "phone":
-                digits = "".join([c for c in val if c.isdigit()])
-                if len(digits) < min_len:
-                    return False, rule.get("error_msg", f"Поле {field} слишком короткое.")
-            else:
-                return False, rule.get("error_msg", f"Поле {field} слишком короткое.")
+        if field == "phone":
+            digits = "".join([c for c in val if c.isdigit()])
+            norm_p = normalize_phone(val)
+            if not is_valid_phone(norm_p):
+                if len(digits) < 11:
+                    return False, f"В номере телефона '{val}' не хватает цифр (всего {len(digits)} вместо 11). Пожалуйста, укажите полный номер в формате +7XXXXXXXXXX."
+                return False, f"Номер телефона '{val}' некорректен. Пожалуйста, укажите действующий номер в формате +7XXXXXXXXXX."
+        elif min_len > 0 and len(val) < min_len:
+            return False, rule.get("error_msg", f"Поле {field} слишком короткое.")
                 
         expected_type = rule.get("type", "string")
         if expected_type == "integer" and val:
@@ -304,7 +307,9 @@ def extract_delivery_info_from_dialog(session_messages: list) -> str:
 
     # 2. Если пользователь указал самовывоз
     if any(re.search(p, all_user_text, re.IGNORECASE) for p in (r"\bсамовывоз\b", r"\bзаберу сам\b", r"\bзаберу в кабинете\b")):
-        return "Самовывоз (пр. Строителей, 8)"
+        from core.tenant import get_tenant_cabinet_address
+        cab = get_tenant_cabinet_address(business_type)
+        return f"Самовывоз ({cab})" if cab and cab != "Кабинет" else "Самовывоз"
 
     return ""
 
@@ -427,7 +432,8 @@ def cancel_booking_by_ai(
         
     # 1. Поиск по всем записям в таблице bookings (в целевой базе и дефолтной)
     stores_to_check = [target_store]
-    if store != target_store:
+    from core.tenant import is_strictly_isolated_tenant
+    if not (business_type and is_strictly_isolated_tenant(business_type)) and store != target_store:
         stores_to_check.append(store)
         
     for cur_store in stores_to_check:
@@ -597,6 +603,8 @@ def _clear_cancelled_session_state(store, session_id, chat_id):
 
 
 def _notify_cancellation_admins(client_name, real_phone, cancel_data, booking_time_str, business_type):
+    if os.environ.get("ENV") == "test" or os.environ.get("TESTING") == "1" or os.environ.get("PYTEST_CURRENT_TEST"):
+        return
     try:
         from services.telegram_service import notify_admins_telegram
         

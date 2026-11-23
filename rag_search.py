@@ -104,18 +104,26 @@ def normalize_business_type(b_type: str | None) -> str:
     return b
 
 def process_kb_content(filename: str, content: str, business_type: str = None):
-    """Разбивает содержимое файла базы знаний на чанки и добавляет их в CHUNKS."""
+    """Разбивает содержимое файла базы знаний на чанки и добавляет их в CHUNKS с сохранением контекста секций."""
     pages = content.split("--- PAGE BREAK ---")
     for page_num, page_content in enumerate(pages):
         paragraphs = page_content.split("\n\n")
+        current_section = ""
         for para in paragraphs:
             cleaned = clean_text(para)
+            if not cleaned:
+                continue
+            if cleaned.startswith(("# ", "## ")):
+                current_section = cleaned
             # Игнорируем слишком короткие строки
             if len(cleaned) > 40:
+                text_to_save = cleaned
+                if current_section and not cleaned.startswith(("# ", "## ")) and current_section not in cleaned:
+                    text_to_save = f"{current_section} | {cleaned}"
                 CHUNKS.append({
                     "source": filename,
                     "page": page_num + 1,
-                    "text": cleaned,
+                    "text": text_to_save,
                     "business_type": business_type
                 })
 
@@ -285,12 +293,33 @@ def search_kb(query: str, business_type: str = None, top_n: int = 6, min_score: 
     return scored_chunks[:top_n]
 
 
+def _get_kb_header(norm_biz: str) -> str:
+    try:
+        from core.tenant import get_tenant_config
+        cfg = get_tenant_config(norm_biz)
+        if cfg and cfg.get("display_name"):
+            name_upper = str(cfg["display_name"]).upper()
+            return f"### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ: {name_upper}]"
+    except Exception:
+        pass
+    if norm_biz == "forma":
+        return "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ САЛОНА ФОРМА]"
+    elif norm_biz == "gladkaya":
+        return "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ КОСМЕТОЛОГИИ ИП ГЛАДКАЯ]"
+    elif norm_biz == "test":
+        return "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ТЕСТОВОГО КАБИНЕТА (КОСМЕТОЛОГИЯ)]"
+    elif norm_biz in ("new_generation", "it_school"):
+        return "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ IT-ШКОЛЫ НОВОЕ ПОКОЛЕНИЕ]"
+    return "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ]"
+
+
 def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_score: float = 0.5) -> str | None:
     """
     Ищет релевантные куски в базе знаний по запросу и форматирует их в строку контекста.
     Если совпадений нет (балл ниже min_score), возвращает None.
     """
     norm_biz = normalize_business_type(business_type)
+    header = _get_kb_header(norm_biz)
     tracer = get_tracer()
     if tracer:
         try:
@@ -305,16 +334,6 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
                     span.set_status(StatusCode.OK)
                     return None
                 lines = [f"- {chunk['text']}" for chunk in chunks]
-                if norm_biz == "forma":
-                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ САЛОНА ФОРМА]"
-                elif norm_biz == "gladkaya":
-                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ КОСМЕТОЛОГИИ ИП ГЛАДКАЯ]"
-                elif norm_biz == "test":
-                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ТЕСТОВОГО КАБИНЕТА (КОСМЕТОЛОГИЯ)]"
-                elif norm_biz == "new_generation":
-                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ IT-ШКОЛЫ НОВОЕ ПОКОЛЕНИЕ]"
-                else:
-                    header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ]"
                 context_str = (
                     f"{header}\n"
                     "Отвечай на вопросы клиента, строго используя эти факты:\n"
@@ -332,16 +351,6 @@ def get_kb_context(query: str, business_type: str = None, top_n: int = 6, min_sc
     if not chunks:
         return None
     lines = [f"- {chunk['text']}" for chunk in chunks]
-    if norm_biz == "forma":
-        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ САЛОНА ФОРМА]"
-    elif norm_biz == "gladkaya":
-        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ КОСМЕТОЛОГИИ ИП ГЛАДКАЯ]"
-    elif norm_biz == "test":
-        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ТЕСТОВОГО КАБИНЕТА (КОСМЕТОЛОГИЯ)]"
-    elif norm_biz == "new_generation":
-        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ IT-ШКОЛЫ НОВОЕ ПОКОЛЕНИЕ]"
-    else:
-        header = "### [СПРАВОЧНАЯ ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ]"
     return (
         f"{header}\n"
         "Отвечай на вопросы клиента, строго используя эти факты:\n"

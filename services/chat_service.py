@@ -62,7 +62,7 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
             biz = (business_type or "gladkaya").lower().strip()
             
             is_past = False
-            if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
+            if biz not in ("it_school", "school", "cyberschool", "new_generation"):
                 from services.slots_service import get_local_crm_slots
                 from core.utils import get_msk_now
                 now_msk = get_msk_now()
@@ -331,7 +331,7 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
     biz = (business_type or "gladkaya").lower().strip()
     logger.info(f"check_booking_slot_availability: biz={biz}, time_val='{time_val}', req_date={req_date}, req_time={req_time_norm}")
 
-    if biz in ("gladkaya", "salon", "cosmetology", "forma", "forma_potapova"):
+    if biz not in ("it_school", "school", "cyberschool", "new_generation"):
         return _check_local_crm_slot(active_store, order_data, state, req_date, req_time_norm)
 
     return _check_alfacrm_slot(req_date, req_time_norm)

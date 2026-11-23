@@ -67,7 +67,7 @@ class DoctorReport:
 
 def check_sqlite_databases(project_root: str) -> List[CheckResult]:
     results = []
-    db_names = ["crm.db", "gladkaya.db", "forma.db", "it_school.db", "test.db"]
+    db_names = ["crm.db", "gladkaya.db", "test.db"]
 
     for db_name in db_names:
         db_path = os.path.join(project_root, db_name)

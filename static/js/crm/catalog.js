@@ -104,7 +104,9 @@
                 const safeDesc = escapeHtml(s.description || '');
                 const safeInd = escapeHtml(s.indications || '');
                 const safeContra = escapeHtml(s.contraindications || '');
-                const price = Number(s.price || 0).toLocaleString('ru-RU');
+                const priceMin = Number(s.price || 0).toLocaleString('ru-RU');
+                const priceMax = (s.price_max && Number(s.price_max) > Number(s.price)) ? Number(s.price_max).toLocaleString('ru-RU') : null;
+                const priceDisplay = priceMax ? `${priceMin} – ${priceMax} ₽` : `${priceMin} ₽`;
                 const duration = s.duration_min || 60;
                 const sId = s.id;
 
@@ -124,7 +126,7 @@
                         </div>
                     </div>
                     <div class="catalog-card-footer">
-                        <div class="catalog-price">${price} ₽</div>
+                        <div class="catalog-price">${priceDisplay}</div>
                         <div style="display: flex; gap: 0.4rem; align-items: center;">
                             <button class="btn-primary" style="padding: 0.4rem 0.8rem; font-size: 0.82rem;" onclick="quickBookService('${escapeJs(s.name)}', ${s.price})">
                                 <i class="fas fa-calendar-plus"></i> Записать
@@ -156,6 +158,8 @@
             document.getElementById('serviceModalTitle').innerHTML = '<i class="fas fa-plus-circle" style="color: var(--accent-pink);"></i> Новая процедура';
             document.getElementById('serviceForm').reset();
             document.getElementById('srv_id').value = '';
+            const srvPriceMax = document.getElementById('srv_price_max');
+            if (srvPriceMax) srvPriceMax.value = '';
             document.getElementById('srv_duration').value = '60';
             document.getElementById('serviceModal').classList.add('active');
         }
@@ -168,6 +172,8 @@
             document.getElementById('srv_name').value = s.name || '';
             document.getElementById('srv_category').value = s.category || '';
             document.getElementById('srv_price').value = s.price || 0;
+            const srvPriceMax = document.getElementById('srv_price_max');
+            if (srvPriceMax) srvPriceMax.value = s.price_max || '';
             document.getElementById('srv_duration').value = s.duration_min || 60;
             document.getElementById('srv_description').value = s.description || '';
             document.getElementById('srv_indications').value = s.indications || '';
@@ -182,10 +188,12 @@
         async function handleSaveService(e) {
             e.preventDefault();
             const sId = document.getElementById('srv_id').value;
+            const priceMaxVal = document.getElementById('srv_price_max')?.value;
             const payload = {
                 name: document.getElementById('srv_name').value.trim(),
                 category: document.getElementById('srv_category').value.trim(),
                 price: parseFloat(document.getElementById('srv_price').value) || 0,
+                price_max: priceMaxVal ? (parseFloat(priceMaxVal) || null) : null,
                 duration_min: parseInt(document.getElementById('srv_duration').value) || 60,
                 description: document.getElementById('srv_description').value.trim(),
                 indications: document.getElementById('srv_indications').value.trim(),

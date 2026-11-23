@@ -202,73 +202,77 @@ async def test_vladimir_reschedule_occupied_slot_18_00():
 
     monday_str, tuesday_str = _upcoming_monday_tuesday()
 
-    with gladkaya_store._get_conn() as conn:
-        conn.execute('DELETE FROM bookings WHERE client_phone IN (?, ?) OR booking_date = ?', (test_phone, tatiana_phone, tuesday_str))
-        conn.execute('DELETE FROM orders WHERE phone IN (?, ?)', (test_phone, tatiana_phone))
-        conn.commit()
+    def _cleanup():
+        with gladkaya_store._get_conn() as conn:
+            conn.execute('DELETE FROM bookings WHERE client_phone IN (?, ?) OR booking_date = ?', (test_phone, tatiana_phone, tuesday_str))
+            conn.execute('DELETE FROM orders WHERE phone IN (?, ?)', (test_phone, tatiana_phone))
+            conn.commit()
 
-    # 1. Слот 18:00 во вторник (tuesday_str) занят Татьяной Гладкой
-    tatiana_booking_id = gladkaya_store.add_booking(
-        client_name='Татьяна Гладкая',
-        client_phone=tatiana_phone,
-        service_name='Желтый (ретиноловый) пилинг',
-        booking_date=tuesday_str,
-        booking_time='18:00',
-        status='confirmed',
-        notes='🏢 Кабинет: пр. Строителей, 8'
-    )
+    _cleanup()
+    try:
+        # 1. Слот 18:00 во вторник (tuesday_str) занят Татьяной Гладкой
+        tatiana_booking_id = gladkaya_store.add_booking(
+            client_name='Татьяна Гладкая',
+            client_phone=tatiana_phone,
+            service_name='Желтый (ретиноловый) пилинг',
+            booking_date=tuesday_str,
+            booking_time='18:00',
+            status='confirmed',
+            notes='🏢 Кабинет: пр. Строителей, 8'
+        )
 
-    # 2. Активная запись Владимира на понедельник в 12:00
-    vladimir_booking_id = gladkaya_store.add_booking(
-        client_name='Владимир',
-        client_phone=test_phone,
-        service_name='Консультация и подбор домашнего ухода',
-        booking_date=monday_str,
-        booking_time='12:00',
-        status='confirmed',
-        notes='🏢 Кабинет: пр. Строителей, 8'
-    )
+        # 2. Активная запись Владимира на понедельник в 12:00
+        vladimir_booking_id = gladkaya_store.add_booking(
+            client_name='Владимир',
+            client_phone=test_phone,
+            service_name='Консультация и подбор домашнего ухода',
+            booking_date=monday_str,
+            booking_time='12:00',
+            status='confirmed',
+            notes='🏢 Кабинет: пр. Строителей, 8'
+        )
 
-    # 3. Владимир спрашивает: "А на вторник на 18:00 можно записаться?"
-    res = await process_dialog_turn(
-        session_id=session_id,
-        user_message='А на вторник на 18:00 можно записаться?',
-        business_type='gladkaya',
-        channel='whatsapp',
-        chat_id=f'{test_phone}@c.us',
-        sender_phone=test_phone,
-        client_name='Владимир'
-    )
+        # 3. Владимир спрашивает: "А на вторник на 18:00 можно записаться?"
+        res = await process_dialog_turn(
+            session_id=session_id,
+            user_message='А на вторник на 18:00 можно записаться?',
+            business_type='gladkaya',
+            channel='whatsapp',
+            chat_id=f'{test_phone}@c.us',
+            sender_phone=test_phone,
+            client_name='Владимир'
+        )
 
-    print(f'\n[Busy Slot Test - Bot Reply]: {res.reply_text}')
+        print(f'\n[Busy Slot Test - Bot Reply]: {res.reply_text}')
 
-    # Бот НЕ должен подтверждать 18:00, так как оно занято!
-    assert '[ORDER_JSON]' not in res.reply_text
-    reply_low = res.reply_text.lower()
-    assert any(kw in reply_low for kw in ('занят', 'недоступн', 'нет возможности', 'к сожалению', 'другое время', 'свободн'))
-    assert 'перенесла вашу запись на вторник' not in reply_low or '18:00' not in reply_low
+        # Бот НЕ должен подтверждать 18:00, так как оно занято!
+        assert '[ORDER_JSON]' not in res.reply_text
+        reply_low = res.reply_text.lower()
+        assert any(kw in reply_low for kw in ('занят', 'недоступн', 'нет возможности', 'к сожалению', 'другое время', 'свободн'))
+        assert 'перенесла вашу запись на вторник' not in reply_low or '18:00' not in reply_low
 
-    # Запись Татьяны на 18:00 не должна быть затронута
-    t_booking = gladkaya_store.bookings.get_booking_by_id(tatiana_booking_id)
-    assert t_booking['booking_time'] == '18:00'
-    assert t_booking['client_name'] == 'Татьяна Гладкая'
+        # Запись Татьяны на 18:00 не должна быть затронута
+        t_booking = gladkaya_store.bookings.get_booking_by_id(tatiana_booking_id)
+        assert t_booking['booking_time'] == '18:00'
+        assert t_booking['client_name'] == 'Татьяна Гладкая'
 
-    # 4. Владимир выбирает свободное время 16:00
-    res2 = await process_dialog_turn(
-        session_id=session_id,
-        user_message='Хорошо, тогда перенесите мою запись на вторник на 16:00',
-        business_type='gladkaya',
-        channel='whatsapp',
-        chat_id=f'{test_phone}@c.us',
-        sender_phone=test_phone,
-        client_name='Владимир'
-    )
+        # 4. Владимир выбирает свободное время 16:00
+        res2 = await process_dialog_turn(
+            session_id=session_id,
+            user_message='Хорошо, тогда перенесите мою запись на вторник на 16:00',
+            business_type='gladkaya',
+            channel='whatsapp',
+            chat_id=f'{test_phone}@c.us',
+            sender_phone=test_phone,
+            client_name='Владимир'
+        )
 
-    print(f'\n[Free Slot Test - Bot Reply]: {res2.reply_text}')
-    assert res2.order_created is True or '16:00' in res2.reply_text
+        print(f'\n[Free Slot Test - Bot Reply]: {res2.reply_text}')
+        assert res2.order_created is True or '16:00' in res2.reply_text
 
-    v_booking = gladkaya_store.bookings.get_booking_by_id(vladimir_booking_id)
-    assert v_booking['booking_time'] == '16:00'
-    assert v_booking['booking_date'] == tuesday_str
-
-    gladkaya_store.clear_session(session_id)
+        v_booking = gladkaya_store.bookings.get_booking_by_id(vladimir_booking_id)
+        assert v_booking['booking_time'] == '16:00'
+        assert v_booking['booking_date'] == tuesday_str
+    finally:
+        _cleanup()
+        gladkaya_store.clear_session(session_id)

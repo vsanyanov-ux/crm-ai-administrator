@@ -1,0 +1,123 @@
+from pathlib import Path
+
+content = '''"""Парсинг ответов LLM: извлечение JSON-заказов, отмен, очистка текста."""
+
+import json
+import logging
+import re
+
+logger = logging.getLogger(__name__)
+
+
+def extract_order_json(text: str) -> dict:
+    """
+    Ищет теги [ORDER_JSON] и [/ORDER_JSON] в тексте и парсит JSON,
+    очищая его от возможных markdown-тегов разметки кода.
+    """
+    start_pattern = r"\\\\\\[\\\\\\\\*ORDER\\\\\\\\*[-_]\\\\\\\\*JSON\\\\\\\\*\\\\]"
+    end_pattern = r"\\\\\\[\\\\\\\\*\\\\/\\\\\\\\*ORDER\\\\\\\\*[-_]\\\\\\\\*JSON\\\\\\\\*\\\\]"
+
+    start_match = re.search(start_pattern, text, re.IGNORECASE)
+    end_match = re.search(end_pattern, text, re.IGNORECASE)
+
+    if start_match and end_match and start_match.end() < end_match.start():
+        json_str = text[start_match.end():end_match.start()].strip()
+        json_str = re.sub(r"^```[a-zA-Z]*", "", json_str).strip()
+        json_str = re.sub(r"```$", "", json_str).strip()
+        json_str = re.sub(r"^[*_]+", "", json_str).strip()
+        json_str = re.sub(r"[*_]+$", "", json_str).strip()
+        json_str = re.sub(r'\\\\(?![\"\\\\/bfnrtu])', '', json_str)
+        try:
+            order_data = json.loads(json_str)
+            return order_data
+        except json.JSONDecodeError:
+            logger.error(f"Не удалось распарсить JSON заказа: {json_str}")
+    return None
+
+
+def extract_cancel_json(text: str) -> dict:
+    """
+    Ищет теги [CANCEL_JSON] или [CANCEL_BOOKING] в тексте и парсит JSON отмены записи.
+    """
+    cancel_patterns = [
+        (r"\\\\\\[\\\\\\\\*CANCEL\\\\\\\\*[-_]\\\\\\\\*JSON\\\\\\\\*\\\\]", r"\\\\\\[\\\\\\\\*\\\\/\\\\\\\\*CANCEL\\\\\\\\*[-_]\\\\\\\\*JSON\\\\\\\\*\\\\]"),
+        (r"\\\\\\[\\\\\\\\*CANCEL\\\\\\\\*[-_]\\\\\\\\*BOOKING\\\\\\\\*\\\\]", r"\\\\\\[\\\\\\\\*\\\\/\\\\\\\\*CANCEL\\\\\\\\*[-_]\\\\\\\\*BOOKING\\\\\\\\*\\\\]"),
+    ]
+
+    for start_pattern, end_pattern in cancel_patterns:
+        start_match = re.search(start_pattern, text, re.IGNORECASE)
+        end_match = re.search(end_pattern, text, re.IGNORECASE)
+
+        if start_match and end_match and start_match.end() < end_match.start():
+            json_str = text[start_match.end():end_match.start()].strip()
+            json_str = re.sub(r"^```[a-zA-Z]*", "", json_str).strip()
+            json_str = re.sub(r"```$", "", json_str).strip()
+            json_str = re.sub(r"^[*_]+", "", json_str).strip()
+            json_str = re.sub(r"[*_]+$", "", json_str).strip()
+            json_str = re.sub(r'\\\\(?![\"\\\\/bfnrtu])', '', json_str)
+            try:
+                data = json.loads(json_str)
+                if isinstance(data, dict):
+                    data["action"] = "cancel"
+                    return data
+            except json.JSONDecodeError:
+                logger.error(f"Не удалось распарсить JSON отмены: {json_str}")
+
+    # Фолбек 1: проверяем, вывела ли модель [ORDER_JSON] со статусом отмены
+    order_data = extract_order_json(text)
+    if order_data and isinstance(order_data, dict):
+        act = str(order_data.get("action", "")).lower()
+        st = str(order_data.get("status", "")).lower()
+        if act in ("cancel", "cancelled", "отмена", "отменить") or st in ("cancelled", "отменен", "отменено"):
+            order_data["action"] = "cancel"
+            return order_data
+
+    # Фолбек 2: проверяем текстовые паттерны отмены
+    text_lower = text.lower()
+    verbal_cancel_patterns = [
+        r"\\bотмен\\w*\\b.*?\\b(?:запись|визит|урок|занятие)\\b",
+        r"\\b(?:запись|визит|урок|занятие)\\b.*?\\bотмен\\w*\\b",
+        r"\\bотменяю\\b",
+        r"\\bотменена\\b",
+    ]
+    if any(re.search(p, text_lower) for p in verbal_cancel_patterns):
+        logger.info(f"Обнаружено текстовое подтверждение отмены: '{text}'")
+        return {"action": "cancel", "text_fallback": True}
+
+    return None
+
+
+def clean_response_text(text: str) -> str:
+    """
+    Удаляет JSON-структуры и служебные теги из текста ответа.
+    """
+    patterns = [
+        r"\\\\\\[\\\\\\\\*ORDER\\\\\\\\*[-_]\\\\\\\\*JSON\\\\\\\\*\\\\].*?\\\\\\\\*\\\\/\\\\\\\\*ORDER\\\\\\\\*[-_]\\\\\\\\*JSON\\\\\\\\*\\\\]",
+        r"\\\\\\[\\\\\\\\*CANCEL\\\\\\\\*[-_]\\\\\\\\*JSON\\\\\\\\*\\\\].*?\\\\\\\\*\\\\/\\\\\\\\*CANCEL\\\\\\\\*[-_]\\\\\\\\*JSON\\\\\\\\*\\\\]",
+        r"\\\\\\[\\\\\\\\*CANCEL\\\\\\\\*[-_]\\\\\\\\*BOOKING\\\\\\\\*\\\\].*?\\\\\\\\*\\\\/\\\\\\\\*CANCEL\\\\\\\\*[-_]\\\\\\\\*BOOKING\\\\\\\\*\\\\]",
+        r"\\\\\\[\\\\\\\\*CHECK\\\\\\\\*[-_]\\\\\\\\*SLOT\\\\\\\\*\\\\].*?\\\\\\\\*\\\\/\\\\\\\\*CHECK\\\\\\\\*[-_]\\\\\\\\*SLOT\\\\\\\\*\\\\]",
+        r"\\\\\\[\\\\\\\\*TRANSFER\\\\\\\\*\\\\]",
+        r"```.*?```",
+        r"<thought>.*?</thought>",
+        r"<system_feedback>.*?</system_feedback>",
+    ]
+
+    cleaned = text
+    for p in patterns:
+        cleaned = re.sub(p, "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+
+    # Убираем повторы диалога
+    assistant_patterns = [r"(?i)ассистент\\s*:", r"(?i)assistant\\s*:"]
+    for ap in assistant_patterns:
+        parts = re.split(ap, cleaned)
+        if len(parts) > 1:
+            cleaned = parts[-1]
+
+    # Нормализация markdown
+    cleaned = cleaned.replace(r"\\*", "**")
+
+    return cleaned.strip()
+'''
+
+Path('core/llm/parsing.py').write_text(content, encoding='utf-8')
+print('parsing.py written successfully')

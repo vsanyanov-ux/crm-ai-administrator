@@ -58,9 +58,11 @@ def before_tool_callback(tool_name: str, tool_args: Dict[str, Any], session_id: 
                     args["phone"] = norm_phone
             else:
                 logger.warning(f"[ADK Guardrail] Некорректный номер телефона '{raw_phone}' в вызове {tool_name}")
+                digits_cnt = len(re.sub(r"\D", "", raw_phone))
+                length_hint = f" (в номере всего {digits_cnt} цифр, а требуется 11)" if digits_cnt < 11 else ""
                 return ADKCallbackResult(
                     proceed=False,
-                    error_message=f"Некорректный номер телефона '{raw_phone}'. Пожалуйста, уточните номер в формате +7XXXXXXXXXX."
+                    error_message=f"Некорректный номер телефона '{raw_phone}'{length_hint}. Пожалуйста, вежливо переспросите у клиента корректный номер в формате +7XXXXXXXXXX и не подтверждайте запись."
                 )
         else:
             args["phone"] = norm_phone

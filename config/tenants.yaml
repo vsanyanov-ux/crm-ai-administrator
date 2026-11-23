@@ -6,6 +6,7 @@ tenants:
     display_name: "AIDA • RSI Platform"
     subtitle: "ИИ-экосистема бьюти-бизнеса"
     db_file: "gladkaya.db"
+    cabinet_address: "пр. Строителей, 8"
     primary_channel: "whatsapp"
     strict_telegram_isolation: false
     ui_profile: "full"
@@ -29,72 +30,29 @@ tenants:
     usernames:
       - "gladkaya"
 
-  forma:
-    display_name: "Центр «Форма»"
-    subtitle: "Реактивация базы & Клиенты (Ольга Потапова)"
-    db_file: "forma.db"
-    primary_channel: "whatsapp"
-    strict_telegram_isolation: false
-    ui_profile: "forma"
-    allowed_tabs:
-      - "reactivator"
-      - "clients"
-      - "kb"
-    default_tab: "reactivator"
-    clients_label: "База клиентов 360°"
-    show_telegram_settings: false
-    aliases:
-      - "potapova"
-      - "forma_potapova"
-    usernames:
-      - "olga_potapova"
-      - "forma"
 
-  it_school:
-    display_name: "IT-школа «Новое поколение»"
-    subtitle: "ИИ-администратор образовательного центра"
-    db_file: "it_school.db"
-    primary_channel: "whatsapp"
-    strict_telegram_isolation: false
-    ui_profile: "full"
+  test:
+    display_name: "Кабинет косметолога | Александра"
+    subtitle: "ИИ-ассистент & Реактивация (@se15084870_bot)"
+    db_file: "test.db"
+    cabinet_address: "Кабинет косметолога (Александра)"
+    primary_channel: "maxbot"
+    strict_telegram_isolation: true
+    ui_profile: "compact"
     allowed_tabs:
       - "bookings"
       - "catalog"
       - "clients"
       - "reactivator"
-      - "telephony"
       - "kb"
-      - "analytics"
-      - "quality"
-      - "models"
-    default_tab: "bookings"
-    clients_label: "База клиентов 360°"
-    show_telegram_settings: false
-    aliases:
-      - "school"
-      - "new_generation"
-      - "cyberschool"
-    usernames:
-      - "elena_cosmetologist"
-      - "it_school"
-
-  test:
-    display_name: "MAX • Тест-кабинет"
-    subtitle: "Репетиция: Косметолог Александра"
-    db_file: "test.db"
-    primary_channel: "max_personal"
-    strict_telegram_isolation: true
-    ui_profile: "compact"
-    allowed_tabs:
-      - "bookings"
-      - "clients"
-      - "reactivator"
-      - "kb"
-    default_tab: "bookings"
+    default_tab: "catalog"
     clients_label: "База клиентов"
-    show_telegram_settings: true
+    show_telegram_settings: false
+    show_maxbot_settings: true
     aliases:
       - "test_max"
       - "alexandra_rehearsal"
+      - "alexandra"
     usernames:
       - "test"
+      - "alexandra"
