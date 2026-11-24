@@ -52,6 +52,8 @@ Tatyana/
 media_*/
 backups/
 database/*.csv
+database/**/*.csv
+database/
 *.xls
 *.xlsx
 yc-sa-key.json
