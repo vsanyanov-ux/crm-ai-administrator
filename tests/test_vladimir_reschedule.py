@@ -144,52 +144,57 @@ async def test_vladimir_reschedule_dialog_flow():
     past_completed_str = (datetime.now().date() - timedelta(days=7)).isoformat()
 
     with gladkaya_store._get_conn() as conn:
-        conn.execute('DELETE FROM bookings WHERE client_phone LIKE ? OR booking_date IN (?, ?)', (f'%{test_phone[-10:]}%', tuesday_str, past_completed_str))
+        conn.execute('DELETE FROM bookings WHERE client_phone LIKE ?', (f'%{test_phone[-10:]}%',))
         conn.execute('DELETE FROM orders WHERE phone LIKE ?', (f'%{test_phone[-10:]}%',))
         conn.commit()
 
-    gladkaya_store.add_booking(
-        client_name='Владимир',
-        client_phone=test_phone,
-        service_name='Чистка лица + Товар: Крем для век AIVA',
-        booking_date=past_completed_str,
-        booking_time='11:00',
-        status='completed',
-        notes='🏢 Кабинет: пр. Строителей, 8 | Выдача товара: Крем для век AIVA'
-    )
+    try:
+        gladkaya_store.add_booking(
+            client_name='Владимир',
+            client_phone=test_phone,
+            service_name='Чистка лица + Товар: Крем для век AIVA',
+            booking_date=past_completed_str,
+            booking_time='11:00',
+            status='completed',
+            notes='🏢 Кабинет: пр. Строителей, 8 | Выдача товара: Крем для век AIVA'
+        )
 
-    active_id = gladkaya_store.add_booking(
-        client_name='Владимир',
-        client_phone=test_phone,
-        service_name='Чистка лица + Товар: Sesderma Hidraderm (крем для век)',
-        booking_date=monday_str,
-        booking_time='11:00',
-        status='confirmed',
-        notes='🏢 Кабинет: пр. Строителей, 8 | Выдача товара: Sesderma Hidraderm (крем для век)'
-    )
+        active_id = gladkaya_store.add_booking(
+            client_name='Владимир',
+            client_phone=test_phone,
+            service_name='Чистка лица + Товар: Sesderma Hidraderm (крем для век)',
+            booking_date=monday_str,
+            booking_time='11:00',
+            status='confirmed',
+            notes='🏢 Кабинет: пр. Строителей, 8 | Выдача товара: Sesderma Hidraderm (крем для век)'
+        )
 
-    res = await process_dialog_turn(
-        session_id=session_id,
-        user_message='Здравствуйте, я записан на понедельник на 11:00, но у меня изменились планы. Можно перенести запись на вторник в 16:00?',
-        business_type='gladkaya',
-        channel='whatsapp',
-        chat_id=f'{test_phone}@c.us',
-        sender_phone=test_phone,
-        client_name='Владимир'
-    )
+        res = await process_dialog_turn(
+            session_id=session_id,
+            user_message='Здравствуйте, я записан на понедельник на 11:00, но у меня изменились планы. Можно перенести запись на вторник в 16:00?',
+            business_type='gladkaya',
+            channel='whatsapp',
+            chat_id=f'{test_phone}@c.us',
+            sender_phone=test_phone,
+            client_name='Владимир'
+        )
 
-    assert res.status == 'ok'
-    print(f'\n[E2E Bot Reply]: {res.reply_text}')
+        assert res.status == 'ok'
+        print(f'\n[E2E Bot Reply]: {res.reply_text}')
 
-    assert 'в 11:00' not in res.reply_text.lower() or '16:00' in res.reply_text.lower()
-    assert any(kw in res.reply_text.lower() for kw in ('16:00', '16-00', 'перенес', 'перенесла', 'переписал', 'перезаписал', 'вторник'))
+        assert 'в 11:00' not in res.reply_text.lower() or '16:00' in res.reply_text.lower()
+        assert any(kw in res.reply_text.lower() for kw in ('16:00', '16-00', 'перенес', 'перенесла', 'переписал', 'перезаписал', 'вторник'))
 
-    updated_active = gladkaya_store.bookings.get_booking_by_id(active_id)
-    print(f'[E2E Updated Booking]: {updated_active}')
-    assert updated_active['booking_time'] == '16:00'
-    assert updated_active['booking_date'] == tuesday_str
-
-    gladkaya_store.clear_session(session_id)
+        updated_active = gladkaya_store.bookings.get_booking_by_id(active_id)
+        print(f'[E2E Updated Booking]: {updated_active}')
+        assert updated_active['booking_time'] == '16:00'
+        assert updated_active['booking_date'] == tuesday_str
+    finally:
+        with gladkaya_store._get_conn() as conn:
+            conn.execute('DELETE FROM bookings WHERE client_phone LIKE ?', (f'%{test_phone[-10:]}%',))
+            conn.execute('DELETE FROM orders WHERE phone LIKE ?', (f'%{test_phone[-10:]}%',))
+            conn.commit()
+        gladkaya_store.clear_session(session_id)
 
 
 @pytest.mark.asyncio
@@ -204,7 +209,7 @@ async def test_vladimir_reschedule_occupied_slot_18_00():
 
     def _cleanup():
         with gladkaya_store._get_conn() as conn:
-            conn.execute('DELETE FROM bookings WHERE client_phone IN (?, ?) OR booking_date = ?', (test_phone, tatiana_phone, tuesday_str))
+            conn.execute('DELETE FROM bookings WHERE client_phone IN (?, ?)', (test_phone, tatiana_phone))
             conn.execute('DELETE FROM orders WHERE phone IN (?, ?)', (test_phone, tatiana_phone))
             conn.commit()
 

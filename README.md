@@ -1,7 +1,7 @@
 ﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.45.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aidaplatform.ru-success)](https://aidaplatform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.46.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aidaplatform.ru-success)](https://aidaplatform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
@@ -16,6 +16,13 @@
 ---
 
 ## 🌟 Основные возможности
+
+0. **🛡️ Edge Cases Hardening, Скользящее расписание и Защита броней (`v4.46.0`)**:
+   * **Устранение хардкодов расписания (`prompts/gladkaya.md`, `services/dialog_engine.py`)**: динамическая генерация рабочих окон Киры из CRM/YClients на базе `get_msk_now()` вместо статичных дат в системном промпте.
+   * **Продвинутый парсинг дат и времени (`core/utils.py`, `core/llm/parsing.py`)**: распознавание относительных смещений («послезавтра», «через N дней»), учёт перехода Нового Года и унифицированный `extract_normalized_time` без путаницы с календарными датами (`12.11` vs `12:00`).
+   * **Скользящий 7-дневный горизонт CRM (`services/slots_service.py`)**: автоматическое построение динамической сетки слотов на 7 дней вперёд с фильтрацией прошедших часов и выходных дней мастера.
+   * **Изолированное управление бронями (`services/order_service.py`, `core/tools.py`)**: отмена заявок клиента не затрагивает чужие брони и историю; заказы косметики отделены от процедурных слотов.
+   * **Песочница тестовых БД и оптимизация телеметрии (`tests/conftest.py`, `metrics.py`)**: полная изоляция тестов через `AI_ADMIN_TEST_DB_DIR`, быстрый TCP-чек Phoenix и `BatchSpanProcessor` (ускорение прогона тестов с 65 мин до 1 мин 45 сек).
 
 0. **🇷🇺 Полная локализация инфраструктуры в РФ (152-ФЗ), Мульти-тенантность и Бесшовная миграция WhatsApp (`v4.44.0`)**:
    * **100% соответствие 152-ФЗ РФ (`core/pii_guard.py`, `deploy/crm-nginx-ru.conf`, `deploy/deploy_ru_vps.ps1`)**: физическое размещение серверов и 5 баз данных SQLite на выделенном российском VPS (`185.149.147.251`), PII Data Guard маскирование персональных данных перед LLM, автоматический Nginx stream SSL-preread.

@@ -2,8 +2,17 @@
 Тесты соответствия 152-ФЗ: Гарантированное наличие ссылки на согласие на обработку персональных данных при записи.
 """
 import pytest
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
+from core.utils import get_msk_now
 from services.dialog_engine import _apply_order_and_cancel_tools, process_dialog_turn
+
+
+def _future_booking_slot(hour_str: str = "14:00") -> str:
+    dt = get_msk_now() + timedelta(days=3)
+    if dt.weekday() == 6:
+        dt += timedelta(days=1)
+    return f"{dt.strftime('%Y-%m-%d')} в {hour_str}"
 
 
 def test_order_created_appends_personal_data_consent_gladkaya():
@@ -11,14 +20,15 @@ def test_order_created_appends_personal_data_consent_gladkaya():
     mock_store = MagicMock()
     mock_store.get_user_by_id.return_value = {"salon_address": "пр. Строителей, 8"}
     
+    slot = _future_booking_slot("14:00")
     order_data = {
         "client_name": "Ирина",
         "phone": "+79891122333",
         "service": "Комбинированная чистка лица",
-        "booking_time": "24 ноября в 14:00"
+        "booking_time": slot
     }
-    raw_ai_reply = "Записываю вас на завтра, 24 ноября в 14:00 на Комбинированную чистку лица. Ждём вас! [ORDER_JSON]{}[/ORDER_JSON]"
-    cleaned_reply = "Записываю вас на завтра, 24 ноября в 14:00 на Комбинированную чистку лица. Ждём вас!"
+    raw_ai_reply = f"Записываю вас {slot} на Комбинированную чистку лица. Ждём вас! [ORDER_JSON]{{}}[/ORDER_JSON]"
+    cleaned_reply = f"Записываю вас {slot} на Комбинированную чистку лица. Ждём вас!"
 
     with patch("core.tools.execute_tool_call", return_value={"result": "success", "booking_id": 123}):
         order_created, final_reply = _apply_order_and_cancel_tools(
@@ -45,13 +55,14 @@ def test_order_created_appends_personal_data_consent_tenant_test():
     mock_store = MagicMock()
     mock_store.get_user_by_id.return_value = {"salon_address": "Тестовый кабинет косметолога"}
     
+    slot = _future_booking_slot("14:00")
     order_data = {
         "client_name": "Ирина",
         "phone": "+79891122333",
         "service": "Комбинированная чистка лица",
-        "booking_time": "24 ноября в 14:00"
+        "booking_time": slot
     }
-    cleaned_reply = "Записываю вас на завтра, 24 ноября в 14:00 на Комбинированную чистку лица. Ждём вас!"
+    cleaned_reply = f"Записываю вас {slot} на Комбинированную чистку лица. Ждём вас!"
 
     with patch("core.tools.execute_tool_call", return_value={"result": "success", "booking_id": 456}):
         order_created, final_reply = _apply_order_and_cancel_tools(
@@ -112,7 +123,7 @@ def test_no_duplicate_when_already_present():
         "client_name": "Ирина",
         "phone": "+79891122333",
         "service": "Комбинированная чистка лица",
-        "booking_time": "24 ноября в 14:00"
+        "booking_time": _future_booking_slot("14:00")
     }
     cleaned_reply = (
         "Записываю вас! 💡 Памятка перед визитом: приходите вовремя. "
@@ -147,7 +158,7 @@ def test_replaces_old_legacy_conditions_link():
         "client_name": "Ирина",
         "phone": "+79891122333",
         "service": "Консультация косметолога",
-        "booking_time": "25 ноября в 12:00"
+        "booking_time": _future_booking_slot("12:00")
     }
     cleaned_reply = (
         "Ждём вас на консультацию! 💡 Памятка: возьмите фото баночек.\n\n"

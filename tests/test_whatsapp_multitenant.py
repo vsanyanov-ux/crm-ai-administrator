@@ -3,6 +3,7 @@ from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
 
 from main import app
+from core.security import create_session_token
 import services.whatsapp_service as ws
 from services.whatsapp_service import (
     get_bridge_url,
@@ -11,6 +12,7 @@ from services.whatsapp_service import (
 )
 
 client = TestClient(app)
+client.cookies.set("crm_session", create_session_token(user_id=1, username="gladkaya", role="admin", business_type="gladkaya"))
 
 
 def test_bridge_urls_different_tenants(monkeypatch):

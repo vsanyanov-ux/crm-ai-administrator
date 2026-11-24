@@ -51,6 +51,7 @@ class AppointmentBookingInput(BaseModel):
     business_type: Optional[str] = Field(default=None, description="Тип бизнеса / тенант")
     amount: Optional[float] = Field(default=0.0, description="Стоимость услуги в рублях (если известна)")
     notes: Optional[str] = Field(default="", description="Дополнительные примечания к записи")
+    is_reschedule: Optional[bool] = Field(default=False, description="Флаг явного переноса существующей записи клиента")
 
 
 class SlotCheckInput(BaseModel):
@@ -160,7 +161,8 @@ def tool_book_appointment(booking: Union[AppointmentBookingInput, Dict[str, Any]
         "booking_time": resolved_time,
         "address": booking.address or "",
         "descr": booking.notes or f"Услуга: {booking.service}",
-        "amount": float(booking.amount or 0.0)
+        "amount": float(booking.amount or 0.0),
+        "is_reschedule": bool(booking.is_reschedule),
     }
 
     result = connector.send_lead(payload, target_biz, session_id)
@@ -176,10 +178,12 @@ def tool_check_schedule_slots(req: Union[SlotCheckInput, Dict[str, Any]], sessio
             req["business_type"] = business_type
         req = SlotCheckInput(**req)
 
-    from datetime import datetime, timedelta
+    from datetime import timedelta
+    from core.utils import get_msk_now
     from core.tenant import resolve_business_type
     target_biz = resolve_business_type(business_type=business_type or getattr(req, "business_type", None))
-    dates = [(datetime.now() + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(1, 8)]
+    now_msk = get_msk_now()
+    dates = [(now_msk + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(1, 8)]
     slots = get_multiple_free_slots(dates=dates, business_type=target_biz)
     return {
         "status": "success",

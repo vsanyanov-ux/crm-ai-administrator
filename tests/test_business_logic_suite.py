@@ -109,15 +109,20 @@ def test_create_booking_crm_routing():
         "descr": "Тестовая заявка коннектора",
         "skip_notify": True
     }
-    res = connector.send_lead(order_data, business_type="gladkaya", session_id="test_routing_sess", extra_info={"skip_notify": True})
-    assert res.get("result") == "success"
-    assert "order_id" in res
-    order_id = res.get("order_id")
-    if order_id:
-        gladkaya_store.delete_order(order_id)
-    c = gladkaya_store.clients.get_client_by_phone("79998887766")
-    if c:
-        gladkaya_store.delete_client(c["id"])
+    try:
+        res = connector.send_lead(order_data, business_type="gladkaya", session_id="test_routing_sess", extra_info={"skip_notify": True})
+        assert res.get("result") == "success"
+        assert "order_id" in res
+    finally:
+        with gladkaya_store._get_conn() as conn:
+            conn.execute("DELETE FROM bookings WHERE client_phone LIKE '%9998887766%'")
+            conn.execute("DELETE FROM orders WHERE phone LIKE '%9998887766%'")
+            conn.execute("DELETE FROM cosmetic_purchases WHERE client_phone LIKE '%9998887766%'")
+            conn.commit()
+        c = gladkaya_store.clients.get_client_by_phone("79998887766")
+        if c:
+            gladkaya_store.delete_client(c["id"])
+        gladkaya_store.clear_session("test_routing_sess")
 
 
 # ==============================================================================
@@ -265,24 +270,32 @@ def test_orders_and_cosmetic_cycle():
         "status": "new",
         "amount": 3200.0
     }
-    order_id = gladkaya_store.add_order(order_dict)
-    assert order_id > 0
-    
-    p_id = gladkaya_store.add_cosmetic_purchase(
-        client_name="Екатерина Уход",
-        client_phone=test_phone,
-        product_name="Крем восстанавливающий с пептидами",
-        product_type="cream",
-        lifecycle_days=45
-    )
-    assert p_id > 0
-    
-    purchases = gladkaya_store.get_all_cosmetic_purchases(client_phone=test_phone)
-    assert len(purchases) > 0
-    assert purchases[0]["product_name"] == "Крем восстанавливающий с пептидами"
-    assert purchases[0]["lifecycle_days"] == 45
-    
-    gladkaya_store.delete_cosmetic_purchase(p_id)
+    try:
+        order_id = gladkaya_store.add_order(order_dict)
+        assert order_id > 0
+        
+        p_id = gladkaya_store.add_cosmetic_purchase(
+            client_name="Екатерина Уход",
+            client_phone=test_phone,
+            product_name="Крем восстанавливающий с пептидами",
+            product_type="cream",
+            lifecycle_days=45
+        )
+        assert p_id > 0
+        
+        purchases = gladkaya_store.get_all_cosmetic_purchases(client_phone=test_phone)
+        assert len(purchases) > 0
+        assert purchases[0]["product_name"] == "Крем восстанавливающий с пептидами"
+        assert purchases[0]["lifecycle_days"] == 45
+    finally:
+        with gladkaya_store._get_conn() as conn:
+            conn.execute("DELETE FROM bookings WHERE client_phone LIKE '%9993332211%'")
+            conn.execute("DELETE FROM orders WHERE phone LIKE '%9993332211%'")
+            conn.execute("DELETE FROM cosmetic_purchases WHERE client_phone LIKE '%9993332211%'")
+            conn.commit()
+        c = gladkaya_store.clients.get_client_by_phone(test_phone)
+        if c:
+            gladkaya_store.delete_client(c["id"])
 
 def test_cosmetics_catalog_stock():
     orders = gladkaya_store.orders.get_all_orders()

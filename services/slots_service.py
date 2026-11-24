@@ -32,6 +32,45 @@ def get_slots_for_date(date_str: str, business_type: str = "gladkaya") -> list[s
         return SLOTS_WEEKDAY
 
 
+_CABINET_PROCEDURE_MARKERS = (
+    "чистк", "пилинг", "карбокси", "консультац", "диагностик", "разбор",
+    "урок", "занят", "стрижк", "окрашиван", "маникюр", "педикюр", "подолог",
+    "массаж", "прием", "приём", "биоплазм", "мезо", "биоревитал", "увеличен",
+    "губ", "ботокс", "диспорт", "липолитик", "эпиляц", "шугаринг", "бров",
+    "ресниц", "уход", "процедур", "prx", "biorepeel", "биорепил", "джесснер",
+)
+
+_PURE_RETAIL_OR_DELIVERY_MARKERS = (
+    "доставк", "сдэк", "cdek", "курьер", "крем", "сыворотк", "лосьон",
+    "флюид", "тоник", "шампунь", "бальзам", "aiva", "celimax", "sesderma",
+    "ute", "myrica", "virgin", "angiopharm", "bioderma", "m.aklive", "atopalm",
+)
+
+
+def _is_non_blocking_retail_delivery(booking: dict) -> bool:
+    """
+    Чистая курьерская доставка или покупка баночки косметики без процедуры в кабинете
+    не занимает кресло мастера на 1 час и не должна блокировать слот для записи на процедуры.
+    """
+    srv_low = str(booking.get("service_name") or "").lower()
+    notes_low = str(booking.get("notes") or "").lower()
+
+    # Убираем общие слова 'домашний уход' / 'уходовая косметика', чтобы проверить наличие реальной процедуры
+    srv_for_proc = srv_low.replace("косметика:", "").replace("товар:", "")
+    # Если явно указан только крем/сыворотка/шампунь без кабинетной процедуры
+    strict_proc_markers = tuple(m for m in _CABINET_PROCEDURE_MARKERS if m != "уход")
+    has_strict_proc = any(m in srv_for_proc for m in strict_proc_markers) or (
+        "уход" in srv_for_proc and any(w in srv_for_proc for w in ("подбор", "комплексн", "кабинетн", "лиц", "проблемн"))
+        and not any(w in srv_for_proc for w in ("крем", "сыворотк", "шампунь", "бальзам", "тоник", "флюид"))
+    )
+    if has_strict_proc:
+        return False
+
+    if "🚚" in notes_low or any(m in f"{srv_low} {notes_low}" for m in _PURE_RETAIL_OR_DELIVERY_MARKERS):
+        return True
+    return False
+
+
 def get_local_crm_slots(store, date_str: str, exclude_phone: str = None, exclude_name: str = None) -> tuple[list[str], list[str], list[dict]]:
     """
     Анализирует расписание в локальной базе данных SQLite (таблица bookings) на дату date_str.
@@ -44,7 +83,15 @@ def get_local_crm_slots(store, date_str: str, exclude_phone: str = None, exclude
     if not store:
         return all_slots, [], []
 
+    excl_core = ""
+    if exclude_phone:
+        from core.phone_utils import normalize_phone
+        norm_excl = normalize_phone(exclude_phone)
+        excl_core = norm_excl[-10:] if len(norm_excl) >= 10 else norm_excl
+    excl_name = (exclude_name or "").strip().lower()
+
     try:
+        from core.phone_utils import normalize_phone
         all_bookings = store.get_all_bookings()
         for b in all_bookings:
             b_date = b.get("booking_date", "")
@@ -54,9 +101,22 @@ def get_local_crm_slots(store, date_str: str, exclude_phone: str = None, exclude
             b_status = str(b.get("status", "")).strip().lower()
             if b_status in ("cancelled", "отменен", "отменено", "отменена"):
                 continue
+
+            if _is_non_blocking_retail_delivery(b):
+                continue
+
+            if excl_core:
+                b_phone = normalize_phone(b.get("client_phone", ""))
+                b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
+                if b_core and b_core == excl_core:
+                    continue
+            if excl_name and len(excl_name) >= 3:
+                b_cname = str(b.get("client_name", "")).strip().lower()
+                if b_cname and (excl_name == b_cname or excl_name in b_cname or b_cname in excl_name):
+                    continue
                 
             b_time = str(b.get("booking_time", "")).strip()
-            # Нормализация времени (например: '18:00', '18:00:00', '18.00')
+            # Нормализация времени (например: '18:00', '18:00:00', '18.00', '18 00')
             time_match = re_search_time(b_time)
             if time_match:
                 norm_time = time_match
@@ -96,15 +156,10 @@ def get_local_crm_slots(store, date_str: str, exclude_phone: str = None, exclude
 
 def re_search_time(time_str: str) -> str | None:
     """Извлекает и нормализует время в формат HH:MM."""
-    import re
     if not time_str:
         return None
-    m = re.search(r"(\d{1,2})[:\.](\d{2})", str(time_str))
-    if m:
-        h = int(m.group(1))
-        mins = int(m.group(2))
-        return f"{h:02d}:{mins:02d}"
-    return None
+    from core.utils import extract_normalized_time
+    return extract_normalized_time(str(time_str))
 
 
 def get_busy_and_free_slots(lessons: list, date_str: str = "") -> list[str]:

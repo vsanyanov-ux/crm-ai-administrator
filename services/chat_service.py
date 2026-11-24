@@ -306,15 +306,15 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
     if not time_val:
         return True, None
 
-    match_time = re.search(r"(\d{1,2}:\d{2})", str(time_val))
-    req_time = match_time.group(1) if match_time else None
+    from core.utils import extract_normalized_time
+    req_time = extract_normalized_time(str(time_val))
 
     from database import get_store
     active_store = get_store(business_type)
     state = active_store.get_session_state(session_id)
     raw_checked_date = state.get("checked_date")
     if not req_time:
-        req_time = state.get("checked_time")
+        req_time = extract_normalized_time(str(state.get("checked_time") or "")) or state.get("checked_time")
 
     explicit_date = order_data.get("booking_date") or order_data.get("date") or ""
     req_date = resolve_date_from_trial_time(str(explicit_date), None) if explicit_date else None

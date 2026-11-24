@@ -4,13 +4,15 @@ import logging
 import time
 from pathlib import Path
 from typing import Optional, Dict, Any, List
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
 from pydantic import BaseModel, Field
 
+from api.dependencies import verify_crm_auth
 from core.db.store import get_store
+from core.tenant import enforce_user_business_type, is_admin_user
 
 logger = logging.getLogger("ai_admin.api.feedback")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_crm_auth)])
 
 
 class FeedbackCreateRequest(BaseModel):
@@ -52,12 +54,16 @@ class FewShotUpdateRequest(BaseModel):
 
 
 @router.post("/feedback")
-async def create_feedback_endpoint(payload: FeedbackCreateRequest):
+async def create_feedback_endpoint(
+    payload: FeedbackCreateRequest,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """
     Принимает оценку качества, комментарий или эталонное исправление ответа.
     При наличии правки или высокой оценке автоматически продвигает пример в Dynamic Few-Shot базу.
     """
-    store = get_store(payload.business_type)
+    target_biz = enforce_user_business_type(current_user, payload.business_type)
+    store = get_store(target_biz)
 
     # Авто-вычисление score, если не передан явно
     score = payload.score
@@ -80,7 +86,7 @@ async def create_feedback_endpoint(payload: FeedbackCreateRequest):
         correction_text=payload.correction_text,
         comment=payload.comment,
         operator_id=payload.operator_id,
-        business_type=payload.business_type,
+        business_type=target_biz,
         channel=payload.channel,
         message_id=payload.message_id,
         dialog_context=payload.dialog_context
@@ -103,7 +109,7 @@ async def create_feedback_endpoint(payload: FeedbackCreateRequest):
                     few_shot_query = f"[Контекст: {payload.dialog_context.strip()}] Клиент: {few_shot_query}"
 
                 store.few_shot.add_example(
-                    business_type=payload.business_type,
+                    business_type=target_biz,
                     category=category,
                     user_query=few_shot_query,
                     ideal_response=ideal_text,
@@ -132,12 +138,15 @@ async def list_feedback_endpoint(
     min_score: Optional[float] = Query(None),
     max_score: Optional[float] = Query(None),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0)
+    offset: int = Query(0, ge=0),
+    current_user: dict = Depends(verify_crm_auth),
 ):
     """Возвращает историю собранного фидбека."""
-    store = get_store(business_type or "gladkaya")
+    target_biz = enforce_user_business_type(current_user, business_type)
+    store = get_store(target_biz)
+    filter_biz = business_type if is_admin_user(current_user) else target_biz
     items = store.feedback.list_feedback(
-        business_type=business_type,
+        business_type=filter_biz,
         feedback_type=feedback_type,
         min_score=min_score,
         max_score=max_score,
@@ -148,23 +157,33 @@ async def list_feedback_endpoint(
 
 
 @router.get("/feedback/session/{session_id}/messages")
-async def get_session_messages_endpoint(session_id: str, business_type: str = "gladkaya"):
+async def get_session_messages_endpoint(
+    session_id: str,
+    business_type: str = "gladkaya",
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Возвращает полную историю переписки сессии для мульти-тёрн аудита и разбора в ЛК."""
-    store = get_store(business_type)
+    target_biz = enforce_user_business_type(current_user, business_type)
+    store = get_store(target_biz)
     messages = store.get_session_messages(session_id)
     return {
         "status": "success",
         "session_id": session_id,
-        "business_type": business_type,
+        "business_type": target_biz,
         "count": len(messages),
         "messages": messages
     }
 
 
 @router.post("/feedback/{feedback_id}/promote")
-async def promote_feedback_endpoint(feedback_id: int, business_type: str = "gladkaya"):
+async def promote_feedback_endpoint(
+    feedback_id: int,
+    business_type: str = "gladkaya",
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Вручную продвигает существующий фидбек в базу эталонных примеров Few-Shot с учетом контекста диалога."""
-    store = get_store(business_type)
+    target_biz = enforce_user_business_type(current_user, business_type)
+    store = get_store(target_biz)
     fb = store.feedback.get_feedback(feedback_id)
     if not fb:
         raise HTTPException(status_code=404, detail="Фидбек с указанным ID не найден")
@@ -181,7 +200,7 @@ async def promote_feedback_endpoint(feedback_id: int, business_type: str = "glad
         few_shot_query = f"[Контекст: {dialog_ctx}] Клиент: {user_q}"
 
     ex_id = store.few_shot.add_example(
-        business_type=fb.get("business_type") or business_type,
+        business_type=(fb.get("business_type") or target_biz) if is_admin_user(current_user) else target_biz,
         category="manual_promoted",
         user_query=few_shot_query,
         ideal_response=ideal_text,
@@ -199,9 +218,14 @@ async def promote_feedback_endpoint(feedback_id: int, business_type: str = "glad
 
 
 @router.delete("/feedback/{feedback_id}")
-async def delete_feedback_endpoint(feedback_id: int, business_type: str = "gladkaya"):
+async def delete_feedback_endpoint(
+    feedback_id: int,
+    business_type: str = "gladkaya",
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Удаляет запись фидбека."""
-    store = get_store(business_type)
+    target_biz = enforce_user_business_type(current_user, business_type)
+    store = get_store(target_biz)
     deleted = store.feedback.delete_feedback(feedback_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Запись фидбека не найдена")
@@ -214,13 +238,15 @@ async def list_few_shot_endpoint(
     category: Optional[str] = Query(None),
     is_verified: Optional[int] = Query(1),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0)
+    offset: int = Query(0, ge=0),
+    current_user: dict = Depends(verify_crm_auth),
 ):
     """Возвращает список активных Few-Shot эталонов со сквозной нумерацией датасета."""
-    target_biz = business_type or "gladkaya"
+    target_biz = enforce_user_business_type(current_user, business_type)
     store = get_store(target_biz)
+    filter_biz = business_type if (is_admin_user(current_user) and business_type is None) else target_biz
     items = store.few_shot.list_examples(
-        business_type=business_type,
+        business_type=filter_biz,
         category=category,
         is_verified=is_verified,
         limit=limit,
@@ -235,12 +261,16 @@ async def list_few_shot_endpoint(
 
 
 @router.post("/few-shot")
-async def create_few_shot_endpoint(payload: FewShotCreateRequest):
+async def create_few_shot_endpoint(
+    payload: FewShotCreateRequest,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Создает новый Few-Shot эталон напрямую."""
-    store = get_store(payload.business_type)
+    target_biz = enforce_user_business_type(current_user, payload.business_type)
+    store = get_store(target_biz)
     source = f"feedback_{payload.feedback_id}" if payload.feedback_id else "api_manual"
     ex_id = store.few_shot.add_example(
-        business_type=payload.business_type,
+        business_type=target_biz,
         category=payload.category,
         user_query=payload.user_query,
         ideal_response=payload.ideal_response,
@@ -258,9 +288,14 @@ async def create_few_shot_endpoint(payload: FewShotCreateRequest):
 
 
 @router.put("/few-shot/{example_id}")
-async def update_few_shot_endpoint(example_id: int, payload: FewShotUpdateRequest):
+async def update_few_shot_endpoint(
+    example_id: int,
+    payload: FewShotUpdateRequest,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Обновляет существующий Few-Shot эталон."""
-    store = get_store(payload.business_type)
+    target_biz = enforce_user_business_type(current_user, payload.business_type)
+    store = get_store(target_biz)
     updated = store.few_shot.update_example(
         example_id=example_id,
         user_query=payload.user_query,
@@ -276,9 +311,14 @@ async def update_few_shot_endpoint(example_id: int, payload: FewShotUpdateReques
 
 
 @router.delete("/few-shot/{example_id}")
-async def delete_few_shot_endpoint(example_id: int, business_type: str = "gladkaya"):
+async def delete_few_shot_endpoint(
+    example_id: int,
+    business_type: str = "gladkaya",
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Удаляет Few-Shot эталон."""
-    store = get_store(business_type)
+    target_biz = enforce_user_business_type(current_user, business_type)
+    store = get_store(target_biz)
     deleted = store.few_shot.delete_example(example_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Few-Shot пример не найден")
@@ -287,7 +327,8 @@ async def delete_few_shot_endpoint(example_id: int, business_type: str = "gladka
 
 @router.get("/quality/trends")
 async def get_quality_trends_endpoint(
-    business_type: Optional[str] = Query("gladkaya")
+    business_type: Optional[str] = Query("gladkaya"),
+    current_user: dict = Depends(verify_crm_auth),
 ):
     """
     Возвращает еженедельную динамику ключевых метрик эволюции ИИ-администратора:
@@ -296,8 +337,9 @@ async def get_quality_trends_endpoint(
     - Размер Золотого датасета (Few-Shot эталоны + верифицированные кейсы)
     - Статус допуска и текущий этап эволюции (Стажер -> Админ -> Консьерж -> Управляющий)
     """
+    target_biz = enforce_user_business_type(current_user, business_type)
     from services.quality_trends_service import compute_quality_trends
-    return compute_quality_trends(business_type or "gladkaya")
+    return compute_quality_trends(target_biz)
 
 
 # ── LIVE EVALS BACKGROUND RUNNER ─────────────────────────────────────────────
@@ -375,9 +417,13 @@ def _run_evals_worker(business_type: str):
             _eval_state["is_running"] = False
 
 @router.post("/quality/run-evals")
-async def trigger_evals_endpoint(business_type: str = Query("gladkaya")):
+async def trigger_evals_endpoint(
+    business_type: str = Query("gladkaya"),
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Запускает фоновую переаттестацию 36 тестов Киры."""
     global _eval_state
+    target_biz = enforce_user_business_type(current_user, business_type)
     with _eval_lock:
         if _eval_state["is_running"]:
             return {"ok": False, "message": "Аттестация уже выполняется в фоновом режиме!"}
@@ -385,7 +431,7 @@ async def trigger_evals_endpoint(business_type: str = Query("gladkaya")):
         _eval_state["status"] = "running"
         _eval_state["message"] = "Запуск тестирования..."
         
-    thread = threading.Thread(target=_run_evals_worker, args=(business_type,), daemon=True)
+    thread = threading.Thread(target=_run_evals_worker, args=(target_biz,), daemon=True)
     thread.start()
     return {"ok": True, "message": "Live-аттестация запущена в фоне."}
 
@@ -402,23 +448,26 @@ async def test_quality_alert_endpoint(
     force: bool = Query(True),
     threshold: Optional[float] = Query(None),
     webhook_url: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth),
 ):
     """
     Тестирует отправку алерта просадки Composite Quality Gate в Telegram и на внешний Webhook.
     """
-    trends = await get_quality_trends_endpoint(business_type=business_type)
+    target_biz = enforce_user_business_type(current_user, business_type)
+    from services.quality_trends_service import compute_quality_trends
+    trends = compute_quality_trends(target_biz)
     summary = trends.get("summary", {})
     from services.quality_alert_service import check_and_send_quality_alert
     res = check_and_send_quality_alert(
         summary=summary,
-        business_type=business_type,
+        business_type=target_biz,
         force=force,
         threshold=threshold,
         webhook_url=webhook_url,
     )
     return {
         "status": "success",
-        "business_type": business_type,
+        "business_type": target_biz,
         "alert_result": res,
     }
 

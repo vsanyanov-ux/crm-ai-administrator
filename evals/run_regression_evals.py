@@ -14,9 +14,17 @@ import os
 import sys
 import json
 import time
+import shutil
+import tempfile
+import atexit
 import argparse
 from pathlib import Path
 from typing import Dict, Any, List
+
+if not os.environ.get("AI_ADMIN_TEST_DB_DIR"):
+    _EVAL_SANDBOX_DIR = tempfile.mkdtemp(prefix="ai_admin_eval_dbs_")
+    os.environ["AI_ADMIN_TEST_DB_DIR"] = _EVAL_SANDBOX_DIR
+    atexit.register(lambda: shutil.rmtree(_EVAL_SANDBOX_DIR, ignore_errors=True))
 
 # Ensure UTF-8 output on Windows
 if sys.platform == "win32":

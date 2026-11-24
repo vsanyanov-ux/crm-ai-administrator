@@ -226,33 +226,37 @@ class OrdersRepository:
 
     @staticmethod
     def _resolve_booking_date_and_time(order: dict) -> tuple[str, str]:
-        today_str = datetime.now().strftime("%Y-%m-%d")
         try:
-            from core.utils import resolve_date_from_trial_time
+            from core.utils import get_msk_now, resolve_date_from_trial_time, extract_normalized_time
+            today_str = get_msk_now().strftime("%Y-%m-%d")
             parsed_date = (
                 resolve_date_from_trial_time(order.get("booking_time") or "") or
                 resolve_date_from_trial_time(order.get("address") or "") or
                 resolve_date_from_trial_time(order.get("descr") or "")
             )
+            extracted_time = (
+                extract_normalized_time(order.get("booking_time") or "") or
+                extract_normalized_time(order.get("descr") or "") or
+                extract_normalized_time(order.get("address") or "")
+            )
         except Exception:
+            today_str = datetime.now().strftime("%Y-%m-%d")
             parsed_date = None
+            extracted_time = None
         booking_date = parsed_date or today_str
-
-        booking_time = "12:00"
-        time_match = (
-            re.search(r"(\d{1,2}:\d{2})", order.get("booking_time") or "") or
-            re.search(r"(\d{1,2}:\d{2})", order.get("descr") or "") or
-            re.search(r"(\d{1,2}:\d{2})", order.get("address") or "")
-        )
-        if time_match:
-            booking_time = time_match.group(1)
+        booking_time = extracted_time or "12:00"
         return booking_date, booking_time
 
     def _merge_existing_booking_notes(self, existing: dict, service_name: str, clean_addr: str) -> tuple[str, str]:
         existing_srv = str(existing["service_name"] or "").strip()
         existing_notes = str(existing["notes"] or "").strip()
+        srv_low = service_name.lower()
         is_existing_proc = any(kw in existing_srv.lower() for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием"))
-        is_new_cosmetic = any(kw in service_name.lower() for kw in ("крем", "сыворотк", "лосьон", "флюид", "шампунь", "бальзам", "маск", "aiva", "celimax", "sesderma", "ute", "myrica", "virgin", "товар", "уход"))
+        # 'подбор домашнего ухода' / 'комплексный уход' — это услуга, а не баночка товара!
+        is_care_service = any(kw in srv_low for kw in ("подбор домашнего ухода", "подбор ухода", "консультац", "диагностик", "комплексный уход", "уходовая процедур")) and "товар:" not in srv_low
+        is_new_cosmetic = (not is_care_service) and any(
+            kw in srv_low for kw in ("крем", "сыворотк", "лосьон", "флюид", "шампунь", "бальзам", "aiva", "celimax", "sesderma", "ute", "myrica", "virgin", "angio", "bioderma", "товар:")
+        )
         
         if not (is_existing_proc and is_new_cosmetic):
             return service_name, clean_addr

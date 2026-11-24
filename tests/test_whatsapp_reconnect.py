@@ -2,9 +2,11 @@ import pytest
 from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
 from main import app
+from core.security import create_session_token
 from services.whatsapp_service import reset_whatsapp_bridge_session
 
 client = TestClient(app)
+client.cookies.set("crm_session", create_session_token(user_id=1, username="gladkaya", role="admin", business_type="gladkaya"))
 
 def test_whatsapp_reset_session_route_success():
     mock_resp = MagicMock()

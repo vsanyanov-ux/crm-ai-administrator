@@ -1,11 +1,14 @@
+import hmac
 from fastapi import HTTPException, Header, Cookie, Request
 from core.security import ADMIN_API_KEY, verify_session_token
 
 def verify_admin_key(x_admin_api_key: str | None = Header(None)):
     """Проверка административного API-ключа в заголовках запроса."""
+    if not x_admin_api_key:
+        raise HTTPException(status_code=401, detail="Требуется заголовок X-Admin-API-Key.")
     if not ADMIN_API_KEY:
         raise HTTPException(status_code=500, detail="Административный API-ключ не настроен на сервере.")
-    if x_admin_api_key != ADMIN_API_KEY:
+    if not hmac.compare_digest(x_admin_api_key, ADMIN_API_KEY):
         raise HTTPException(status_code=401, detail="Неверный заголовок X-Admin-API-Key.")
 
 def verify_crm_auth(

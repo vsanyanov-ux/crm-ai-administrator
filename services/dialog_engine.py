@@ -13,9 +13,11 @@ from core.utils import (
     sanitize_user_input,
     is_human_handover_requested,
     resolve_date_from_trial_time,
+    extract_all_dates_from_text,
     validate_booking_date_range,
     detect_past_or_invalid_date_in_text,
-    get_booking_horizon_info
+    get_booking_horizon_info,
+    get_msk_now,
 )
 from core.phone_utils import normalize_phone, is_valid_phone, is_dummy_phone, format_display_phone
 from database import store, get_store
@@ -196,14 +198,21 @@ def build_proactive_schedule_context(
         today_dt = get_msk_now()
         today_str = today_dt.strftime("%Y-%m-%d")
         tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
-        
-        dates_to_fetch = [today_str, tomorrow_str]
-        
-        # Если клиент в текущем сообщении или недавнем диалоге запросил конкретный день недели / дату
+        biz = (business_type or "gladkaya").lower().strip()
+        is_local_crm = biz not in ("it_school", "school", "cyberschool", "new_generation")
+
+        # Для локальной SQLite CRM всегда даём скользящий горизонт на 7 дней вперёд (вся неделя),
+        # чтобы модель видела реальные слоты даже на общие запросы («на этой неделе», «после среды», «в чт или пт»).
+        if is_local_crm:
+            dates_to_fetch = [(today_dt + timedelta(days=offset)).strftime("%Y-%m-%d") for offset in range(7)]
+        else:
+            dates_to_fetch = [today_str, tomorrow_str]
+
+        # Дополнительно подгружаем любые конкретные даты из текущего сообщения и недавней истории (например, >7 дней вперёд)
         if user_message:
-            req_date = resolve_date_from_trial_time(user_message)
-            if req_date and req_date not in dates_to_fetch:
-                dates_to_fetch.append(req_date)
+            for req_date in extract_all_dates_from_text(user_message):
+                if req_date and req_date >= today_str and req_date not in dates_to_fetch:
+                    dates_to_fetch.append(req_date)
         if session_messages:
             reset_idx = int((session_state or {}).get("broadcast_reset_index") or 0)
             recent_msgs = session_messages[reset_idx:] if 0 < reset_idx < len(session_messages) else session_messages
@@ -213,21 +222,21 @@ def build_proactive_schedule_context(
                 m_text = str(msg.get("text", ""))
                 if not m_text or m_text.strip().startswith("<system_feedback>"):
                     continue
-                hist_date = resolve_date_from_trial_time(m_text)
-                if hist_date and hist_date >= today_str and hist_date not in dates_to_fetch:
-                    dates_to_fetch.append(hist_date)
-                
-        has_saturday = today_dt.weekday() not in (4, 5)
-        if has_saturday:
+                for hist_date in extract_all_dates_from_text(m_text):
+                    if hist_date and hist_date >= today_str and hist_date not in dates_to_fetch:
+                        dates_to_fetch.append(hist_date)
+
+        if not is_local_crm and today_dt.weekday() not in (4, 5):
             sat_str = get_upcoming_saturday_str(today_dt)
             if sat_str not in dates_to_fetch:
                 dates_to_fetch.append(sat_str)
+
+        dates_to_fetch = sorted(dates_to_fetch)
                 
         weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
         months_ru = ["", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
 
         lines = []
-        biz = (business_type or "gladkaya").lower().strip()
         
         for d_str in dates_to_fetch:
             try:
@@ -1010,7 +1019,7 @@ def _guard_booking_horizon_and_past(
         return ai_raw_reply, order_data, cleaned_reply
 
     logger.warning(f"[DialogEngine] Сессия {session_id}. Клиент запросил невалидную дату '{matched_date_phrase}' ({date_reason}), а ИИ согласился. Рефлексия LLM.")
-    today_dt = datetime.now().date()
+    today_dt = get_msk_now().date()
     months_ru = {1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня", 7: "июля", 8: "августа", 9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"}
     today_str = f"{today_dt.day} {months_ru.get(today_dt.month, '')}"
     if date_reason == "past":
@@ -1068,16 +1077,28 @@ def _apply_dialog_guardrails(
 
     # Ложное подтверждение бронирования (Hallucinated Confirmation Guardrail)
     reply_lower = cleaned_reply.lower()
+    user_lower = (user_message or "").lower()
     is_verbal_handover = (not order_data) and any(re.search(p, reply_lower) for p in _VERBAL_HANDOVER_PATTERNS)
     is_llm_handover = bool(re.search(r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]", ai_raw_reply, re.IGNORECASE))
     should_handover = is_llm_handover or is_verbal_handover
-    already_booked = any("[ORDER_JSON]" in m.get("text", "") for m in session_messages if isinstance(m, dict))
+    already_booked = any("[ORDER_JSON]" in m.get("text", "") for m in session_messages[:-1] if isinstance(m, dict))
+    is_reschedule_or_new_request = (
+        any(kw in reply_lower for kw in ("перенес", "перенёс", "переношу", "переписал", "перезаписал"))
+        or any(kw in user_lower for kw in ("запиш", "записат", "перенес", "перезапи", "поменя", "другое время", "оформ", "достав", "заказат", "купит"))
+    )
 
-    if is_hallucinated_booking_confirmation(cleaned_reply) and not should_handover and not already_booked:
+    if (not order_data) and is_hallucinated_booking_confirmation(cleaned_reply) and not should_handover and (not already_booked or is_reschedule_or_new_request):
         ai_raw_reply, order_data, cleaned_reply = _guard_hallucinated_booking(
             session_id, ai_raw_reply, order_data, cleaned_reply, business_type,
             sender_phone, chat_id, client_name, session_messages, active_store, trace_id, additional_context
         )
+
+    # Помечаем явный перенос записи, чтобы _sync_order_to_booking гарантированно обновил существующую бронь
+    if order_data and (
+        any(kw in user_lower for kw in ("перенес", "перенос", "перезапи", "поменять время", "сместить запись"))
+        or any(kw in reply_lower for kw in ("перенес", "перенёс", "переношу", "переписал", "перезаписал"))
+    ):
+        order_data["is_reschedule"] = True
 
     # Проверка прошедших дат и горизонта бронирования
     ai_raw_reply, order_data, cleaned_reply = _guard_booking_horizon_and_past(

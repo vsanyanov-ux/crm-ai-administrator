@@ -26,118 +26,363 @@ def sanitize_user_input(text: str) -> str:
         return text
     return text.replace("<", "&lt;").replace(">", "&gt;")
 
-def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> str | None:
-    import re
-    
-    if not trial_time:
-        return checked_date
+_MONTHS_PREFIX_MAP = {
+    "янв": 1, "фев": 2, "мар": 3, "апр": 4, "май": 5, "мая": 5, "мае": 5,
+    "июн": 6, "июл": 7, "авг": 8, "сен": 9, "окт": 10, "ноя": 11, "дек": 12,
+}
 
-    trial_lower = str(trial_time).lower().strip()
-    
-    # 1. YYYY-MM-DD
-    m_iso = re.search(r"(\d{4}-\d{2}-\d{2})", trial_lower)
-    if m_iso:
-        return m_iso.group(1)
+_WEEKDAY_MAP = {
+    # Понедельник
+    "понедельник": 0, "понедельника": 0, "понедельнику": 0, "понедельником": 0, "понедельнике": 0,
+    # Вторник
+    "вторник": 1, "вторника": 1, "вторнику": 1, "вторником": 1, "вторнике": 1,
+    # Среда
+    "среда": 2, "среды": 2, "среду": 2, "средой": 2, "средою": 2, "среде": 2,
+    # Четверг
+    "четверг": 3, "четверга": 3, "четвергу": 3, "четвергом": 3, "четверге": 3,
+    # Пятница
+    "пятница": 4, "пятницы": 4, "пятницу": 4, "пятницей": 4, "пятницею": 4, "пятнице": 4,
+    # Суббота
+    "суббота": 5, "субботы": 5, "субботу": 5, "субботой": 5, "субботою": 5, "субботе": 5, "суббоы": 5,
+    # Воскресенье
+    "воскресенье": 6, "воскресенья": 6, "воскресенью": 6, "воскресеньем": 6, "воскресении": 6,
+    "воскресение": 6, "воскресения": 6, "воскресению": 6,
+}
 
-    now = get_msk_now()
+_SHORT_WEEKDAY_MAP = {"пн": 0, "вт": 1, "ср": 2, "чт": 3, "пт": 4, "сб": 5, "вс": 6}
 
-    # 2. DD.MM.YYYY or DD.MM / DD/MM
-    m_dot = re.search(r"(\d{1,2})[\.\/](\d{1,2})(?:[\.\/](\d{4}))?", trial_lower)
-    if m_dot:
-        day = int(m_dot.group(1))
-        month = int(m_dot.group(2))
-        year = int(m_dot.group(3)) if m_dot.group(3) else now.year
+
+def _infer_date_with_year_rollover(month: int, day: int, today):
+    """
+    Определяет календарную дату для (month, day) без явно указанного года:
+    - Если дата в текущем году уже прошла более чем на 180 дней (например, в ноябре/декабре
+      клиент записывается на январь/февраль), переносит год на следующий (today.year + 1).
+    - Недавно прошедшие даты (<= 180 дней назад, например '12 августа' при 28 августа)
+      остаются в текущем году, чтобы валидатор корректно отклонил запись в прошлое.
+    """
+    try:
+        dt_curr = datetime(today.year, month, day).date()
+    except ValueError:
         try:
-            return datetime(year, month, day).strftime("%Y-%m-%d")
+            return datetime(today.year + 1, month, day).date()
         except ValueError:
-            pass
+            return None
 
-    # 3. Относительные даты ("сегодня", "завтра", "послезавтра")
-    if "завтра" in trial_lower:
-        return (now + timedelta(days=1)).strftime("%Y-%m-%d")
-    elif "послезавтра" in trial_lower:
-        return (now + timedelta(days=2)).strftime("%Y-%m-%d")
-    elif "сегодня" in trial_lower:
-        return now.strftime("%Y-%m-%d")
+    if dt_curr < today and (today - dt_curr).days > 180:
+        try:
+            return datetime(today.year + 1, month, day).date()
+        except ValueError:
+            return dt_curr
+    return dt_curr
 
-    # 4. Названия месяцев на русском ("11 августа", "11 авг", "11августа")
-    months_map = {
-        "янв": 1, "фев": 2, "мар": 3, "апр": 4, "май": 5, "мая": 5,
-        "июн": 6, "июл": 7, "авг": 8, "сен": 9, "окт": 10, "ноя": 11, "дек": 12
-    }
-    m_month = re.search(r"(\d{1,2})\s*([а-яяА-Я]+)", trial_lower)
-    if m_month:
-        day = int(m_month.group(1))
-        month_raw = m_month.group(2)
-        month_prefix = month_raw[:3]
-        if month_prefix in months_map:
-            month = months_map[month_prefix]
-            year = now.year
-            try:
-                return datetime(year, month, day).strftime("%Y-%m-%d")
-            except ValueError:
-                pass
 
-    # 5. Дни недели ("понедельник", "вторник" и т.д.) во всех падежных формах
-    weekday_map = {
-        # Понедельник
-        "понедельник": 0, "понедельника": 0, "понедельнику": 0, "понедельником": 0, "понедельнике": 0,
-        # Вторник
-        "вторник": 1, "вторника": 1, "вторнику": 1, "вторником": 1, "вторнике": 1,
-        # Среда
-        "среда": 2, "среды": 2, "среду": 2, "средой": 2, "среде": 2,
-        # Четверг
-        "четверг": 3, "четверга": 3, "четвергу": 3, "четвергом": 3, "четверге": 3,
-        # Пятница
-        "пятница": 4, "пятницы": 4, "пятницу": 4, "пятницей": 4, "пятнице": 4,
-        # Суббота
-        "суббота": 5, "субботы": 5, "субботу": 5, "субботой": 5, "субботе": 5, "суббоы": 5,
-        # Воскресенье
-        "воскресенье": 6, "воскресенья": 6, "воскресенью": 6, "воскресеньем": 6, "воскресении": 6,
-        "воскресение": 6, "воскресения": 6,
-    }
-    
-    target_weekday = None
-    # Сортируем по убыванию длины, чтобы длинные формы совпадали первыми
-    for word in sorted(weekday_map.keys(), key=len, reverse=True):
-        if word in trial_lower:
-            target_weekday = weekday_map[word]
-            break
+def extract_normalized_time(text: str) -> str | None:
+    """
+    Надёжно извлекает время визита и нормализует его в формат HH:MM.
+    Поддерживает форматы: '18:00', '9:00' -> '09:00', '18.00', '18-30',
+    'на 18 00', 'в 14 часов', 'в 12', 'на 10'.
+    Не путает даты ('12.11.2026', '25.11'), проценты ('3.8%'), возраст ('35 лет') и количество ('2 человека').
+    """
+    import re
+    if not text:
+        return None
 
-    # Короткие обозначения дней недели (с границами слов)
-    if target_weekday is None:
-        short_wd = re.search(r"\b(пн|вт|ср|чт|пт|сб|вс)\b", trial_lower)
-        if short_wd:
-            short_map = {"пн": 0, "вт": 1, "ср": 2, "чт": 3, "пт": 4, "сб": 5, "вс": 6}
-            target_weekday = short_map.get(short_wd.group(1))
-    
-    if target_weekday is None:
-        return checked_date
-    
+    s = re.sub(r"\[клиент прислал фото.*?\]", " ", str(text), flags=re.DOTALL | re.IGNORECASE)
+    # Вырезаем явные даты, чтобы '12.11.2026' или '25.11' не распознавались как 12:11
+    s = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", s)
+    s = re.sub(r"\b\d{1,2}[\.\/]\d{1,2}[\.\/](?:20)?\d{2}\b", " ", s)
+    s = re.sub(r"\b(0?[1-9]|[12]\d|3[01])\/(0?[1-9]|1[0-2])\b", " ", s)
+    s = re.sub(
+        r"\b\d{1,2}\s*(?:янв|фев|мар|апр|май|мая|мае|июн|июл|авг|сен|окт|ноя|дек)[а-яё]*\b",
+        " ",
+        s,
+        flags=re.IGNORECASE,
+    )
+
+    # 1. Классический формат с двоеточием HH:MM (однозначно время)
+    m_colon = re.search(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)", s)
+    if m_colon:
+        return f"{int(m_colon.group(1)):02d}:{int(m_colon.group(2)):02d}"
+
+    # 2. Точка или дефис HH.MM / HH-MM (защита от дат DD.MM и диапазонов '10-15 минут')
+    unit_tail = r"(?!\s*(?:мин\w*|сек\w*|дн\w*|ден\w*|лет\b|год\w*|недел\w*|мес\w*|тыс\w*|руб\w*|₽|мл\b|мг\b|гр\b|г\b|кг\b|шт\w*|%))"
+    for m_sep in re.finditer(r"(?<![\d\.])([01]?\d|2[0-3])([\.\-])([0-5]\d)(?![\d\.%a-zа-яё])" + unit_tail, s, flags=re.IGNORECASE):
+        h = int(m_sep.group(1))
+        sep = m_sep.group(2)
+        mins = int(m_sep.group(3))
+        prefix = s[:m_sep.start()].lower()
+        has_time_prep = bool(re.search(r"(?:^|\s)(?:в|во|на|к|ко|около|после|до|время)\s*$", prefix))
+        if sep == "-":
+            if mins in (0, 15, 20, 30, 40, 45) or has_time_prep:
+                return f"{h:02d}:{mins:02d}"
+        else:
+            # Для точки ('14.00', '18.30'): минуты 01..12 без двоеточия — это месяц ДД.ММ ('на 12.11'), а не 12:11!
+            if mins == 0 or mins > 12:
+                return f"{h:02d}:{mins:02d}"
+
+    # 3. Пробельный формат '18 00', 'на 14 30' (как в реальном кейсе 'на 18 00')
+    m_space = re.search(
+        r"(?:(?:\b(?:в|во|на|к|ко|около)\s+)([01]?\d|2[0-3])\s+(00|15|20|30|40|45)\b|\b([01]?\d|2[0-3])\s+(00)\b)",
+        s,
+        flags=re.IGNORECASE,
+    )
+    if m_space:
+        h = int(m_space.group(1) or m_space.group(3))
+        mins = int(m_space.group(2) or m_space.group(4))
+        return f"{h:02d}:{mins:02d}"
+
+    # 4. Час без минут с предлогом или словом 'часов' ('в 12', 'на 10', 'в 14 часов')
+    non_time_noun = (
+        r"(?![\.\d/:])"
+        r"(?!\s*(?:числ\w*|человек\w*|день|дня|дней|недел\w*|месяц\w*|раз\w*|процедур\w*|"
+        r"минут\w*|мин\b|сек\w*|лет\b|год\w*|шт\w*|мл\b|мг\b|гр\b|г\b|кг\b|руб\w*|₽|%|"
+        r"зон\w*|част\w*|этап\w*|сеанс\w*|курс\w*|урок\w*|занят\w*|"
+        r"янв|фев|мар|апр|ма[йяе]|июн|июл|авг|сен|окт|ноя|дек))"
+    )
+    for m_hour in re.finditer(
+        r"\b(в|во|на|к|ко)\s+([01]?\d|2[0-3])(\s*(?:час\w*|ч\.?|утра|дня|вечера))?\b" + non_time_noun,
+        s,
+        flags=re.IGNORECASE,
+    ):
+        prep = m_hour.group(1).lower()
+        h = int(m_hour.group(2))
+        has_explicit_unit = bool(m_hour.group(3))
+        # Для 'на N' без слова 'часов' ограничиваем рабочим диапазоном 8..22, чтобы не ловить 'на 2'
+        if has_explicit_unit or prep in ("в", "во", "к", "ко") and 7 <= h <= 23 or (8 <= h <= 22):
+            return f"{h:02d}:00"
+
+    return None
+
+
+def _weekday_to_iso(target_weekday: int, now: datetime, checked_date: str = None, raw_label: str = "") -> str:
     if checked_date:
         try:
             cd = datetime.strptime(checked_date, "%Y-%m-%d")
             if cd.weekday() == target_weekday:
-                logger.info(f"resolve_date: checked_date {checked_date} соответствует дню недели '{trial_time}' — OK")
+                logger.info(f"resolve_date: checked_date {checked_date} соответствует дню недели '{raw_label}' — OK")
                 return checked_date
             else:
                 days_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
                 logger.warning(
                     f"resolve_date: checked_date {checked_date} ({days_ru[cd.weekday()]}) "
-                    f"НЕ соответствует дню из trial_time '{trial_time}' (ожидался {days_ru[target_weekday]}). "
+                    f"НЕ соответствует дню из trial_time '{raw_label}' (ожидался {days_ru[target_weekday]}). "
                     f"Пересчитываем дату."
                 )
         except Exception as e:
             logger.debug(f"resolve_date: не удалось проверить соответствие checked_date '{checked_date}': {e}")
-    
+
     days_ahead = (target_weekday - now.weekday()) % 7
     if days_ahead == 0:
         days_ahead = 7
     target_date = now + timedelta(days=days_ahead)
     result = target_date.strftime("%Y-%m-%d")
     days_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
-    logger.info(f"resolve_date: пересчитана дата {result} ({days_ru[target_weekday]}) для trial_time='{trial_time}'")
+    logger.info(f"resolve_date: пересчитана дата {result} ({days_ru[target_weekday]}) для trial_time='{raw_label}'")
     return result
+
+
+def resolve_date_from_trial_time(trial_time: str, checked_date: str = None) -> str | None:
+    import re
+
+    if not trial_time:
+        return checked_date
+
+    trial_lower = str(trial_time).lower().strip()
+    trial_lower = re.sub(r"\[клиент прислал фото.*?\]", " ", trial_lower, flags=re.DOTALL).strip()
+    if not trial_lower:
+        return checked_date
+
+    # 1. YYYY-MM-DD
+    m_iso = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", trial_lower)
+    if m_iso:
+        return m_iso.group(1)
+
+    now = get_msk_now()
+    today = now.date()
+
+    # 2. DD.MM.YYYY or DD.MM / DD/MM (исключаем время '14.00'/'18.30' и проценты '3.8%')
+    for m_dot in re.finditer(
+        r"(?<![\d\w])(0?[1-9]|[12]\d|3[01])([\.\/])(0?[1-9]|1[0-2])(?:[\.\/]((?:20)?\d{2}))?(?![\d%млгрктыс])\b",
+        trial_lower,
+    ):
+        day = int(m_dot.group(1))
+        sep = m_dot.group(2)
+        month = int(m_dot.group(3))
+        raw_year = m_dot.group(4)
+        prefix = trial_lower[:m_dot.start()]
+        # Если написано 'в 10.10' без года после другого указателя даты — не путаем со временем
+        if sep == "." and not raw_year and re.search(r"(?:^|\s)(?:в|во|к|ко)\s*$", prefix):
+            continue
+        if raw_year:
+            year = int(raw_year) if len(raw_year) == 4 else int(f"20{raw_year}")
+            try:
+                return datetime(year, month, day).strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+        else:
+            inferred = _infer_date_with_year_rollover(month, day, today)
+            if inferred:
+                return inferred.strftime("%Y-%m-%d")
+
+    # 3. Названия месяцев на русском ("11 августа", "25 ноября", "5 января" с переходом года)
+    for m_month in re.finditer(
+        r"(?<!\d)(\d{1,2})\s*(янв[а-яё]*|фев[а-яё]*|мар[а-яё]*|апр[а-яё]*|ма[йяе][а-яё]*|"
+        r"июн[а-яё]*|июл[а-яё]*|авг[а-яё]*|сен[а-яё]*|окт[а-яё]*|ноя[а-яё]*|дек[а-яё]*)\b"
+        r"(?:\s*(20\d{2}))?",
+        trial_lower,
+    ):
+        day = int(m_month.group(1))
+        month_prefix = m_month.group(2)[:3]
+        explicit_year = m_month.group(3)
+        month = _MONTHS_PREFIX_MAP.get(month_prefix)
+        if month and 1 <= day <= 31:
+            if explicit_year:
+                try:
+                    return datetime(int(explicit_year), month, day).strftime("%Y-%m-%d")
+                except ValueError:
+                    continue
+            inferred = _infer_date_with_year_rollover(month, day, today)
+            if inferred:
+                return inferred.strftime("%Y-%m-%d")
+
+    # 4. Число месяца без названия месяца ("на 25 число", "25 числа", "на 26-е", "27-го")
+    m_dom = re.search(
+        r"\b(?:на\s+)?(0?[1-9]|[12]\d|3[01])\s*(?:-\s*(?:е|ое|го)\b(?:\s*числ\w*)?|го\s+числ\w*|\s+числ[аоуе]\b)",
+        trial_lower,
+    )
+    if m_dom:
+        day = int(m_dom.group(1))
+        if day >= today.day:
+            try:
+                return datetime(today.year, today.month, day).strftime("%Y-%m-%d")
+            except ValueError:
+                pass
+        next_m = 1 if today.month == 12 else today.month + 1
+        next_y = today.year + 1 if today.month == 12 else today.year
+        try:
+            return datetime(next_y, next_m, day).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+
+    # 5. Относительные даты ("послезавтра" СТРОГО перед "завтра"!, "через N дней", "через неделю")
+    if re.search(r"\bпослезавтра\b", trial_lower) and not re.search(r"\bне\s+послезавтра\b", trial_lower):
+        return (now + timedelta(days=2)).strftime("%Y-%m-%d")
+
+    if re.search(r"\bчерез\s+недел[юи]\b", trial_lower):
+        return (now + timedelta(days=7)).strftime("%Y-%m-%d")
+
+    m_in_days = re.search(r"\bчерез\s+(\d{1,2}|пару|два|две|три|четыре|пять)\s*(?:день|дня|дней|сут\w*)\b", trial_lower)
+    if m_in_days:
+        raw_num = m_in_days.group(1)
+        word_nums = {"пару": 2, "два": 2, "две": 2, "три": 3, "четыре": 4, "пять": 5}
+        offset = word_nums.get(raw_num) if raw_num in word_nums else int(raw_num)
+        return (now + timedelta(days=offset)).strftime("%Y-%m-%d")
+
+    has_tomorrow = bool(re.search(r"\bзавтра\b", trial_lower))
+    negated_tomorrow = bool(re.search(r"(?:\bне\s+завтра\b|\bзавтра\s+не\b|\bвместо\s+завтра\b|\bс\s+завтра\b)", trial_lower))
+    has_today = bool(re.search(r"\bсегодня\b", trial_lower))
+    negated_today = bool(re.search(r"(?:\bне\s+сегодня\b|\bсегодня\s+не\b|\bвместо\s+сегодня\b)", trial_lower))
+
+    if has_tomorrow and not negated_tomorrow:
+        return (now + timedelta(days=1)).strftime("%Y-%m-%d")
+    if has_today and not negated_today:
+        return now.strftime("%Y-%m-%d")
+
+    # 6. Дни недели во всех падежах + краткие формы, с защитой от 'с понедельника на вторник' / 'записан на понедельник... на вторник'
+    wd_words_pattern = "|".join(sorted(_WEEKDAY_MAP.keys(), key=len, reverse=True))
+    wd_matches = []
+    for m_wd in re.finditer(rf"\b({wd_words_pattern})\b", trial_lower):
+        wd_val = _WEEKDAY_MAP[m_wd.group(1)]
+        before = trial_lower[max(0, m_wd.start() - 35):m_wd.start()]
+        is_source_or_neg = bool(
+            re.search(
+                r"(?:\bс|\bсо|\bвместо|\bкроме|\bне|\bне\s+в|\bне\s+во|\bне\s+на|"
+                r"записан\w*\s+(?:в\s+|во\s+|на\s+)?|была?\s+запись\s+на)\s*$",
+                before,
+            )
+        )
+        wd_matches.append((wd_val, is_source_or_neg))
+
+    for m_swd in re.finditer(r"\b(пн|вт|ср|чт|пт|сб|вс)\b", trial_lower):
+        wd_val = _SHORT_WEEKDAY_MAP[m_swd.group(1)]
+        before = trial_lower[max(0, m_swd.start() - 25):m_swd.start()]
+        is_source_or_neg = bool(re.search(r"(?:\bс|\bсо|\bвместо|\bкроме|\bне|\bне\s+в|\bне\s+на)\s*$", before))
+        wd_matches.append((wd_val, is_source_or_neg))
+
+    target_weekday = None
+    if wd_matches:
+        non_source = [wd for wd, is_src in wd_matches if not is_src]
+        target_weekday = non_source[-1] if non_source else wd_matches[-1][0]
+    elif re.search(r"\bвыходн(?:ые|ых|ой|ом)\b", trial_lower):
+        target_weekday = 5  # ближайшая суббота
+
+    if target_weekday is not None:
+        return _weekday_to_iso(target_weekday, now, checked_date=checked_date, raw_label=trial_time)
+
+    # Фолбек: если было 'не завтра' / 'сегодня не могу' без другого дня, не возвращаем отвергнутую дату
+    return checked_date
+
+
+def extract_all_dates_from_text(text: str) -> list[str]:
+    """
+    Извлекает ВСЕ упомянутые даты и дни недели из сообщения (например:
+    'в среду или в пятницу', '28 ноября или 3 декабря'), чтобы проактивное расписание
+    подгружало слоты по каждому упомянутому дню без слепых зон.
+    """
+    import re
+    if not text:
+        return []
+
+    text_lower = re.sub(r"\[клиент прислал фото.*?\]", " ", str(text).lower(), flags=re.DOTALL)
+    now = get_msk_now()
+    today = now.date()
+    found: list[str] = []
+
+    def _add(d_str: str | None):
+        if d_str and d_str not in found:
+            found.append(d_str)
+
+    for m_iso in re.finditer(r"\b(\d{4}-\d{2}-\d{2})\b", text_lower):
+        _add(m_iso.group(1))
+
+    for m_dot in re.finditer(
+        r"(?<![\d\w])(0?[1-9]|[12]\d|3[01])[\.\/](0?[1-9]|1[0-2])(?:[\.\/]((?:20)?\d{2}))?(?![\d%млгрктыс])\b",
+        text_lower,
+    ):
+        day, month, raw_year = int(m_dot.group(1)), int(m_dot.group(2)), m_dot.group(3)
+        if raw_year:
+            year = int(raw_year) if len(raw_year) == 4 else int(f"20{raw_year}")
+            try:
+                _add(datetime(year, month, day).strftime("%Y-%m-%d"))
+            except ValueError:
+                pass
+        else:
+            inferred = _infer_date_with_year_rollover(month, day, today)
+            if inferred:
+                _add(inferred.strftime("%Y-%m-%d"))
+
+    for m_month in re.finditer(
+        r"(?<!\d)(\d{1,2})\s*(янв[а-яё]*|фев[а-яё]*|мар[а-яё]*|апр[а-яё]*|ма[йяе][а-яё]*|"
+        r"июн[а-яё]*|июл[а-яё]*|авг[а-яё]*|сен[а-яё]*|окт[а-яё]*|ноя[а-яё]*|дек[а-яё]*)\b",
+        text_lower,
+    ):
+        day = int(m_month.group(1))
+        month = _MONTHS_PREFIX_MAP.get(m_month.group(2)[:3])
+        if month and 1 <= day <= 31:
+            inferred = _infer_date_with_year_rollover(month, day, today)
+            if inferred:
+                _add(inferred.strftime("%Y-%m-%d"))
+
+    primary = resolve_date_from_trial_time(text)
+    _add(primary)
+
+    wd_words_pattern = "|".join(sorted(_WEEKDAY_MAP.keys(), key=len, reverse=True))
+    for m_wd in re.finditer(rf"\b({wd_words_pattern})\b", text_lower):
+        _add(_weekday_to_iso(_WEEKDAY_MAP[m_wd.group(1)], now, raw_label=m_wd.group(1)))
+    for m_swd in re.finditer(r"\b(пн|вт|ср|чт|пт|сб|вс)\b", text_lower):
+        _add(_weekday_to_iso(_SHORT_WEEKDAY_MAP[m_swd.group(1)], now, raw_label=m_swd.group(1)))
+
+    return found
 
 
 def get_booking_horizon_info(business_type: str = "gladkaya") -> tuple[int, str]:
@@ -209,11 +454,8 @@ def validate_booking_date_range(trial_time: str, max_days_ahead: int | None = No
 
         if dt == today:
             now_msk = get_msk_now()
-            time_match = re.search(r"(\d{1,2})[:\.](\d{2})", str(trial_time))
-            if time_match:
-                req_h = int(time_match.group(1))
-                req_m = int(time_match.group(2))
-                req_time = f"{req_h:02d}:{req_m:02d}"
+            req_time = extract_normalized_time(str(trial_time))
+            if req_time:
                 now_time = now_msk.strftime("%H:%M")
                 if req_time <= now_time:
                     today_str = f"{today.day} {months_ru.get(today.month, '')}"
@@ -253,56 +495,63 @@ def detect_past_or_invalid_date_in_text(text: str, max_days_ahead: int | None = 
     if max_days_ahead is None:
         max_days_ahead, _ = get_booking_horizon_info(business_type)
     
-    months_map = {
-        "янв": 1, "фев": 2, "мар": 3, "апр": 4, "май": 5, "мая": 5,
-        "июн": 6, "июл": 7, "авг": 8, "сен": 9, "окт": 10, "ноя": 11, "дек": 12
-    }
-    
-    # 1. Поиск словесных дат '12 августа', '12 авг'
-    m_month = re.search(r"\b(\d{1,2})\s+([а-яё]+)\b", clean_text)
-    if m_month:
+    # 1. Поиск ВСЕХ словесных дат '12 августа', '12 авг', '5 января' (не останавливаемся на '35 лет')
+    for m_month in re.finditer(
+        r"\b(\d{1,2})\s*(янв[а-яё]*|фев[а-яё]*|мар[а-яё]*|апр[а-яё]*|ма[йяе][а-яё]*|"
+        r"июн[а-яё]*|июл[а-яё]*|авг[а-яё]*|сен[а-яё]*|окт[а-яё]*|ноя[а-яё]*|дек[а-яё]*)\b"
+        r"(?:\s*(20\d{2}))?",
+        clean_text,
+    ):
         day = int(m_month.group(1))
-        month_word = m_month.group(2)[:3]
-        if month_word in months_map and 1 <= day <= 31:
-            month = months_map[month_word]
-            try:
-                dt = datetime(now.year, month, day).date()
-                if dt < today:
-                    return True, "past", m_month.group(0)
-                if dt > today + timedelta(days=max_days_ahead):
-                    return True, "far_future", m_month.group(0)
-            except ValueError:
-                pass
+        month = _MONTHS_PREFIX_MAP.get(m_month.group(2)[:3])
+        explicit_year = m_month.group(3)
+        if month and 1 <= day <= 31:
+            if explicit_year:
+                try:
+                    dt = datetime(int(explicit_year), month, day).date()
+                except ValueError:
+                    continue
+            else:
+                dt = _infer_date_with_year_rollover(month, day, today)
+                if not dt:
+                    continue
+            if dt < today:
+                return True, "past", m_month.group(0)
+            if dt > today + timedelta(days=max_days_ahead):
+                return True, "far_future", m_month.group(0)
                 
     # 2. Поиск строго цифровых дат '12.08', '12.08.2026', '12/08'
-    # Исключаем проценты (3.8%), дозировки (мл, мг, г, %), и десятичные дроби
-    m_dot = re.search(r"(?<![\d\w])(0?[1-9]|[12]\d|3[01])[\.\/](0?[1-9]|1[0-2])(?:\.((?:20)?\d{2}))?(?![\d%млгрктыс])\b", clean_text)
-    if m_dot:
+    # Исключаем проценты (3.8%), дозировки (мл, мг, г, %), десятичные дроби и время ('в 10.10')
+    for m_dot in re.finditer(
+        r"(?<![\d\w])(0?[1-9]|[12]\d|3[01])([\.\/])(0?[1-9]|1[0-2])(?:[\.\/]((?:20)?\d{2}))?(?![\d%млгрктыс])\b",
+        clean_text,
+    ):
         day = int(m_dot.group(1))
-        month = int(m_dot.group(2))
-        raw_year = m_dot.group(3)
+        sep = m_dot.group(2)
+        month = int(m_dot.group(3))
+        raw_year = m_dot.group(4)
+        prefix = clean_text[:m_dot.start()]
+        if sep == "." and not raw_year and re.search(r"(?:^|\s)(?:в|во|к|ко)\s*$", prefix):
+            continue
         if raw_year:
             year = int(raw_year) if len(raw_year) == 4 else int(f"20{raw_year}")
+            try:
+                dt = datetime(year, month, day).date()
+            except ValueError:
+                continue
         else:
-            year = now.year
-        try:
-            dt = datetime(year, month, day).date()
-            if dt < today:
-                return True, "past", m_dot.group(0)
-            if dt > today + timedelta(days=max_days_ahead):
-                return True, "far_future", m_dot.group(0)
-        except ValueError:
-            pass
+            dt = _infer_date_with_year_rollover(month, day, today)
+            if not dt:
+                continue
+        if dt < today:
+            return True, "past", m_dot.group(0)
+        if dt > today + timedelta(days=max_days_ahead):
+            return True, "far_future", m_dot.group(0)
             
-    # 3. Поиск времени на сегодня (например: 'сегодня на 11', 'сегодня в 11:00', 'на 11:00 сегодня')
-    m_today_time = re.search(r"\bсегодня\b.*?\b(?:на|в)?\s*(\d{1,2})(?:[:\.](\d{2}))?\b", clean_text)
-    if not m_today_time:
-        m_today_time = re.search(r"\b(?:на|в)?\s*(\d{1,2})(?:[:\.](\d{2}))?\b.*?\bсегодня\b", clean_text)
-    if m_today_time:
-        hour = int(m_today_time.group(1))
-        minute = int(m_today_time.group(2)) if m_today_time.group(2) else 0
-        if 0 <= hour <= 23 and 0 <= minute <= 59:
-            req_time = f"{hour:02d}:{minute:02d}"
+    # 3. Поиск времени на сегодня (например: 'сегодня на 11', 'сегодня в 11:00', 'сегодня на 11 00', 'на 11:00 сегодня')
+    if re.search(r"\bсегодня\b", clean_text) and not re.search(r"\bне\s+сегодня\b|\bсегодня\s+не\b", clean_text):
+        req_time = extract_normalized_time(clean_text)
+        if req_time:
             now_time = now.strftime("%H:%M")
             if req_time <= now_time:
                 return True, "past", f"сегодня на {req_time}"

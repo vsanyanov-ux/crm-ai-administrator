@@ -11,13 +11,16 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from main import app
 from core.db.store import get_store
+from core.security import create_session_token
 from services.few_shot_service import find_relevant_few_shots, get_dynamic_few_shot_prompt
 from evals.harvest_failures import harvest_failures_from_store, save_harvested_dataset
 
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    c = TestClient(app)
+    c.cookies.set("crm_session", create_session_token(user_id=1, username="gladkaya", role="admin", business_type="gladkaya"))
+    return c
 
 
 def test_few_shot_repository_seeding_and_crud():

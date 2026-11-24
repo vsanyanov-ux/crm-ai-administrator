@@ -4,6 +4,7 @@ import re
 from agent_manager import agent_manager
 from core.phone_utils import normalize_phone, is_valid_phone, is_dummy_phone, format_display_phone, get_phone_variants
 from core.fio_utils import lat_to_cyr_name
+from core.utils import resolve_date_from_trial_time
 
 logger = logging.getLogger("ai_admin")
 
@@ -238,18 +239,19 @@ def normalize_booking_time(time_str: str) -> str:
         return time_str
         
     res = time_str.strip()
-    from datetime import datetime, timedelta
-    now = datetime.now()
+    from datetime import timedelta
+    from core.utils import get_msk_now
+    now = get_msk_now()
 
     def get_date_str(days_offset: int) -> str:
         target = now + timedelta(days=days_offset)
         return f"{target.day} {MONTHS_RU_GENITIVE[target.month]}"
 
-    # 1. Относительные даты (завтра, сегодня, послезавтра, вчера)
+    # 1. Относительные даты (послезавтра СТРОГО перед завтра, сегодня, вчера)
     rel_map = [
+        (r'\bпослезавтра\b', 2),
         (r'\bзавтра\b', 1),
         (r'\bсегодня\b', 0),
-        (r'\bпослезавтра\b', 2),
         (r'\bвчера\b', -1),
     ]
 
@@ -267,14 +269,14 @@ def normalize_booking_time(time_str: str) -> str:
 
     res = re.sub(r'\b\d{4}-(\d{2})-(\d{2})\b', iso_replacer, res)
 
-    # 3. Цифровые даты ДД.ММ.ГГГГ или ДД.ММ (напр. 11.08.2026 или 11.08 -> 11 августа)
+    # 3. Цифровые даты ДД.ММ.ГГГГ или ДД.ММ (напр. 11.08.2026 или 11.08 -> 11 августа, не трогая 3.8% и время)
     def dot_date_replacer(match):
         day, month = int(match.group(1)), int(match.group(2))
         if 1 <= month <= 12 and 1 <= day <= 31:
             return f"{day} {MONTHS_RU_GENITIVE[month]}"
         return match.group(0)
 
-    res = re.sub(r'\b(\d{1,2})\.(\d{2})(?:\.\d{2,4})?\b', dot_date_replacer, res)
+    res = re.sub(r'(?<![\d\w])(\d{1,2})\.(0[1-9]|1[0-2])(?:\.\d{2,4})?(?![\d%])\b', dot_date_replacer, res)
 
     return res
 
@@ -444,16 +446,6 @@ def cancel_booking_by_ai(
             _cancel_matched_orders(cur_store, target_core, client_name, target_date)
         )
 
-    # Если прямого совпадения в БД не было, но запрос поступил — отменяем свежие активные записи данного клиента
-    if len(cancelled_booking_ids) == 0 and len(cancelled_order_ids) == 0:
-        for cur_store in stores_to_check:
-            for b in cur_store.get_all_bookings(tenant_id=None):
-                b_status = str(b.get("status", "")).lower()
-                if b_status not in INACTIVE_STATUSES:
-                    if cur_store.update_booking_status(b["id"], "cancelled"):
-                        cancelled_booking_ids.append(b["id"])
-                        break
-
     total_cancelled = len(cancelled_booking_ids) + len(cancelled_order_ids)
     logger.info(f"[CancelBooking] Успешно отменено в локальной БД: bookings={cancelled_booking_ids}, orders={cancelled_order_ids}")
     
@@ -463,30 +455,35 @@ def cancel_booking_by_ai(
         try:
             from services.crm_service import get_crm_connector
             connector = get_crm_connector(business_type)
-            crm_res = connector.cancel_booking(
-                cancel_data=cancel_data,
-                business_type=business_type,
-                session_id=session_id or chat_id,
-                extra_info={
-                    "phone": real_phone,
-                    "client_name": client_name,
-                    "chat_id": chat_id,
-                    "target_date": target_date
-                }
-            )
+            # Для локальной CRM не возвращаем ложный 'success', если ни одна бронь клиента не найдена
+            if getattr(connector, "__class__", None).__name__ == "LocalCRMConnector" and total_cancelled == 0 and not target_core and (not client_name or client_name.strip().lower() in ("клиент", "оператор", "администратор")):
+                crm_res = {"result": "not_found", "message": "Активные записи клиента не найдены"}
+            else:
+                crm_res = connector.cancel_booking(
+                    cancel_data=cancel_data,
+                    business_type=business_type,
+                    session_id=session_id or chat_id,
+                    extra_info={
+                        "phone": real_phone,
+                        "client_name": client_name,
+                        "chat_id": chat_id,
+                        "target_date": target_date
+                    }
+                )
             logger.info(f"[CancelBooking] Ответ CRM коннектора ({business_type}): {crm_res}")
         except Exception as crm_err:
             logger.error(f"[CancelBooking] Ошибка синхронизации отмены с CRM ({business_type}): {crm_err}")
 
     # 2.2 Очищаем устаревшие данные записи из session_state
-    _clear_cancelled_session_state(store, session_id, chat_id)
+    for cur_store in stores_to_check:
+        _clear_cancelled_session_state(cur_store, session_id, chat_id)
     
     # 3. Отправка уведомления об отмене в Telegram мастеру/администраторам
-    if total_cancelled > 0 or cancel_data:
+    if total_cancelled > 0:
         _notify_cancellation_admins(client_name, real_phone, cancel_data, booking_time_str, business_type)
 
     return {
-        "status": "success" if total_cancelled > 0 or (crm_res and crm_res.get("result") == "success") else "not_found",
+        "status": "success" if total_cancelled > 0 or (crm_res and crm_res.get("result") == "success" and getattr(connector, "__class__", None).__name__ != "LocalCRMConnector") else "not_found",
         "cancelled_count": total_cancelled,
         "cancelled_booking_ids": cancelled_booking_ids,
         "cancelled_order_ids": cancelled_order_ids,
@@ -494,40 +491,62 @@ def cancel_booking_by_ai(
     }
 
 
+def _is_owner_match(record_phone: str, record_name: str, target_core: str, client_name: str) -> bool:
+    """Строго проверяет принадлежность брони/заказа конкретному клиенту (без совпадения только по дате!)."""
+    norm_rp = normalize_phone(record_phone or "")
+    r_core = norm_rp[-10:] if len(norm_rp) >= 10 else norm_rp
+
+    if target_core and r_core:
+        return target_core == r_core
+    if target_core and not r_core:
+        # У записи нет телефона — допускаем сверку по имени
+        pass
+    elif not target_core:
+        pass
+    else:
+        return False
+
+    if client_name:
+        c_name = client_name.strip().lower()
+        r_name = (record_name or "").strip().lower()
+        if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор", "пользователь"):
+            cyr_name = lat_to_cyr_name(c_name)
+            name_vars = [c_name]
+            if cyr_name and cyr_name != c_name:
+                name_vars.append(cyr_name)
+            for nv in name_vars:
+                if r_name and (nv == r_name or (len(nv) >= 3 and (nv in r_name or r_name in nv))):
+                    return True
+    return False
+
+
 def _cancel_matched_bookings(cur_store, tenant_id, target_core, client_name, target_date, inactive_statuses):
     cancelled = []
     bookings_to_check = cur_store.get_all_bookings(tenant_id=tenant_id)
     if not bookings_to_check:
         bookings_to_check = cur_store.get_all_bookings(tenant_id=None)
-        
+
+    owner_bookings = []
     for b in bookings_to_check:
         b_status = str(b.get("status", "")).lower()
         if b_status in inactive_statuses:
             continue
-            
-        b_phone = normalize_phone(b.get("client_phone", ""))
-        b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
-        
-        is_match = False
-        if target_core and b_core and target_core == b_core:
-            is_match = True
-        elif client_name:
-            c_name = client_name.strip().lower()
-            b_name = (b.get("client_name") or "").strip().lower()
-            if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
-                cyr_name = lat_to_cyr_name(c_name)
-                name_vars = [c_name]
-                if cyr_name and cyr_name != c_name:
-                    name_vars.append(cyr_name)
-                for nv in name_vars:
-                    if b_name and (nv in b_name or b_name in nv):
-                        is_match = True
-                        break
-        
-        if not is_match and target_date and b.get("booking_date") == target_date:
-            is_match = True
-            
-        if is_match and cur_store.update_booking_status(b["id"], "cancelled"):
+        if _is_owner_match(b.get("client_phone", ""), b.get("client_name", ""), target_core, client_name):
+            owner_bookings.append(b)
+
+    if not owner_bookings:
+        return cancelled
+
+    # Если клиент указал конкретную дату отмены и у него есть запись именно на эту дату — отменяем только её,
+    # сохраняя остальные независимые записи клиента в расписании!
+    if target_date:
+        date_filtered = [b for b in owner_bookings if b.get("booking_date") == target_date]
+        targets = date_filtered if date_filtered else owner_bookings
+    else:
+        targets = owner_bookings
+
+    for b in targets:
+        if cur_store.update_booking_status(b["id"], "cancelled"):
             cancelled.append(b["id"])
     return cancelled
 
@@ -535,43 +554,35 @@ def _cancel_matched_bookings(cur_store, tenant_id, target_core, client_name, tar
 def _cancel_matched_orders(cur_store, target_core, client_name, target_date):
     cancelled = []
     all_orders = cur_store.get_all_orders(tenant_id=None)
+    owner_orders = []
     for o in all_orders:
         o_status = str(o.get("status", "")).lower()
-        if any(s in o_status for s in ("cancelled", "completed", "отменен", "проведено")):
+        if any(s in o_status for s in ("cancelled", "completed", "отменен", "проведено", "выполнен")):
             continue
-            
-        o_phone = normalize_phone(o.get("phone", ""))
-        o_core = o_phone[-10:] if len(o_phone) >= 10 else o_phone
-        
-        is_match = False
-        if target_core and o_core and target_core == o_core:
-            is_match = True
-        elif client_name:
-            c_name = client_name.strip().lower()
-            o_name = (o.get("name") or "").strip().lower()
-            if len(c_name) >= 2 and c_name not in ("клиент", "оператор", "администратор"):
-                cyr_name = lat_to_cyr_name(c_name)
-                name_vars = [c_name]
-                if cyr_name and cyr_name != c_name:
-                    name_vars.append(cyr_name)
-                for nv in name_vars:
-                    if o_name and (nv in o_name or o_name in nv):
-                        is_match = True
-                        break
-        
-        if not is_match and target_date:
-            addr = (o.get("address") or "") + " " + (o.get("descr") or "")
-            if target_date in addr:
-                is_match = True
-                        
-        if is_match:
-            try:
-                with cur_store._get_conn() as conn:
-                    conn.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (o["id"],))
-                    conn.commit()
-                    cancelled.append(o["id"])
-            except Exception as err:
-                logger.error(f"[CancelBooking] Ошибка при обновлении заказа #{o['id']}: {err}")
+        if _is_owner_match(o.get("phone", ""), o.get("name", ""), target_core, client_name):
+            owner_orders.append(o)
+
+    if not owner_orders:
+        return cancelled
+
+    if target_date:
+        date_filtered = [
+            o for o in owner_orders
+            if target_date in f"{o.get('address') or ''} {o.get('descr') or ''}"
+            or resolve_date_from_trial_time(f"{o.get('address') or ''} {o.get('descr') or ''}") == target_date
+        ]
+        targets = date_filtered if date_filtered else owner_orders
+    else:
+        targets = owner_orders
+
+    for o in targets:
+        try:
+            with cur_store._get_conn() as conn:
+                conn.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (o["id"],))
+                conn.commit()
+                cancelled.append(o["id"])
+        except Exception as err:
+            logger.error(f"[CancelBooking] Ошибка при обновлении заказа #{o['id']}: {err}")
     return cancelled
 
 

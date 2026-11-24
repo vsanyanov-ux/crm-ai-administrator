@@ -586,11 +586,15 @@ async def telegram_webhook(business_type: str, update: dict, request: Request):
 
 
 @router.post("/telegram/{business_type}/unpause/{chat_id}")
-async def unpause_ai_for_telegram_client(business_type: str, chat_id: str):
+async def unpause_ai_for_telegram_client(
+    business_type: str,
+    chat_id: str,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """
     Ручной эндпоинт для снятия ИИ с паузы для клиента в Telegram.
     """
-    business_type = resolve_business_type(business_type=business_type)
+    business_type = enforce_user_business_type(current_user, business_type)
     tenant_store = get_store(business_type)
     session_id = f"tg_{business_type}_{chat_id}"
     try:
@@ -632,11 +636,15 @@ async def unpause_ai_for_telegram_client(business_type: str, chat_id: str):
 
 
 @router.post("/telegram/{business_type}/pause/{chat_id}")
-def pause_ai_for_telegram_client(business_type: str, chat_id: str):
+def pause_ai_for_telegram_client(
+    business_type: str,
+    chat_id: str,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """
     Ручной эндпоинт для перевода ИИ в режим паузы для клиента в Telegram.
     """
-    business_type = resolve_business_type(business_type=business_type)
+    business_type = enforce_user_business_type(current_user, business_type)
     tenant_store = get_store(business_type)
     session_id = f"tg_{business_type}_{chat_id}"
     try:

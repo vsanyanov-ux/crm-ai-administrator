@@ -10,6 +10,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from main import app
 from core.db.store import get_store
+from core.security import create_session_token
 from core.adk_reflexion import CognitiveCritic, apply_runtime_reflexion
 from services.few_shot_curator import curate_few_shot_database, calculate_jaccard_similarity
 from core.rsi_optimizer import RSIOptimizer
@@ -17,7 +18,9 @@ from core.rsi_optimizer import RSIOptimizer
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    c = TestClient(app)
+    c.cookies.set("crm_session", create_session_token(user_id=1, username="gladkaya", role="admin", business_type="gladkaya"))
+    return c
 
 
 def test_cognitive_critic_safety_guard():

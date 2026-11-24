@@ -87,13 +87,14 @@ def before_tool_callback(tool_name: str, tool_args: Dict[str, Any], session_id: 
             args[key] = sanitize_user_input(args[key])
 
     # 3. Pre-flight slot availability for booking tools
-    if tool_name == "book_cabinet_appointment" and args.get("appointment_time"):
+    slot_time_arg = args.get("appointment_time") or args.get("booking_time")
+    if tool_name == "book_cabinet_appointment" and slot_time_arg:
         is_free, feedback = check_booking_slot_availability(session_id, args, business_type)
         if not is_free:
-            logger.warning(f"[ADK Guardrail] Слот '{args.get('appointment_time')}' занят.")
+            logger.warning(f"[ADK Guardrail] Слот '{slot_time_arg}' занят.")
             return ADKCallbackResult(
                 proceed=False,
-                error_message=feedback or f"Выбранное время {args.get('appointment_time')} занято. Пожалуйста, выберите другое свободное окно."
+                error_message=feedback or f"Выбранное время {slot_time_arg} занято. Пожалуйста, выберите другое свободное окно."
             )
 
     # 4. Approval Gate for critical / irreversible actions

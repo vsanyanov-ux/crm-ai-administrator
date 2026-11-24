@@ -375,7 +375,8 @@ class LocalCRMConnector(BaseCRMConnector):
                 "booking_time": booking_time,
                 "descr": descr_clean,
                 "status": "new",
-                "amount": float(raw_amount or 0.0)
+                "amount": float(raw_amount or 0.0),
+                "is_reschedule": bool(order_data.get("is_reschedule")),
             }
 
             session_state = target_store.get_session_state(session_id) if session_id else {}
@@ -450,32 +451,63 @@ class LocalCRMConnector(BaseCRMConnector):
     def cancel_booking(self, cancel_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
         phone = cancel_data.get("phone") or (extra_info.get("phone") if extra_info else "")
         booking_time = cancel_data.get("booking_time", "")
-        client_name = cancel_data.get("client_name") or "Клиент"
+        client_name = cancel_data.get("client_name") or (extra_info.get("client_name") if extra_info else "") or "Клиент"
+        target_date = (extra_info.get("target_date") if extra_info else None) or (resolve_date_from_trial_time(booking_time) if booking_time else None)
 
         target_store = get_store(business_type)
-        logger.info(f"Сессия {session_id}. Отмена записи в базе '{business_type}' (client={client_name}, phone={phone}, time={booking_time})...")
+        logger.info(f"Сессия {session_id}. Отмена записи в базе '{business_type}' (client={client_name}, phone={phone}, time={booking_time}, target_date={target_date})...")
         
         try:
-            phone_core = phone[-10:] if len(phone) >= 10 else phone
+            from core.phone_utils import normalize_phone
+            norm_p = normalize_phone(phone) if phone else ""
+            phone_core = norm_p[-10:] if len(norm_p) >= 10 else norm_p
+            active_sql = "status NOT IN ('cancelled', 'completed', 'отменен', 'отменено', 'отменена', 'проведено', 'выполнен', 'выполнено')"
+            non_completed_sql = "status NOT IN ('completed', 'проведено', 'выполнен', 'выполнено')"
+            note_tag = " [Отменено клиентом через ИИ]"
             with target_store._get_conn() as conn:
                 if phone_core:
-                    conn.execute(
-                        "UPDATE bookings SET status = 'cancelled', notes = notes || ' [Отменено клиентом через ИИ]' WHERE client_phone LIKE ? AND status != 'cancelled'",
-                        (f"%{phone_core}%",)
-                    )
-                    conn.execute(
-                        "UPDATE orders SET status = 'cancelled' WHERE phone LIKE ? AND status != 'cancelled'",
-                        (f"%{phone_core}%",)
-                    )
-                elif client_name and client_name.strip().lower() not in ("клиент", "оператор", "администратор"):
-                    conn.execute(
-                        "UPDATE bookings SET status = 'cancelled', notes = notes || ' [Отменено клиентом через ИИ]' WHERE client_name LIKE ? AND status != 'cancelled'",
-                        (f"%{client_name.strip()}%",)
-                    )
-                    conn.execute(
-                        "UPDATE orders SET status = 'cancelled' WHERE name LIKE ? AND status != 'cancelled'",
-                        (f"%{client_name.strip()}%",)
-                    )
+                    date_rows = []
+                    if target_date:
+                        date_rows = conn.execute(
+                            f"SELECT id FROM bookings WHERE client_phone LIKE ? AND booking_date = ? AND {non_completed_sql}",
+                            (f"%{phone_core}%", target_date)
+                        ).fetchall()
+                    if date_rows:
+                        conn.execute(
+                            f"UPDATE bookings SET status = 'cancelled', notes = CASE WHEN INSTR(COALESCE(notes, ''), ?) > 0 THEN notes ELSE COALESCE(notes, '') || ? END WHERE client_phone LIKE ? AND booking_date = ? AND {non_completed_sql}",
+                            (note_tag.strip(), note_tag, f"%{phone_core}%", target_date)
+                        )
+                    elif not target_date:
+                        conn.execute(
+                            f"UPDATE bookings SET status = 'cancelled', notes = CASE WHEN INSTR(COALESCE(notes, ''), ?) > 0 THEN notes ELSE COALESCE(notes, '') || ? END WHERE client_phone LIKE ? AND {active_sql}",
+                            (note_tag.strip(), note_tag, f"%{phone_core}%")
+                        )
+                        conn.execute(
+                            f"UPDATE orders SET status = 'cancelled' WHERE phone LIKE ? AND {active_sql}",
+                            (f"%{phone_core}%",)
+                        )
+                elif client_name and client_name.strip().lower() not in ("клиент", "оператор", "администратор", "пользователь"):
+                    c_clean = client_name.strip()
+                    date_rows = []
+                    if target_date:
+                        date_rows = conn.execute(
+                            f"SELECT id FROM bookings WHERE client_name LIKE ? AND booking_date = ? AND {non_completed_sql}",
+                            (f"%{c_clean}%", target_date)
+                        ).fetchall()
+                    if date_rows:
+                        conn.execute(
+                            f"UPDATE bookings SET status = 'cancelled', notes = CASE WHEN INSTR(COALESCE(notes, ''), ?) > 0 THEN notes ELSE COALESCE(notes, '') || ? END WHERE client_name LIKE ? AND booking_date = ? AND {non_completed_sql}",
+                            (note_tag.strip(), note_tag, f"%{c_clean}%", target_date)
+                        )
+                    elif not target_date:
+                        conn.execute(
+                            f"UPDATE bookings SET status = 'cancelled', notes = CASE WHEN INSTR(COALESCE(notes, ''), ?) > 0 THEN notes ELSE COALESCE(notes, '') || ? END WHERE client_name LIKE ? AND {active_sql}",
+                            (note_tag.strip(), note_tag, f"%{c_clean}%")
+                        )
+                        conn.execute(
+                            f"UPDATE orders SET status = 'cancelled' WHERE name LIKE ? AND {active_sql}",
+                            (f"%{c_clean}%",)
+                        )
                 conn.commit()
             return {"result": "success", "message": f"Запись успешно отменена в базе {business_type}"}
         except Exception as e:

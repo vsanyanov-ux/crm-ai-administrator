@@ -69,18 +69,22 @@ def extract_cancel_json(text: str) -> dict:
         if act in ("cancel", "cancelled", "отмена", "отменить") or st in ("cancelled", "отменен", "отменено"):
             order_data["action"] = "cancel"
             return order_data
+        # Если в ответе есть обычный [ORDER_JSON] на создание/перенос записи — НЕ триггерим словесную отмену
+        # (например, памятка «за 4–5 дней до визита отмените средства с ретинолом»!)
+        return None
 
-    # Фолбек 2: проверяем текстовые паттерны отмены
+    # Фолбек 2: проверяем строгие текстовые паттерны свершившейся отмены записи ассистентом
+    # (исключаем условные фразы «можете отменить запись», «если нужно отменить визит» и памятки про ретинол)
     text_lower = text.lower()
-    verbal_cancel_patterns = [
-        r"\bотмен\w*\b.*?\b(?:запись|визит|урок|занятие)\b",
-        r"\b(?:запись|визит|урок|занятие)\b.*?\bотмен\w*\b",
-        r"\bотменяю\b",
-        r"\bотменена\b",
-    ]
-    if any(re.search(p, text_lower) for p in verbal_cancel_patterns):
-        logger.info(f"Обнаружено текстовое подтверждение отмены: '{text}'")
-        return {"action": "cancel", "text_fallback": True}
+    if not re.search(r"\b(?:можете|можно|если|чтобы|просьба|необходимо|рекомендуем|за\s+\d)\b[^.!?\n]{0,40}\bотмен", text_lower):
+        verbal_cancel_patterns = [
+            r"\b(?:ваша\s+)?(?:запись|визит|урок|занятие)\s+(?:успешно\s+)?отменен[ао]?\b",
+            r"\bотменил[а]?\s+(?:вашу\s+|ваше\s+)?(?:запись|визит|урок|занятие)\b",
+            r"\bотменяю\s+(?:вашу\s+|ваше\s+)?(?:запись|визит|урок|занятие)\b",
+        ]
+        if any(re.search(p, text_lower) for p in verbal_cancel_patterns):
+            logger.info(f"Обнаружено текстовое подтверждение отмены: '{text}'")
+            return {"action": "cancel", "text_fallback": True}
 
     return None
 

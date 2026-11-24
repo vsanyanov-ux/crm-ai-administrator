@@ -4,13 +4,16 @@ from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
 
 from main import app
+from core.security import create_session_token
 import services.whatsapp_service as ws
 from services.telegram_service import broadcast_telegram_alert
 
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    c = TestClient(app)
+    c.cookies.set("crm_session", create_session_token(user_id=1, username="gladkaya", role="admin", business_type="gladkaya"))
+    return c
 
 
 class TestWhatsAppSessionDetector:

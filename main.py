@@ -1,7 +1,7 @@
 import os
 import logging
 import sqlite3
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Depends
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -44,6 +44,7 @@ async def start_reminder_service():
     logger.info("Фоновый сервис мониторинга сессии WhatsApp запущен.")
 
 from api import admin, orders, chat, telegram, maxbot, max_personal, whatsapp, auth, telephony, feedback, rsi
+from api.dependencies import verify_crm_auth
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
@@ -127,9 +128,13 @@ async def root_reactivator():
     return {"message": "Reactivator: фронтенд не найден в /static/"}
 
 @app.get("/whatsapp/qr")
-async def root_whatsapp_qr(tenant: str = "gladkaya", business_type: str = None):
+async def root_whatsapp_qr(
+    tenant: str = "gladkaya",
+    business_type: str = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
     from api.whatsapp import whatsapp_qr_page
-    return await whatsapp_qr_page(tenant=tenant, business_type=business_type)
+    return await whatsapp_qr_page(tenant=tenant, business_type=business_type, current_user=current_user)
 
 @app.get("/crm")
 @app.get("/dashboard")

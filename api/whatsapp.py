@@ -7,9 +7,10 @@ import collections
 import asyncio
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Request, Query
+from fastapi import APIRouter, BackgroundTasks, Request, Query, Depends
 from fastapi.responses import HTMLResponse
 
+from api.dependencies import verify_crm_auth
 from metrics import observe, propagate_attributes, annotate_current_span
 from database import store
 from core.db.store import get_store
@@ -459,29 +460,35 @@ async def whatsapp_process_outgoing_bg_endpoint(update: dict):
 
 # ── РУЧНОЕ УПРАВЛЕНИЕ ПАУЗОЙ ИИ ──────────────────────────────────────────────
 @router.post("/whatsapp/pause/{phone}")
-def pause_ai_for_client(phone: str):
+def pause_ai_for_client(
+    phone: str,
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth),
+):
     """
     Ручной эндпоинт для перевода ИИ в режим паузы для клиента.
     """
+    b_type = enforce_user_business_type(current_user, business_type)
+    tenant_store = get_store(b_type)
     chat_id = normalize_whatsapp_chat_id(phone)
     normalized_phone = chat_id.split("@")[0]
     session_id = f"whatsapp_{chat_id}"
 
     try:
         now_ts = time.time()
-        session_state = store.get_session_state(session_id)
+        session_state = tenant_store.get_session_state(session_id)
         last_notify_time = session_state.get("last_paused_notify_time", 0.0)
         session_state["ai_paused"] = True
         session_state["session_active"] = True
         session_state["last_operator_message_time"] = now_ts
-        store.save_session_state(session_id, session_state)
-        logger.info(f"Сессия WhatsApp {session_id} ручной перевод в паузу (pause endpoint).")
+        tenant_store.save_session_state(session_id, session_state)
+        logger.info(f"Сессия WhatsApp {session_id} ({b_type}) ручной перевод в паузу (pause endpoint).")
 
         if now_ts - last_notify_time > 60.0:
             real_phone = resolve_real_phone(
                 order_phone=session_state.get("phone") or session_state.get("client_phone"),
                 chat_id=chat_id,
-                store=store
+                store=tenant_store
             )
             display_phone = format_display_phone(real_phone, normalized_phone)
             notify_text = (
@@ -495,39 +502,45 @@ def pause_ai_for_client(phone: str):
                 ]
             }
             try:
-                sent = notify_admins_telegram(text=notify_text, business_type="salon", reply_markup=reply_markup)
+                sent = notify_admins_telegram(text=notify_text, business_type=b_type, reply_markup=reply_markup)
                 if sent:
                     session_state["last_paused_notify_time"] = now_ts
-                    store.save_session_state(session_id, session_state)
+                    tenant_store.save_session_state(session_id, session_state)
             except Exception as tg_err:
                 logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
 
-        return {"status": "ok", "message": f"ИИ отключен для {chat_id}"}
+        return {"status": "ok", "message": f"ИИ отключен для {chat_id}", "business_type": b_type}
     except Exception as e:
         logger.error(f"Ошибка при ручном переводе в паузу: {e}")
         return {"status": "error", "error": str(e)}
 
 
 @router.post("/whatsapp/unpause/{phone}")
-def unpause_ai_for_client(phone: str):
+def unpause_ai_for_client(
+    phone: str,
+    business_type: Optional[str] = Query(None),
+    current_user: dict = Depends(verify_crm_auth),
+):
     """
     Ручной эндпоинт для снятия ИИ с паузы для клиента.
     """
+    b_type = enforce_user_business_type(current_user, business_type)
+    tenant_store = get_store(b_type)
     chat_id = normalize_whatsapp_chat_id(phone)
     normalized_phone = chat_id.split("@")[0]
     session_id = f"whatsapp_{chat_id}"
 
     try:
-        session_state = store.get_session_state(session_id)
+        session_state = tenant_store.get_session_state(session_id)
         session_state["ai_paused"] = False
         session_state["last_paused_notify_time"] = 0.0
-        store.save_session_state(session_id, session_state)
-        logger.info(f"Сессия WhatsApp {session_id} ручное снятие с паузы (unpause endpoint).")
+        tenant_store.save_session_state(session_id, session_state)
+        logger.info(f"Сессия WhatsApp {session_id} ({b_type}) ручное снятие с паузы (unpause endpoint).")
 
         real_phone = resolve_real_phone(
             order_phone=session_state.get("phone") or session_state.get("client_phone"),
             chat_id=chat_id,
-            store=store
+            store=tenant_store
         )
         display_phone = format_display_phone(real_phone, normalized_phone)
         client_name = session_state.get("client_name") or session_state.get("name") or "Клиент"
@@ -538,11 +551,11 @@ def unpause_ai_for_client(phone: str):
             f"ℹ️ <i>ИИ-ассистент возобновил автоответы в WhatsApp.</i>"
         )
         try:
-            notify_admins_telegram(text=notify_text, business_type="salon")
+            notify_admins_telegram(text=notify_text, business_type=b_type)
         except Exception as tg_err:
             logger.error(f"Не удалось отправить уведомление о возобновлении в Telegram: {tg_err}")
 
-        return {"status": "ok", "message": f"ИИ включен для {chat_id}"}
+        return {"status": "ok", "message": f"ИИ включен для {chat_id}", "business_type": b_type}
     except Exception as e:
         logger.error(f"Ошибка при ручном снятии с паузы: {e}")
         return {"status": "error", "error": str(e)}
@@ -668,7 +681,11 @@ async def whatsapp_webhook(
 # ── СТРАНИЦА СКАНИРОВАНИЯ QR-КОДА WHATSAPP ──────────────────────────────────
 @router.get("/whatsapp/qr", response_class=HTMLResponse)
 @router.get("/api/whatsapp/qr-view", response_class=HTMLResponse)
-async def whatsapp_qr_page(tenant: str = "gladkaya", business_type: str = None):
+async def whatsapp_qr_page(
+    tenant: str = "gladkaya",
+    business_type: str = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """
     Веб-страница сканирования QR-кода WhatsApp с автообновлением в реальном времени.
     Загружает шаблон из static/whatsapp_qr.html с поддержкой тенантов.
@@ -676,7 +693,7 @@ async def whatsapp_qr_page(tenant: str = "gladkaya", business_type: str = None):
     raw_btype = business_type or tenant or "gladkaya"
     if not isinstance(raw_btype, str):
         raw_btype = "gladkaya"
-    b_type = resolve_business_type(business_type=raw_btype)
+    b_type = enforce_user_business_type(current_user, raw_btype)
     try:
         status_data = await async_get_whatsapp_bridge_status(business_type=b_type)
     except Exception:
@@ -743,37 +760,30 @@ async def whatsapp_qr_page(tenant: str = "gladkaya", business_type: str = None):
 
 # ── СЛУЖЕБНЫЕ МАРШРУТЫ УПРАВЛЕНИЯ МОСТОМ ─────────────────────────────────────
 def _resolve_whatsapp_route_tenant(
-    request: Optional[Request],
+    current_user: dict,
     raw_btype: str,
 ) -> tuple[str, Optional[dict]]:
     """
-    Изолирует маршруты управления WhatsApp по подписанной cookie сессии:
+    Изолирует маршруты управления WhatsApp по авторизованному пользователю:
     не-админы всегда привязываются к своему тенанту и при channel != 'whatsapp'
     получают DISABLED без обращения к чужим шлюзам.
     """
-    if request is not None:
-        crm_cookie = request.cookies.get("crm_session")
-        if crm_cookie:
-            payload = verify_session_token(crm_cookie)
-            if payload:
-                user_biz = enforce_user_business_type(payload, raw_btype)
-                channel = get_tenant_primary_channel(user_biz)
-                if channel != "whatsapp":
-                    return user_biz, {
-                        "status": "DISABLED",
-                        "authenticated": False,
-                        "phone": None,
-                        "qr": None,
-                        "business_type": user_biz,
-                        "channel": channel,
-                        "alerts_enabled": False,
-                        "message": f"Для данного кабинета используется канал {channel}, а не WhatsApp.",
-                    }
-                return user_biz, None
-
     if not isinstance(raw_btype, str):
         raw_btype = "gladkaya"
-    return resolve_business_type(business_type=raw_btype), None
+    user_biz = enforce_user_business_type(current_user, raw_btype)
+    channel = get_tenant_primary_channel(user_biz)
+    if channel != "whatsapp":
+        return user_biz, {
+            "status": "DISABLED",
+            "authenticated": False,
+            "phone": None,
+            "qr": None,
+            "business_type": user_biz,
+            "channel": channel,
+            "alerts_enabled": False,
+            "message": f"Для данного кабинета используется канал {channel}, а не WhatsApp.",
+        }
+    return user_biz, None
 
 
 @router.get("/whatsapp/status")
@@ -781,11 +791,11 @@ def _resolve_whatsapp_route_tenant(
 async def get_whatsapp_status_route(
     business_type: str = "gladkaya",
     tenant: str = None,
-    request: Request = None,
+    current_user: dict = Depends(verify_crm_auth),
 ):
     """Возвращает статус подключения WhatsApp и активный QR-код для указанного бизнеса."""
     raw_btype = business_type or tenant or "gladkaya"
-    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(current_user, raw_btype)
     if disabled_payload is not None:
         return disabled_payload
     return await async_get_whatsapp_bridge_status(business_type=b_type)
@@ -793,7 +803,10 @@ async def get_whatsapp_status_route(
 
 @router.api_route("/whatsapp/request-code", methods=["GET", "POST"])
 @router.api_route("/api/whatsapp/request-code", methods=["GET", "POST"])
-async def request_whatsapp_code_route(request: Request):
+async def request_whatsapp_code_route(
+    request: Request,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Запрашивает 8-значный код привязки WhatsApp по номеру телефона."""
     payload = {}
     try:
@@ -814,7 +827,7 @@ async def request_whatsapp_code_route(request: Request):
         or request.query_params.get("tenant")
         or "gladkaya"
     )
-    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(current_user, raw_btype)
     if disabled_payload is not None:
         return disabled_payload
     return await async_request_whatsapp_pairing_code(phone_number, business_type=b_type)
@@ -822,7 +835,10 @@ async def request_whatsapp_code_route(request: Request):
 
 @router.post("/whatsapp/restart-bridge")
 @router.post("/api/whatsapp/restart-bridge")
-async def restart_whatsapp_bridge_route(request: Request):
+async def restart_whatsapp_bridge_route(
+    request: Request,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Запрашивает перезапуск сессии WhatsApp Bridge."""
     payload = {}
     try:
@@ -836,7 +852,7 @@ async def restart_whatsapp_bridge_route(request: Request):
         or request.query_params.get("tenant")
         or "gladkaya"
     )
-    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(current_user, raw_btype)
     if disabled_payload is not None:
         return disabled_payload
     return await async_restart_whatsapp_bridge(business_type=b_type)
@@ -846,7 +862,10 @@ async def restart_whatsapp_bridge_route(request: Request):
 @router.post("/api/whatsapp/reset-session")
 @router.post("/whatsapp/logout")
 @router.post("/api/whatsapp/logout")
-async def reset_whatsapp_session_route(request: Request):
+async def reset_whatsapp_session_route(
+    request: Request,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Сбрасывает сессию WhatsApp Web, удаляет привязку и форсирует генерацию нового QR-кода."""
     payload = {}
     try:
@@ -860,7 +879,7 @@ async def reset_whatsapp_session_route(request: Request):
         or request.query_params.get("tenant")
         or "gladkaya"
     )
-    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(current_user, raw_btype)
     if disabled_payload is not None:
         return disabled_payload
     return reset_whatsapp_bridge_session(business_type=b_type)
@@ -871,11 +890,11 @@ async def reset_whatsapp_session_route(request: Request):
 async def get_whatsapp_alerts_settings_route(
     business_type: str = None,
     tenant: str = None,
-    request: Request = None,
+    current_user: dict = Depends(verify_crm_auth),
 ):
     """Возвращает статус Telegram-оповещений о неподключенном WhatsApp для указанного бизнеса."""
     raw_btype = business_type or tenant or "gladkaya"
-    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(current_user, raw_btype)
     if disabled_payload is not None:
         return {
             "status": "disabled",
@@ -891,7 +910,10 @@ async def get_whatsapp_alerts_settings_route(
 
 @router.post("/whatsapp/alerts-settings")
 @router.post("/api/whatsapp/alerts-settings")
-async def set_whatsapp_alerts_settings_route(request: Request):
+async def set_whatsapp_alerts_settings_route(
+    request: Request,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Включает или отключает Telegram-оповещения о неподключенном WhatsApp."""
     payload = {}
     try:
@@ -905,7 +927,7 @@ async def set_whatsapp_alerts_settings_route(request: Request):
         or request.query_params.get("tenant")
         or "gladkaya"
     )
-    b_type, disabled_payload = _resolve_whatsapp_route_tenant(request, raw_btype)
+    b_type, disabled_payload = _resolve_whatsapp_route_tenant(current_user, raw_btype)
     if disabled_payload is not None:
         return {
             "status": "disabled",

@@ -35,10 +35,27 @@ step59.txt
 
 # Локальные базы данных
 *.db
+*.db-wal
+*.db-shm
 *.db.backup
 *.backup
 *.sqlite
 *.bak*
+tenants/*.db
+
+# Сессии мессенджеров и ПДн / медиа клиентов (152-ФЗ)
+.wwebjs_auth/
+whatsapp_bridge/.wwebjs_auth/
+max_sessions/
+max_bridge/max_sessions/
+Tatyana/
+media_*/
+backups/
+database/*.csv
+*.xls
+*.xlsx
+yc-sa-key.json
+logs*.txt
 
 # Отладочные скрипты
 scratch/

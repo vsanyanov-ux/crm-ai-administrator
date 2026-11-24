@@ -59,7 +59,7 @@ def _setup_phoenix_network_proxy() -> None:
 
 def _init_phoenix() -> None:
     """Initialise Arize Phoenix OTEL tracer provider (once)."""
-    global _phoenix_initialized
+    global _phoenix_initialized, _tracer
     if _phoenix_initialized:
         return
     _phoenix_initialized = True
@@ -80,6 +80,20 @@ def _init_phoenix() -> None:
         )
         return
 
+    # Быстрая проверка доступности локального коллектора (чтобы не блокировать запросы/тесты ретраями, если Phoenix выключен)
+    if not is_cloud_phoenix_url(base_url):
+        try:
+            import socket
+            from urllib.parse import urlparse
+            parsed = urlparse(base_url)
+            host = parsed.hostname or "localhost"
+            port = parsed.port or (443 if parsed.scheme == "https" else 6006)
+            with socket.create_connection((host, port), timeout=0.2):
+                pass
+        except Exception as sock_err:
+            logger.info(f"Локальный Arize Phoenix ({base_url}) не запущен ({sock_err}) — OTLP экспорт пропущен.")
+            return
+
     try:
         from phoenix.otel import register
 
@@ -89,11 +103,14 @@ def _init_phoenix() -> None:
             "project_name": PHOENIX_PROJECT_NAME,
             "endpoint": otlp_endpoint,
             "protocol": "http/protobuf",
+            "batch": True,
         }
         if PHOENIX_API_KEY:
             register_kwargs["api_key"] = PHOENIX_API_KEY
 
         register(**register_kwargs)
+        from opentelemetry import trace
+        _tracer = trace.get_tracer(PHOENIX_PROJECT_NAME)
         logger.info(
             f"Arize Phoenix успешно инициализирован. "
             f"Проект: {PHOENIX_PROJECT_NAME} | Endpoint: {otlp_endpoint}"
@@ -106,13 +123,6 @@ def get_tracer():
     """Return the OpenTelemetry tracer for this project (lazy init)."""
     global _tracer
     _init_phoenix()
-    if _tracer is None and _phoenix_initialized and is_phoenix_tracing_allowed() and (PHOENIX_API_KEY or not is_cloud_phoenix_url()):
-        try:
-            from opentelemetry import trace
-
-            _tracer = trace.get_tracer(PHOENIX_PROJECT_NAME)
-        except Exception as e:
-            logger.error(f"Ошибка создания OTEL tracer: {e}")
     return _tracer
 
 

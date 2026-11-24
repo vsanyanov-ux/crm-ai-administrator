@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Response, Request, HTTPException, Cookie
+from fastapi import APIRouter, Response, Request, HTTPException, Cookie, Depends
 from pydantic import BaseModel
 import logging
 
+from api.dependencies import verify_admin_key
 from core.security import (
     verify_hashed_password,
     hash_password,
@@ -122,6 +123,7 @@ class RegisterRequest(BaseModel):
     full_name: str = ""
     phone: str = ""
     salon_address: str = ""
+    business_type: str | None = None
 
 @router.post("/auth/login")
 async def login(req: LoginRequest, request: Request, response: Response):
@@ -180,7 +182,7 @@ async def login(req: LoginRequest, request: Request, response: Response):
         "message": "Авторизация прошла успешно."
     }
 
-@router.post("/auth/register")
+@router.post("/auth/register", dependencies=[Depends(verify_admin_key)])
 async def register(req: RegisterRequest):
     if not req.username or not req.password:
         raise HTTPException(status_code=400, detail="Логин и пароль обязательны.")
@@ -189,8 +191,10 @@ async def register(req: RegisterRequest):
     if existing:
         raise HTTPException(status_code=400, detail="Пользователь с таким логином уже существует.")
     
+    target_biz = resolve_business_type(business_type=req.business_type)
+    target_store = get_store(target_biz)
     pwd_hash = hash_password(req.password)
-    user_id = store.create_user(
+    user_id = target_store.create_user(
         username=req.username,
         password_hash=pwd_hash,
         full_name=req.full_name,
@@ -198,10 +202,11 @@ async def register(req: RegisterRequest):
         salon_address=req.salon_address,
         role="master"
     )
-    logger.info(f"Зарегистрирован новый соло-мастер '{req.username}' (ID: {user_id})")
+    logger.info(f"Администратором зарегистрирован новый соло-мастер '{req.username}' (ID: {user_id}, Biz: {target_biz})")
     return {
         "status": "success",
         "user_id": user_id,
+        "business_type": target_biz,
         "message": f"Соло-мастер '{req.full_name or req.username}' успешно зарегистрирован!"
     }
 

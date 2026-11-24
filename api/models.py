@@ -11,7 +11,9 @@ from typing import Optional, List
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 
+from api.dependencies import verify_crm_auth
 from core.config import AITUNNEL_API_KEY, AITUNNEL_BASE_URL
+from core.tenant import enforce_user_business_type, is_admin_user
 from core.llm_router import (
     get_router_config,
     update_router_config,
@@ -21,7 +23,11 @@ from core.llm_router import (
 )
 from llm import get_system_prompt
 
-router = APIRouter(prefix="/models", tags=["AI Models & Routing"])
+router = APIRouter(
+    prefix="/models",
+    tags=["AI Models & Routing"],
+    dependencies=[Depends(verify_crm_auth)],
+)
 
 
 class RouterConfigRequest(BaseModel):
@@ -94,8 +100,13 @@ def get_config_endpoint():
 
 
 @router.post("/config")
-def update_config_endpoint(req: RouterConfigRequest):
+def update_config_endpoint(
+    req: RouterConfigRequest,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """Обновляет настройки роутинга и моделей."""
+    if not is_admin_user(current_user):
+        raise HTTPException(status_code=403, detail="Изменение конфигурации моделей доступно только администратору.")
     updated = update_router_config(req.dict(exclude_unset=True))
     return {
         "status": "ok",
@@ -104,7 +115,10 @@ def update_config_endpoint(req: RouterConfigRequest):
 
 
 @router.post("/playground/compare")
-async def playground_compare_endpoint(req: CompareRequest):
+async def playground_compare_endpoint(
+    req: CompareRequest,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """
     Параллельный опрос двух моделей Side-by-Side через единый ключ AI-Tunnel.
     Возвращает ответы, время генерации, затраты в рублях и токены.
@@ -115,7 +129,8 @@ async def playground_compare_endpoint(req: CompareRequest):
     if not api_key:
         raise HTTPException(status_code=400, detail="API-ключ AI-Tunnel не настроен на сервере.")
 
-    system_prompt = get_system_prompt(req.business_type)
+    target_biz = enforce_user_business_type(current_user, req.business_type)
+    system_prompt = get_system_prompt(target_biz)
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": req.message}
@@ -145,7 +160,10 @@ async def playground_compare_endpoint(req: CompareRequest):
 
 
 @router.post("/evals/benchmark")
-async def run_benchmark_endpoint(req: BenchmarkRequest):
+async def run_benchmark_endpoint(
+    req: BenchmarkRequest,
+    current_user: dict = Depends(verify_crm_auth),
+):
     """
     Экспресс-прогон 5 контрольных сценариев Киры для оценки готовности модели к проду.
     Параллельный запуск всех кейсов через asyncio.gather для максимальной скорости (<25с).
@@ -156,7 +174,8 @@ async def run_benchmark_endpoint(req: BenchmarkRequest):
     if not api_key:
         raise HTTPException(status_code=400, detail="API-ключ AI-Tunnel не настроен на сервере.")
 
-    system_prompt = get_system_prompt(req.business_type)
+    target_biz = enforce_user_business_type(current_user, req.business_type)
+    system_prompt = get_system_prompt(target_biz)
     loop = asyncio.get_event_loop()
 
     # Для reasoning/тяжелых моделей (Plus/Pro) даем до 85с, для Flash — 50с

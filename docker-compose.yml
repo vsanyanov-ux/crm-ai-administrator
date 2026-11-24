@@ -4,7 +4,7 @@ services:
   web:
     build: .
     ports:
-      - "${PORT:-8003}:8080"
+      - "127.0.0.1:${PORT:-8003}:8080"
     volumes:
       - ./crm.db:/app/crm.db
       - ./gladkaya.db:/app/gladkaya.db
@@ -20,6 +20,7 @@ services:
       - MAX_PERSONAL_BRIDGE_URL=http://max-bridge-test:3005
       - MAX_PERSONAL_BRIDGE_URL_TEST=http://max-bridge-test:3005
       - PHOENIX_BASE_URL=http://phoenix:6006
+      - PHOENIX_API_KEY=${PHOENIX_ADMIN_SECRET:-${PHOENIX_API_KEY:-}}
       - PHOENIX_PROJECT_NAME=Reactivator
       - PHOENIX_ALLOW_CLOUD=false
     restart: always
@@ -31,8 +32,6 @@ services:
   whatsapp-bridge:
     build: ./whatsapp_bridge
     container_name: whatsapp-bridge
-    ports:
-      - "3002:3001"
     volumes:
       - whatsapp-auth-data:/app/.wwebjs_auth
     environment:
@@ -49,8 +48,6 @@ services:
   max-bridge-test:
     build: ./max_bridge
     container_name: max-bridge-test
-    ports:
-      - "3005:3005"
     volumes:
       - max-auth-test:/app/max_sessions
     environment:
@@ -75,7 +72,7 @@ services:
       - 8.8.8.8
       - 1.1.1.1
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     volumes:
       - uptime-kuma-data:/app/data
     restart: always
@@ -89,10 +86,12 @@ services:
     image: arizephoenix/phoenix:latest
     container_name: phoenix
     ports:
-      - "6006:6006"
-      - "4317:4317"
+      - "127.0.0.1:6006:6006"
+      - "127.0.0.1:4317:4317"
     environment:
-      - PHOENIX_ENABLE_AUTH=false
+      - PHOENIX_ENABLE_AUTH=true
+      - PHOENIX_SECRET=${PHOENIX_SECRET:?Set PHOENIX_SECRET in .env}
+      - PHOENIX_ADMIN_SECRET=${PHOENIX_ADMIN_SECRET:-}
       - PHOENIX_PORT=6006
       - PHOENIX_GRPC_PORT=4317
     volumes:

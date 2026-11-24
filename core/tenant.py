@@ -268,15 +268,43 @@ def get_tenant_ui_config(business_type: Optional[str] = None) -> Dict[str, Any]:
     }
 
 
+def _resolve_sandboxed_test_db(rel_db_file: str) -> str:
+    """
+    Если установлен AI_ADMIN_TEST_DB_DIR (при запуске pytest / evals),
+    прозрачно перенаправляет работу с БД в изолированную временную копию,
+    чтобы тесты НИКОГДА не загрязняли и не затирали боевые файлы gladkaya.db / test.db.
+    """
+    sandbox_dir = os.getenv("AI_ADMIN_TEST_DB_DIR", "").strip()
+    if not sandbox_dir:
+        return rel_db_file
+    if os.path.isabs(rel_db_file):
+        return rel_db_file
+
+    target_path = Path(sandbox_dir) / rel_db_file
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    if not target_path.exists():
+        src_path = PROJECT_ROOT / rel_db_file
+        if src_path.exists():
+            import shutil
+            import sqlite3
+            try:
+                # Безопасное горячее резервное копирование SQLite (с учётом возможных WAL-журналов)
+                with sqlite3.connect(str(src_path)) as src_conn, sqlite3.connect(str(target_path)) as dst_conn:
+                    src_conn.backup(dst_conn)
+            except Exception:
+                shutil.copy2(src_path, target_path)
+    return str(target_path)
+
+
 def get_tenant_db_path(business_type: Optional[str] = None) -> str:
     raw = (business_type or os.getenv("DEFAULT_BUSINESS_TYPE", DEFAULT_TENANT)).lower().strip()
     if raw.endswith(".db"):
-        return raw
+        return _resolve_sandboxed_test_db(raw)
     canon = resolve_business_type(business_type=raw)
     tenants = get_all_tenants()
     if canon in tenants:
-        return tenants[canon]["db_file"]
-    return "gladkaya.db"
+        return _resolve_sandboxed_test_db(tenants[canon]["db_file"])
+    return _resolve_sandboxed_test_db("gladkaya.db")
 
 
 def is_strictly_isolated_tenant(business_type: Optional[str] = None) -> bool:

@@ -20,7 +20,16 @@ def test_estimate_service_price():
 
 def test_booking_auto_amount_and_roi_sync():
     """Проверка автоматической подстановки 2000 руб. в запись и учет в ROI."""
+    from datetime import timedelta
+    from core.utils import get_msk_now
+
     target_store = get_store("gladkaya")
+    future_dt = get_msk_now() + timedelta(days=3)
+    # Если выпало на воскресенье — сдвигаем на понедельник
+    if future_dt.weekday() == 6:
+        future_dt += timedelta(days=1)
+    future_date_str = future_dt.strftime("%Y-%m-%d")
+    future_month_str = future_dt.strftime("%Y-%m")
     
     test_phone = "+79998887766"
     # Очищаем предыдущие тестовые записи
@@ -29,39 +38,45 @@ def test_booking_auto_amount_and_roi_sync():
         conn.execute("DELETE FROM orders WHERE phone LIKE '%9998887766%'")
         conn.commit()
 
-    # 1. Создаем заказ через execute_tool_call на консультацию
-    booking_payload = {
-        "client_name": "Тестовая Клиентка",
-        "phone": test_phone,
-        "service": "Личная консультация",
-        "booking_time": "25 августа в 16:45",
-        "address": "г. Волгодонск, пр. Строителей, 8",
-        "business_type": "gladkaya"
-    }
-    
-    res = execute_tool_call("book_cabinet_appointment", booking_payload, session_id="test_consultation_amount", business_type="gladkaya")
-    assert res.get("result") == "success" or res.get("status") == "success"
-    
-    # 2. Проверяем, что в bookings сумма автоматически выставилась 2000.0
-    all_bookings = target_store.get_all_bookings()
-    matched = [b for b in all_bookings if "9998887766" in b.get("client_phone", "")]
-    assert len(matched) > 0
-    booking = matched[0]
-    assert booking["amount"] == 2000.0
-    assert "консультация" in booking["service_name"].lower()
-    
-    # 3. Переводим статус в completed (проведена)
-    update_res = target_store.update_booking_status(booking["id"], "completed")
-    assert update_res is True
-    
-    # 4. Проверяем аналитику ROI
-    roi_data = target_store.get_roi_analytics(month="2026-08")
-    assert roi_data["completed_bookings_count"] > 0
-    assert roi_data["gross_revenue"] >= 2000.0
-    
-    # 5. Проверяем ручную корректировку суммы (например, допродажа до 2500 руб.)
-    amount_res = target_store.update_booking_amount(booking["id"], 2500.0)
-    assert amount_res is True
-    
-    updated_roi = target_store.get_roi_analytics(month="2026-08")
-    assert updated_roi["gross_revenue"] >= 2500.0
+    try:
+        # 1. Создаем заказ через execute_tool_call на консультацию (динамическая будущая дата)
+        booking_payload = {
+            "client_name": "Тестовая Клиентка",
+            "phone": test_phone,
+            "service": "Личная консультация",
+            "booking_time": f"{future_date_str} в 16:45",
+            "address": "г. Волгодонск, пр. Строителей, 8",
+            "business_type": "gladkaya"
+        }
+        
+        res = execute_tool_call("book_cabinet_appointment", booking_payload, session_id="test_consultation_amount", business_type="gladkaya")
+        assert res.get("result") == "success" or res.get("status") == "success"
+        
+        # 2. Проверяем, что в bookings сумма автоматически выставилась 2000.0
+        all_bookings = target_store.get_all_bookings()
+        matched = [b for b in all_bookings if "9998887766" in b.get("client_phone", "")]
+        assert len(matched) > 0
+        booking = matched[0]
+        assert booking["amount"] == 2000.0
+        assert "консультация" in booking["service_name"].lower()
+        
+        # 3. Переводим статус в completed (проведена)
+        update_res = target_store.update_booking_status(booking["id"], "completed")
+        assert update_res is True
+        
+        # 4. Проверяем аналитику ROI
+        roi_data = target_store.get_roi_analytics(month=future_month_str)
+        assert roi_data["completed_bookings_count"] > 0
+        assert roi_data["gross_revenue"] >= 2000.0
+        
+        # 5. Проверяем ручную корректировку суммы (например, допродажа до 2500 руб.)
+        amount_res = target_store.update_booking_amount(booking["id"], 2500.0)
+        assert amount_res is True
+        
+        updated_roi = target_store.get_roi_analytics(month=future_month_str)
+        assert updated_roi["gross_revenue"] >= 2500.0
+    finally:
+        with target_store._get_conn() as conn:
+            conn.execute("DELETE FROM bookings WHERE client_phone LIKE '%9998887766%'")
+            conn.execute("DELETE FROM orders WHERE phone LIKE '%9998887766%'")
+            conn.commit()
