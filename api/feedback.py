@@ -200,7 +200,7 @@ async def promote_feedback_endpoint(
         few_shot_query = f"[Контекст: {dialog_ctx}] Клиент: {user_q}"
 
     ex_id = store.few_shot.add_example(
-        business_type=(fb.get("business_type") or target_biz) if is_admin_user(current_user) else target_biz,
+        business_type=target_biz,
         category="manual_promoted",
         user_query=few_shot_query,
         ideal_response=ideal_text,

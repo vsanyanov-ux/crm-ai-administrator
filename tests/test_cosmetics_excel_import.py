@@ -27,11 +27,17 @@ def test_excel_file_exists_and_has_37_products():
 def test_upload_excel_endpoint_api():
     client = TestClient(app)
     token = create_session_token(1, "gladkaya", role="admin", business_type="gladkaya")
-    cookies = {"crm_session": token}
+    csrf_token = "test_csrf_token_12345"
+    cookies = {"crm_session": token, "csrf_token": csrf_token}
     
     with open(str(EXCEL_PATH), "rb") as f:
         files = {"file": ("cosmetics_september_7.xlsx", f, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
-        resp = client.post("/api/cosmetics/upload-excel", files=files, cookies=cookies)
+        resp = client.post(
+            "/api/cosmetics/upload-excel",
+            files=files,
+            cookies=cookies,
+            headers={"X-CSRF-Token": csrf_token},
+        )
         
     assert resp.status_code == 200, f"Upload failed: {resp.text}"
     data = resp.json()

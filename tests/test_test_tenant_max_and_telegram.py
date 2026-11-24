@@ -61,6 +61,9 @@ def _login_test_client() -> TestClient:
     client = TestClient(app)
     res = client.post("/api/auth/login", json={"username": "test", "password": "test2026"})
     assert res.status_code == 200, res.text
+    csrf = client.cookies.get("csrf_token")
+    if csrf:
+        client.headers["X-CSRF-Token"] = csrf
     return client
 
 

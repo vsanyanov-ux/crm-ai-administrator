@@ -32,6 +32,7 @@ from services.retention_service import retention_loop
 
 from api.dependencies import verify_crm_auth, is_production_env
 from core.tenant import InvalidTenantError
+from core.security import generate_csrf_token, verify_csrf_token
 
 _is_prod = is_production_env()
 app = FastAPI(
@@ -40,6 +41,135 @@ app = FastAPI(
     redoc_url=None if _is_prod else "/redoc",
     openapi_url=None if _is_prod else "/openapi.json",
 )
+
+# ─── CSRF middleware (double-submit cookie) ───────────────────────────────
+_PUBLIC_CSRF_WHITELIST = {
+    "/api/auth/login",
+    "/api/auth/logout",
+    "/api/auth/check",
+    "/api/chat",
+    "/api/reset",
+    "/",
+    "/aida",
+    "/framework",
+    "/onboarding",
+    "/reactivator",
+    "/dashboard",
+    "/crm",
+    "/legal",
+    "/legal/{tenant_slug}",
+    "/privacy",
+    "/privacy/{tenant_slug}",
+    "/offer",
+    "/offer/{tenant_slug}",
+    "/b2b-offer",
+    "/b2b",
+    "/legal/b2b",
+    "/partner-offer",
+    "/healthz",
+}
+
+# Вебхуки имеют свою собственную проверку секретов — CSRF не требуется
+_WEBHOOK_PREFIXES = (
+    "/api/whatsapp/test/webhook",
+    "/api/whatsapp/",
+    "/api/telegram/",
+    "/api/maxbot/",
+    "/api/max-personal/",
+    "/api/telephony/",
+)
+
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+@app.middleware("http")
+async def csrf_middleware(request: Request, call_next):
+    path = request.url.path
+
+    # Вебхуки имеют собственную проверку секретов — пропускаем без CSRF
+    if path.startswith(_WEBHOOK_PREFIXES):
+        response = await call_next(request)
+        if not request.cookies.get("csrf_token") and request.method in _SAFE_METHODS:
+            response.set_cookie(
+                key="csrf_token",
+                value=generate_csrf_token(),
+                httponly=False,
+                secure=_is_prod,
+                samesite="lax",
+                path="/",
+            )
+        return response
+
+    # Не защищаем безопасные методы и публичные роуты
+    if request.method in _SAFE_METHODS:
+        response = await call_next(request)
+        # Выдаём свежий CSRF-токен в куку, если его нет
+        if not request.cookies.get("csrf_token"):
+            response.set_cookie(
+                key="csrf_token",
+                value=generate_csrf_token(),
+                httponly=False,  # JS должен уметь читать его для заголовка
+                secure=_is_prod,
+                samesite="lax",
+                path="/",
+            )
+        return response
+
+    if path in _PUBLIC_CSRF_WHITELIST:
+        response = await call_next(request)
+        if not request.cookies.get("csrf_token"):
+            response.set_cookie(
+                key="csrf_token",
+                value=generate_csrf_token(),
+                httponly=False,
+                secure=_is_prod,
+                samesite="lax",
+                path="/",
+            )
+        return response
+
+    # CSRF защищает только авторизованных пользователей (есть crm_session кука).
+    # Анонимные mutation-запросы будут отклонены авторизацией (401) ниже по цепочке.
+    if not request.cookies.get("crm_session"):
+        response = await call_next(request)
+        return response
+
+    # Для mutation-методов авторизованных пользователей требуем CSRF-токен
+    provided_token = request.headers.get("X-CSRF-Token")
+    cookie_token = request.cookies.get("csrf_token")
+
+    if not verify_csrf_token(provided_token, cookie_token):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "CSRF token missing or invalid"},
+        )
+
+    response = await call_next(request)
+    # Ротация токена после успешной мутации (опционально, защита от BREACH)
+    if not request.cookies.get("csrf_token"):
+        response.set_cookie(
+            key="csrf_token",
+            value=generate_csrf_token(),
+            httponly=False,
+            secure=_is_prod,
+            samesite="lax",
+            path="/",
+        )
+    return response
+
+
+# ─── Security headers middleware ──────────────────────────────────────────
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    is_html = "text/html" in (response.headers.get("content-type") or "")
+    if is_html or request.url.path.startswith("/static"):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if _is_prod:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 
 @app.exception_handler(InvalidTenantError)

@@ -25,9 +25,17 @@ if not CRM_PASSWORD:
     )
 
 if not SESSION_SECRET_KEY:
+    if is_production_env():
+        raise RuntimeError(
+            "SESSION_SECRET_KEY не задан в переменных окружения (.env). "
+            "В продакшене обязательно задайте SESSION_SECRET_KEY, иначе сессии будут небезопасны."
+        )
     # Инициализация секретного ключа для сессий (авто-генерация при перезапуске сервера если не задан)
     SESSION_SECRET_KEY = secrets.token_hex(32)
-    logger.info("SESSION_SECRET_KEY не найден в .env, сгенерирован временный ключ сессий.")
+    logger.warning(
+        "SESSION_SECRET_KEY не найден в .env, сгенерирован временный ключ сессий. "
+        "Все существующие сессии будут инвалидированы при перезапуске."
+    )
 
 # Ограничение попыток входа и запросов по IP (Rate Limiting)
 _failed_login_attempts: Dict[str, List[float]] = {}
@@ -196,6 +204,23 @@ def verify_password(password: str) -> bool:
     if not CRM_PASSWORD:
         return False
     return hmac.compare_digest(password, CRM_PASSWORD)
+
+
+# ─── CSRF (double-submit cookie) ──────────────────────────────────────────
+
+def generate_csrf_token() -> str:
+    """Генерирует криптостойкий CSRF-токен."""
+    return secrets.token_urlsafe(32)
+
+
+def verify_csrf_token(provided: str | None, cookie_value: str | None) -> bool:
+    """
+    Проверяет CSRF-токен по принципу double-submit cookie.
+    Возвращает True, если предоставленный токен совпадает со значением из куки.
+    """
+    if not provided or not cookie_value:
+        return False
+    return hmac.compare_digest(provided, cookie_value)
 
 def __getattr__(name: str):
     """Обеспечивает обратную совместимость для веб-зависимостей, перенесенных в api.dependencies."""

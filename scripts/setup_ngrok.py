@@ -54,8 +54,8 @@ def run_tunnel():
     print("Starting ngrok tunnel on port 8000...")
     cmd = [ngrok_path, "http", "8000"]
     
-    # Start ngrok process
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, shell=True)
+    # Start ngrok process (без shell=True — защита от command injection)
+    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     
     # Give it a few seconds to initialize
     time.sleep(3)

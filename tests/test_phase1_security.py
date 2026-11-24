@@ -176,8 +176,8 @@ def test_telephony_webhook_requires_token(anon_client, monkeypatch):
 
     assert anon_client.get("/api/telephony/webhook").status_code == 401
     assert anon_client.post("/api/telephony/webhook", json={"phone": "+79001112233"}).status_code == 401
-    assert anon_client.get("/api/telephony/webhook?token=wrong").status_code == 401
-    assert anon_client.get("/api/telephony/webhook?token=tel-secret-phase1").status_code == 200
+    assert anon_client.get("/api/telephony/webhook", headers={"X-Telephony-Token": "wrong"}).status_code == 401
+    assert anon_client.get("/api/telephony/webhook", headers={"X-Telephony-Token": "tel-secret-phase1"}).status_code == 200
 
 
 def test_webhooks_fail_closed_in_production_without_secret(anon_client, monkeypatch):
@@ -356,3 +356,40 @@ def test_web_chat_and_reset_rate_limit(anon_client, monkeypatch):
     assert anon_client.post("/api/reset", json={"session_id": valid_token}).status_code == 429
 
     _rate_limit_buckets.clear()
+
+
+def test_csrf_protection_double_submit_cookie():
+    from starlette.testclient import TestClient
+    import main
+
+    client = TestClient(main.app)
+    session_token = create_session_token(user_id=1, username="gladkaya", role="admin", business_type="gladkaya")
+    csrf_token = "secret_csrf_12345"
+
+    # 1. Запрос с сессионной кукой без X-CSRF-Token -> 403
+    res_no_header = client.post(
+        "/api/feedback",
+        json={"session_id": "test", "user_query": "q", "bot_response": "a"},
+        cookies={"crm_session": session_token, "csrf_token": csrf_token},
+    )
+    assert res_no_header.status_code == 403
+    assert "CSRF" in res_no_header.json().get("detail", "")
+
+    # 2. Запрос с несовпадающим X-CSRF-Token -> 403
+    res_mismatch = client.post(
+        "/api/feedback",
+        json={"session_id": "test", "user_query": "q", "bot_response": "a"},
+        cookies={"crm_session": session_token, "csrf_token": csrf_token},
+        headers={"X-CSRF-Token": "wrong_token"},
+    )
+    assert res_mismatch.status_code == 403
+
+    # 3. Запрос с совпадающим токеном -> проходит (200 или валидация роута)
+    res_ok = client.post(
+        "/api/feedback",
+        json={"session_id": "test", "user_query": "q", "bot_response": "a"},
+        cookies={"crm_session": session_token, "csrf_token": csrf_token},
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert res_ok.status_code == 200
+

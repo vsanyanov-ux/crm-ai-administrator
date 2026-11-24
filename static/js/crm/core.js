@@ -73,12 +73,36 @@
             }, 3000);
         }
 
-        // Global Fetch Interceptor for Auth 401
+        function _getCookie(name) {
+            const match = document.cookie.match(new RegExp('(^|; )' + name + '=([^;]*)'));
+            return match ? decodeURIComponent(match[2]) : null;
+        }
+
+        // Global Fetch Interceptor for Auth 401 & CSRF Protection
         const originalFetch = window.fetch;
-        window.fetch = async function(...args) {
-            const response = await originalFetch.apply(this, args);
+        window.fetch = async function(resource, init = {}) {
+            const method = (init.method || 'GET').toUpperCase();
+            if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+                const csrf = _getCookie('csrf_token');
+                if (csrf) {
+                    if (init.headers instanceof Headers) {
+                        if (!init.headers.has('X-CSRF-Token')) {
+                            init.headers.set('X-CSRF-Token', csrf);
+                        }
+                    } else if (Array.isArray(init.headers)) {
+                        const hasHeader = init.headers.some(h => (h[0] || '').toLowerCase() === 'x-csrf-token');
+                        if (!hasHeader) init.headers.push(['X-CSRF-Token', csrf]);
+                    } else {
+                        init.headers = init.headers || {};
+                        if (!init.headers['X-CSRF-Token'] && !init.headers['x-csrf-token']) {
+                            init.headers['X-CSRF-Token'] = csrf;
+                        }
+                    }
+                }
+            }
+            const response = await originalFetch.call(this, resource, init);
             if (response.status === 401) {
-                const url = args[0] ? args[0].toString() : '';
+                const url = resource ? resource.toString() : '';
                 if (!url.includes('/api/auth/check') && !url.includes('/api/auth/login')) {
                     showLoginModal();
                 }

@@ -27,6 +27,8 @@ def admin_client():
     c = TestClient(main.app)
     token = create_session_token(user_id=1, username="gladkaya", role="admin", business_type="gladkaya")
     c.cookies.set("crm_session", token)
+    c.cookies.set("csrf_token", "test_csrf_token_admin")
+    c.headers["X-CSRF-Token"] = "test_csrf_token_admin"
     return c
 
 
@@ -35,6 +37,8 @@ def master_client():
     c = TestClient(main.app)
     token = create_session_token(user_id=2, username="test", role="master", business_type="test")
     c.cookies.set("crm_session", token)
+    c.cookies.set("csrf_token", "test_csrf_token_master")
+    c.headers["X-CSRF-Token"] = "test_csrf_token_master"
     return c
 
 

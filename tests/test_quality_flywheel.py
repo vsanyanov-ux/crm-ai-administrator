@@ -20,6 +20,8 @@ from evals.harvest_failures import harvest_failures_from_store, save_harvested_d
 def client():
     c = TestClient(app)
     c.cookies.set("crm_session", create_session_token(user_id=1, username="gladkaya", role="admin", business_type="gladkaya"))
+    c.cookies.set("csrf_token", "test_csrf_token_flywheel")
+    c.headers["X-CSRF-Token"] = "test_csrf_token_flywheel"
     return c
 
 

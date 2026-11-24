@@ -9,7 +9,8 @@ from core.security import (
     create_session_token,
     verify_session_token,
     is_rate_limited,
-    record_failed_attempt
+    record_failed_attempt,
+    generate_csrf_token,
 )
 from core.audit import record_audit_event
 from database import store, gladkaya_store, test_store, get_store, ensure_test_tenant_user
@@ -113,7 +114,7 @@ def find_user_by_id(user_id: int, username: str = None):
     return None
 
 class LoginRequest(BaseModel):
-    username: str = "gladkaya"
+    username: str
     password: str
 
 class RegisterRequest(BaseModel):
@@ -181,6 +182,15 @@ async def login(req: LoginRequest, request: Request, response: Response):
         samesite="lax",
         path="/"
     )
+    # CSRF double-submit cookie (доступен JS для чтения и отправки в заголовке X-CSRF-Token)
+    response.set_cookie(
+        key="csrf_token",
+        value=generate_csrf_token(),
+        httponly=False,
+        secure=is_https,
+        samesite="lax",
+        path="/"
+    )
     record_audit_event(
         business_type=business_type,
         current_user={"user_id": user_id, "username": username, "role": role, "business_type": business_type},
@@ -236,6 +246,7 @@ async def register(req: RegisterRequest):
 @router.post("/auth/logout")
 async def logout(response: Response):
     response.delete_cookie(key="crm_session", path="/")
+    response.delete_cookie(key="csrf_token", path="/")
     return {"status": "success", "message": "Вы вышли из системы."}
 
 @router.get("/auth/check")

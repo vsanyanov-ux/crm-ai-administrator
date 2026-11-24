@@ -66,11 +66,8 @@ def verify_maxbot_webhook(
     request: Request,
     x_max_bot_api_secret: str | None = Header(None),
 ) -> None:
-    """Проверяет секрет вебхука MaxBot (заголовок X-Max-Bot-Api-Secret или query token)."""
+    """Проверяет секрет вебхука MaxBot (заголовок X-Max-Bot-Api-Secret)."""
     expected = os.getenv("MAXBOT_WEBHOOK_SECRET", "").strip()
-    if not expected:
-        # MaxBot API секрет опционален, если не задан MAXBOT_WEBHOOK_SECRET
-        return
     provided = x_max_bot_api_secret or request.query_params.get("token")
     _verify_shared_secret(provided, expected, "MaxBot")
 
@@ -79,9 +76,9 @@ def verify_telephony_webhook(
     request: Request,
     x_telephony_token: str | None = Header(None),
 ) -> None:
-    """Проверяет токен телефонии (query ?token=..., заголовок X-Telephony-Token или Bearer)."""
+    """Проверяет токен телефонии (заголовок X-Telephony-Token или Bearer)."""
     expected = os.getenv("TELEPHONY_WEBHOOK_TOKEN", "").strip()
-    provided = request.query_params.get("token") or x_telephony_token
+    provided = x_telephony_token
     if not provided:
         auth_header = request.headers.get("Authorization", "")
         if auth_header.startswith("Bearer "):

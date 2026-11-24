@@ -1,4 +1,5 @@
 import logging
+import re
 import socket
 from datetime import datetime, timedelta
 try:
@@ -621,8 +622,6 @@ def setup_ipv4_only():
 
     socket.getaddrinfo = ipv4_only_getaddrinfo
 
-
-import re
 
 HUMAN_REQUEST_REGEX = re.compile(
     r"\b(позови|позовите|соедини|соедините|передай|передайте|переключи|переключите|вызови|вызовите|пригласи|пригласите|поговорить\s+с|пообщаться\s+с|общаться\s+с|связаться\s+с|свяжите\s+меня\s+с)\b"

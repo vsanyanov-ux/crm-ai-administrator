@@ -105,12 +105,13 @@ def sync_db_iterations(db_name: str):
     sql_script = "\n".join(sql_statements)
 
     remote_db = f"{VPS_DIR}/{db_name}"
-    cmd = SSH_CMD + [f"sqlite3 {remote_db}"]
+    # Параметризованный вызов без shell=True — защита от shell-инъекции через remote_db
+    cmd = SSH_CMD + ["sqlite3", remote_db]
 
     p = subprocess.run(cmd, input=sql_script, capture_output=True, text=True, encoding="utf-8")
     if p.returncode == 0:
         # Check count on VPS
-        check_p = subprocess.run(SSH_CMD + [f"sqlite3 {remote_db} 'SELECT count(*) FROM rsi_iterations;'"], capture_output=True, text=True, encoding="utf-8")
+        check_p = subprocess.run(SSH_CMD + ["sqlite3", remote_db, "SELECT count(*) FROM rsi_iterations;"], capture_output=True, text=True, encoding="utf-8")
         total = check_p.stdout.strip()
         print(f"  ✅ {db_name}: Успешно синхронизировано {len(rows)} итераций. Всего в БД на VPS: {total}")
     else:
