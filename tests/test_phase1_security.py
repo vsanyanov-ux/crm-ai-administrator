@@ -393,3 +393,22 @@ def test_csrf_protection_double_submit_cookie():
     )
     assert res_ok.status_code == 200
 
+
+def test_content_security_policy_headers_allow_frontend_cdns():
+    from starlette.testclient import TestClient
+    import main
+
+    client = TestClient(main.app)
+    resp = client.get("/aida")
+    assert resp.status_code == 200
+    csp = resp.headers.get("content-security-policy", "")
+    assert csp, "Content-Security-Policy header must be present on HTML pages"
+
+    # Проверяем, что необходимые фронтенд-зависимости разрешены политикой
+    assert "https://cdn.jsdelivr.net" in csp, "flatpickr CDN must be allowed in CSP script-src/style-src"
+    assert "https://cdnjs.cloudflare.com" in csp, "FontAwesome CDN must be allowed in CSP"
+    assert "https://fonts.googleapis.com" in csp, "Google Fonts CSS must be allowed in CSP style-src"
+    assert "https://fonts.gstatic.com" in csp, "Google Fonts webfonts must be allowed in CSP font-src"
+    assert "frame-ancestors 'none'" in csp, "Clickjacking protection frame-ancestors 'none' must be present"
+
+

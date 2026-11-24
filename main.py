@@ -159,15 +159,16 @@ async def csrf_middleware(request: Request, call_next):
 
 
 # ─── Security headers middleware ──────────────────────────────────────────
-# Полноценная Content-Security-Policy: default-src 'self', безопасные источники
-# для стилей и скриптов, запрет встраивания в фреймы (frame-ancestors 'none').
+# Полноценная Content-Security-Policy: default-src 'self', безопасные доверенные
+# CDN для стилей, скриптов (flatpickr) и шрифтов (Google Fonts, FontAwesome),
+# запрет встраивания в фреймы (frame-ancestors 'none').
 _CSP_POLICY = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline'; "
-    "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; "
+    "img-src 'self' data: https:; "
     "connect-src 'self'; "
-    "font-src 'self'; "
+    "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; "
     "object-src 'none'; "
     "base-uri 'self'; "
     "frame-ancestors 'none';"

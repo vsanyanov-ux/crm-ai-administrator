@@ -1,5 +1,13 @@
 # История изменений (Changelog)
 
+## [4.53.0] — 2026-11-25
+### 🩹 Исправление Content-Security-Policy для фронтенд CDN (flatpickr, FontAwesome, Google Fonts)
+* **CSP Headers (`main.py`)**:
+  - Добавлены доверенные CDN `cdn.jsdelivr.net` (скрипты/стили flatpickr), `fonts.googleapis.com`, `cdnjs.cloudflare.com` (FontAwesome), `fonts.gstatic.com` (веб-шрифты) и `https:` в `img-src`.
+  - Устранено падение `flatpickr is not defined` в `static/js/crm/init.js` и зависание CRM в состоянии «Загрузка данных...».
+* **Регрессионный тест (`tests/test_phase1_security.py`)**:
+  - Добавлен тест `test_content_security_policy_headers_allow_frontend_cdns`.
+
 ## [4.52.0] — 2026-11-24
 ### 🛡️ Распределённый Rate Limiting (Redis + фолбэк) и Content-Security-Policy (CSP)
 * **Rate Limiting (`core/security.py`)**:
