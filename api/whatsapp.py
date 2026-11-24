@@ -112,7 +112,8 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                 session_state["session_active"] = True
                 tenant_store.save_session_state(session_id, session_state)
                 agent = agent_manager.get_agent(business_type)
-                welcome_text = agent.welcome_message.format(first_name=sender_name)
+                from core.utils import safe_format_welcome
+                welcome_text = safe_format_welcome(agent.welcome_message, sender_name)
                 await async_send_whatsapp_message(chat_id, welcome_text, business_type=business_type)
                 return {"status": "ok"}
 

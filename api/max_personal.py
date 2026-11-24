@@ -157,7 +157,8 @@ async def max_personal_webhook_inner(
                     st["client_phone"] = real_phone
                 tenant_store.save_session_state(session_id, st)
                 agent = agent_manager.get_agent(b_type)
-                welcome_text = agent.welcome_message.format(first_name=sender_name)
+                from core.utils import safe_format_welcome
+                welcome_text = safe_format_welcome(agent.welcome_message, sender_name)
                 await async_send_max_personal_message(
                     send_target,
                     welcome_text,

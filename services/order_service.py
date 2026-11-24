@@ -281,7 +281,7 @@ def normalize_booking_time(time_str: str) -> str:
     return res
 
 
-def extract_delivery_info_from_dialog(session_messages: list) -> str:
+def extract_delivery_info_from_dialog(session_messages: list, business_type: str = "gladkaya") -> str:
     """
     Извлекает адрес доставки или указание на самовывоз из истории сообщений диалога,
     если модель опустила адрес в JSON.
@@ -289,7 +289,7 @@ def extract_delivery_info_from_dialog(session_messages: list) -> str:
     if not session_messages:
         return ""
 
-    user_texts = [m.get("text", "") for m in session_messages if m.get("role") == "user"]
+    user_texts = [m.get("text", "") for m in session_messages if isinstance(m, dict) and m.get("role") == "user"]
     all_user_text = " \n ".join(user_texts)
 
     # 1. Поиск конкретных адресов доставки (с явными маркерами улиц, домов, квартир)
@@ -307,10 +307,10 @@ def extract_delivery_info_from_dialog(session_messages: list) -> str:
                 if not re.match(r"^\d{1,2}[-:]\d{2}$", found.strip()):
                     return found
 
-    # 2. Если пользователь указал самовывоз
-    if any(re.search(p, all_user_text, re.IGNORECASE) for p in (r"\bсамовывоз\b", r"\bзаберу сам\b", r"\bзаберу в кабинете\b")):
+    # 2. Если пользователь указал самовывоз (включая женский род 'заберу сама')
+    if any(re.search(p, all_user_text, re.IGNORECASE) for p in (r"\bсамовывоз\w*\b", r"\bзаберу\s+сам[аи]?\b", r"\bзаберу\s+(?:в|из)\s+кабинет\w*\b")):
         from core.tenant import get_tenant_cabinet_address
-        cab = get_tenant_cabinet_address(business_type)
+        cab = get_tenant_cabinet_address(business_type or "gladkaya")
         return f"Самовывоз ({cab})" if cab and cab != "Кабинет" else "Самовывоз"
 
     return ""
@@ -329,7 +329,7 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
     if "phone" in order_data:
         order_data["phone"] = normalize_phone(order_data["phone"])
     
-    if business_type in ("cyberschool", "new_generation"):
+    if business_type in ("cyberschool", "new_generation", "it_school", "school"):
         if "name" in order_data and "parent_name" not in order_data:
             order_data["parent_name"] = order_data["name"]
         if "street" in order_data and "trial_time" not in order_data:
@@ -339,7 +339,7 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
         if "apart" in order_data and "child_name" not in order_data:
             order_data["child_name"] = order_data["apart"]
             
-    elif business_type in ("salon", "forma", "gladkaya"):
+    else:
         if "name" in order_data and "client_name" not in order_data:
             order_data["client_name"] = order_data["name"]
         if "street" in order_data and "booking_time" not in order_data:
@@ -579,6 +579,16 @@ def _cancel_matched_orders(cur_store, target_core, client_name, target_date):
         try:
             with cur_store._get_conn() as conn:
                 conn.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (o["id"],))
+                # Если отменяется свежий заказ на косметику (ещё без отправленного напоминания),
+                # отменяем и соответствующий 45-дневный цикл в cosmetic_purchases, чтобы не слать напоминание по отменённому заказу!
+                if target_core:
+                    from core.utils import get_msk_now
+                    from datetime import timedelta
+                    recent_cutoff = (get_msk_now() - timedelta(days=3)).strftime("%Y-%m-%d")
+                    conn.execute(
+                        "UPDATE cosmetic_purchases SET status = 'cancelled' WHERE client_phone LIKE ? AND purchase_date >= ? AND reminder_sent = 0",
+                        (f"%{target_core}%", recent_cutoff),
+                    )
                 conn.commit()
                 cancelled.append(o["id"])
         except Exception as err:

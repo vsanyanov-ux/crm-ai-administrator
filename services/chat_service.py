@@ -51,26 +51,34 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
     if match_slot and "check_slot" in agent.features:
         try:
             slot_info = json.loads(match_slot.group(1).strip())
-            req_date = slot_info.get("date")  # YYYY-MM-DD
-            req_time = slot_info.get("time")  # HH:MM
+            req_date = resolve_date_from_trial_time(str(slot_info.get("date") or "")) or slot_info.get("date")
+            req_time = slot_info.get("time") or ""
             
-            # Нормализуем запрашиваемое время и рассчитываем его конец (60 минут)
-            req_time_norm = req_time.strip()
+            # Нормализуем запрашиваемое время через единый нормализатор ('18 00', '14.00', '9:00' -> '09:00')
+            from core.utils import extract_normalized_time
+            req_time_norm = extract_normalized_time(str(req_time)) or str(req_time).strip()
             if len(req_time_norm) == 4 and req_time_norm[1] == ':':
                 req_time_norm = "0" + req_time_norm
 
             biz = (business_type or "gladkaya").lower().strip()
             
             is_past = False
+            is_sunday_coord = False
             if biz not in ("it_school", "school", "cyberschool", "new_generation"):
                 from services.slots_service import get_local_crm_slots
                 from core.utils import get_msk_now
+                from datetime import datetime as _dt
                 now_msk = get_msk_now()
                 today_str = now_msk.strftime("%Y-%m-%d")
                 now_time_str = now_msk.strftime("%H:%M")
-                free_slots, busy_slots, _ = get_local_crm_slots(target_store, req_date)
+                try:
+                    if biz in ("gladkaya", "salon", "cosmetology") and _dt.strptime(req_date, "%Y-%m-%d").weekday() == 6:
+                        is_sunday_coord = True
+                except Exception:
+                    pass
+                free_slots, busy_slots, _ = get_local_crm_slots(target_store, req_date, business_type=biz)
                 is_past = req_date < today_str or (req_date == today_str and req_time_norm <= now_time_str)
-                is_free = (not is_past) and (req_time_norm not in busy_slots) and (req_time_norm in free_slots)
+                is_free = (not is_past) and (not is_sunday_coord) and (req_time_norm not in busy_slots) and (req_time_norm in free_slots)
             else:
                 # Только для IT-школы («Новое поколение»)
                 lessons = get_lessons_for_date(
@@ -111,6 +119,12 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
                     target_store.save_session_state(session_id, state)
                 except Exception as se:
                     logger.error(f"Ошибка сохранения проверенного слота в session_state: {se}")
+            elif is_sunday_coord:
+                system_feedback = (
+                    f"<system_feedback>Результат проверки расписания: дата {req_date} — воскресенье. "
+                    f"Воскресенье НЕ выходной, но приём ведётся по индивидуальному согласованию со специалистом. "
+                    f"Не выводите [ORDER_JSON] самостоятельно — вежливо сообщите клиенту, что уточните возможность записи на воскресенье у специалиста.</system_feedback>"
+                )
             elif is_past:
                 alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон"
                 system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} уже прошло. Свободные слоты в этот день: {alternatives}. Пожалуйста, сообщи об этом клиенту и предложи выбрать из свободных окон.</system_feedback>"
@@ -164,9 +178,15 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
     return ai_raw_reply
 
 
-def _check_local_crm_slot(active_store, order_data: dict, state: dict, req_date: str, req_time_norm: str) -> tuple[bool, str | None]:
+def _check_local_crm_slot(active_store, order_data: dict, state: dict, req_date: str, req_time_norm: str, business_type: str = "gladkaya") -> tuple[bool, str | None]:
     try:
-        from services.slots_service import get_local_crm_slots
+        from services.slots_service import (
+            get_local_crm_slots,
+            get_slots_for_date,
+            _is_non_blocking_retail_delivery,
+            estimate_procedure_duration_minutes,
+            _time_to_minutes,
+        )
         from core.phone_utils import normalize_phone
         from core.utils import get_msk_now
         from datetime import timedelta
@@ -175,16 +195,27 @@ def _check_local_crm_slot(active_store, order_data: dict, state: dict, req_date:
         client_core_p = norm_client_p[-10:] if len(norm_client_p) >= 10 else norm_client_p
         client_name = (order_data.get("client_name") or state.get("client_name") or state.get("name") or "").strip().lower()
 
+        is_retail_delivery = _is_non_blocking_retail_delivery({
+            "service_name": order_data.get("service") or "",
+            "notes": f"{order_data.get('address') or ''} {order_data.get('delivery_type') or ''} {order_data.get('descr') or ''}",
+        })
+
         now_msk = get_msk_now()
         today_str = now_msk.strftime("%Y-%m-%d")
         now_time_str = now_msk.strftime("%H:%M")
 
+        req_dur = 60 if is_retail_delivery else estimate_procedure_duration_minutes(
+            str(order_data.get("service") or ""),
+            store=active_store,
+            business_type=business_type,
+        )
+
         # 0. Защита от записи в прошедшее время или прошедшую дату
         if req_date < today_str or (req_date == today_str and req_time_norm <= now_time_str):
-            free_slots, _, _ = get_local_crm_slots(active_store, req_date)
+            free_slots, _, _ = get_local_crm_slots(active_store, req_date, requested_duration_min=req_dur, business_type=business_type)
             if not free_slots:
                 tomorrow_str = (now_msk + timedelta(days=1)).strftime("%Y-%m-%d")
-                tomorrow_free, _, _ = get_local_crm_slots(active_store, tomorrow_str)
+                tomorrow_free, _, _ = get_local_crm_slots(active_store, tomorrow_str, requested_duration_min=req_dur, business_type=business_type)
                 alternatives = f"на завтра ({tomorrow_str}): " + (", ".join(tomorrow_free) if tomorrow_free else "нет окон")
             else:
                 alternatives = ", ".join(free_slots)
@@ -199,34 +230,74 @@ def _check_local_crm_slot(active_store, order_data: dict, state: dict, req_date:
             logger.warning(f"[check_booking_slot_availability] Слот {req_date} {req_time_norm} УЖЕ В ПРОШЛОМ!")
             return False, system_feedback
 
-        free_slots, busy_slots, active_bookings = get_local_crm_slots(active_store, req_date)
-        if req_time_norm in busy_slots:
-            is_own_booking = False
-            for ab in active_bookings:
-                if ab.get("time") == req_time_norm:
-                    b_obj = active_store.bookings.get_booking_by_id(ab.get("id")) if hasattr(active_store, "bookings") else None
-                    if b_obj:
-                        b_phone = normalize_phone(b_obj.get("client_phone", ""))
-                        b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
-                        b_name = str(b_obj.get("client_name", "")).strip().lower()
-                        if client_core_p and b_core and client_core_p == b_core:
-                            is_own_booking = True
-                            break
-                        if client_name and b_name and (client_name in b_name or b_name in client_name) and len(client_name) >= 3:
-                            is_own_booking = True
-                            break
+        # Курьерская доставка баночки косметики не занимает кресло мастера
+        if is_retail_delivery:
+            return True, None
 
-            if not is_own_booking:
-                alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон на этот день"
+        # 1. Проверка рабочих часов кабинета (нельзя записать на 03:00 ночи или 22:00 вечера)
+        day_slots = get_slots_for_date(req_date, business_type=business_type)
+        if day_slots:
+            open_time = day_slots[0]
+            close_start_time = day_slots[-1]
+            if req_time_norm < open_time or req_time_norm > close_start_time:
+                free_slots, _, _ = get_local_crm_slots(active_store, req_date, requested_duration_min=req_dur, business_type=business_type)
+                alternatives = ", ".join(free_slots[:4]) if free_slots else "нет свободных окон на этот день"
                 system_feedback = (
-                    f"<system_feedback>ВНИМАНИЕ! Результат проверки расписания в CRM: выбранное время {req_time_norm} "
-                    f"на дату {req_date} УЖЕ ЗАНЯТО другим клиентом или мастером! "
-                    f"Свободные окна на эту дату: {alternatives}. "
-                    f"КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО подтверждать запись или переносить на {req_time_norm}, и запрещено выводить тег [ORDER_JSON]! "
-                    f"Пожалуйста, вежливо сообщите клиенту, что время {req_time_norm} уже занято, и предложите выбрать из свободных окон: {alternatives}.</system_feedback>"
+                    f"<system_feedback>ВНИМАНИЕ! Выбранное время {req_time_norm} на дату {req_date} выходит за рамки рабочих часов приёма "
+                    f"(доступное время начала записи: с {open_time} до {close_start_time})! "
+                    f"КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО подтверждать запись на {req_time_norm} и выводить тег [ORDER_JSON]! "
+                    f"Вежливо сообщите клиенту часы приёма и предложите доступные окна: {alternatives}.</system_feedback>"
                 )
-                logger.warning(f"[check_booking_slot_availability] Слот {req_date} {req_time_norm} ЗАНЯТ в локальной CRM!")
+                logger.warning(f"[check_booking_slot_availability] Слот {req_date} {req_time_norm} вне рабочих часов ({open_time}..{close_start_time})!")
                 return False, system_feedback
+
+        # 2. Проверка пересечения интервалов с учётом длительности процедур и нечасовых слотов (напр. 14:30)
+        free_slots, busy_slots, active_bookings = get_local_crm_slots(
+            active_store,
+            req_date,
+            requested_duration_min=req_dur,
+            business_type=business_type,
+        )
+        req_start = _time_to_minutes(req_time_norm)
+        req_end = (req_start + req_dur) if req_start is not None else None
+
+        overlapping_foreign = False
+        for ab in active_bookings:
+            ab_start = _time_to_minutes(ab.get("time", ""))
+            ab_dur = max(30, int(ab.get("duration_min") or 60))
+            ab_end = (ab_start + ab_dur) if ab_start is not None else None
+            is_overlap = (
+                (req_start is not None and req_end is not None and ab_start is not None and ab_end is not None and ab_start < req_end and req_start < ab_end)
+                or (ab.get("time") == req_time_norm)
+            )
+            if not is_overlap:
+                continue
+
+            is_own_booking = False
+            b_obj = active_store.bookings.get_booking_by_id(ab.get("id")) if hasattr(active_store, "bookings") else None
+            if b_obj:
+                b_phone = normalize_phone(b_obj.get("client_phone", ""))
+                b_core = b_phone[-10:] if len(b_phone) >= 10 else b_phone
+                b_name = str(b_obj.get("client_name", "")).strip().lower()
+                if client_core_p and b_core and client_core_p == b_core:
+                    is_own_booking = True
+                elif client_name and b_name and (client_name in b_name or b_name in client_name) and len(client_name) >= 3:
+                    is_own_booking = True
+            if not is_own_booking:
+                overlapping_foreign = True
+                break
+
+        if overlapping_foreign or (req_time_norm in busy_slots and not active_bookings):
+            alternatives = ", ".join(free_slots) if free_slots else "нет свободных окон на этот день"
+            system_feedback = (
+                f"<system_feedback>ВНИМАНИЕ! Результат проверки расписания в CRM: выбранное время {req_time_norm} "
+                f"на дату {req_date} УЖЕ ЗАНЯТО (пересекается с другой записью в расписании)! "
+                f"Свободные окна на эту дату: {alternatives}. "
+                f"КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО подтверждать запись или переносить на {req_time_norm}, и запрещено выводить тег [ORDER_JSON]! "
+                f"Пожалуйста, вежливо сообщите клиенту, что время {req_time_norm} уже занято, и предложите выбрать из свободных окон: {alternatives}.</system_feedback>"
+            )
+            logger.warning(f"[check_booking_slot_availability] Слот {req_date} {req_time_norm} ЗАНЯТ в локальной CRM!")
+            return False, system_feedback
 
         return True, None
     except Exception as e:
@@ -332,6 +403,6 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
     logger.info(f"check_booking_slot_availability: biz={biz}, time_val='{time_val}', req_date={req_date}, req_time={req_time_norm}")
 
     if biz not in ("it_school", "school", "cyberschool", "new_generation"):
-        return _check_local_crm_slot(active_store, order_data, state, req_date, req_time_norm)
+        return _check_local_crm_slot(active_store, order_data, state, req_date, req_time_norm, business_type=biz)
 
     return _check_alfacrm_slot(req_date, req_time_norm)

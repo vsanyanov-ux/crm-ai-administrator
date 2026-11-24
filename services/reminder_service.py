@@ -190,10 +190,12 @@ def _send_booking_message(booking: dict, message_text: str, reminder_tag: str, b
             logger.error(f"[AutoReminder] Ошибка отправки Telegram ({reminder_tag}, {business_type}) в chat_id {raw_phone}: {te}")
 
     if sent:
-        # Сохраняем в контекст сессии ИИ
+        # Сохраняем в контекст сессии ИИ (для Telegram используем канонический ключ tg_{business_type}_{chat_id})
         try:
-            phone_key = normalize_phone(raw_phone) if is_valid_phone(raw_phone, allow_dummy=True) else str(raw_phone)
-            session_id = f"whatsapp_{phone_key}@c.us" if is_valid_phone(raw_phone, allow_dummy=True) else str(raw_phone)
+            is_wa = is_valid_phone(raw_phone, allow_dummy=True)
+            phone_key = normalize_phone(raw_phone) if is_wa else str(raw_phone)
+            b_slug = (business_type or "gladkaya").strip() or "gladkaya"
+            session_id = f"whatsapp_{phone_key}@c.us" if is_wa else f"tg_{b_slug}_{phone_key}"
             s.append_session_message(session_id, "assistant", message_text)
         except Exception as se:
             logger.debug(f"[AutoReminder] Не удалось записать в сессию: {se}")
@@ -207,6 +209,7 @@ def check_and_send_24h_reminders(business_type: str = None) -> int:
     (для записей, до которых осталось от 18 до 28 часов по местному времени МСК), если напоминание ещё не отправлялось.
     Возвращает количество отправленных напоминаний.
     """
+    from services.slots_service import _is_non_blocking_retail_delivery
     now = get_msk_now()
     sent_count = 0
 
@@ -220,7 +223,10 @@ def check_and_send_24h_reminders(business_type: str = None) -> int:
         for booking in bookings:
             try:
                 status = str(booking.get("status", "")).lower()
-                if status in ("cancelled", "completed", "отменен", "выполнен"):
+                if status in ("cancelled", "completed", "отменен", "отменено", "отменена", "выполнен", "выполнено", "проведено", "no_show"):
+                    continue
+
+                if _is_non_blocking_retail_delivery(booking):
                     continue
 
                 if booking.get("reminder_sent_24h"):
@@ -243,11 +249,17 @@ def check_and_send_24h_reminders(business_type: str = None) -> int:
                     formatted_date = booking_dt.strftime("%d.%m.%Y")
                     formatted_time = booking_dt.strftime("%H:%M")
                     place_text = get_booking_place_name(booking, target_store=t_store)
+                    if booking_dt.date() == now.date():
+                        date_label = f"сегодня ({formatted_date})"
+                    elif booking_dt.date() == (now + timedelta(days=1)).date():
+                        date_label = f"завтра ({formatted_date})"
+                    else:
+                        date_label = formatted_date
 
                     message_text = (
                         f"Здравствуйте, {client_name}! 👋\n\n"
                         f"Напоминаем, что вы записаны {place_text}:\n"
-                        f"🗓 Дата: завтра ({formatted_date})\n"
+                        f"🗓 Дата: {date_label}\n"
                         f"⏰ Время: {formatted_time}\n"
                         f"💆‍♀️ Услуга: {service_name}\n\n"
                         f"Пожалуйста, подтвердите ваш визит ответным сообщением или предупредите, если планируете перенести запись. До встречи! ❤️"
@@ -271,6 +283,7 @@ def check_and_send_2h_reminders(business_type: str = None) -> int:
     (для записей, до которых осталось от 30 минут до 2.5 часов по местному времени МСК) с указанием адреса кабинета/салона.
     Возвращает количество отправленных напоминаний.
     """
+    from services.slots_service import _is_non_blocking_retail_delivery
     now = get_msk_now()
     sent_count = 0
 
@@ -284,7 +297,10 @@ def check_and_send_2h_reminders(business_type: str = None) -> int:
         for booking in bookings:
             try:
                 status = str(booking.get("status", "")).lower()
-                if status in ("cancelled", "completed", "отменен", "выполнен"):
+                if status in ("cancelled", "completed", "отменен", "отменено", "отменена", "выполнен", "выполнено", "проведено", "no_show"):
+                    continue
+
+                if _is_non_blocking_retail_delivery(booking):
                     continue
 
                 if booking.get("reminder_sent_2h"):
@@ -331,11 +347,12 @@ def check_and_send_2h_reminders(business_type: str = None) -> int:
 
 def check_and_send_noshow_followups(business_type: str = None) -> int:
     """
-    Проверяет записи, время которых уже прошло (от 1 часа до 6 часов назад),
+    Проверяет записи, время которых уже прошло (от 1 часа до 6 часов назад по МСК),
     но клиент не пришел (статус не 'completed'/'выполнен'/'отменен'),
     и отправляет мягкое заботливое сообщение с предложением перенести визит.
     """
-    now = datetime.now()
+    from services.slots_service import _is_non_blocking_retail_delivery
+    now = get_msk_now()
     sent_count = 0
 
     for b_slug, t_store in _get_target_stores(business_type):
@@ -348,7 +365,10 @@ def check_and_send_noshow_followups(business_type: str = None) -> int:
         for booking in bookings:
             try:
                 status = str(booking.get("status", "")).strip().lower()
-                if status in ("completed", "выполнен", "выполнено", "проведено", "завершен", "оплачено", "cancelled", "отменен", "отменено", "отменена"):
+                if status in ("completed", "выполнен", "выполнено", "проведено", "завершен", "оплачено", "cancelled", "отменен", "отменено", "отменена", "no_show"):
+                    continue
+
+                if _is_non_blocking_retail_delivery(booking):
                     continue
 
                 if booking.get("reminder_sent_noshow"):
@@ -391,11 +411,27 @@ def check_and_send_noshow_followups(business_type: str = None) -> int:
     return sent_count
 
 
-def check_and_send_all_booking_reminders(business_type: str = None) -> dict:
+def check_and_send_all_booking_reminders(business_type: str = None, respect_quiet_hours: bool = False) -> dict:
     """
     Запускает комплексную проверку всех типов напоминаний о визитах (за 24 часа, за 2 часа и No-Show фоллоу-апы).
+    При respect_quiet_hours=True не беспокоит клиентов ночью (вне окна 08:30–21:00 МСК для 24h/noshow, 07:30–21:00 для 2h).
     Возвращает статистику отправки.
     """
+    if respect_quiet_hours:
+        now_msk = get_msk_now()
+        cur_minutes = now_msk.hour * 60 + now_msk.minute
+        allow_2h = (7 * 60 + 30) <= cur_minutes < (21 * 60)
+        allow_general = (8 * 60 + 30) <= cur_minutes < (21 * 60)
+        sent_24h = check_and_send_24h_reminders(business_type=business_type) if allow_general else 0
+        sent_2h = check_and_send_2h_reminders(business_type=business_type) if allow_2h else 0
+        sent_noshow = check_and_send_noshow_followups(business_type=business_type) if allow_general else 0
+        return {
+            "sent_24h": sent_24h,
+            "sent_2h": sent_2h,
+            "sent_noshow": sent_noshow,
+            "total": sent_24h + sent_2h + sent_noshow,
+        }
+
     sent_24h = check_and_send_24h_reminders(business_type=business_type)
     sent_2h = check_and_send_2h_reminders(business_type=business_type)
     sent_noshow = check_and_send_noshow_followups(business_type=business_type)
@@ -410,13 +446,13 @@ def check_and_send_all_booking_reminders(business_type: str = None) -> dict:
 async def reminder_loop(interval_seconds: int = 900):
     """
     Фоновый бесконечный цикл проверки и отправки напоминаний о визитах (24h, 2h и No-Show).
-    По умолчанию запускается каждые 15 минут (900 сек).
+    По умолчанию запускается каждые 15 минут (900 сек) с соблюдением тихих часов по МСК.
     """
     logger.info("[AutoReminder] Фоновый сервис автонапоминаний о записях (24ч, 2ч и No-Show) запущен.")
     while True:
         try:
             loop = asyncio.get_event_loop()
-            res = await loop.run_in_executor(None, check_and_send_all_booking_reminders)
+            res = await loop.run_in_executor(None, lambda: check_and_send_all_booking_reminders(respect_quiet_hours=True))
             if res.get("total", 0) > 0:
                 logger.info(f"[AutoReminder] Успешно отправлено уведомлений: 24h={res.get('sent_24h')}, 2h={res.get('sent_2h')}, noshow={res.get('sent_noshow')}")
         except Exception as e:

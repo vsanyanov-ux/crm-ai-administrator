@@ -213,13 +213,14 @@ class CosmeticsRepository:
         tenant_id: int = 1
     ) -> int:
         """Регистрирует покупку косметического средства и рассчитывает дату напоминания."""
+        from core.utils import get_msk_now
         if not purchase_date:
-            purchase_date = datetime.now().strftime("%Y-%m-%d")
+            purchase_date = get_msk_now().strftime("%Y-%m-%d")
 
         try:
             p_dt = datetime.strptime(purchase_date.strip(), "%Y-%m-%d")
         except ValueError:
-            p_dt = datetime.now()
+            p_dt = get_msk_now()
             purchase_date = p_dt.strftime("%Y-%m-%d")
 
         reminder_date = (p_dt + timedelta(days=lifecycle_days)).strftime("%Y-%m-%d")
@@ -261,9 +262,10 @@ class CosmeticsRepository:
         if not client_phone:
             return False
         try:
+            from core.utils import get_msk_now
             norm = normalize_phone(client_phone)
             p_core = norm[-10:] if len(norm) >= 10 else norm
-            cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+            cutoff = (get_msk_now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
             with self.db.connect() as conn:
                 row = conn.execute(
                     """
@@ -281,7 +283,8 @@ class CosmeticsRepository:
     def get_due_cosmetic_purchases(self, target_date: Optional[str] = None, tenant_id: Optional[int] = None) -> List[Dict[str, Any]]:
         """Возвращает список покупок, по которым подошел срок напоминания."""
         if not target_date:
-            target_date = datetime.now().strftime("%Y-%m-%d")
+            from core.utils import get_msk_now
+            target_date = get_msk_now().strftime("%Y-%m-%d")
 
         try:
             with self.db.connect() as conn:
@@ -310,7 +313,8 @@ class CosmeticsRepository:
 
     def mark_cosmetic_reminder_sent(self, purchase_id: int) -> bool:
         """Отмечает, что напоминание о косметике отправлено клиенту."""
-        now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        from core.utils import get_msk_now
+        now_ts = get_msk_now().strftime("%Y-%m-%d %H:%M:%S")
         try:
             with self.db.connect() as conn:
                 conn.execute(

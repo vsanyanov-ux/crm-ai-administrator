@@ -83,6 +83,10 @@ def is_valid_phone(phone: str, allow_dummy: bool = False) -> bool:
     # WhatsApp LID обычно длиннее 11 цифр (14-16 цифр)
     if len(digits) != 11:
         return False
+
+    # 11-значный российский номер через 8 (например: 8 (900) 131-29-82 -> 79001312982)
+    if digits.startswith("8") and digits[1] in ("9", "8", "3", "4"):
+        digits = "7" + digits[1:]
         
     # Проверяем российские и СНГ телефонные префиксы (+7 9xx, +7 8xx, +7 3xx, +7 4xx, +7 7xx)
     if digits.startswith("77"):

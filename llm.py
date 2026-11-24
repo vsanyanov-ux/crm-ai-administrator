@@ -649,7 +649,8 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
         try:
             raw_res = call_deepseek(effective_key, history, business_type, session_id=session_id, trace_id=trace_id, additional_context=additional_context)
             # Если основной вызов успешен и нет явной ошибки API
-            if raw_res and "Ошибка" not in str(raw_res) and str(raw_res).strip():
+            from core.utils import is_llm_error_response
+            if raw_res and not is_llm_error_response(str(raw_res)):
                 from core.adk_callbacks import apply_response_guardrail
                 guarded = apply_response_guardrail(str(raw_res), history, business_type)
                 if isinstance(raw_res, LLMResponse):
@@ -808,13 +809,17 @@ def extract_cancel_json(text: str) -> dict:
         return None
 
     # Фолбек 2: проверяем строгие фразы подтверждения отмены записи ассистентом
-    # (исключая условные формулировки «можете отменить запись», «если нужно отменить визит» и памятки про ретинол)
+    # (исключая условные формулировки, памятки про ретинол и констатацию уже отменённой старой брони в архиве)
     text_lower = text.lower()
     if re.search(r"\b(?:можете|можно|если|чтобы|просьба|необходимо|рекомендуем|за\s+\d)\b[^.!?\n]{0,40}\bотмен", text_lower):
         return None
+    if re.search(r"\b(?:ранее|уже\s+была|была\s+ранее|в\s+системе\s+отменен|числятся\s+отменен)", text_lower):
+        return None
+    if re.search(r"\bбыла\s+отменен[ао]?\b", text_lower) and re.search(r"\b(?:активн\w+|сохранен\w+|действу\w+|остаетс\w+|остаётс\w+|записан\w*)\b", text_lower):
+        return None
 
     verbal_cancel_patterns = [
-        r"\b(?:ваша\s+)?(?:запись|визит|урок|занятие)\s+(?:успешно\s+|была\s+)?отменен[ао]?\b",
+        r"\b(?:ваша\s+)?(?:запись|визит|урок|занятие)\s+(?:успешно\s+)?отменен[ао]?\b",
         r"\bотменил[а]?\s+(?:вашу\s+|ваше\s+)?(?:запись|визит|урок|занятие)\b",
         r"\bотменяю\s+(?:вашу\s+|ваше\s+)?(?:запись|визит|урок|занятие)\b",
         r"\bпереда[юем]\s+информаци\w*\s+об\s+отмене\b",

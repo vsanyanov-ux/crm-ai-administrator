@@ -173,8 +173,10 @@ def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool 
                         t_store.mark_cosmetic_reminder_sent(p["id"])
                 continue
 
-            # Б) Проверка паузы ИИ у оператора
-            session_id = f"whatsapp_{client_key}@c.us" if client_key.isdigit() else str(client_key)
+            # Б) Проверка паузы ИИ у оператора (различаем WhatsApp телефон и Telegram chat_id!)
+            sample_raw_phone = (client_purchases[0].get("client_phone") or client_key) if client_purchases else client_key
+            is_wa_client = is_valid_phone(sample_raw_phone, allow_dummy=True)
+            session_id = f"whatsapp_{client_key}@c.us" if is_wa_client else f"tg_{b_slug}_{client_key}"
             try:
                 state = t_store.get_session_state(session_id)
                 if state and state.get("ai_paused"):

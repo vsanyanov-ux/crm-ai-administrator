@@ -71,14 +71,75 @@ def _is_non_blocking_retail_delivery(booking: dict) -> bool:
     return False
 
 
-def get_local_crm_slots(store, date_str: str, exclude_phone: str = None, exclude_name: str = None) -> tuple[list[str], list[str], list[dict]]:
+def _time_to_minutes(hhmm: str) -> int | None:
+    try:
+        h, m = map(int, hhmm.split(":")[:2])
+        if 0 <= h <= 23 and 0 <= m <= 59:
+            return h * 60 + m
+    except Exception:
+        pass
+    return None
+
+
+def _minutes_to_time(total_min: int) -> str:
+    total_min = max(0, min(23 * 60 + 59, int(total_min)))
+    return f"{total_min // 60:02d}:{total_min % 60:02d}"
+
+
+def estimate_procedure_duration_minutes(service_name: str, store=None, business_type: str = "gladkaya") -> int:
+    """
+    Определяет длительность процедуры в минутах (по каталогу услуг CRM или безопасным эвристикам).
+    По умолчанию стандартный слот — 60 минут.
+    """
+    if not service_name:
+        return 60
+    s_norm = str(service_name).lower().strip().replace("ё", "е")
+    for sep in (" + товар:", " + крем", " + сыворотк", " + косметика"):
+        if sep in s_norm:
+            s_norm = s_norm.split(sep)[0].strip()
+
+    if store is not None:
+        try:
+            services = []
+            if hasattr(store, "services") and hasattr(store.services, "get_services"):
+                services = store.services.get_services(business_type=business_type or "gladkaya", only_active=False) or []
+            if not services and hasattr(store, "get_services"):
+                services = store.get_services() or []
+            for srv in services:
+                srv_name = str(srv.get("name") or "").lower().strip().replace("ё", "е")
+                if srv_name and (srv_name == s_norm or s_norm in srv_name or srv_name in s_norm):
+                    dur = int(srv.get("duration_min") or 60)
+                    if 15 <= dur <= 360:
+                        return dur
+        except Exception:
+            pass
+
+    if any(k in s_norm for k in ("кератин", "нанопластик", "airtouch", "сложное окрашиван")):
+        return 180
+    if "чистк" in s_norm and "пилинг" in s_norm:
+        return 90
+    if "комплексн" in s_norm and ("чистк" in s_norm or "уход" in s_norm):
+        return 90
+    return 60
+
+
+def get_local_crm_slots(
+    store,
+    date_str: str,
+    exclude_phone: str = None,
+    exclude_name: str = None,
+    requested_duration_min: int = 60,
+    business_type: str = "gladkaya",
+) -> tuple[list[str], list[str], list[dict]]:
     """
     Анализирует расписание в локальной базе данных SQLite (таблица bookings) на дату date_str.
+    Учитывает длительность процедур (>60 мин) и нечасовые записи (например, 14:30).
     Возвращает (free_slots, busy_slots, active_bookings).
     """
-    all_slots = get_slots_for_date(date_str)
+    all_slots = get_slots_for_date(date_str, business_type=business_type)
     busy_slots = []
     active_bookings = []
+    busy_intervals: list[tuple[int, int]] = []
     
     if not store:
         return all_slots, [], []
@@ -99,7 +160,7 @@ def get_local_crm_slots(store, date_str: str, exclude_phone: str = None, exclude
                 continue
                 
             b_status = str(b.get("status", "")).strip().lower()
-            if b_status in ("cancelled", "отменен", "отменено", "отменена"):
+            if b_status in ("cancelled", "отменен", "отменено", "отменена", "no_show"):
                 continue
 
             if _is_non_blocking_retail_delivery(b):
@@ -120,20 +181,42 @@ def get_local_crm_slots(store, date_str: str, exclude_phone: str = None, exclude
             time_match = re_search_time(b_time)
             if time_match:
                 norm_time = time_match
+                srv_title = b.get("service_name", "Процедура")
+                dur_min = max(30, int(b.get("duration_min") or estimate_procedure_duration_minutes(srv_title, store=store, business_type=business_type)))
+                start_min = _time_to_minutes(norm_time)
+                end_min = (start_min + dur_min) if start_min is not None else None
                 busy_slots.append(norm_time)
+                if start_min is not None and end_min is not None:
+                    busy_intervals.append((start_min, end_min))
+                    for grid_slot in all_slots:
+                        gs_min = _time_to_minutes(grid_slot)
+                        if gs_min is not None and start_min < gs_min + 60 and gs_min < end_min:
+                            busy_slots.append(grid_slot)
                 active_bookings.append({
                     "id": b.get("id"),
                     "time": norm_time,
+                    "end_time": _minutes_to_time(end_min) if end_min is not None else norm_time,
+                    "duration_min": dur_min,
                     "client_name": b.get("client_name", "Клиент"),
-                    "service_name": b.get("service_name", "Процедура"),
+                    "service_name": srv_title,
                     "status": b.get("status", "confirmed")
                 })
     except Exception as e:
         logger.error(f"[SlotsService] Error querying local CRM bookings for {date_str}: {e}")
 
-    # Дедупликация и сортировка
+    # Дедупликация и сортировка с учётом длительности запрашиваемой услуги
+    req_dur = max(30, int(requested_duration_min or 60))
     busy_set = set(busy_slots)
-    free_slots = [s for s in all_slots if s not in busy_set]
+    free_slots = []
+    for s in all_slots:
+        if s in busy_set:
+            continue
+        s_min = _time_to_minutes(s)
+        if s_min is not None and req_dur > 60:
+            s_end = s_min + req_dur
+            if any(b_start < s_end and s_min < b_end for b_start, b_end in busy_intervals):
+                continue
+        free_slots.append(s)
     sorted_busy = sorted(list(busy_set))
 
     # КРИТИЧЕСКИ ВАЖНО: Фильтрация слотов в прошлом

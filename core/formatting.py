@@ -36,10 +36,29 @@ def markdown_to_html(text: str) -> str:
     escaped_text = text_with_placeholders.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     # Преобразуем Markdown разметку в HTML
-    # Блоки кода (```)
-    escaped_text = re.compile(r"```(?:[a-zA-Z]*\n)?(.*?)```", re.DOTALL).sub(r"<pre>\1</pre>", escaped_text)
-    # Инлайн-код (`code`)
-    escaped_text = re.compile(r"`([^`\n]+)`").sub(r"<code>\1</code>", escaped_text)
+    # Блоки кода (```) и инлайн-код (`code`) защищаем первыми
+    code_placeholders = []
+    def _save_code_or_link(html_fragment: str) -> str:
+        code_placeholders.append(html_fragment)
+        return f"HTMLFRAGPLACEHOLDER{len(code_placeholders) - 1}XYZ"
+
+    escaped_text = re.compile(r"```(?:[a-zA-Z]*\n)?(.*?)```", re.DOTALL).sub(
+        lambda m: _save_code_or_link(f"<pre>{m.group(1)}</pre>"),
+        escaped_text,
+    )
+    escaped_text = re.compile(r"`([^`\n]+)`").sub(
+        lambda m: _save_code_or_link(f"<code>{m.group(1)}</code>"),
+        escaped_text,
+    )
+    # Ссылки ([text](url)) и голые URL защищаем ДО замены *, __, ~~, чтобы URL с snake_case/тильдами не бились!
+    escaped_text = re.compile(r"\[([^\]\n]+)\]\(([^)\n]+)\)").sub(
+        lambda m: _save_code_or_link(f'<a href="{m.group(2)}">{m.group(1)}</a>'),
+        escaped_text,
+    )
+    escaped_text = re.compile(r"https?://[^\s<>()]+").sub(
+        lambda m: _save_code_or_link(m.group(0)),
+        escaped_text,
+    )
     # Жирный (**text**)
     escaped_text = re.compile(r"\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*").sub(r"<b>\1</b>", escaped_text)
     # Курсив (*text*)
@@ -48,8 +67,9 @@ def markdown_to_html(text: str) -> str:
     escaped_text = re.compile(r"__(?=\S)([^\n_]+?)(?<=\S)__").sub(r"<u>\1</u>", escaped_text)
     # Зачеркивание (~~text~~)
     escaped_text = re.compile(r"~~(?=\S)([^\n~]+?)(?<=\S)~~").sub(r"<s>\1</s>", escaped_text)
-    # Ссылки ([text](url))
-    escaped_text = re.compile(r"\[([^\]\n]+)\]\(([^)\n]+)\)").sub(r'<a href="\2">\1</a>', escaped_text)
+
+    for i, frag in enumerate(code_placeholders):
+        escaped_text = escaped_text.replace(f"HTMLFRAGPLACEHOLDER{i}XYZ", frag)
 
     # Восстанавливаем оригинальные HTML-теги из плейсхолдеров
     for i, original_tag in enumerate(placeholders):

@@ -80,7 +80,8 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
                 session_state["maxbot_is_user"] = is_user
                 session_state["client_name"] = first_name
                 tenant_store.save_session_state(session_id, session_state)
-                welcome_text = agent.welcome_message.format(first_name=first_name)
+                from core.utils import safe_format_welcome
+                welcome_text = safe_format_welcome(agent.welcome_message, first_name)
                 send_maxbot_message(chat_id, welcome_text, business_type=business_type, is_user=is_user)
                 return {"status": "ok"}
             
@@ -105,9 +106,9 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
                 session_id=session_id,
             )
 
-            # Проверяем состояние паузы перед отправкой
+            # Проверяем состояние паузы перед отправкой (пропуская подтверждение отписки «стоп» и ответ ожидания)
             latest_state = tenant_store.get_session_state(session_id)
-            if latest_state.get("ai_paused") and not is_unpause_trigger and not dialog_res.is_handover:
+            if latest_state.get("ai_paused") and not is_unpause_trigger and not dialog_res.is_handover and dialog_res.status not in ("opted_out", "paused_ack"):
                 logger.info(f"Сессия MaxBot {session_id} на паузе. Отмена отправки автоответа.")
                 return {"status": "ignored", "reason": "ai_paused"}
 

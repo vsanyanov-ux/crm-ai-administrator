@@ -4,6 +4,8 @@ import uuid
 import time
 import asyncio
 import logging
+import threading
+import collections
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -11,6 +13,7 @@ from metrics import observe, propagate_attributes
 from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
 from core.utils import (
     sanitize_user_input,
+    is_llm_error_response,
     is_human_handover_requested,
     resolve_date_from_trial_time,
     extract_all_dates_from_text,
@@ -50,6 +53,93 @@ from services.telegram_service import send_telegram_message, notify_admins_teleg
 from services.journey_service import track_journey_event
 
 logger = logging.getLogger("ai_admin")
+
+class _SessionMutex:
+    """Кросс-поточный FIFO-мьютекс без привязки к потоку (совместим с asyncio и разными event loops)."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._busy = False
+        self._queue: collections.deque[int] = collections.deque()
+        self._seq = 0
+
+    def try_lock_nowait(self) -> bool:
+        with self._cond:
+            if self._busy or self._queue:
+                return False
+            self._busy = True
+            return True
+
+    def reserve(self) -> int:
+        with self._cond:
+            self._seq += 1
+            ticket = self._seq
+            self._queue.append(ticket)
+            return ticket
+
+    def acquire_ticket(self, ticket: int, cancel_event: threading.Event) -> bool:
+        with self._cond:
+            acquired = False
+            try:
+                while self._busy or (self._queue and self._queue[0] != ticket):
+                    if cancel_event.is_set():
+                        return False
+                    self._cond.wait(timeout=0.2)
+                if cancel_event.is_set():
+                    return False
+                if self._queue and self._queue[0] == ticket:
+                    self._queue.popleft()
+                self._busy = True
+                acquired = True
+                return True
+            finally:
+                if not acquired:
+                    try:
+                        self._queue.remove(ticket)
+                    except ValueError:
+                        pass
+                    self._cond.notify_all()
+
+    def cancel_ticket(self, ticket: int) -> None:
+        with self._cond:
+            try:
+                self._queue.remove(ticket)
+            except ValueError:
+                pass
+            self._cond.notify_all()
+
+    def release(self) -> None:
+        with self._cond:
+            self._busy = False
+            self._cond.notify_all()
+
+
+_SESSION_LOCKS: "collections.OrderedDict[str, _SessionMutex]" = collections.OrderedDict()
+_SESSION_LOCKS_GUARD = threading.Lock()
+_MAX_SESSION_LOCKS = 2048
+
+
+def _get_session_lock(session_id: str) -> _SessionMutex:
+    """Возвращает индивидуальную FIFO-блокировку для сессии (защита от гонок при серии сообщений)."""
+    key = str(session_id or "default")
+    with _SESSION_LOCKS_GUARD:
+        lock = _SESSION_LOCKS.get(key)
+        if lock is not None:
+            _SESSION_LOCKS.move_to_end(key)
+            return lock
+        lock = _SessionMutex()
+        _SESSION_LOCKS[key] = lock
+        if len(_SESSION_LOCKS) > _MAX_SESSION_LOCKS:
+            for old_key in list(_SESSION_LOCKS.keys()):
+                if len(_SESSION_LOCKS) <= _MAX_SESSION_LOCKS:
+                    break
+                old_lock = _SESSION_LOCKS[old_key]
+                if old_lock.try_lock_nowait():
+                    try:
+                        _SESSION_LOCKS.pop(old_key, None)
+                    finally:
+                        old_lock.release()
+        return lock
 
 
 @dataclass
@@ -845,7 +935,7 @@ def _normalize_and_enrich_order(order_data: dict, session_messages: list, busine
         order_data["address"] = formatted_cab
         order_data["delivery_type"] = formatted_cab
     elif not order_data.get("address"):
-        found_addr = extract_delivery_info_from_dialog(session_messages)
+        found_addr = extract_delivery_info_from_dialog(session_messages, business_type=business_type)
         if found_addr:
             order_data["address"] = found_addr
             order_data["delivery_type"] = found_addr
@@ -862,7 +952,7 @@ def _normalize_and_enrich_order(order_data: dict, session_messages: list, busine
             order_data["address"] = cur_addr
             order_data["delivery_type"] = cur_addr
 
-    update_session_state(session_id, order_data)
+    update_session_state(session_id, order_data, business_type=business_type)
     return order_data
 
 
@@ -916,7 +1006,7 @@ def _check_slot_with_reflection(
         order_data = extract_order_json(ai_raw_reply)
         order_data = normalize_order_keys(order_data, business_type)
         if order_data:
-            update_session_state(session_id, order_data)
+            update_session_state(session_id, order_data, business_type=business_type)
     return ai_raw_reply, order_data
 
 
@@ -950,7 +1040,7 @@ def _reflect_llm_correction(
     order_data = extract_order_json(ai_raw_reply)
     order_data = normalize_order_keys(order_data, business_type)
     if order_data:
-        update_session_state(session_id, order_data)
+        update_session_state(session_id, order_data, business_type=business_type)
     cleaned_reply = clean_response_text(ai_raw_reply)
     return ai_raw_reply, order_data, cleaned_reply
 
@@ -1061,7 +1151,37 @@ def _apply_dialog_guardrails(
                 store=active_store, session_id=session_id
             )
             order_data["phone"] = found_phone if (found_phone and is_valid_phone(found_phone)) else ""
-            update_session_state(session_id, order_data)
+            update_session_state(session_id, order_data, business_type=business_type)
+
+    # Защита воскресенья (для косметологии без предварительного одобрения мастера запись на воскресенье не ставится автономно)
+    if order_data and not is_unpause_trigger and (business_type or "gladkaya").lower().strip() in ("gladkaya", "salon", "cosmetology"):
+        from services.slots_service import _is_non_blocking_retail_delivery
+        is_retail = _is_non_blocking_retail_delivery({
+            "service_name": order_data.get("service") or "",
+            "notes": f"{order_data.get('address') or ''} {order_data.get('delivery_type') or ''}",
+        })
+        if not is_retail:
+            cur_st = (active_store.get_session_state(session_id) or {}) if active_store else {}
+            has_op_approval = bool(cur_st.get("last_operator_message_time"))
+            b_time_str = str(order_data.get("booking_time") or order_data.get("appointment_time") or "")
+            res_sunday = resolve_date_from_trial_time(b_time_str)
+            if res_sunday and not has_op_approval:
+                try:
+                    if datetime.strptime(res_sunday, "%Y-%m-%d").weekday() == 6:
+                        logger.warning(f"[DialogEngine] Сессия {session_id}. Попытка автономной записи на воскресенье ({res_sunday}) без согласования с мастером.")
+                        ai_raw_reply, order_data, cleaned_reply = _reflect_llm_correction(
+                            session_messages=session_messages,
+                            feedback_text=(
+                                "<system_feedback>ВНИМАНИЕ! Выбранная дата приходится на ВОСКРЕСЕНЬЕ. "
+                                "Воскресенье НЕ выходной, но запись ведётся строго по индивидуальному согласованию со специалистом Татьяной! "
+                                "КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО самостоятельно выводить тег [ORDER_JSON] на воскресенье! "
+                                "Вежливо сообщите клиенту, что уточните у Татьяны возможность приёма в воскресенье, и добавьте [TRANSFER_TO_HUMAN].</system_feedback>"
+                            ),
+                            cleaned_reply=cleaned_reply, business_type=business_type, session_id=session_id,
+                            trace_id=trace_id, additional_context=additional_context, active_store=active_store
+                        )
+                except Exception:
+                    pass
 
     # Валидация полей заказа
     if order_data:
@@ -1092,6 +1212,15 @@ def _apply_dialog_guardrails(
             session_id, ai_raw_reply, order_data, cleaned_reply, business_type,
             sender_phone, chat_id, client_name, session_messages, active_store, trace_id, additional_context
         )
+        # КРИТИЧЕСКИ ВАЖНО: если рефлексия дописала новый [ORDER_JSON], обязательно проверяем свободен ли слот!
+        if order_data:
+            order_data = _normalize_and_enrich_order(order_data, session_messages, business_type, session_id)
+            agent_obj = agent_manager.get_agent(business_type)
+            ai_raw_reply, order_data = _check_slot_with_reflection(
+                session_id, ai_raw_reply, order_data, business_type, agent_obj,
+                session_messages, active_store, trace_id, additional_context
+            )
+            cleaned_reply = clean_response_text(ai_raw_reply)
 
     # Помечаем явный перенос записи, чтобы _sync_order_to_booking гарантированно обновил существующую бронь
     if order_data and (
@@ -1234,6 +1363,12 @@ def _apply_order_and_cancel_tools(
             "reason": cancel_data.get("reason", "Отмена по запросу клиента"),
             "confirmed": True
         }, session_id=session_id, business_type=business_type)
+        # Если сама структура [ORDER_JSON] имела action=cancel / status=cancelled — НЕ создаем заказ заново!
+        if order_data and isinstance(order_data, dict):
+            act_low = str(order_data.get("action", "")).lower()
+            st_low = str(order_data.get("status", "")).lower()
+            if act_low in ("cancel", "cancelled", "отмена", "отменить") or st_low in ("cancelled", "отменен", "отменено"):
+                order_data = {}
 
     order_created = False
     if order_data:
@@ -1243,11 +1378,12 @@ def _apply_order_and_cancel_tools(
             from core.tools import execute_tool_call
             srv_name_lower = str(order_data.get("service", "")).lower()
             is_proc = any(kw in srv_name_lower for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "разбор", "урок", "стрижк", "массаж", "прием"))
+            biz_check = (business_type or "gladkaya").lower().strip()
             is_cosmetic = (
                 not is_proc and
-                business_type in ("gladkaya", "salon", "cosmetology") and (
-                    "items" in order_data or
-                    any(kw in srv_name_lower for kw in ("крем", "сыворотк", "бальзам", "шампунь", "маск", "тоник", "ute", "myrica", "virgin", "aiva", "celimax", "sesderma", "доставка", "покупк", "товар"))
+                biz_check not in ("it_school", "school", "cyberschool", "new_generation") and (
+                    "items" in order_data and any(kw in srv_name_lower for kw in ("крем", "сыворотк", "бальзам", "шампунь", "маск", "тоник", "лосьон", "флюид", "ute", "myrica", "virgin", "aiva", "celimax", "sesderma", "angio", "bioderma", "доставка", "покупк", "товар")) or
+                    any(kw in srv_name_lower for kw in ("крем", "сыворотк", "бальзам", "шампунь", "маск", "тоник", "лосьон", "флюид", "ute", "myrica", "virgin", "aiva", "celimax", "sesderma", "angio", "bioderma", "доставка", "покупк", "товар"))
                 )
             )
             tool_name = "create_cosmetic_order" if is_cosmetic else "book_cabinet_appointment"
@@ -1311,6 +1447,17 @@ def _apply_order_and_cancel_tools(
                     else:
                         consent_action = "Оформляя заказ" if is_cosmetic else "Записываясь"
                         cleaned_reply += f"\n\n📄 {consent_action}, вы даёте согласие на обработку персональных данных: {legal_url}"
+            else:
+                # Если инструмент CRM заблокировал создание записи (например, конфликт слота или телефона),
+                # ни в коем случае не отправляем клиенту ложное утверждение об успешной записи!
+                err_detail = clean_response_text(str(crm_result.get("message") or ""))
+                logger.warning(f"[DialogEngine] Сессия {session_id}. Запись отклонена ADK Tool '{tool_name}': {err_detail}")
+                if is_hallucinated_booking_confirmation(cleaned_reply):
+                    cleaned_reply = (
+                        err_detail
+                        if err_detail and "system_feedback" not in err_detail.lower()
+                        else "К сожалению, выбранное время только что оказалось занято или требует уточнения контактных данных. Подскажите, какое другое время вам подойдёт?"
+                    )
 
     return order_created, cleaned_reply
 
@@ -1463,7 +1610,7 @@ def _invoke_llm_and_slots(
     )
     logger.info(f"[DialogEngine] ({business_type}/{channel}) Сессия {session_id}. Ответ LLM: {ai_raw_reply}")
 
-    if "Ошибка" in ai_raw_reply or not ai_raw_reply.strip():
+    if is_llm_error_response(ai_raw_reply):
         if session_messages:
             session_messages.pop()
             active_store.save_session_messages(session_id, session_messages)
@@ -1490,9 +1637,53 @@ async def process_dialog_turn(
     trace_id: str = None
 ) -> DialogResult:
     """
-    Единый диалоговый движок (Unified Dialog Engine).
-    Чистый дзен-оркестратор: управляет жизненным циклом одного хода диалога.
+    Единый диалоговый движок (Unified Dialog Engine) с по-сессионной сериализацией:
+    защищает историю и расписание от гонок, когда клиент присылает 2–3 сообщения подряд.
     """
+    sess_lock = _get_session_lock(session_id)
+    cancel_ev = threading.Event()
+    ticket = None
+    acquired = sess_lock.try_lock_nowait()
+    try:
+        if not acquired:
+            ticket = sess_lock.reserve()
+            acquired = await asyncio.to_thread(sess_lock.acquire_ticket, ticket, cancel_ev)
+        if not acquired:
+            return DialogResult(status="ignored")
+        return await _process_dialog_turn_locked(
+            session_id=session_id,
+            user_message=user_message,
+            business_type=business_type,
+            channel=channel,
+            chat_id=chat_id,
+            sender_phone=sender_phone,
+            client_name=client_name,
+            is_unpause_trigger=is_unpause_trigger,
+            trace_id=trace_id,
+        )
+    except BaseException:
+        cancel_ev.set()
+        if not acquired and ticket is not None:
+            sess_lock.cancel_ticket(ticket)
+        raise
+    finally:
+        cancel_ev.set()
+        if acquired:
+            sess_lock.release()
+
+
+async def _process_dialog_turn_locked(
+    session_id: str,
+    user_message: str,
+    business_type: str,
+    channel: str = "web",
+    chat_id: str = "",
+    sender_phone: str = "",
+    client_name: str = "",
+    is_unpause_trigger: bool = False,
+    trace_id: str = None
+) -> DialogResult:
+    """Внутренняя реализация хода диалога под блокировкой сессии."""
     if not trace_id:
         trace_id = uuid.uuid4().hex
 

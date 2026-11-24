@@ -390,7 +390,7 @@ class OrdersRepository:
                 active_filter = "status NOT IN ('cancelled', 'completed', 'отменен', 'отменено', 'отменена', 'проведено', 'выполнен', 'выполнено')"
                 owner_field = "client_phone LIKE ?" if p_core else "client_name LIKE ?"
                 owner_value = f"%{p_core}%" if p_core else f"%{name}%"
-                select_fields = "SELECT id, service_name, notes, amount, booking_date, status FROM bookings"
+                select_fields = "SELECT id, service_name, notes, amount, booking_date, booking_time, status FROM bookings"
 
                 # 1. Та же дата — это уточнение/дополнение уже существующей записи (дедупликация).
                 existing = conn.execute(
@@ -428,15 +428,31 @@ class OrdersRepository:
                         phone,
                     )
                     final_srv, final_notes = self._merge_existing_booking_notes(existing, service_name, notes)
-                    conn.execute(
-                        """
-                        UPDATE bookings 
-                        SET service_name = ?, booking_date = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
-                            amount = CASE WHEN (amount IS NULL OR amount = 0) AND ? > 0 THEN ? ELSE amount END
-                        WHERE id = ?
-                        """,
-                        (final_srv, booking_date, booking_time, status, final_notes, name, phone, order_amount, order_amount, existing["id"])
+                    slot_moved = (
+                        str(existing["booking_date"] or "").strip() != str(booking_date or "").strip()
+                        or str(existing["booking_time"] or "").strip() != str(booking_time or "").strip()
                     )
+                    if slot_moved:
+                        conn.execute(
+                            """
+                            UPDATE bookings 
+                            SET service_name = ?, booking_date = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
+                                reminder_sent_24h = 0, reminder_sent_2h = 0, reminder_sent_noshow = 0,
+                                amount = CASE WHEN (amount IS NULL OR amount = 0) AND ? > 0 THEN ? ELSE amount END
+                            WHERE id = ?
+                            """,
+                            (final_srv, booking_date, booking_time, status, final_notes, name, phone, order_amount, order_amount, existing["id"])
+                        )
+                    else:
+                        conn.execute(
+                            """
+                            UPDATE bookings 
+                            SET service_name = ?, booking_date = ?, booking_time = ?, status = ?, notes = ?, client_name = ?, client_phone = ?,
+                                amount = CASE WHEN (amount IS NULL OR amount = 0) AND ? > 0 THEN ? ELSE amount END
+                            WHERE id = ?
+                            """,
+                            (final_srv, booking_date, booking_time, status, final_notes, name, phone, order_amount, order_amount, existing["id"])
+                        )
                     conn.commit()
                 else:
                     if self.bookings_repo:

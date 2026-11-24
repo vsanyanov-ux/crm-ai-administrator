@@ -148,6 +148,17 @@ class BookingsRepository:
                     updates.append("source = ?")
                     params.append(source.strip())
 
+                if booking_date is not None or booking_time is not None:
+                    cur_row = conn.execute(
+                        "SELECT booking_date, booking_time FROM bookings WHERE id = ?",
+                        (booking_id,),
+                    ).fetchone()
+                    if cur_row:
+                        new_d = booking_date.strip() if booking_date is not None else (cur_row["booking_date"] or "")
+                        new_t = booking_time.strip() if booking_time is not None else (cur_row["booking_time"] or "")
+                        if new_d != (cur_row["booking_date"] or "") or new_t != (cur_row["booking_time"] or ""):
+                            updates.extend(["reminder_sent_24h = 0", "reminder_sent_2h = 0", "reminder_sent_noshow = 0"])
+
                 if not updates:
                     return True
 

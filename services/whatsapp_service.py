@@ -737,12 +737,15 @@ def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3, busines
 def normalize_whatsapp_chat_id(chat_id: str | None) -> str:
     """
     Приводит chat_id к каноническому формату WhatsApp:
+    - Группы (@g.us), каналы (@newsletter) и рассылки (@broadcast) сохраняют свой суффикс
     - LID-аккаунты (например, 75179... или @lid, или длина без домена > 13) -> @lid
     - Обычные номера телефонов -> 79XXXXXXXXX@c.us
     """
     if not chat_id:
         return ""
     chat_id_str = str(chat_id).strip()
+    if chat_id_str.endswith(("@g.us", "@newsletter", "@broadcast")):
+        return chat_id_str
     digits_part = chat_id_str.split("@")[0]
     if chat_id_str.endswith("@lid") or digits_part.startswith("75179") or len(digits_part) > 13:
         return f"{digits_part}@lid"
@@ -751,13 +754,23 @@ def normalize_whatsapp_chat_id(chat_id: str | None) -> str:
 
 def is_whatsapp_status_or_story(update: dict) -> bool:
     """
-    Проверяет, является ли вебхук событием сторис/статуса WhatsApp, которое боту следует игнорировать.
+    Проверяет, является ли вебхук сторисом/статусом, групповым чатом (@g.us) или каналом (@newsletter),
+    на которые персональный ИИ-администратор не должен отвечать.
     """
     sender_data = update.get("senderData", {}) or {}
     raw_chat_id = str(sender_data.get("chatId") or update.get("chatId") or "")
     sender_id = str(sender_data.get("sender") or "")
     message_data = update.get("messageData", {}) or {}
     type_message = message_data.get("typeMessage") or ""
+
+    is_group_or_channel = (
+        raw_chat_id.endswith("@g.us")
+        or raw_chat_id.endswith("@newsletter")
+        or sender_data.get("isGroup") is True
+        or update.get("isGroup") is True
+    )
+    if is_group_or_channel:
+        return True
 
     is_status_event = (
         "status@broadcast" in raw_chat_id or

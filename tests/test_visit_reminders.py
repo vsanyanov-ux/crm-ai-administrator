@@ -121,8 +121,8 @@ class TestVisitReminders(unittest.TestCase):
     @patch('services.reminder_service.send_whatsapp_message')
     @patch('services.reminder_service.store')
     def test_noshow_followup_flow(self, mock_store, mock_send_wa):
-        # Запись была 2 часа назад, статус new (клиент не пришел)
-        past_time = datetime.now() - timedelta(hours=2)
+        # Запись была 2 часа назад по МСК, статус new (клиент не пришел)
+        past_time = get_msk_now() - timedelta(hours=2)
         mock_booking = {
             'id': 777,
             'client_name': 'Елена',

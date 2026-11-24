@@ -127,7 +127,7 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
         return {"status": "ignored"}
         
     chat = message.get("chat")
-    if not chat:
+    if not chat or chat.get("type") in ("group", "supergroup", "channel"):
         return {"status": "ignored"}
         
     chat_id = chat.get("id")
@@ -167,7 +167,8 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
                 session_state["ai_paused"] = False
                 session_state["session_active"] = True
                 tenant_store.save_session_state(session_id, session_state)
-                welcome_text = agent.welcome_message.format(first_name=first_name)
+                from core.utils import safe_format_welcome
+                welcome_text = safe_format_welcome(agent.welcome_message, first_name)
                 send_telegram_message(chat_id, welcome_text, business_type=business_type)
                 return {"status": "ok"}
 
@@ -503,7 +504,7 @@ async def telegram_webhook(business_type: str, update: dict, request: Request):
         return {"status": "ignored"}
         
     chat = message.get("chat")
-    if not chat:
+    if not chat or chat.get("type") in ("group", "supergroup", "channel"):
         return {"status": "ignored"}
         
     if update_id:

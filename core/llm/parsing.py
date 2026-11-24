@@ -12,8 +12,10 @@ def extract_order_json(text: str) -> dict:
     Ищет теги [ORDER_JSON] и [/ORDER_JSON] в тексте и парсит JSON,
     очищая его от возможных markdown-тегов разметки кода.
     """
-    start_pattern = r"\\\[\\\\*ORDER\\\\*[-_]\\\\*JSON\\\\*\\]"
-    end_pattern = r"\\\[\\\\*\\/\\\\*ORDER\\\\*[-_]\\\\*JSON\\\\*\\]"
+    if not text:
+        return None
+    start_pattern = r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\]"
+    end_pattern = r"\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]"
 
     start_match = re.search(start_pattern, text, re.IGNORECASE)
     end_match = re.search(end_pattern, text, re.IGNORECASE)
@@ -37,9 +39,11 @@ def extract_cancel_json(text: str) -> dict:
     """
     Ищет теги [CANCEL_JSON] или [CANCEL_BOOKING] в тексте и парсит JSON отмены записи.
     """
+    if not text:
+        return None
     cancel_patterns = [
-        (r"\\\[\\\\*CANCEL\\\\*[-_]\\\\*JSON\\\\*\\]", r"\\\[\\\\*\\/\\\\*CANCEL\\\\*[-_]\\\\*JSON\\\\*\\]"),
-        (r"\\\[\\\\*CANCEL\\\\*[-_]\\\\*BOOKING\\\\*\\]", r"\\\[\\\\*\\/\\\\*CANCEL\\\\*[-_]\\\\*BOOKING\\\\*\\]"),
+        (r"\\*\[\\*CANCEL\\*[-_]\\*JSON\\*\]", r"\\*\[\\*\/\\*CANCEL\\*[-_]\\*JSON\\*\]"),
+        (r"\\*\[\\*CANCEL\\*[-_]\\*BOOKING\\*\]", r"\\*\[\\*\/\\*CANCEL\\*[-_]\\*BOOKING\\*\]"),
     ]
 
     for start_pattern, end_pattern in cancel_patterns:
@@ -69,22 +73,26 @@ def extract_cancel_json(text: str) -> dict:
         if act in ("cancel", "cancelled", "отмена", "отменить") or st in ("cancelled", "отменен", "отменено"):
             order_data["action"] = "cancel"
             return order_data
-        # Если в ответе есть обычный [ORDER_JSON] на создание/перенос записи — НЕ триггерим словесную отмену
-        # (например, памятка «за 4–5 дней до визита отмените средства с ретинолом»!)
         return None
 
     # Фолбек 2: проверяем строгие текстовые паттерны свершившейся отмены записи ассистентом
-    # (исключаем условные фразы «можете отменить запись», «если нужно отменить визит» и памятки про ретинол)
     text_lower = text.lower()
-    if not re.search(r"\b(?:можете|можно|если|чтобы|просьба|необходимо|рекомендуем|за\s+\d)\b[^.!?\n]{0,40}\bотмен", text_lower):
-        verbal_cancel_patterns = [
-            r"\b(?:ваша\s+)?(?:запись|визит|урок|занятие)\s+(?:успешно\s+)?отменен[ао]?\b",
-            r"\bотменил[а]?\s+(?:вашу\s+|ваше\s+)?(?:запись|визит|урок|занятие)\b",
-            r"\bотменяю\s+(?:вашу\s+|ваше\s+)?(?:запись|визит|урок|занятие)\b",
-        ]
-        if any(re.search(p, text_lower) for p in verbal_cancel_patterns):
-            logger.info(f"Обнаружено текстовое подтверждение отмены: '{text}'")
-            return {"action": "cancel", "text_fallback": True}
+    if re.search(r"\b(?:можете|можно|если|чтобы|просьба|необходимо|рекомендуем|за\s+\d)\b[^.!?\n]{0,40}\bотмен", text_lower):
+        return None
+    if re.search(r"\b(?:ранее|уже\s+была|была\s+ранее|в\s+системе\s+отменен|числятся\s+отменен)", text_lower):
+        return None
+    if re.search(r"\bбыла\s+отменен[ао]?\b", text_lower) and re.search(r"\b(?:активн\w+|сохранен\w+|действу\w+|остаетс\w+|остаётс\w+|записан\w*)\b", text_lower):
+        return None
+
+    verbal_cancel_patterns = [
+        r"\b(?:ваша\s+)?(?:запись|визит|урок|занятие)\s+(?:успешно\s+)?отменен[ао]?\b",
+        r"\bотменил[а]?\s+(?:вашу\s+|ваше\s+)?(?:запись|визит|урок|занятие)\b",
+        r"\bотменяю\s+(?:вашу\s+|ваше\s+)?(?:запись|визит|урок|занятие)\b",
+        r"\bпереда[юем]\s+информаци\w*\s+об\s+отмене\b",
+    ]
+    if any(re.search(p, text_lower) for p in verbal_cancel_patterns):
+        logger.info(f"Обнаружено текстовое подтверждение отмены: '{text}'")
+        return {"action": "cancel", "text_fallback": True}
 
     return None
 
@@ -93,15 +101,22 @@ def clean_response_text(text: str) -> str:
     """
     Удаляет JSON-структуры и служебные теги из текста ответа.
     """
+    if not text:
+        return ""
     patterns = [
-        r"\\\[\\\\*ORDER\\\\*[-_]\\\\*JSON\\\\*\\].*?\\\\*\\/\\\\*ORDER\\\\*[-_]\\\\*JSON\\\\*\\]",
-        r"\\\[\\\\*CANCEL\\\\*[-_]\\\\*JSON\\\\*\\].*?\\\\*\\/\\\\*CANCEL\\\\*[-_]\\\\*JSON\\\\*\\]",
-        r"\\\[\\\\*CANCEL\\\\*[-_]\\\\*BOOKING\\\\*\\].*?\\\\*\\/\\\\*CANCEL\\\\*[-_]\\\\*BOOKING\\\\*\\]",
-        r"\\\[\\\\*CHECK\\\\*[-_]\\\\*SLOT\\\\*\\].*?\\\\*\\/\\\\*CHECK\\\\*[-_]\\\\*SLOT\\\\*\\]",
-        r"\\\[\\\\*TRANSFER\\\\*\\]",
+        r"\\*\[\\*ORDER\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*ORDER\\*[-_]\\*JSON\\*\]",
+        r"\\*\[\\*CANCEL\\*[-_]\\*JSON\\*\].*?\\*\[\\*\/\\*CANCEL\\*[-_]\\*JSON\\*\]",
+        r"\\*\[\\*CANCEL\\*[-_]\\*BOOKING\\*\].*?\\*\[\\*\/\\*CANCEL\\*[-_]\\*BOOKING\\*\]",
+        r"\\*\[\\*CHECK\\*[-_]\\*SLOT\\*\].*?\\*\[\\*\/\\*CHECK\\*[-_]\\*SLOT\\*\]",
+        r"\\*\[\\*CHECK\\*[-_]\\*SLOT\\*\]",
+        r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]",
+        r"\\*\[\\*TRANSFER\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]",
+        r"\\*\[\\*TRANSFER\\*\]",
         r"```.*?```",
+        r"<think>.*?</think>",
         r"<thought>.*?</thought>",
         r"<system_feedback>.*?</system_feedback>",
+        r"<system_feedback>",
     ]
 
     cleaned = text
@@ -116,6 +131,6 @@ def clean_response_text(text: str) -> str:
             cleaned = parts[-1]
 
     # Нормализация markdown
-    cleaned = cleaned.replace(r"\*", "**")
+    cleaned = cleaned.replace(r"\*\*", "**")
 
     return cleaned.strip()
