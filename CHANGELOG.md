@@ -1,5 +1,13 @@
 # История изменений (Changelog)
 
+## [4.52.0] — 2026-11-24
+### 🛡️ Распределённый Rate Limiting (Redis + фолбэк) и Content-Security-Policy (CSP)
+* **Rate Limiting (`core/security.py`)**:
+  - Внедрён распределённый sliding-window rate limiter на базе Redis sorted set (`_redis_sliding_check`, `_redis_login_attempt_check`, `_redis_record_login_attempt`).
+  - Обеспечен надёжный автоматический in-memory фолбэк при отсутствии или сбое Redis.
+* **Content-Security-Policy (`main.py`)**:
+  - В `security_headers_middleware` добавлен строгий заголовок `Content-Security-Policy` (`_CSP_POLICY`) для HTML-страниц и статических ресурсов (`frame-ancestors 'none'`, ограничение источников скриптов, стилей и коннектов).
+
 ## [4.51.0] — 2026-11-24
 ### 🔒 Комплексное устранение уязвимостей безопасности (P0/P1/P2)
 * **Command Injection (`scripts/setup_ngrok.py`)**:

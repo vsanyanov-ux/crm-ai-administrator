@@ -16,6 +16,7 @@ logger = logging.getLogger("ai_admin")
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "")
 CRM_PASSWORD = os.getenv("CRM_PASSWORD", "")
 SESSION_SECRET_KEY = os.getenv("SESSION_SECRET_KEY", "")
+REDIS_URL = os.getenv("REDIS_URL", "")
 
 if not CRM_PASSWORD:
     logger.warning(
@@ -37,9 +38,94 @@ if not SESSION_SECRET_KEY:
         "Все существующие сессии будут инвалидированы при перезапуске."
     )
 
-# Ограничение попыток входа и запросов по IP (Rate Limiting)
+# ── Redis client (ленивая инициализация) ─────────────────────────────────
+_redis_client = None
+
+
+def _get_redis_client():
+    """Возвращает Redis-клиент или None, если Redis недоступен / не настроен."""
+    global _redis_client
+    if _redis_client:
+        return _redis_client
+    if not REDIS_URL:
+        return None
+    try:
+        import redis as _redis
+
+        client = _redis.Redis.from_url(REDIS_URL, decode_responses=True)
+        client.ping()
+        _redis_client = client
+        logger.info(f"[Rate Limiting] Подключён к Redis: {REDIS_URL}")
+        return client
+    except Exception as e:
+        logger.warning(
+            f"[Rate Limiting] Redis недоступен ({e}), используется in-memory фолбэк."
+        )
+        _redis_client = None
+        return None
+
+
+# ── Rate limiting backends ──────────────────────────────────────────────
+
+# In-memory fallbacks (используются когда Redis недоступен)
 _failed_login_attempts: Dict[str, List[float]] = {}
 _rate_limit_buckets: Dict[str, Dict[str, List[float]]] = {}
+
+
+def _redis_sliding_check(
+    bucket: str, key: str, max_requests: int, window_seconds: int
+):
+    """Sliding-window rate limit через Redis sorted set.
+    Возвращает True/False или None, если Redis недоступен.
+    """
+    r = _get_redis_client()
+    if r is None:
+        return None
+    try:
+        now = time.time()
+        window_start = now - window_seconds
+        rkey = f"ratelimit:{bucket}:{key}"
+        r.zremrangebyscore(rkey, 0, window_start)
+        current = r.zcard(rkey)
+        if current >= max_requests:
+            return False
+        r.zadd(rkey, {str(now): now})
+        r.expire(rkey, window_seconds + 10)
+        return True
+    except Exception as e:
+        logger.warning(f"[Rate Limiting] Ошибка Redis (sliding check): {e}")
+        return None
+
+
+def _redis_login_attempt_check(ip: str, max_attempts: int, window_seconds: int):
+    """Проверка лимита неудачных попыток входа через Redis sorted set."""
+    r = _get_redis_client()
+    if r is None:
+        return None
+    try:
+        now = time.time()
+        window_start = now - window_seconds
+        rkey = f"login_attempts:{ip}"
+        r.zremrangebyscore(rkey, 0, window_start)
+        current = r.zcard(rkey)
+        return current >= max_attempts
+    except Exception as e:
+        logger.warning(f"[Rate Limiting] Ошибка Redis (login check): {e}")
+        return None
+
+
+def _redis_record_login_attempt(ip: str, window_seconds: int) -> None:
+    """Регистрация неудачной попытки входа через Redis sorted set с TTL."""
+    r = _get_redis_client()
+    if r is None:
+        return
+    try:
+        now = time.time()
+        rkey = f"login_attempts:{ip}"
+        r.zadd(rkey, {str(now): now})
+        r.expire(rkey, window_seconds + 10)
+    except Exception as e:
+        logger.warning(f"[Rate Limiting] Ошибка Redis (record attempt): {e}")
 
 
 def check_and_record_rate_limit(
@@ -49,9 +135,15 @@ def check_and_record_rate_limit(
     window_seconds: int = 60,
 ) -> bool:
     """
-    Sliding-window rate limiter в памяти процесса.
+    Sliding-window rate limiter.
+    Приоритет: Redis (распределённо, survives restart) → in-memory фолбэк.
     Возвращает True, если запрос разрешён (и регистрирует его), False — если лимит исчерпан.
     """
+    redis_result = _redis_sliding_check(bucket, key, max_requests, window_seconds)
+    if redis_result is not None:
+        return redis_result
+
+    # In-memory fallback
     now = time.time()
     bucket_map = _rate_limit_buckets.setdefault(bucket, {})
     timestamps = [t for t in bucket_map.get(key, []) if now - t < window_seconds]
@@ -65,6 +157,11 @@ def check_and_record_rate_limit(
 
 def is_rate_limited(ip: str, max_attempts: int = 5, window_seconds: int = 60) -> bool:
     """Проверяет, превысил ли IP лимит неудачных попыток входа."""
+    redis_result = _redis_login_attempt_check(ip, max_attempts, window_seconds)
+    if redis_result is not None:
+        return redis_result
+
+    # In-memory fallback
     now = time.time()
     attempts = _failed_login_attempts.get(ip, [])
     valid_attempts = [t for t in attempts if now - t < window_seconds]
@@ -73,6 +170,9 @@ def is_rate_limited(ip: str, max_attempts: int = 5, window_seconds: int = 60) ->
 
 def record_failed_attempt(ip: str):
     """Регистрирует неудачную попытку входа для IP."""
+    _redis_record_login_attempt(ip, window_seconds=60)
+
+    # In-memory fallback (duplicate write для консистентности при фолбэке)
     now = time.time()
     if ip not in _failed_login_attempts:
         _failed_login_attempts[ip] = []

@@ -159,6 +159,21 @@ async def csrf_middleware(request: Request, call_next):
 
 
 # ─── Security headers middleware ──────────────────────────────────────────
+# Полноценная Content-Security-Policy: default-src 'self', безопасные источники
+# для стилей и скриптов, запрет встраивания в фреймы (frame-ancestors 'none').
+_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "connect-src 'self'; "
+    "font-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none';"
+)
+
+
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
     response = await call_next(request)
@@ -167,6 +182,7 @@ async def security_headers_middleware(request: Request, call_next):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Content-Security-Policy", _CSP_POLICY)
         if _is_prod:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
