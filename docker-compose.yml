@@ -72,7 +72,7 @@ services:
       - 8.8.8.8
       - 1.1.1.1
     ports:
-      - "127.0.0.1:3001:3001"
+      - "3001:3001"
     volumes:
       - uptime-kuma-data:/app/data
     restart: always
@@ -86,7 +86,7 @@ services:
     image: arizephoenix/phoenix:latest
     container_name: phoenix
     ports:
-      - "127.0.0.1:6006:6006"
+      - "6006:6006"
       - "127.0.0.1:4317:4317"
     environment:
       - PHOENIX_ENABLE_AUTH=true

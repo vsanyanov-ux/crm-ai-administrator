@@ -166,12 +166,22 @@ def test_docker_compose_hardened():
     assert "ports" not in services["whatsapp-bridge"]
     assert "ports" not in services["max-bridge-test"]
 
-    # Все опубликованные порты привязаны строго к 127.0.0.1
-    for svc_name in ("web", "uptime-kuma", "phoenix"):
-        ports = services[svc_name].get("ports", [])
-        assert ports, f"{svc_name} must expose ports on 127.0.0.1"
-        for p in ports:
-            assert str(p).startswith("127.0.0.1:"), f"{svc_name} port '{p}' is not bound to 127.0.0.1"
+    # Web-бэкенд привязан строго к 127.0.0.1 (за Nginx SSL reverse-proxy)
+    web_ports = services["web"].get("ports", [])
+    assert web_ports, "web must expose ports on 127.0.0.1"
+    for p in web_ports:
+        assert str(p).startswith("127.0.0.1:"), f"web port '{p}' is not bound to 127.0.0.1"
+
+    # gRPC OTel коллектор Phoenix (4317) привязан строго к 127.0.0.1
+    phoenix_ports = services["phoenix"].get("ports", [])
+    assert any("6006:6006" in str(p) for p in phoenix_ports), "phoenix UI port 6006 must be accessible"
+    for p in phoenix_ports:
+        if "4317" in str(p):
+            assert str(p).startswith("127.0.0.1:"), f"phoenix gRPC collector port '{p}' must be bound to 127.0.0.1"
+
+    # Uptime Kuma порт 3001 опубликован для дашборда администратора
+    uptime_ports = services["uptime-kuma"].get("ports", [])
+    assert any("3001:3001" in str(p) for p in uptime_ports), "uptime-kuma UI port 3001 must be accessible"
 
     # В Phoenix включена аутентификация
     phoenix_env = services["phoenix"]["environment"]
