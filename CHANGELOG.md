@@ -1,5 +1,14 @@
 # История изменений (Changelog)
 
+## [4.49.0] — 2026-11-24
+### 🧹 Рефакторинг пауз каналов и харденинг Docker-образа (Фаза 2 — быстрые победы)
+* **Единый сервис управления паузой ИИ (`services/channel_pause_service.py`, `api/whatsapp.py`, `api/telegram.py`, `api/maxbot.py`, `api/max_personal.py`)**:
+  - Устранено дублирование логики `pause / unpause / notify_admin` в 4 канальных роутерах; единый антиспам-кулдаун и диспетчер снятия паузы `dispatch_channel_unpause`.
+* **Гигиена кодовой базы и контейнеризации (`Dockerfile`, `.dockerignore`)**:
+  - Удалены мёртвый `core/llm/router.py` и генераторы `write_router.py` / `write_parsing.py`.
+  - Контейнер `web` переведён на непривилегированного пользователя `appuser` (`UID/GID 1000`); в `.dockerignore` добавлены `*.db`, `backups/`, `artifacts/`, `.wwebjs_auth/`, `Tatyana/`, `docs/`.
+* **Тесты (`tests/test_phase2_cleanup.py`)**: общий предполётный прогон `344 passed`.
+
 ## [4.48.0] — 2026-11-24
 ### ⚖️ Завершение Фазы 3: 152-ФЗ и наблюдаемость
 * **Маскирование ПДн в логах (`core/pii_guard.py`, `main.py`, `api/telegram.py`, `api/maxbot.py`, `api/whatsapp.py`, `api/telephony.py`)**:
