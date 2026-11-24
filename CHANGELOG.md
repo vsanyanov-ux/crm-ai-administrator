@@ -1,5 +1,33 @@
 # История изменений (Changelog)
 
+## [4.51.0] — 2026-11-24
+### 🔒 Комплексное устранение уязвимостей безопасности (P0/P1/P2)
+* **Command Injection (`scripts/setup_ngrok.py`)**:
+  - Убран небезопасный `shell=True` в `subprocess.Popen`, аргументы запуска передаются списком.
+* **Shell-инъекция (`scripts/sync_rsi_to_vps.py`)**:
+  - Параметризован вызов `sqlite3` без опасного f-string интерполирования в оболочке.
+* **Аутентификация и сессии (`api/auth.py`, `core/security.py`)**:
+  - Убран дефолтный логин `gladkaya`, поле логина обязательно.
+  - Устранена автогенерация временного `SESSION_SECRET_KEY` в production — теперь выбрасывается `RuntimeError`, требуя явного секрета в окружении.
+* **Защита от CSRF (Double-Submit Cookie) (`main.py`, `core/security.py`, `api/auth.py`, `static/js/crm/core.js`)**:
+  - Добавлен `csrf_middleware` с валидацией токена по алгоритму double-submit cookie для всех мутирующих HTTP-запросов авторизованных пользователей.
+  - Установка и удаление куки `csrf_token` при логине и логауте.
+  - Вебхуки со своими механизмами проверки подписи (`/api/whatsapp/`, `/api/telegram/`, `/api/maxbot/`, `/api/telephony/`) и публичные роуты выведены из-под CSRF.
+  - Во фронтенде (`static/js/crm/core.js`) глобальный fetch-перехватчик автоматически подставляет заголовок `X-CSRF-Token` для не-GET запросов.
+* **Защита от XSS (`static/index.html`)**:
+  - Внедрена функция `escapeHtml()`, экранирующая динамические параметры (`data.qr`, `data.message`) перед вставкой в DOM через `innerHTML`.
+* **Защита вебхуков и API (`api/dependencies.py`, `api/feedback.py`)**:
+  - Вебхук-секрет MaxBot сделан обязательным (fail-closed в проде).
+  - Убрана передача токена телефонии через query-параметры (`?token=...`), разрешены только заголовки `X-Telephony-Token` или `Bearer`.
+  - Предотвращена утечка Few-Shot примеров между тенантами (`api/feedback.py`), `business_type` жестко берётся из авторизованной сессии пользователя.
+* **Security Headers Middleware (`main.py`)**:
+  - Добавлены заголовки безопасности `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` и `Strict-Transport-Security` (HSTS в проде).
+* **Гигиена кода (`core/utils.py`)**:
+  - Перенесён дублирующий `import re` в начало файла.
+* **Тестирование и валидация**:
+  - Обновлены тестовые фикстуры и добавлен тест `test_csrf_protection_double_submit_cookie` в `tests/test_phase1_security.py`.
+  - Все 353 теста пройдены (`353 passed`), Regression Quality Gate: 7/7 (100.0%).
+
 ## [4.50.0] — 2026-11-24
 ### 🛡️ Второй эшелон защиты от edge cases (конкурентность, слоты, отписки, напоминания и каналы)
 * **Сериализация конкурентных сообщений (`services/dialog_engine.py`)**:
