@@ -1,5 +1,19 @@
 # История изменений (Changelog)
 
+## [4.47.0] — 2026-11-24
+### 🛡️ Завершение Фазы 1 (Security Sprint): подписи вебхуков, изоляция веб-чата и hardening продакшена
+* **Подписи входящих вебхуков (`api/dependencies.py`, `api/telegram.py`, `api/whatsapp.py`, `api/max_personal.py`, `api/maxbot.py`, `api/telephony.py`, `whatsapp_bridge/index.js`, `max_bridge/server.py`)**:
+  - Проверка `X-Telegram-Bot-Api-Secret-Token` для Telegram, `X-Bridge-Token` для WhatsApp и MAX Personal мостов, `X-Max-Bot-Api-Secret` для MaxBot, токена для телефонии; fail-closed (`503`) в `production` при не заданном секрете.
+  - Удалены устаревшие фоновые эндпоинты `*_bg`.
+* **Secure-by-default и whitelist тенантов (`main.py`, `core/tenant.py`, `core/security.py`, `core/db/base.py`, `Dockerfile`)**:
+  - Обязательная зависимость авторизации на закрытых роутерах (`verify_crm_auth` / `verify_admin_key`), закрытие `/strategy` общей авторизацией CRM.
+  - Блокировка произвольных `.db` путей и неизвестных `business_type` (HTTP 400 / `InvalidTenantError`).
+  - Удалён фолбэк на plaintext-пароли и безусловный авто-сид администратора; включены `--proxy-headers --forwarded-allow-ips=127.0.0.1`, `Secure` cookie и отключение `/docs`, `/redoc`, `/openapi.json` в `production`.
+* **Закрытие P1-3 в веб-чате (`api/chat.py`, `core/security.py`, `core/schemas.py`, `static/script.js`)**:
+  - Серверная выдача и HMAC-проверка подписанных токенов веб-сессии с префиксом `web_` и привязкой к `business_type` (`403` при подмене на чужой `session_id` вроде `whatsapp_...`/`tg_...` или кросс-тенант).
+  - Изоляция по тенантному `get_store(resolve_business_type(...))`, ограничение длины сообщения (`max_length=4000`) и rate limit (`20` req / `60` sec -> `429`) на `/api/chat` и `/api/reset`.
+* **Регрессионные contract-тесты (`tests/test_phase1_security.py`)**: 16 security-тестов Фазы 1 (включая обход `app.routes`).
+
 ## [4.46.0] — 2026-11-24
 ### 🔒 Ликвидация P0 Security-рисков (Фаза 0), Edge Cases Hardening и Изоляция тестовых баз
 * **Ликвидация критических рисков безопасности P0 (Фаза 0) (`api/auth.py`, `api/dependencies.py`, `api/feedback.py`, `api/rsi.py`, `api/models.py`, `api/whatsapp.py`, `api/telegram.py`, `docker-compose.yml`, `deploy/deploy_ru_vps.ps1`, `tests/test_phase0_security.py`)**:
