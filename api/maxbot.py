@@ -180,47 +180,8 @@ async def execute_unpause_for_channel(callback_data: str, business_type: str = "
     """
     Снимает паузу и запускает автоответ в соответствующем канале (WhatsApp, MAX Bot, MAX Personal, Telegram).
     """
-    business_type = resolve_business_type(business_type=business_type)
-    data = (callback_data or "").strip()
-
-    if data.startswith("unpause_wa_") or data.startswith("unpause_wh_"):
-        wa_chat_id = data.replace("unpause_wa_", "").replace("unpause_wh_", "")
-        session_id = f"whatsapp_{wa_chat_id}"
-        from api.telegram import _unpause_session_for_channel
-        session_state = _unpause_session_for_channel(wa_chat_id, session_id, business_type=business_type)
-        from api.whatsapp import trigger_whatsapp_reply
-        client_name = session_state.get("client_name") or "Клиент"
-        await trigger_whatsapp_reply(wa_chat_id, client_name, business_type=business_type)
-        return True, "WhatsApp"
-
-    elif data.startswith("unpause_maxp_"):
-        max_chat_id = data.replace("unpause_maxp_", "")
-        session_id = f"max_personal_{max_chat_id}"
-        from api.telegram import _unpause_session_for_channel
-        session_state = _unpause_session_for_channel(max_chat_id, session_id, business_type=business_type)
-        from api.max_personal import trigger_max_personal_reply
-        client_name = session_state.get("client_name") or "Клиент"
-        await trigger_max_personal_reply(max_chat_id, sender_name=client_name, business_type=business_type)
-        return True, "MAX (личный)"
-
-    elif data.startswith("unpause_max_") or data.startswith("unpause_ma_"):
-        max_chat_id = data.replace("unpause_max_", "").replace("unpause_ma_", "")
-        session_id = f"maxbot_{max_chat_id}"
-        from api.telegram import _unpause_session_for_channel
-        _unpause_session_for_channel(max_chat_id, session_id, business_type=business_type)
-        await trigger_maxbot_reply(max_chat_id, business_type)
-        return True, "MAX Bot"
-
-    elif data.startswith("unpause_tg_") or data.startswith("unpause_te_"):
-        tg_chat_id = data.replace("unpause_tg_", "").replace("unpause_te_", "")
-        session_id = f"tg_{business_type}_{tg_chat_id}"
-        from api.telegram import _unpause_session_for_channel
-        _unpause_session_for_channel(tg_chat_id, session_id, business_type=business_type)
-        from api.telegram import trigger_telegram_reply
-        await trigger_telegram_reply(tg_chat_id, business_type)
-        return True, "Telegram"
-
-    return False, "Неизвестный канал"
+    from services.channel_pause_service import dispatch_channel_unpause
+    return await dispatch_channel_unpause(callback_data, business_type=business_type)
 
 
 @webhook_router.post("/maxbot/notify/webhook")

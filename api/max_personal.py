@@ -251,26 +251,26 @@ async def _process_max_outgoing(update: dict, business_type: str) -> None:
         except Exception as e:
             logger.error(f"[MAX Personal] Error saving outgoing history ({b_type}): {e}")
 
-    if now_ts - last_notify_time > 60.0:
-        client_name = session_state.get("client_name") or session_state.get("name") or "Клиент"
-        disp_phone = format_display_phone(real_phone, raw_chat_id)
-        cb_target = real_phone or raw_chat_id
-        notify_text = (
-            f"⚠️ <b>ИИ отключен для клиента в личном MAX! [{b_type}]</b>\n\n"
-            f"👤 <b>Клиент:</b> {client_name}\n"
-            f"📞 <b>Контакты:</b> {disp_phone}\n\n"
-            f"ℹ️ <i>Мастер ответил вручную с телефона. ИИ на паузе.</i>"
-        )
-        reply_markup = {
-            "inline_keyboard": [[{"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_maxp_{cb_target}"}]]
-        }
-        try:
-            sent = notify_admins_telegram(text=notify_text, business_type=b_type, reply_markup=reply_markup)
-            if sent:
-                session_state["last_paused_notify_time"] = now_ts
-                tenant_store.save_session_state(session_id, session_state)
-        except Exception as tg_err:
-            logger.error(f"[MAX Personal] Ошибка уведомления о паузе в Telegram ({b_type}): {tg_err}")
+    client_name = session_state.get("client_name") or session_state.get("name") or "Клиент"
+    disp_phone = format_display_phone(real_phone, raw_chat_id)
+    cb_target = real_phone or raw_chat_id
+    notify_text = (
+        f"⚠️ <b>ИИ отключен для клиента в личном MAX! [{b_type}]</b>\n\n"
+        f"👤 <b>Клиент:</b> {client_name}\n"
+        f"📞 <b>Контакты:</b> {disp_phone}\n\n"
+        f"ℹ️ <i>Мастер ответил вручную с телефона. ИИ на паузе.</i>"
+    )
+    from services.channel_pause_service import notify_pause_admin
+    notify_pause_admin(
+        business_type=b_type,
+        tenant_store=tenant_store,
+        session_id=session_id,
+        session_state=session_state,
+        notify_text=notify_text,
+        callback_data=f"unpause_maxp_{cb_target}",
+        now_ts=now_ts,
+        notify_fn=notify_admins_telegram,
+    )
 
 
 async def _process_max_incoming_bg(update: dict, business_type: str) -> None:

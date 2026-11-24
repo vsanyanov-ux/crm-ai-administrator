@@ -22,6 +22,12 @@ from services.order_service import format_display_phone, resolve_real_phone, is_
 from services.dialog_engine import process_dialog_turn
 from services.campaign_manager import is_client_in_database
 from services.telegram_service import notify_admins_telegram
+from services.channel_pause_service import (
+    notify_pause_admin,
+    pause_session_and_notify,
+    unpause_session_and_notify,
+)
+from core.errors import safe_internal_error
 import services.whatsapp_service as ws
 from services.whatsapp_service import (
     normalize_whatsapp_chat_id,
@@ -319,29 +325,24 @@ async def async_process_whatsapp_outgoing(update: dict, business_type: str = "gl
             tenant_store.save_session_state(alt_sid, alt_state)
         tenant_store.save_session_state(session_id, session_state)
 
-    if now_ts - last_notify_time > 60.0:
-        display_phone = format_display_phone(real_phone, chat_id)
-        tenant_title = f" [{ 'Салон «Форма» (Ольга Потапова)' if business_type == 'forma' else 'Татьяна Гладкая' }]"
-        notify_text = (
-            f"⚠️ <b>ИИ отключен для клиента!{tenant_title}</b>\n\n"
-            f"👤 <b>Клиент:</b> {client_name}\n"
-            f"📞 <b>Телефон:</b> {display_phone}\n\n"
-            f"ℹ️ <i>ИИ-ассистент приостановил автоответы, так как оператор ответил вручную.</i>"
-        )
-        reply_markup = {
-            "inline_keyboard": [
-                [
-                    {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}
-                ]
-            ]
-        }
-        try:
-            sent = notify_admins_telegram(text=notify_text, business_type=business_type, reply_markup=reply_markup)
-            if sent:
-                session_state["last_paused_notify_time"] = now_ts
-                tenant_store.save_session_state(session_id, session_state)
-        except Exception as tg_err:
-            logger.error(f"Не удалось отправить уведомление о паузе в Telegram ({business_type}): {tg_err}")
+    display_phone = format_display_phone(real_phone, chat_id)
+    tenant_title = f" [{'Салон «Форма» (Ольга Потапова)' if business_type == 'forma' else 'Татьяна Гладкая'}]"
+    notify_text = (
+        f"⚠️ <b>ИИ отключен для клиента!{tenant_title}</b>\n\n"
+        f"👤 <b>Клиент:</b> {client_name}\n"
+        f"📞 <b>Телефон:</b> {display_phone}\n\n"
+        f"ℹ️ <i>ИИ-ассистент приостановил автоответы, так как оператор ответил вручную.</i>"
+    )
+    notify_pause_admin(
+        business_type=business_type,
+        tenant_store=tenant_store,
+        session_id=session_id,
+        session_state=session_state,
+        notify_text=notify_text,
+        callback_data=f"unpause_wa_{chat_id}",
+        now_ts=now_ts,
+        notify_fn=notify_admins_telegram,
+    )
 
 
 def process_whatsapp_outgoing_bg(update: dict, business_type: str = "gladkaya"):
@@ -463,44 +464,29 @@ def pause_ai_for_client(
     session_id = f"whatsapp_{chat_id}"
 
     try:
-        now_ts = time.time()
-        session_state = tenant_store.get_session_state(session_id)
-        last_notify_time = session_state.get("last_paused_notify_time", 0.0)
-        session_state["ai_paused"] = True
-        session_state["session_active"] = True
-        session_state["last_operator_message_time"] = now_ts
-        tenant_store.save_session_state(session_id, session_state)
+        session_state = tenant_store.get_session_state(session_id) or {}
+        real_phone = resolve_real_phone(
+            order_phone=session_state.get("phone") or session_state.get("client_phone"),
+            chat_id=chat_id,
+            store=tenant_store
+        )
+        display_phone = format_display_phone(real_phone, normalized_phone)
+        notify_text = (
+            f"⚠️ <b>ИИ отключен для клиента (ручное управление)!</b>\n\n"
+            f"📞 <b>Телефон:</b> {display_phone}\n\n"
+            f"ℹ️ <i>Оператор ответил вручную. ИИ на паузе.</i>"
+        )
+        pause_session_and_notify(
+            business_type=b_type,
+            session_id=session_id,
+            notify_text=notify_text,
+            callback_data=f"unpause_wa_{chat_id}",
+            notify_fn=notify_admins_telegram,
+        )
         logger.info(f"Сессия WhatsApp {session_id} ({b_type}) ручной перевод в паузу (pause endpoint).")
-
-        if now_ts - last_notify_time > 60.0:
-            real_phone = resolve_real_phone(
-                order_phone=session_state.get("phone") or session_state.get("client_phone"),
-                chat_id=chat_id,
-                store=tenant_store
-            )
-            display_phone = format_display_phone(real_phone, normalized_phone)
-            notify_text = (
-                f"⚠️ <b>ИИ отключен для клиента (ручное управление)!</b>\n\n"
-                f"📞 <b>Телефон:</b> {display_phone}\n\n"
-                f"ℹ️ <i>Оператор ответил вручную. ИИ на паузе.</i>"
-            )
-            reply_markup = {
-                "inline_keyboard": [
-                    [{"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_wa_{chat_id}"}]
-                ]
-            }
-            try:
-                sent = notify_admins_telegram(text=notify_text, business_type=b_type, reply_markup=reply_markup)
-                if sent:
-                    session_state["last_paused_notify_time"] = now_ts
-                    tenant_store.save_session_state(session_id, session_state)
-            except Exception as tg_err:
-                logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
-
         return {"status": "ok", "message": f"ИИ отключен для {chat_id}", "business_type": b_type}
     except Exception as e:
-        logger.error(f"Ошибка при ручном переводе в паузу: {e}")
-        return {"status": "error", "error": str(e)}
+        raise safe_internal_error(logger, "Ошибка при ручном переводе в паузу в WhatsApp", e)
 
 
 @router.post("/whatsapp/unpause/{phone}")
@@ -519,12 +505,7 @@ def unpause_ai_for_client(
     session_id = f"whatsapp_{chat_id}"
 
     try:
-        session_state = tenant_store.get_session_state(session_id)
-        session_state["ai_paused"] = False
-        session_state["last_paused_notify_time"] = 0.0
-        tenant_store.save_session_state(session_id, session_state)
-        logger.info(f"Сессия WhatsApp {session_id} ({b_type}) ручное снятие с паузы (unpause endpoint).")
-
+        session_state = tenant_store.get_session_state(session_id) or {}
         real_phone = resolve_real_phone(
             order_phone=session_state.get("phone") or session_state.get("client_phone"),
             chat_id=chat_id,
@@ -538,15 +519,16 @@ def unpause_ai_for_client(
             f"📞 <b>Телефон:</b> {display_phone}\n\n"
             f"ℹ️ <i>ИИ-ассистент возобновил автоответы в WhatsApp.</i>"
         )
-        try:
-            notify_admins_telegram(text=notify_text, business_type=b_type)
-        except Exception as tg_err:
-            logger.error(f"Не удалось отправить уведомление о возобновлении в Telegram: {tg_err}")
-
+        unpause_session_and_notify(
+            business_type=b_type,
+            session_id=session_id,
+            notify_text=notify_text,
+            notify_fn=notify_admins_telegram,
+        )
+        logger.info(f"Сессия WhatsApp {session_id} ({b_type}) ручное снятие с паузы (unpause endpoint).")
         return {"status": "ok", "message": f"ИИ включен для {chat_id}", "business_type": b_type}
     except Exception as e:
-        logger.error(f"Ошибка при ручном снятии с паузы: {e}")
-        return {"status": "error", "error": str(e)}
+        raise safe_internal_error(logger, "Ошибка при ручном снятии с паузы в WhatsApp", e)
 
 
 # ── ОСНОВНОЙ ВЕБХУК WHATSAPP ──────────────────────────────────────────────────

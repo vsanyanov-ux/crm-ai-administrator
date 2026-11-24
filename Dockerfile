@@ -20,6 +20,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Копируем все файлы проекта в контейнер
 COPY . .
 
+# Запускаем приложение от непривилегированного пользователя (UID/GID 1000 совпадает с ubuntu на VPS для bind mounts)
+RUN groupadd -g 1000 appuser && \
+    useradd -u 1000 -g 1000 -m -s /bin/bash appuser && \
+    chown -R appuser:appuser /app
+
+USER appuser
+
 # Открываем порт 8080 (стандарт для Yandex Serverless Containers)
 EXPOSE 8080
 

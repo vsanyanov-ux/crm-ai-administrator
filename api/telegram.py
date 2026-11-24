@@ -257,21 +257,12 @@ async def trigger_telegram_reply(chat_id: str | int, business_type: str = "gladk
 
 
 def _unpause_session_for_channel(target_id: str, session_id: str, business_type: str = "gladkaya") -> dict:
-    try:
-        from api.admin import find_matching_sessions
-        tenant_store = get_store(resolve_business_type(business_type=business_type))
-        matching = find_matching_sessions(target_id, target_store=tenant_store)
-        if session_id not in matching:
-            matching.append(session_id)
-        for sid in matching:
-            s_state = tenant_store.get_session_state(sid)
-            s_state["ai_paused"] = False
-            s_state["last_paused_notify_time"] = 0.0
-            tenant_store.save_session_state(sid, s_state)
-        return tenant_store.get_session_state(session_id)
-    except Exception as e:
-        logger.error(f"Ошибка при снятии паузы для сессии {session_id}: {e}")
-        return {}
+    from services.channel_pause_service import unpause_session_and_notify
+    return unpause_session_and_notify(
+        business_type=business_type,
+        session_id=session_id,
+        target_id=target_id,
+    )
 
 
 def _finish_unpause_ui(token: str, query_id: str, chat_id: int, message_id: int, orig_text: str, alert_title: str):
@@ -300,39 +291,20 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
     orig_text = message.get("text", "")
     token = get_telegram_token(business_type)
 
-    if data.startswith("unpause_wa_") or data.startswith("unpause_wh_"):
-        wa_chat_id = data.replace("unpause_wa_", "").replace("unpause_wh_", "")
-        session_id = f"whatsapp_{wa_chat_id}"
-        session_state = _unpause_session_for_channel(wa_chat_id, session_id, business_type=business_type)
-        _finish_unpause_ui(token, query_id, chat_id, message_id, orig_text, "WhatsApp")
-        
-        from api.whatsapp import trigger_whatsapp_reply
-        client_name = session_state.get("client_name")
-        if not client_name or client_name == "Клиент":
-            clean_phone = wa_chat_id.split("@")[0]
-            client_info = tenant_store.get_client_by_phone(clean_phone)
-            if client_info and client_info.get("name"):
-                client_name = client_info.get("name")
+    from services.channel_pause_service import dispatch_channel_unpause, parse_unpause_callback
+
+    parsed_unpause = parse_unpause_callback(data, business_type=business_type)
+    if parsed_unpause:
+        _, alert_title, _, _ = parsed_unpause
+        _finish_unpause_ui(token, query_id, chat_id, message_id, orig_text, alert_title)
         try:
             import asyncio
-            asyncio.run(trigger_whatsapp_reply(wa_chat_id, client_name or "Клиент", business_type=business_type))
+            asyncio.run(dispatch_channel_unpause(data, business_type=business_type))
         except Exception as e:
-            logger.error(f"Ошибка при запуске фонового автоответа WhatsApp: {e}")
+            logger.error(f"Ошибка при запуске фонового автоответа ({alert_title}): {e}")
+        return
 
-    elif data.startswith("unpause_maxp_"):
-        max_chat_id = data.replace("unpause_maxp_", "")
-        session_id = f"max_personal_{max_chat_id}"
-        session_state = _unpause_session_for_channel(max_chat_id, session_id, business_type=business_type)
-        _finish_unpause_ui(token, query_id, chat_id, message_id, orig_text, "MAX (личный)")
-        from api.max_personal import trigger_max_personal_reply
-        client_name = session_state.get("client_name")
-        try:
-            import asyncio
-            asyncio.run(trigger_max_personal_reply(max_chat_id, sender_name=client_name, business_type=business_type))
-        except Exception as e:
-            logger.error(f"Ошибка при запуске фонового автоответа MAX (личный): {e}")
-
-    elif data == "maxp_check_status" or data.startswith("maxp_check_status_"):
+    if data == "maxp_check_status" or data.startswith("maxp_check_status_"):
         from services.max_personal_service import get_max_bridge_status
         b_key = data.replace("maxp_check_status_", "") if data.startswith("maxp_check_status_") else business_type
         status_info = get_max_bridge_status(business_type=b_key)
@@ -434,29 +406,6 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
                 ]
             }
             edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup=new_markup)
-
-    elif data.startswith("unpause_tg_") or data.startswith("unpause_te_"):
-        tg_chat_id = data.replace("unpause_tg_", "").replace("unpause_te_", "")
-        session_id = f"tg_{business_type}_{tg_chat_id}"
-        _unpause_session_for_channel(tg_chat_id, session_id, business_type=business_type)
-        _finish_unpause_ui(token, query_id, chat_id, message_id, orig_text, "Telegram")
-        try:
-            import asyncio
-            asyncio.run(trigger_telegram_reply(tg_chat_id, business_type))
-        except Exception as e:
-            logger.error(f"Ошибка при запуске фонового автоответа Telegram: {e}")
-
-    elif data.startswith("unpause_max_") or data.startswith("unpause_ma_"):
-        max_chat_id = data.replace("unpause_max_", "").replace("unpause_ma_", "")
-        session_id = f"maxbot_{max_chat_id}"
-        _unpause_session_for_channel(max_chat_id, session_id, business_type=business_type)
-        _finish_unpause_ui(token, query_id, chat_id, message_id, orig_text, "MAX Bot")
-        from api.maxbot import trigger_maxbot_reply
-        try:
-            import asyncio
-            asyncio.run(trigger_maxbot_reply(max_chat_id, business_type))
-        except Exception as e:
-            logger.error(f"Ошибка при запуске фонового автоответа MAX Bot: {e}")
 
 
 
@@ -577,24 +526,13 @@ async def unpause_ai_for_telegram_client(
     """
     Ручной эндпоинт для снятия ИИ с паузы для клиента в Telegram.
     """
+    from services.channel_pause_service import unpause_session_and_notify
+
     business_type = enforce_user_business_type(current_user, business_type)
     tenant_store = get_store(business_type)
     session_id = f"tg_{business_type}_{chat_id}"
     try:
-        from api.admin import find_matching_sessions
-        matching = find_matching_sessions(chat_id, target_store=tenant_store)
-        if session_id not in matching:
-            matching.append(session_id)
-
-        for sid in matching:
-            session_state = tenant_store.get_session_state(sid)
-            session_state["ai_paused"] = False
-            session_state["last_paused_notify_time"] = 0.0
-            tenant_store.save_session_state(sid, session_state)
-            
-        logger.info(f"Сессия Telegram {session_id} ручное снятие с паузы (unpause endpoint).")
-        
-        client_state = tenant_store.get_session_state(session_id)
+        client_state = tenant_store.get_session_state(session_id) or {}
         client_name = client_state.get("client_name") or client_state.get("name") or "Клиент"
         notify_text = (
             f"🟢 <b>ИИ включен обратно для клиента в Telegram!</b>\n\n"
@@ -602,20 +540,18 @@ async def unpause_ai_for_telegram_client(
             f"🆔 <b>Telegram ID:</b> {chat_id}\n\n"
             f"ℹ️ <i>ИИ-ассистент возобновил автоответы.</i>"
         )
-        try:
-            notify_admins_telegram(
-                text=notify_text,
-                business_type=business_type
-            )
-        except Exception as tg_err:
-            logger.error(f"Не удалось отправить уведомление о снятии с паузы в Telegram: {tg_err}")
-
+        unpause_session_and_notify(
+            business_type=business_type,
+            session_id=session_id,
+            target_id=chat_id,
+            notify_text=notify_text,
+            notify_fn=notify_admins_telegram,
+        )
+        logger.info(f"Сессия Telegram {session_id} ручное снятие с паузы (unpause endpoint).")
         await trigger_telegram_reply(chat_id, business_type)
-            
         return {"status": "ok", "message": f"ИИ включен для Telegram {chat_id}"}
     except Exception as e:
-        logger.error(f"Ошибка при ручном снятии с паузы в Telegram: {e}")
-        return {"status": "error", "error": str(e)}
+        raise safe_internal_error(logger, "Ошибка при ручном снятии с паузы в Telegram", e)
 
 
 @router.post("/telegram/{business_type}/pause/{chat_id}")
@@ -627,26 +563,13 @@ def pause_ai_for_telegram_client(
     """
     Ручной эндпоинт для перевода ИИ в режим паузы для клиента в Telegram.
     """
+    from services.channel_pause_service import pause_session_and_notify
+
     business_type = enforce_user_business_type(current_user, business_type)
     tenant_store = get_store(business_type)
     session_id = f"tg_{business_type}_{chat_id}"
     try:
-        now_ts = time.time()
-        from api.admin import find_matching_sessions
-        matching = find_matching_sessions(chat_id, target_store=tenant_store)
-        if session_id not in matching:
-            matching.append(session_id)
-
-        for sid in matching:
-            session_state = tenant_store.get_session_state(sid)
-            session_state["ai_paused"] = True
-            session_state["session_active"] = True
-            session_state["last_operator_message_time"] = now_ts
-            tenant_store.save_session_state(sid, session_state)
-            
-        logger.info(f"Сессия Telegram {session_id} ручной перевод в паузу (pause endpoint).")
-        
-        client_state = tenant_store.get_session_state(session_id)
+        client_state = tenant_store.get_session_state(session_id) or {}
         client_name = client_state.get("client_name") or client_state.get("name") or "Клиент"
         notify_text = (
             f"⚠️ <b>ИИ отключен для клиента в Telegram!</b>\n\n"
@@ -654,26 +577,19 @@ def pause_ai_for_telegram_client(
             f"🆔 <b>Telegram ID:</b> {chat_id}\n\n"
             f"ℹ️ <i>ИИ-ассистент переведен на паузу вручную.</i>"
         )
-        reply_markup = {
-            "inline_keyboard": [
-                [
-                    {"text": "▶️ Включить ИИ обратно", "callback_data": f"unpause_tg_{chat_id}"}
-                ]
-            ]
-        }
-        try:
-            notify_admins_telegram(
-                text=notify_text,
-                business_type=business_type,
-                reply_markup=reply_markup
-            )
-        except Exception as tg_err:
-            logger.error(f"Не удалось отправить уведомление о паузе в Telegram: {tg_err}")
-
+        pause_session_and_notify(
+            business_type=business_type,
+            session_id=session_id,
+            target_id=chat_id,
+            notify_text=notify_text,
+            callback_data=f"unpause_tg_{chat_id}",
+            cooldown_seconds=0.0,
+            notify_fn=notify_admins_telegram,
+        )
+        logger.info(f"Сессия Telegram {session_id} ручной перевод в паузу (pause endpoint).")
         return {"status": "ok", "message": f"ИИ отключен для Telegram {chat_id}"}
     except Exception as e:
-        logger.error(f"Ошибка при ручном переводе в паузу в Telegram: {e}")
-        return {"status": "error", "error": str(e)}
+        raise safe_internal_error(logger, "Ошибка при ручном переводе в паузу в Telegram", e)
 
 
 # ── НАСТРОЙКА ОТДЕЛЬНОГО TELEGRAM-БОТА ТЕНАНТА ──────────────────────────────
