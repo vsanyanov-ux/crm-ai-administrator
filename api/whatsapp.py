@@ -68,7 +68,7 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
     """
     business_type = resolve_business_type(business_type=business_type or os.getenv("WHATSAPP_BUSINESS_TYPE", "gladkaya"))
     tenant_store = get_store(business_type)
-    logger.info(f"Получен вебхук от WhatsApp (внутренний, {business_type}): {update}")
+    logger.info(f"Получен вебхук от WhatsApp (внутренний, {business_type}): typeWebhook={update.get('typeWebhook')}, idMessage={update.get('idMessage')}")
 
     type_webhook = update.get("typeWebhook")
     if type_webhook != "incomingMessageReceived":
@@ -557,7 +557,7 @@ async def _handle_whatsapp_webhook_payload(update: dict, request: Request, backg
     """
     business_type = resolve_business_type(business_type=business_type)
     tenant_store = get_store(business_type)
-    logger.info(f"Получен внешний вебхук от WhatsApp ({business_type}): {update}")
+    logger.info(f"Получен внешний вебхук от WhatsApp ({business_type}): typeWebhook={update.get('typeWebhook')}, idMessage={update.get('idMessage')}")
 
     type_webhook = update.get("typeWebhook")
     id_message = update.get("idMessage")

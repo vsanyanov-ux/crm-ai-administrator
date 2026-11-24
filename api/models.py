@@ -8,10 +8,11 @@
 import os
 import asyncio
 from typing import Optional, List
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel
 
 from api.dependencies import verify_crm_auth
+from core.audit import record_audit_event
 from core.config import AITUNNEL_API_KEY, AITUNNEL_BASE_URL
 from core.tenant import enforce_user_business_type, is_admin_user
 from core.llm_router import (
@@ -102,12 +103,14 @@ def get_config_endpoint():
 @router.post("/config")
 def update_config_endpoint(
     req: RouterConfigRequest,
+    request: Request,
     current_user: dict = Depends(verify_crm_auth),
 ):
     """Обновляет настройки роутинга и моделей."""
     if not is_admin_user(current_user):
         raise HTTPException(status_code=403, detail="Изменение конфигурации моделей доступно только администратору.")
     updated = update_router_config(req.dict(exclude_unset=True))
+    record_audit_event(None, current_user, "models.config_update", target_type="models_config", request=request)
     return {
         "status": "ok",
         "config": updated

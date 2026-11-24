@@ -7,14 +7,16 @@ from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from core.utils import setup_ipv4_only
+from core.pii_guard import install_pii_log_filter
 import llm
 import metrics
 
 # Force IPv4 only to prevent connection timeout delays due to IPv6 in YCloud Serverless
 setup_ipv4_only()
 
-# Настройка логирования
+# Настройка логирования и автоматического маскирования ПДн (152-ФЗ)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+install_pii_log_filter()
 logger = logging.getLogger("ai_admin")
 logger.info(f"LLM MODULE IMPORTED FROM: {llm.__file__}")
 
@@ -26,6 +28,7 @@ import asyncio
 from services.reminder_service import reminder_loop
 from services.cosmetic_reminder_service import cosmetic_reminder_loop
 from services.whatsapp_service import whatsapp_session_monitor_loop
+from services.retention_service import retention_loop
 
 from api.dependencies import verify_crm_auth, is_production_env
 from core.tenant import InvalidTenantError
@@ -44,6 +47,17 @@ async def invalid_tenant_exception_handler(request: Request, exc: InvalidTenantE
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    import uuid
+    error_id = uuid.uuid4().hex[:8]
+    logger.exception(f"[Unhandled {error_id}] {request.method} {request.url.path}: {exc}")
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Внутренняя ошибка сервера (код ошибки: {error_id})", "error_id": error_id},
+    )
+
+
 @app.on_event("startup")
 async def start_reminder_service():
     asyncio.create_task(reminder_loop(interval_seconds=900))
@@ -52,6 +66,8 @@ async def start_reminder_service():
     logger.info("Фоновый сервис автоматических напоминаний о пополнении косметики запущен.")
     asyncio.create_task(whatsapp_session_monitor_loop(interval_seconds=30))
     logger.info("Фоновый сервис мониторинга сессии WhatsApp запущен.")
+    asyncio.create_task(retention_loop(interval_seconds=86400))
+    logger.info("Фоновый сервис ретеншна ПДн (152-ФЗ) запущен.")
 
 from api import admin, orders, chat, telegram, maxbot, max_personal, whatsapp, auth, telephony, feedback, rsi
 

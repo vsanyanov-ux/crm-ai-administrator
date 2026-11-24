@@ -11,6 +11,7 @@ from core.security import (
     is_rate_limited,
     record_failed_attempt
 )
+from core.audit import record_audit_event
 from database import store, gladkaya_store, test_store, get_store, ensure_test_tenant_user
 from core.tenant import get_all_tenants, get_tenant_ui_config, resolve_business_type, resolve_tenant_from_username
 import os
@@ -138,6 +139,15 @@ async def login(req: LoginRequest, request: Request, response: Response):
     user = find_user_by_username(req.username)
     if not user or not verify_hashed_password(req.password, user.get("password_hash", "")):
         record_failed_attempt(client_ip)
+        record_audit_event(
+            business_type=user.get("_tenant_slug") if user else None,
+            current_user={"username": req.username, "role": "anonymous"},
+            action="auth.login_fail",
+            target_type="user",
+            target_id=req.username,
+            request=request,
+            status_code=401,
+        )
         logger.warning(f"Неверный логин или пароль для пользователя {req.username} с IP: {client_ip}")
         raise HTTPException(status_code=401, detail="Неверное имя пользователя или пароль.")
 
@@ -170,6 +180,15 @@ async def login(req: LoginRequest, request: Request, response: Response):
         secure=is_https,
         samesite="lax",
         path="/"
+    )
+    record_audit_event(
+        business_type=business_type,
+        current_user={"user_id": user_id, "username": username, "role": role, "business_type": business_type},
+        action="auth.login_ok",
+        target_type="user",
+        target_id=str(user_id),
+        request=request,
+        status_code=200,
     )
     logger.info(f"Успешный вход в CRM мастера '{username}' (ID: {user_id}, Biz: {business_type}) с IP: {client_ip}")
     return {

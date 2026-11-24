@@ -235,3 +235,58 @@ def redact_pii(text: Any) -> str:
     s = BIRTH_DATE_LINE_RE.sub(r"\1[REDACTED_DATE]", s)
     s = NAME_LABEL_RE.sub(r"\1[REDACTED_NAME]", s)
     return s
+
+
+_SENSITIVE_DICT_KEYS = {
+    "phone", "client_phone", "real_phone", "senderphonenumber", "caller", "caller_id",
+    "caller_phone", "from_number", "called", "number", "email", "birth_date",
+    "first_name", "last_name", "full_name", "client_name", "caller_name",
+    "sendername", "sendercontactname", "username", "home_care", "notes",
+}
+
+
+def redact_dict_pii(data: Any, _depth: int = 0) -> Any:
+    """Рекурсивно редактирует ПДн в словарях и списках для логов и OTel."""
+    if _depth > 8:
+        return "[REDACTED_DEPTH]"
+    if isinstance(data, dict):
+        cleaned: Dict[Any, Any] = {}
+        for k, v in data.items():
+            k_lower = str(k).lower().strip()
+            if k_lower in _SENSITIVE_DICT_KEYS and v not in (None, "", []):
+                cleaned[k] = "[REDACTED]"
+            else:
+                cleaned[k] = redact_dict_pii(v, _depth + 1)
+        return cleaned
+    if isinstance(data, list):
+        return [redact_dict_pii(item, _depth + 1) for item in data]
+    if isinstance(data, tuple):
+        return tuple(redact_dict_pii(item, _depth + 1) for item in data)
+    if isinstance(data, str):
+        return redact_pii(data)
+    return data
+
+
+class PIIRedactionFilter(logging.Filter):
+    """Фильтр Python logging, редактирующий ПДн в сообщениях до записи в поток/файл."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            rendered = record.getMessage()
+            redacted = redact_pii(rendered)
+            if redacted != rendered:
+                record.msg = redacted
+                record.args = None
+        except Exception:
+            pass
+        return True
+
+
+def install_pii_log_filter(target_logger: Optional[logging.Logger] = None) -> None:
+    """Идемпотентно подключает PIIRedactionFilter к root-логгеру и его обработчикам."""
+    root = target_logger or logging.getLogger()
+    if not any(isinstance(f, PIIRedactionFilter) for f in root.filters):
+        root.addFilter(PIIRedactionFilter())
+    for handler in root.handlers:
+        if not any(isinstance(f, PIIRedactionFilter) for f in handler.filters):
+            handler.addFilter(PIIRedactionFilter())

@@ -407,3 +407,65 @@ class ClientsRepository:
         except Exception as e:
             logger.error(f"[ClientsRepository] sync_from_knowledge_base failed: {e}")
             return 0
+
+    def anonymize_client(self, client_id: int) -> Optional[Dict[str, Any]]:
+        """
+        Обезличивает персональные данные клиента по 152-ФЗ (ст. 21):
+        заменяет ФИО, телефон, профиль кожи, домашний уход, дату рождения, заметки и фото
+        в карточке клиента и связанных таблицах, сохраняя финансовую статистику.
+        """
+        import hashlib
+        client = self.get_client_by_id(client_id)
+        if not client:
+            return None
+
+        old_phone = str(client.get("phone") or "").strip()
+        anon_label = f"Обезличенный клиент #{client_id}"
+        anon_suffix = hashlib.sha256(f"anon:{client_id}:{old_phone}".encode("utf-8")).hexdigest()[:8]
+        anon_phone = f"anon_{client_id}_{anon_suffix}"
+        phone_variants = list(get_phone_variants(old_phone)) if old_phone else []
+
+        with self.db.connect() as conn:
+            conn.execute(
+                """
+                UPDATE clients
+                SET name = ?, phone = ?, skin_profile = '', home_care = '',
+                    birth_date = '', notes = 'Обезличено по запросу (152-ФЗ)', photos_json = '[]'
+                WHERE id = ?
+                """,
+                (anon_label, anon_phone, client_id),
+            )
+            conn.execute(
+                "UPDATE bookings SET client_name = ?, client_phone = ?, notes = '' WHERE client_id = ?",
+                (anon_label, anon_phone, client_id),
+            )
+            conn.execute(
+                "UPDATE cosmetic_purchases SET client_name = ?, client_phone = ?, notes = '' WHERE client_id = ?",
+                (anon_label, anon_phone, client_id),
+            )
+            if phone_variants:
+                placeholders = " OR ".join("client_phone = ?" for _ in phone_variants)
+                conn.execute(
+                    f"UPDATE bookings SET client_name = ?, client_phone = ?, notes = '' WHERE {placeholders}",
+                    (anon_label, anon_phone, *phone_variants),
+                )
+                conn.execute(
+                    f"UPDATE cosmetic_purchases SET client_name = ?, client_phone = ?, notes = '' WHERE {placeholders}",
+                    (anon_label, anon_phone, *phone_variants),
+                )
+                ord_placeholders = " OR ".join("phone = ?" for _ in phone_variants)
+                conn.execute(
+                    f"UPDATE orders SET name = ?, phone = ?, address = '' WHERE {ord_placeholders}",
+                    (anon_label, anon_phone, *phone_variants),
+                )
+                conn.execute(
+                    f"DELETE FROM dialog_logs WHERE {placeholders}",
+                    tuple(phone_variants),
+                )
+            conn.commit()
+
+        return {
+            "client_id": client_id,
+            "anonymized_label": anon_label,
+            "old_phone": old_phone,
+        }

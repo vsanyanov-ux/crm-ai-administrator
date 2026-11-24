@@ -17,6 +17,7 @@ from api.dependencies import verify_crm_auth
 from core.rsi_optimizer import RSIOptimizer
 from services.few_shot_curator import curate_few_shot_database
 from core.db.store import get_store
+from core.errors import safe_internal_error
 from core.tenant import enforce_user_business_type, is_admin_user
 
 logger = logging.getLogger("ai_admin.api.rsi")
@@ -72,8 +73,7 @@ async def trigger_rsi_cycle_endpoint(
             "message": result.message
         }
     except Exception as e:
-        logger.error(f"[RSI API] Ошибка при запуске цикла RSI: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Ошибка цикла RSI: {str(e)}")
+        raise safe_internal_error(logger, "Ошибка запуска цикла RSI", e)
 
 
 @router.get("/status")
@@ -147,5 +147,4 @@ async def curate_few_shot_endpoint(
         report = curate_few_shot_database(business_type=target_biz, auto_prune=payload.auto_prune)
         return report
     except Exception as e:
-        logger.error(f"[RSI API] Ошибка курации Few-Shot: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка курации Few-Shot", e)

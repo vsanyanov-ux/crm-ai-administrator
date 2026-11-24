@@ -18,6 +18,7 @@ from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_hum
 from core.tenant import resolve_business_type, enforce_user_business_type, is_strictly_isolated_tenant
 from database import get_store
 from api.dependencies import verify_crm_auth, verify_telegram_webhook
+from core.errors import safe_internal_error
 from agent_manager import agent_manager
 import llm
 from llm import call_yandex_gpt, extract_order_json, extract_cancel_json, clean_response_text, trim_history_by_tokens
@@ -64,7 +65,7 @@ async def _handle_telegram_voice_msg(voice: dict, chat_id: int, business_type: s
     transcribed = await async_transcribe_audio(audio_bytes, mime_type=voice.get("mime_type", "audio/ogg"), business_type=business_type)
     if transcribed and transcribed.strip():
         text = transcribed.strip()
-        logger.info(f"🎤 [Telegram STT] Успешно распознано голосовое от {chat_id}: '{text}'")
+        logger.info(f"🎤 [Telegram STT] Успешно распознано голосовое от chat_id={chat_id} (длина: {len(text)} симв.)")
         return text, None
     else:
         send_telegram_message(
@@ -119,7 +120,7 @@ async def telegram_webhook_inner(business_type: str, update: dict, background_ta
     """
     Внутренний обработчик вебхука для Telegram-бота.
     """
-    logger.info(f"Получен вебхук от Telegram (внутренний): {update}")
+    logger.info(f"Получен вебхук от Telegram (внутренний, {business_type}): update_id={update.get('update_id')}")
     
     message = update.get("message")
     if not message:
@@ -288,7 +289,7 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
     - Telegram API запросы (answerCallbackQuery, editMessageText)
     - Запуск автоответа в WhatsApp / Telegram / MAX Bot / Personal MAX
     """
-    logger.info(f"Запущена фоновая обработка callback_query: {callback_query}")
+    logger.info(f"Запущена фоновая обработка callback_query: id={callback_query.get('id')}, tenant={business_type}")
     business_type = resolve_business_type(business_type=business_type)
     tenant_store = get_store(business_type)
     query_id = callback_query.get("id")
@@ -463,7 +464,7 @@ async def handle_telegram_callback(business_type: str, callback_query: dict, req
     """
     Принимает клик в Telegram, запускает фоновую обработку через прямой поток и мгновенно возвращает ответ.
     """
-    logger.info(f"Получен Telegram callback_query: {callback_query}. Запуск фоновой обработки.")
+    logger.info(f"Получен Telegram callback_query (id={callback_query.get('id')}, tenant={business_type}). Запуск фоновой обработки.")
     query_id = callback_query.get("id")
     if not query_id:
         return {"status": "ignored"}
@@ -541,7 +542,7 @@ async def telegram_webhook(business_type: str, update: dict, request: Request):
     """
     Основной вебхук для Telegram-бота с моментальным ответом и фоновым вызовом через self-invocation.
     """
-    logger.info(f"Получен внешний вебхук от Telegram: {update}")
+    logger.info(f"Получен внешний вебхук от Telegram ({business_type}): update_id={update.get('update_id')}")
     
     callback_query = update.get("callback_query")
     if callback_query:
@@ -871,4 +872,4 @@ async def set_tenant_telegram_webhook(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ошибка регистрации webhook: {e}")
+        raise safe_internal_error(logger, "Ошибка регистрации webhook Telegram", e)

@@ -3,9 +3,11 @@ import uuid
 import time
 import logging
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from api.dependencies import verify_crm_auth
+from core.audit import record_audit_event
+from core.errors import safe_internal_error
 from core.tenant import enforce_user_business_type, is_admin_user
 from llm import clear_prompt_cache
 from rag_search import KB_DIR, load_and_index_kb, search_kb, normalize_business_type
@@ -161,12 +163,13 @@ async def get_kb_file(
             "path": file_path
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ошибка чтения файла: {str(e)}")
+        raise safe_internal_error(logger, "Ошибка чтения файла базы знаний", e)
 
 
 @router.post("/kb/file")
 async def save_kb_file(
     req: SaveFileRequest,
+    request: Request,
     current_user: dict = Depends(verify_crm_auth),
 ):
     """Сохраняет файл базы знаний или промпта строго в пространстве тенанта."""
@@ -185,15 +188,25 @@ async def save_kb_file(
         else:
             logger.info("Re-indexing knowledge base after file save...")
             load_and_index_kb()
-            
+
+        record_audit_event(
+            norm_bt,
+            current_user,
+            "kb.prompt_update" if req.is_prompt else "kb.file_update",
+            target_type="kb_file",
+            target_id=req.filename,
+            request=request,
+        )
         return {"status": "success", "message": f"Файл {req.filename} успешно сохранен и проиндексирован"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ошибка записи файла: {str(e)}")
+        logger.error(f"Ошибка записи файла KB {req.filename}: {e}")
+        raise HTTPException(status_code=500, detail="Внутренняя ошибка записи файла базы знаний")
 
 
 @router.delete("/kb/file")
 async def delete_kb_file(
     filename: str,
+    request: Request,
     is_prompt: bool = False,
     business_type: Optional[str] = None,
     current_user: dict = Depends(verify_crm_auth),
@@ -210,9 +223,18 @@ async def delete_kb_file(
         os.remove(file_path)
         if not is_prompt:
             load_and_index_kb()
+        record_audit_event(
+            norm_bt,
+            current_user,
+            "kb.file_delete",
+            target_type="kb_file",
+            target_id=filename,
+            request=request,
+        )
         return {"status": "success", "message": f"Файл {filename} успешно удален"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ошибка удаления: {str(e)}")
+        logger.error(f"Ошибка удаления файла KB {filename}: {e}")
+        raise HTTPException(status_code=500, detail="Внутренняя ошибка удаления файла базы знаний")
 
 
 # ====================================================================

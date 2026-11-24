@@ -17,6 +17,7 @@ from core.tenant import resolve_business_type, enforce_user_business_type, is_st
 from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
 from database import get_store
 from api.dependencies import verify_crm_auth, verify_maxbot_webhook
+from core.errors import safe_internal_error
 from agent_manager import agent_manager
 import llm
 from llm import call_yandex_gpt, extract_order_json, extract_cancel_json, clean_response_text, trim_history_by_tokens
@@ -44,7 +45,7 @@ async def maxbot_webhook_inner(business_type: str, update: dict, background_task
     """
     business_type = resolve_business_type(business_type=business_type)
     tenant_store = get_store(business_type)
-    logger.info(f"Получен вебхук от MaxBot (внутренний, {business_type}): {update}")
+    logger.info(f"Получен вебхук от MaxBot (внутренний, {business_type}): update_type={update.get('update_type')}")
     
     chat = update.get("chat")
     if not chat:
@@ -235,7 +236,7 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
     except Exception:
         return {"status": "ignored", "reason": "invalid_json"}
 
-    logger.info(f"[MaxNotifyWebhook] Получен вебхук: {update}")
+    logger.info(f"[MaxNotifyWebhook] Получен вебхук: update_type={update.get('update_type')}")
 
     message_obj = update.get("message") or {}
     body_obj = message_obj.get("body") or {}
@@ -380,7 +381,7 @@ async def maxbot_webhook(business_type: str, update: dict, background_tasks: Bac
         logger.info(f"MaxBot webhook: Ignoring request for {business_type} because no valid token is configured.")
         return {"status": "ok"}
         
-    logger.info(f"Получен внешний вебхук от MaxBot ({business_type}): {update}")
+    logger.info(f"Получен внешний вебхук от MaxBot ({business_type}): update_type={update.get('update_type')}")
     
     update_type = update.get("update_type")
     
@@ -633,7 +634,7 @@ async def register_maxbot_webhook_for_tenant(business_type: str, custom_token: O
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ошибка вызова MAX API subscriptions: {e}")
+        raise safe_internal_error(logger, "Ошибка вызова MAX API subscriptions", e)
 
 
 @router.get("/maxbot/tenant-config")

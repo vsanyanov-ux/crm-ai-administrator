@@ -106,9 +106,10 @@ async def chat_endpoint(
             from openinference.semconv.trace import SpanAttributes, OpenInferenceMimeTypeValues
             root_span = otel_trace.get_current_span()
             if root_span and root_span.is_recording():
-                root_span.set_attribute(SpanAttributes.INPUT_VALUE, request.message or "")
+                from core.pii_guard import redact_pii
+                root_span.set_attribute(SpanAttributes.INPUT_VALUE, redact_pii(request.message or ""))
                 root_span.set_attribute(SpanAttributes.INPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value)
-                root_span.set_attribute(SpanAttributes.OUTPUT_VALUE, dialog_res.reply_text or "")
+                root_span.set_attribute(SpanAttributes.OUTPUT_VALUE, redact_pii(dialog_res.reply_text or ""))
                 root_span.set_attribute(SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value)
                 
                 if root_span.get_span_context().is_valid and request.message:

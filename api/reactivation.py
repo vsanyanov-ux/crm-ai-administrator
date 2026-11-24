@@ -14,11 +14,13 @@ import os
 import time
 import logging
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from database import store, get_store
 from api.dependencies import verify_crm_auth
+from core.audit import record_audit_event
+from core.errors import safe_internal_error
 from core.phone_utils import normalize_phone
 from core.tenant import resolve_business_type, resolve_target_store, enforce_user_business_type
 
@@ -182,11 +184,13 @@ async def ai_compose_message_endpoint(
 @router.get("/reactivation/chat/{phone}")
 async def get_reactivation_chat(
     phone: str,
+    request: Request,
     business_type: Optional[str] = None,
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Возвращает историю переписки и состояние ИИ для конкретного клиента в изолированной БД."""
     b_type = enforce_user_business_type(current_user, business_type)
+    record_audit_event(b_type, current_user, "chat.view", target_type="client_chat", target_id=phone, request=request)
     return get_client_chat_details(phone, b_type)
 
 
@@ -203,14 +207,14 @@ async def toggle_ai(
         toggle_client_ai(phone=phone, ai_paused=ai_paused, b_type=b_type)
         return {"status": "success", "ai_paused": ai_paused}
     except Exception as e:
-        logger.error(f"Error toggling AI for {phone} ({b_type}): {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка переключения ИИ", e)
 
 
 @router.post("/reactivation/chat/{phone}/send")
 async def send_manual_message(
     phone: str,
     req: SendMessageRequest,
+    request: Request,
     business_type: Optional[str] = None,
     current_user: dict = Depends(verify_crm_auth)
 ):
@@ -218,6 +222,7 @@ async def send_manual_message(
     b_type = enforce_user_business_type(current_user, business_type)
     try:
         messages = send_operator_message(phone=phone, text=req.text, b_type=b_type)
+        record_audit_event(b_type, current_user, "chat.send", target_type="client_chat", target_id=phone, request=request)
         return {"status": "success", "messages": messages}
     except HTTPException:
         raise
@@ -229,10 +234,12 @@ async def send_manual_message(
 @router.post("/reactivation/export")
 async def export_reactivation_messages(
     req: ExportRequest,
+    request: Request,
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Экспортирует сгенерированные сообщения для текущего мастера (тенанта)."""
     b_type = enforce_user_business_type(current_user, req.business_type)
+    record_audit_event(b_type, current_user, "reactivation.export", target_type="export", details=f"format={req.format}", request=request)
     return export_client_messages(b_type=b_type, format_type=req.format)
 
 
@@ -266,8 +273,7 @@ async def reset_client_status_and_chat(
         reset_client_status_and_chat_history(phone=phone, b_type=b_type)
         return {"status": "success", "message": "Статус и история переписки успешно сброшены"}
     except Exception as e:
-        logger.error(f"Ошибка при сбросе клиента {phone} ({b_type}): {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка при сбросе клиента", e)
 
 
 @router.post("/reactivation/chat/{phone}/reset_status")
@@ -282,8 +288,7 @@ async def reset_client_status_only(
         reset_client_status_only_service(phone=phone, b_type=b_type)
         return {"status": "success", "message": "Статус клиента успешно сброшен (история сохранена)"}
     except Exception as e:
-        logger.error(f"Ошибка при сбросе статуса клиента {phone} ({b_type}): {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка при сбросе статуса клиента", e)
 
 
 @router.post("/reactivation/chat/{phone}/set_status")
@@ -298,8 +303,7 @@ async def set_client_status(
         target_status = set_client_status_service(phone=phone, status=req.status, b_type=b_type)
         return {"status": "success", "new_status": target_status, "message": f"Статус клиента изменен на '{target_status}'"}
     except Exception as e:
-        logger.error(f"Ошибка при установке статуса клиента {phone} ({b_type}): {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка при установке статуса клиента", e)
 
 
 
@@ -348,8 +352,7 @@ async def get_cosmetic_purchases_endpoint(
         purchases = target_store.get_all_cosmetic_purchases(client_phone=phone, tenant_id=tenant_id)
         return {"status": "success", "purchases": purchases, "total": len(purchases)}
     except Exception as e:
-        logger.error(f"Ошибка при получении покупок косметики ({b_type}): {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка при получении покупок косметики", e)
 
 
 @router.post("/cosmetics/purchases")
@@ -373,8 +376,7 @@ async def add_cosmetic_purchase_endpoint(
         )
         return {"status": "success", "purchase_id": purchase_id, "message": "Покупка успешно зарегистрирована"}
     except Exception as e:
-        logger.error(f"Ошибка при добавлении покупки косметики ({b_type}): {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка при добавлении покупки косметики", e)
 
 
 @router.post("/cosmetics/check-reminders", dependencies=[Depends(verify_crm_auth)])
@@ -385,8 +387,7 @@ async def check_cosmetic_reminders_endpoint(target_date: str = None):
         sent_count = check_and_send_cosmetic_reminders(target_date=target_date)
         return {"status": "success", "sent_count": sent_count, "message": f"Отправлено напоминаний: {sent_count}"}
     except Exception as e:
-        logger.error(f"Ошибка при проверке напоминаний о косметике: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка при проверке напоминаний о косметике", e)
 
 
 @router.post("/reactivation/chat/{phone}/clear_draft")
@@ -401,8 +402,7 @@ async def clear_client_draft(
         clear_client_draft_service(phone=phone, b_type=b_type)
         return {"status": "success", "message": "Черновик очищен"}
     except Exception as e:
-        logger.error(f"Error clearing draft for {phone}: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка при очистке черновика", e)
 
 
 @router.post("/reactivation/clear_all_drafts")
@@ -416,8 +416,7 @@ async def clear_all_drafts_endpoint(
         cleared_count = clear_all_drafts_service(b_type=b_type)
         return {"status": "success", "cleared_count": cleared_count, "message": f"Очищено {cleared_count} черновиков"}
     except Exception as e:
-        logger.error(f"Error clearing all drafts for {b_type}: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка при очистке черновиков", e)
 
 
 @router.delete("/cosmetics/purchases/{purchase_id}")
@@ -435,9 +434,10 @@ async def delete_cosmetic_purchase_endpoint(
             return {"status": "success", "message": f"Покупка ID {purchase_id} успешно удалена"}
         else:
             raise HTTPException(status_code=404, detail="Покупка не найдена")
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Ошибка при удалении покупки ID {purchase_id} ({b_type}): {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(logger, "Ошибка при удалении покупки косметики", e)
 
 
 __all__ = [

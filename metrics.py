@@ -3,7 +3,42 @@ import logging
 import time
 from typing import Any, Optional
 
+from core.pii_guard import redact_dict_pii, redact_pii
+
 logger = logging.getLogger(__name__)
+
+
+def _create_pii_span_processor():
+    """Создаёт OTel SpanProcessor, редактирующий ПДн в атрибутах спана перед экспортом."""
+    try:
+        from opentelemetry.sdk.trace import SpanProcessor
+    except Exception:
+        return None
+
+    class PIIRedactionSpanProcessor(SpanProcessor):
+        def on_start(self, span, parent_context=None) -> None:
+            try:
+                attrs = getattr(span, "attributes", None) or {}
+                for k, v in list(attrs.items()):
+                    if isinstance(v, str):
+                        redacted = redact_pii(v)
+                        if redacted != v:
+                            span.set_attribute(k, redacted)
+            except Exception:
+                pass
+
+        def on_end(self, span) -> None:
+            # Дополнительно редактируем изменяемые атрибуты перед экспортом (если бэкенд позволяет)
+            try:
+                raw_attrs = getattr(span, "_attributes", None)
+                if isinstance(raw_attrs, dict):
+                    for k, v in list(raw_attrs.items()):
+                        if isinstance(v, str):
+                            raw_attrs[k] = redact_pii(v)
+            except Exception:
+                pass
+
+    return PIIRedactionSpanProcessor()
 
 # ── Phoenix configuration ────────────────────────────────────────────────────
 PHOENIX_API_KEY = os.getenv("PHOENIX_API_KEY", "")
@@ -110,6 +145,10 @@ def _init_phoenix() -> None:
 
         register(**register_kwargs)
         from opentelemetry import trace
+        provider = trace.get_tracer_provider()
+        pii_processor = _create_pii_span_processor()
+        if pii_processor is not None and hasattr(provider, "add_span_processor"):
+            provider.add_span_processor(pii_processor)
         _tracer = trace.get_tracer(PHOENIX_PROJECT_NAME)
         logger.info(
             f"Arize Phoenix успешно инициализирован. "
@@ -189,14 +228,14 @@ def annotate_current_span(
         if span_kind:
             span.set_attribute(SpanAttributes.OPENINFERENCE_SPAN_KIND, span_kind)
         if session_id:
-            span.set_attribute(SpanAttributes.SESSION_ID, str(session_id))
+            span.set_attribute(SpanAttributes.SESSION_ID, redact_pii(str(session_id)))
         if input_value:
-            span.set_attribute(SpanAttributes.INPUT_VALUE, str(input_value))
+            span.set_attribute(SpanAttributes.INPUT_VALUE, redact_pii(str(input_value)))
             span.set_attribute(
                 SpanAttributes.INPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value
             )
         if output_value:
-            span.set_attribute(SpanAttributes.OUTPUT_VALUE, str(output_value))
+            span.set_attribute(SpanAttributes.OUTPUT_VALUE, redact_pii(str(output_value)))
             span.set_attribute(
                 SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value
             )
@@ -229,7 +268,7 @@ def observe(name: str, span_kind: str = "CHAIN"):
 
                 session_id = kwargs.get("session_id")
                 if session_id:
-                    span.set_attribute(SpanAttributes.SESSION_ID, str(session_id))
+                    span.set_attribute(SpanAttributes.SESSION_ID, redact_pii(str(session_id)))
 
                 input_value = (
                     kwargs.get("user_message")
@@ -238,7 +277,7 @@ def observe(name: str, span_kind: str = "CHAIN"):
                     or kwargs.get("query")
                 )
                 if input_value:
-                    span.set_attribute(SpanAttributes.INPUT_VALUE, str(input_value))
+                    span.set_attribute(SpanAttributes.INPUT_VALUE, redact_pii(str(input_value)))
                     span.set_attribute(
                         SpanAttributes.INPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value
                     )
@@ -246,7 +285,7 @@ def observe(name: str, span_kind: str = "CHAIN"):
                 if result is not _UNSET:
                     output_value = _extract_output(result)
                     if output_value:
-                        span.set_attribute(SpanAttributes.OUTPUT_VALUE, str(output_value))
+                        span.set_attribute(SpanAttributes.OUTPUT_VALUE, redact_pii(str(output_value)))
                         span.set_attribute(
                             SpanAttributes.OUTPUT_MIME_TYPE, OpenInferenceMimeTypeValues.TEXT.value
                         )
@@ -303,15 +342,18 @@ def propagate_attributes(session_id: str, metadata: dict = None):
     from openinference.semconv.trace import SpanAttributes
     from phoenix.otel import using_attributes
 
+    safe_session_id = redact_pii(session_id) if session_id else session_id
+    safe_metadata = redact_dict_pii(metadata) if metadata else metadata
+
     span = trace.get_current_span()
     if span and span.is_recording():
-        if session_id:
-            span.set_attribute(SpanAttributes.SESSION_ID, session_id)
-        if metadata:
-            for k, v in metadata.items():
+        if safe_session_id:
+            span.set_attribute(SpanAttributes.SESSION_ID, safe_session_id)
+        if safe_metadata:
+            for k, v in safe_metadata.items():
                 span.set_attribute(f"metadata.{k}", v)
 
-    with using_attributes(session_id=session_id, metadata=metadata):
+    with using_attributes(session_id=safe_session_id, metadata=safe_metadata):
         yield
 
 

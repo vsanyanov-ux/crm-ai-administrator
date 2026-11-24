@@ -18,6 +18,7 @@ from core.db.repositories.feedback import FeedbackRepository
 from core.db.repositories.few_shot import FewShotRepository
 from core.db.repositories.rsi import RSIRepository
 from core.db.repositories.regulations import RegulationsRepository
+from core.db.repositories.audit import AuditRepository
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ class SQLiteStore:
         self.few_shot = FewShotRepository(self.db)
         self.rsi = RSIRepository(self.db)
         self.regulations = RegulationsRepository(self.db)
+        self.audit = AuditRepository(self.db)
 
     def _get_conn(self):
         """Прямой доступ к соединению для обратной совместимости."""

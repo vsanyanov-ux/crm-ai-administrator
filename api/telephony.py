@@ -67,7 +67,7 @@ async def telephony_webhook(
     if "application/json" in content_type:
         try:
             body = await request.json()
-            logger.info(f"[Telephony Webhook JSON] {body}")
+            logger.info(f"[Telephony Webhook JSON] tenant={biz}, keys={sorted(body.keys()) if isinstance(body, dict) else type(body).__name__}")
             
             # Извлекаем телефон по частым ключам
             raw_phone = (
@@ -113,7 +113,7 @@ async def telephony_webhook(
     if not raw_phone:
         try:
             form_data = await request.form()
-            logger.info(f"[Telephony Webhook Form] {dict(form_data)}")
+            logger.info(f"[Telephony Webhook Form] tenant={biz}, keys={sorted(form_data.keys())}")
             raw_phone = (
                 form_data.get("phone") or 
                 form_data.get("caller") or 

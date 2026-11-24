@@ -351,6 +351,27 @@ class DatabaseConnection:
                 )
             """)
 
+            # 17. Security Audit Log (152-ФЗ: учёт доступа к ПДн и критических действий)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    tenant_slug TEXT DEFAULT 'gladkaya',
+                    actor_user_id INTEGER,
+                    actor_username TEXT DEFAULT '',
+                    actor_role TEXT DEFAULT '',
+                    action TEXT NOT NULL,
+                    target_type TEXT DEFAULT '',
+                    target_id TEXT DEFAULT '',
+                    ip_address TEXT DEFAULT '',
+                    status_code INTEGER DEFAULT 200,
+                    details TEXT DEFAULT '',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_logs_tenant ON audit_logs(tenant_slug)")
+
             # Миграции отсутствующих колонок (если база старой версии)
             for migration in (
                 "ALTER TABLE cosmetics_catalog ADD COLUMN image_url TEXT DEFAULT ''",
