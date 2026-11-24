@@ -1,5 +1,19 @@
 # История изменений (Changelog)
 
+## [4.50.0] — 2026-11-24
+### 🛡️ Второй эшелон защиты от edge cases (конкурентность, слоты, отписки, напоминания и каналы)
+* **Сериализация конкурентных сообщений (`services/dialog_engine.py`)**:
+  - Внедрён кросс-поточный FIFO-мьютекс `_SessionMutex` в `process_dialog_turn`, исключающий гонки записи истории и дублирование броней при серии быстрых сообщений подряд.
+* **Слоты, длительность процедур и расписание (`services/slots_service.py`, `services/chat_service.py`, `services/dialog_engine.py`)**:
+  - Учёт длительности процедур (>60 мин, `estimate_procedure_duration_minutes`), нечасовых записей (например `11:30`), рабочих часов кабинета, автономный гард воскресенья и повторная проверка слота после рефлексии галлюцинаций.
+* **CRM, самовывоз и отмены (`services/order_service.py`, `core/llm/parsing.py`, `llm.py`, `core/db/repositories/orders.py`, `core/db/repositories/bookings.py`)**:
+  - Исправлен `NameError` в `extract_delivery_info_from_dialog` и поддержано «заберу сама»; запрещено пересоздание брони при `[ORDER_JSON]` с `action="cancel"` и ложное подтверждение при отказе CRM-инструмента; исправлено двойное экранирование в `core/llm/parsing.py`; убрана ложная отмена на архивных упоминаниях.
+* **Стоп-лист, handover и фильтрация ошибок (`services/campaign_manager.py`, `core/utils.py`, `core/phone_utils.py`, `core/formatting.py`)**:
+  - Устранены ложные срабатывания отписки («Стоп, давайте на 15:00», фамилии и заметки вроде «обработка стоп»), handover («нас 2 человека») и детектора ошибок LLM (`is_llm_error_response`); защищён ввод от подделки служебных тегов; поддержана валидация 11-значных номеров через `8`; защищены URL со `snake_case` в HTML.
+* **Напоминания, МСК и каналы (`services/reminder_service.py`, `services/cosmetic_reminder_service.py`, `core/db/repositories/cosmetics.py`, `services/whatsapp_service.py`, `api/*.py`)**:
+  - Перенос записи сбрасывает флаги напоминаний; добавлены тихие часы по МСК в `reminder_loop`, пропуск розничных доставок в No-Show и отмена 45-дн. цикла при отмене свежего заказа; фильтрация групп `@g.us`/Telegram и безопасное форматирование `/start`.
+* **Тесты (`tests/test_edge_cases_round2.py`)**: `.\scripts\verify.ps1` — `352 passed`, Regression Evals `7/7 (100.0%)`; обновлен [`REAL_SITUATIONS_CHECKLIST.md`](REAL_SITUATIONS_CHECKLIST.md) (`25 / 25`).
+
 ## [4.49.0] — 2026-11-24
 ### 🧹 Рефакторинг пауз каналов и харденинг Docker-образа (Фаза 2 — быстрые победы)
 * **Единый сервис управления паузой ИИ (`services/channel_pause_service.py`, `api/whatsapp.py`, `api/telegram.py`, `api/maxbot.py`, `api/max_personal.py`)**:
