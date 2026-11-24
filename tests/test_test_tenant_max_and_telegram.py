@@ -77,7 +77,6 @@ def test_auth_login_check_and_db_isolation():
 
     t_store = get_store("test")
     g_store = get_store("gladkaya")
-    f_store = get_store("forma")
 
     temp_phone = "79005550177"
     cid = t_store.add_client(name="Александра Тест", phone=temp_phone, source="pytest_test")
@@ -85,7 +84,6 @@ def test_auth_login_check_and_db_isolation():
     try:
         assert t_store.get_client_by_phone(temp_phone) is not None
         assert g_store.get_client_by_phone(temp_phone) is None
-        assert f_store.get_client_by_phone(temp_phone) is None
     finally:
         t_store.delete_client(cid)
 

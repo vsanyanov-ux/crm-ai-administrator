@@ -149,11 +149,11 @@ def test_non_admin_cannot_cross_tenant_or_mutate_models(test_master_client):
 def test_whatsapp_webhook_remains_accessible_for_bridge(anon_client):
     with patch("services.whatsapp_service.handle_whatsapp_session_status_change") as mock_status:
         res = anon_client.post(
-            "/api/whatsapp/forma/webhook",
+            "/api/whatsapp/test/webhook",
             json={"typeWebhook": "sessionStatusChanged", "status": "READY", "phone": "79000000000"},
         )
         assert res.status_code == 200
-        assert res.json()["business_type"] == "forma"
+        assert res.json()["business_type"] == "test"
         mock_status.assert_called_once()
 
 

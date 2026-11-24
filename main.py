@@ -27,15 +27,25 @@ from services.reminder_service import reminder_loop
 from services.cosmetic_reminder_service import cosmetic_reminder_loop
 from services.whatsapp_service import whatsapp_session_monitor_loop
 
-app = FastAPI(title="Reactivator")
+from api.dependencies import verify_crm_auth, is_production_env
+from core.tenant import InvalidTenantError
+
+_is_prod = is_production_env()
+app = FastAPI(
+    title="Reactivator",
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
+    openapi_url=None if _is_prod else "/openapi.json",
+)
+
+
+@app.exception_handler(InvalidTenantError)
+async def invalid_tenant_exception_handler(request: Request, exc: InvalidTenantError):
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
+
 
 @app.on_event("startup")
 async def start_reminder_service():
-    try:
-        from database import ensure_test_tenant_user
-        ensure_test_tenant_user()
-    except Exception as seed_err:
-        logger.warning(f"Не удалось инициализировать тестовый аккаунт 'test': {seed_err}")
     asyncio.create_task(reminder_loop(interval_seconds=900))
     logger.info("Фоновый сервис автоматических напоминаний за 24 часа запущен.")
     asyncio.create_task(cosmetic_reminder_loop(interval_seconds=3600))
@@ -44,7 +54,6 @@ async def start_reminder_service():
     logger.info("Фоновый сервис мониторинга сессии WhatsApp запущен.")
 
 from api import admin, orders, chat, telegram, maxbot, max_personal, whatsapp, auth, telephony, feedback, rsi
-from api.dependencies import verify_crm_auth
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
@@ -53,10 +62,15 @@ app.include_router(chat.router, prefix="/api")
 app.include_router(feedback.router, prefix="/api")
 app.include_router(rsi.router, prefix="/api")
 app.include_router(telegram.router, prefix="/api")
+app.include_router(telegram.webhook_router, prefix="/api")
 app.include_router(maxbot.router, prefix="/api")
+app.include_router(maxbot.webhook_router, prefix="/api")
 app.include_router(max_personal.router, prefix="/api")
+app.include_router(max_personal.webhook_router, prefix="/api")
 app.include_router(whatsapp.router, prefix="/api")
+app.include_router(whatsapp.webhook_router, prefix="/api")
 app.include_router(telephony.router, prefix="/api")
+app.include_router(telephony.webhook_router, prefix="/api")
 
 # Подключаем статические файлы фронтенда
 static_dir = os.path.join(os.path.dirname(__file__), "static")
@@ -269,78 +283,17 @@ async def b2b_offer_page(request: Request):
     return {"message": "B2B offer page: b2b_offer.html не найден"}
 
 @app.get("/strategy", include_in_schema=False)
-async def strategy_dashboard_page(request: Request, pin: str = None, key: str = None, logout: int = None):
-    """Закрытый пин-кодом дашборд стратегии (не отображается в /docs и закрыт от индексации)."""
-    expected_pin = os.getenv("STRATEGY_PIN", "0304")
+async def strategy_dashboard_page(current_user: dict = Depends(verify_crm_auth)):
+    """Закрытый общей авторизацией CRM дашборд стратегии (не отображается в /docs и закрыт от индексации)."""
     no_index_headers = {
         "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
         "Pragma": "no-cache",
         "Expires": "0",
         "X-Robots-Tag": "noindex, nofollow, noarchive"
     }
-
-    provided_pin = pin or key or request.cookies.get("strategy_pin")
-    is_valid = (not logout) and (provided_pin == expected_pin)
-
-    if not is_valid:
-        wrong_attempt = bool((pin or key) and (pin or key) != expected_pin)
-        login_html = f"""<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="robots" content="noindex, nofollow" />
-  <title>Доступ ограничен</title>
-  <style>
-    body {{
-      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-      background: #0b0f19; color: #e6edf7; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }}
-    .box {{
-      background: #121826; border: 1px solid #263147; border-radius: 14px; padding: 28px 24px;
-      width: 100%; max-width: 340px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.35);
-    }}
-    h2 {{ margin: 0 0 8px; font-size: 1.2rem; }}
-    p {{ margin: 0 0 18px; color: #8fa1c2; font-size: 0.88rem; }}
-    input {{
-      width: 100%; box-sizing: border-box; padding: 12px; font-size: 1.35rem; letter-spacing: 0.35em;
-      text-align: center; border-radius: 10px; border: 1px solid #263147; background: #1a2234; color: #fff;
-      margin-bottom: 14px;
-    }}
-    input:focus {{ outline: none; border-color: #6366f1; }}
-    button {{
-      width: 100%; padding: 11px; border-radius: 10px; border: none; background: #6366f1;
-      color: #fff; font-size: 0.95rem; font-weight: 600; cursor: pointer;
-    }}
-    .err {{ color: #f87171; font-size: 0.82rem; margin-bottom: 10px; }}
-  </style>
-</head>
-<body>
-  <form class="box" method="GET" action="/strategy">
-    <h2>🔒 Закрытый раздел</h2>
-    <p>Введите PIN-код для доступа</p>
-    {"<div class='err'>Неверный PIN-код</div>" if wrong_attempt else ""}
-    <input type="password" name="pin" inputmode="numeric" maxlength="8" placeholder="••••" autofocus required />
-    <button type="submit">Войти</button>
-  </form>
-</body>
-</html>"""
-        resp = HTMLResponse(content=login_html, status_code=401 if wrong_attempt else 200, headers=no_index_headers)
-        if logout:
-            resp.delete_cookie("strategy_pin")
-        return resp
-
     strategy_path = os.path.join(templates_dir, "strategy.html")
     if os.path.exists(strategy_path):
-        resp = FileResponse(strategy_path, headers=no_index_headers)
-        resp.set_cookie(
-            key="strategy_pin",
-            value=expected_pin,
-            max_age=365 * 24 * 3600,
-            httponly=True,
-            samesite="lax"
-        )
-        return resp
+        return FileResponse(strategy_path, headers=no_index_headers)
     return JSONResponse({"message": "Not found"}, status_code=404, headers=no_index_headers)
 
 

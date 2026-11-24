@@ -477,8 +477,15 @@ def test_dynamic_handover_rate_calculation(client):
         assert abs(w["handover_rate"] - expected_rate) <= 0.1
 
 
-def test_quality_gate_alert_service():
+def test_quality_gate_alert_service(monkeypatch):
     """Тестирует логику срабатывания, форматирования и кулдауна алертинга Quality Gate."""
+    import core.tenant as ct
+    orig_tenants = ct.get_all_tenants
+    def _mock_tenants():
+        data = dict(orig_tenants())
+        data["test_biz"] = ct._normalize_tenant_entry("test_biz", {"db_file": "test.db"})
+        return data
+    monkeypatch.setattr(ct, "get_all_tenants", _mock_tenants)
     from services.quality_alert_service import (
         should_trigger_alert,
         format_quality_alert_telegram_message,

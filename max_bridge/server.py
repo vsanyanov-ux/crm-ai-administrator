@@ -278,9 +278,13 @@ class TenantMaxSession:
     async def forward_webhook(self, payload: Dict[str, Any]) -> None:
         if not self.webhook_url:
             return
+        headers: Dict[str, str] = {}
+        bridge_secret = (os.getenv("BRIDGE_WEBHOOK_SECRET") or os.getenv("X_BRIDGE_TOKEN") or "").strip()
+        if bridge_secret:
+            headers["X-Bridge-Token"] = bridge_secret
         try:
             async with httpx.AsyncClient(timeout=8.0) as client:
-                await client.post(self.webhook_url, json=payload)
+                await client.post(self.webhook_url, json=payload, headers=headers)
         except Exception as e:
             logger.warning(f"[MAX Bridge:{self.tenant}] Webhook forward error ({self.webhook_url}): {e}")
 

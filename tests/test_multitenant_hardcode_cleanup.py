@@ -22,6 +22,20 @@ from services.dialog_engine import _apply_order_and_cancel_tools
 
 class TestMultitenantHardcodeCleanup(unittest.TestCase):
 
+    def setUp(self):
+        import core.tenant as ct
+        self._orig_get_all_tenants = ct.get_all_tenants
+        def _mock_tenants():
+            data = dict(self._orig_get_all_tenants())
+            for slug in ("custom_clinic_test", "forma", "it_school"):
+                data[slug] = ct._normalize_tenant_entry(slug, {"db_file": f"{slug}.db"})
+            return data
+        self._patcher = patch.object(ct, "get_all_tenants", side_effect=_mock_tenants)
+        self._patcher.start()
+
+    def tearDown(self):
+        self._patcher.stop()
+
     def test_telegram_token_dynamic_for_any_tenant(self):
         """Проверяет, что произвольный тенант (например, 'stomatology') может настроить и получить свой токен из БД."""
         custom_slug = "custom_clinic_test"

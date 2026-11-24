@@ -88,12 +88,15 @@ def get_booking_address(booking: dict, target_store=None) -> str:
     s = target_store or store
     tenant_id = booking.get("tenant_id", 1) or 1
     db_path = getattr(s, "db_path", "")
-    from core.tenant import resolve_business_type, get_tenant_cabinet_address
+    from core.tenant import resolve_business_type, get_tenant_cabinet_address, InvalidTenantError
     b_type = ""
-    if db_path:
+    if isinstance(db_path, str) and db_path:
         import os
-        base_slug = os.path.basename(str(db_path)).replace(".db", "")
-        b_type = resolve_business_type(business_type=base_slug)
+        base_slug = os.path.basename(db_path).replace(".db", "")
+        try:
+            b_type = resolve_business_type(business_type=base_slug)
+        except InvalidTenantError:
+            b_type = ""
 
     try:
         user = s.get_user_by_id(tenant_id)

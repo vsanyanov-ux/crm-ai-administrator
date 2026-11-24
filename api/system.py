@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from database import store
-from api.dependencies import verify_admin_key
+from api.dependencies import verify_admin_key, verify_crm_auth
 from services.monitoring_service import get_system_health_stats, test_telegram_connectivity
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_crm_auth)])
 
 @router.get("/debug/sessions", dependencies=[Depends(verify_admin_key)])
 async def debug_sessions():

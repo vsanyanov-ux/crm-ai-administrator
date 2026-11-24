@@ -95,15 +95,20 @@ function sendBridgeEvent(typeWebhook, data = {}) {
         const postData = JSON.stringify(payload);
         const url = new URL(FASTAPI_WEBHOOK_URL);
 
+        const headers = {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(postData)
+        };
+        const bridgeSecret = process.env.BRIDGE_WEBHOOK_SECRET || process.env.X_BRIDGE_TOKEN || '';
+        if (bridgeSecret) {
+            headers['X-Bridge-Token'] = bridgeSecret;
+        }
         const options = {
             hostname: url.hostname,
             port: url.port || (url.protocol === 'https:' ? 443 : 80),
             path: url.pathname + (url.search || ''),
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Content-Length': Buffer.byteLength(postData)
-            }
+            headers
         };
 
         const req = http.request(options, (res) => {
@@ -708,15 +713,20 @@ function createClient() {
             const postData = JSON.stringify(payload);
             const url = new URL(FASTAPI_WEBHOOK_URL);
 
+            const headers = {
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(postData)
+            };
+            const bridgeSecret = process.env.BRIDGE_WEBHOOK_SECRET || process.env.X_BRIDGE_TOKEN || '';
+            if (bridgeSecret) {
+                headers['X-Bridge-Token'] = bridgeSecret;
+            }
             const options = {
                 hostname: url.hostname,
                 port: url.port || (url.protocol === 'https:' ? 443 : 80),
                 path: url.pathname + (url.search || ''),
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Content-Length': Buffer.byteLength(postData)
-                }
+                headers
             };
 
             const req = http.request(options, (res) => {

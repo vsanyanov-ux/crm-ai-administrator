@@ -384,14 +384,17 @@ class DatabaseConnection:
                 except sqlite3.OperationalError:
                     pass
 
-            # Создаем системного администратора по умолчанию при первом запуске
+            # Создаем системного администратора по умолчанию только если явно задан CRM_PASSWORD
             user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             if user_count == 0:
                 from core.security import hash_password, CRM_PASSWORD
-                default_hash = hash_password(CRM_PASSWORD or "changeme_in_production")
-                conn.execute(
-                    "INSERT INTO users (username, password_hash, full_name, salon_address, role) VALUES (?, ?, ?, ?, ?)",
-                    ("gladkaya", default_hash, "Татьяна Гладкая", "г. Волгодонск, проспект Строителей, 8 (салон «Мята»)", "admin")
-                )
+                if CRM_PASSWORD:
+                    default_hash = hash_password(CRM_PASSWORD)
+                    conn.execute(
+                        "INSERT INTO users (username, password_hash, full_name, salon_address, role) VALUES (?, ?, ?, ?, ?)",
+                        ("gladkaya", default_hash, "Татьяна Гладкая", "г. Волгодонск, проспект Строителей, 8 (салон «Мята»)", "admin")
+                    )
+                else:
+                    logger.warning("[DB] Таблица users пуста, но CRM_PASSWORD не задан — дефолтный admin не создан.")
 
             conn.commit()

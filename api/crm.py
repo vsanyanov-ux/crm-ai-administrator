@@ -6,7 +6,7 @@ from database import store, get_store
 from api.dependencies import verify_crm_auth
 
 logger = logging.getLogger("ai_admin")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_crm_auth)])
 
 
 # Strict tenant pinning: non-admin masters cannot access foreign tenants via ?business_type=

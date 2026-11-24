@@ -10,7 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Request, Query, Depends
 from fastapi.responses import HTMLResponse
 
-from api.dependencies import verify_crm_auth
+from api.dependencies import verify_crm_auth, verify_bridge_token
 from metrics import observe, propagate_attributes, annotate_current_span
 from database import store
 from core.db.store import get_store
@@ -39,7 +39,8 @@ from services.whatsapp_service import (
 )
 
 logger = logging.getLogger("ai_admin")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_crm_auth)])
+webhook_router = APIRouter(dependencies=[Depends(verify_bridge_token)])
 
 # ── СКОЛЬЗЯЩАЯ ДЕДУПЛИКАЦИЯ В ПАМЯТИ (SLIDING WINDOW) ─────────────────────────
 _processing_messages = set()
@@ -445,19 +446,6 @@ def process_whatsapp_incoming_bg(update: dict, business_type: str = "gladkaya"):
         asyncio.run(async_process_whatsapp_incoming(update, business_type=business_type))
 
 
-# ── СЛУЖЕБНЫЕ ЭНДПОИНТЫ SELF-INVOCATION ──────────────────────────────────────
-@router.post("/whatsapp/process_incoming_bg")
-async def whatsapp_process_incoming_bg_endpoint(update: dict):
-    await async_process_whatsapp_incoming(update)
-    return {"status": "ok"}
-
-
-@router.post("/whatsapp/process_outgoing_bg")
-async def whatsapp_process_outgoing_bg_endpoint(update: dict):
-    await async_process_whatsapp_outgoing(update)
-    return {"status": "ok"}
-
-
 # ── РУЧНОЕ УПРАВЛЕНИЕ ПАУЗОЙ ИИ ──────────────────────────────────────────────
 @router.post("/whatsapp/pause/{phone}")
 def pause_ai_for_client(
@@ -653,8 +641,8 @@ async def _handle_whatsapp_webhook_payload(update: dict, request: Request, backg
     return {"status": "ok"}
 
 
-@router.post("/whatsapp/{business_type}/webhook")
-@router.post("/api/whatsapp/{business_type}/webhook")
+@webhook_router.post("/whatsapp/{business_type}/webhook")
+@webhook_router.post("/api/whatsapp/{business_type}/webhook")
 async def whatsapp_tenant_webhook(
     business_type: str,
     update: dict,
@@ -665,8 +653,8 @@ async def whatsapp_tenant_webhook(
     return await _handle_whatsapp_webhook_payload(update, request, background_tasks, business_type=business_type)
 
 
-@router.post("/whatsapp/webhook")
-@router.post("/api/whatsapp/webhook")
+@webhook_router.post("/whatsapp/webhook")
+@webhook_router.post("/api/whatsapp/webhook")
 async def whatsapp_webhook(
     update: dict,
     request: Request,

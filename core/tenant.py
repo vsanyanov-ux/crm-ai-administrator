@@ -26,6 +26,11 @@ DEFAULT_TENANT = "gladkaya"
 SUPPORTED_TENANTS = ("gladkaya", "test")
 STRICTLY_ISOLATED_TENANTS = ("test",)
 
+
+class InvalidTenantError(ValueError):
+    """Исключение при передаче неизвестного или неразрешённого business_type."""
+    pass
+
 _TENANTS_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
 _TENANTS_CACHE_MTIME: tuple = (-1.0, -1.0)
 
@@ -195,6 +200,8 @@ def resolve_business_type(
 
     if business_type and str(business_type).lower().strip() not in ("salon", "default", "", "all"):
         b_lower = str(business_type).lower().strip()
+        if b_lower.endswith(".db") or "/" in b_lower or "\\" in b_lower or ".." in b_lower:
+            raise InvalidTenantError(f"Недопустимый формат business_type: '{business_type}'")
         if b_lower in ("test", "test_max", "alexandra_rehearsal"):
             return "test"
         if b_lower in ("gladkaya", "cosmetology"):
@@ -202,7 +209,7 @@ def resolve_business_type(
         for slug, cfg in tenants.items():
             if b_lower == slug or b_lower in cfg.get("aliases", []):
                 return slug
-        return b_lower
+        raise InvalidTenantError(f"Неизвестный или неразрешённый business_type: '{business_type}'")
 
     if current_user:
         b_type = current_user.get("business_type")
@@ -298,8 +305,6 @@ def _resolve_sandboxed_test_db(rel_db_file: str) -> str:
 
 def get_tenant_db_path(business_type: Optional[str] = None) -> str:
     raw = (business_type or os.getenv("DEFAULT_BUSINESS_TYPE", DEFAULT_TENANT)).lower().strip()
-    if raw.endswith(".db"):
-        return _resolve_sandboxed_test_db(raw)
     canon = resolve_business_type(business_type=raw)
     tenants = get_all_tenants()
     if canon in tenants:
@@ -313,7 +318,10 @@ def is_strictly_isolated_tenant(business_type: Optional[str] = None) -> bool:
     if b_lower in STRICTLY_ISOLATED_TENANTS or b_lower in ("test_max", "alexandra_rehearsal"):
         return True
     tenants = get_all_tenants()
-    canon = resolve_business_type(business_type=b_lower) if b_lower else ""
+    try:
+        canon = resolve_business_type(business_type=b_lower) if b_lower else ""
+    except InvalidTenantError:
+        return True
     if canon in tenants:
         return bool(tenants[canon].get("strict_telegram_isolation", False))
     return bool(b_lower and b_lower not in ("gladkaya", "test", "salon", "default"))

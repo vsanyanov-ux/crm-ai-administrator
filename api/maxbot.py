@@ -16,7 +16,7 @@ from core.config import (
 from core.tenant import resolve_business_type, enforce_user_business_type, is_strictly_isolated_tenant
 from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
 from database import get_store
-from api.dependencies import verify_crm_auth
+from api.dependencies import verify_crm_auth, verify_maxbot_webhook
 from agent_manager import agent_manager
 import llm
 from llm import call_yandex_gpt, extract_order_json, extract_cancel_json, clean_response_text, trim_history_by_tokens
@@ -30,7 +30,8 @@ from services.maxbot_service import send_maxbot_message
 from services.dialog_engine import process_dialog_turn
 
 logger = logging.getLogger("ai_admin")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_crm_auth)])
+webhook_router = APIRouter(dependencies=[Depends(verify_maxbot_webhook)])
 
 _processing_updates = set()
 _processed_updates = set()
@@ -221,7 +222,7 @@ async def execute_unpause_for_channel(callback_data: str, business_type: str = "
     return False, "Неизвестный канал"
 
 
-@router.post("/maxbot/notify/webhook")
+@webhook_router.post("/maxbot/notify/webhook")
 async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks = None):
     """
     Вебхук для общего бота уведомлений мастеров se15084870_1_bot.
@@ -366,7 +367,7 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
     return {"status": "ok", "action": "help"}
 
 
-@router.post("/maxbot/{business_type}/webhook")
+@webhook_router.post("/maxbot/{business_type}/webhook")
 async def maxbot_webhook(business_type: str, update: dict, background_tasks: BackgroundTasks):
     """
     Основной вебхук с дедупликацией для MaxBot (Messenger MAX).
@@ -613,6 +614,9 @@ async def register_maxbot_webhook_for_tenant(business_type: str, custom_token: O
                 "url": webhook_url,
                 "update_types": ["message_created", "bot_started"],
             }
+            maxbot_secret = os.getenv("MAXBOT_WEBHOOK_SECRET", "").strip()
+            if maxbot_secret:
+                payload["secret"] = maxbot_secret
             post_res = await client.post(api_url, json=payload, headers=headers)
             if post_res.status_code not in (200, 201):
                 raise HTTPException(

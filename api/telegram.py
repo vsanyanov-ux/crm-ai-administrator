@@ -17,7 +17,7 @@ from core.config import (
 from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
 from core.tenant import resolve_business_type, enforce_user_business_type, is_strictly_isolated_tenant
 from database import get_store
-from api.dependencies import verify_crm_auth
+from api.dependencies import verify_crm_auth, verify_telegram_webhook
 from agent_manager import agent_manager
 import llm
 from llm import call_yandex_gpt, extract_order_json, extract_cancel_json, clean_response_text, trim_history_by_tokens
@@ -32,11 +32,13 @@ from services.telegram_service import (
     edit_telegram_message_text,
     notify_admins_telegram,
     is_test_environment,
+    get_telegram_proxy_url,
 )
 from services.dialog_engine import process_dialog_turn
 
 logger = logging.getLogger("ai_admin")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_crm_auth)])
+webhook_router = APIRouter(dependencies=[Depends(verify_telegram_webhook)])
 
 _processing_updates = set()
 _processed_updates = set()
@@ -534,27 +536,7 @@ def process_telegram_message_bg(business_type: str, update: dict):
                 logger.error(f"Error saving final update state to YDB in background: {e}")
 
 
-@router.post("/telegram/{business_type}/process_bg")
-def telegram_process_bg(business_type: str, update: dict):
-    """
-    Эндпоинт для self-invocation обработки сообщения Telegram.
-    """
-    logger.info(f"Self-invocation Telegram process_bg: {update}")
-    process_telegram_message_bg(business_type, update)
-    return {"status": "ok"}
-
-
-@router.post("/telegram/{business_type}/process_callback_bg")
-def telegram_process_callback_bg(business_type: str, callback_query: dict):
-    """
-    Эндпоинт для self-invocation обработки callback Telegram.
-    """
-    logger.info(f"Self-invocation Telegram process_callback_bg: {callback_query}")
-    process_telegram_callback_bg(business_type, callback_query)
-    return {"status": "ok"}
-
-
-@router.post("/telegram/{business_type}/webhook")
+@webhook_router.post("/telegram/{business_type}/webhook")
 async def telegram_webhook(business_type: str, update: dict, request: Request):
     """
     Основной вебхук для Telegram-бота с моментальным ответом и фоновым вызовом через self-invocation.
@@ -864,11 +846,18 @@ async def set_tenant_telegram_webhook(
         return {"status": "success", "business_type": b_type, "webhook_url": webhook_url, "ok": True}
 
     import httpx
+    secret_token = (
+        os.getenv(f"TELEGRAM_WEBHOOK_SECRET_{b_type.upper()}", "").strip()
+        or os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    )
+    wh_payload = {"url": webhook_url}
+    if secret_token:
+        wh_payload["secret_token"] = secret_token
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, proxy=get_telegram_proxy_url()) as client:
             res = await client.post(
                 f"https://api.telegram.org/bot{token}/setWebhook",
-                json={"url": webhook_url},
+                json=wh_payload,
             )
             data = res.json()
             if res.status_code != 200 or not data.get("ok"):

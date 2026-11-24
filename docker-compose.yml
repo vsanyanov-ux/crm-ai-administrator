@@ -37,6 +37,7 @@ services:
     environment:
       - FASTAPI_WEBHOOK_URL=http://web:8080/api/whatsapp/gladkaya/webhook
       - WHATSAPP_PROXY=${WHATSAPP_PROXY_GLADKAYA:-${WHATSAPP_PROXY:-http://172.17.0.1:10809}}
+      - BRIDGE_WEBHOOK_SECRET=${BRIDGE_WEBHOOK_SECRET:-}
     restart: always
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => { process.exit(r.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));"]
@@ -56,6 +57,7 @@ services:
       - MAX_SESSIONS_DIR=/app/max_sessions
       - FASTAPI_WEBHOOK_URL=http://web:8080/api/max-personal/test/webhook
       - FASTAPI_WEBHOOK_BASE_URL=http://web:8080/api/max-personal/{tenant}/webhook
+      - BRIDGE_WEBHOOK_SECRET=${BRIDGE_WEBHOOK_SECRET:-}
     restart: always
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3005/health"]

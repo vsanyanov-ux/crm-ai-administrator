@@ -29,8 +29,31 @@ if not SESSION_SECRET_KEY:
     SESSION_SECRET_KEY = secrets.token_hex(32)
     logger.info("SESSION_SECRET_KEY не найден в .env, сгенерирован временный ключ сессий.")
 
-# Ограничение попыток входа по IP (Rate Limiting)
+# Ограничение попыток входа и запросов по IP (Rate Limiting)
 _failed_login_attempts: Dict[str, List[float]] = {}
+_rate_limit_buckets: Dict[str, Dict[str, List[float]]] = {}
+
+
+def check_and_record_rate_limit(
+    bucket: str,
+    key: str,
+    max_requests: int = 20,
+    window_seconds: int = 60,
+) -> bool:
+    """
+    Sliding-window rate limiter в памяти процесса.
+    Возвращает True, если запрос разрешён (и регистрирует его), False — если лимит исчерпан.
+    """
+    now = time.time()
+    bucket_map = _rate_limit_buckets.setdefault(bucket, {})
+    timestamps = [t for t in bucket_map.get(key, []) if now - t < window_seconds]
+    if len(timestamps) >= max_requests:
+        bucket_map[key] = timestamps
+        return False
+    timestamps.append(now)
+    bucket_map[key] = timestamps
+    return True
+
 
 def is_rate_limited(ip: str, max_attempts: int = 5, window_seconds: int = 60) -> bool:
     """Проверяет, превысил ли IP лимит неудачных попыток входа."""
@@ -55,11 +78,9 @@ def hash_password(password: str, salt: bytes = None) -> str:
     return f"pbkdf2_sha256$100000${salt.hex()}${key.hex()}"
 
 def verify_hashed_password(password: str, hashed_password: str) -> bool:
-    """Проверяет соответствие пароля хешу или открытому паролю (для обратной совместимости)."""
-    if not hashed_password:
+    """Проверяет соответствие пароля PBKDF2-SHA256 хешу (plaintext-пароли запрещены)."""
+    if not hashed_password or not hashed_password.startswith("pbkdf2_sha256$"):
         return False
-    if not hashed_password.startswith("pbkdf2_sha256$"):
-        return hmac.compare_digest(password, hashed_password)
     try:
         _, iterations_str, salt_hex, key_hex = hashed_password.split("$")
         iterations = int(iterations_str)
@@ -111,6 +132,64 @@ def verify_session_token(token: str) -> Optional[dict]:
     except Exception as e:
         logger.warning(f"Ошибка проверки токена сессии: {e}")
         return None
+
+def create_web_chat_token(
+    session_id: str,
+    business_type: str,
+    ttl_seconds: int = 86400 * 7,
+) -> str:
+    """Создаёт HMAC-подписанный токен для анонимной веб-сессии чата с префиксом web_."""
+    if not session_id or not session_id.startswith("web_"):
+        raise ValueError("Web chat session_id must start with 'web_'")
+    expiry = int(time.time()) + ttl_seconds
+    data = {
+        "purpose": "web_chat",
+        "sid": session_id,
+        "bt": business_type,
+        "exp": expiry,
+    }
+    payload = json.dumps(data, separators=(",", ":"))
+    b64_payload = base64.urlsafe_b64encode(payload.encode()).decode()
+    signature = hmac.new(
+        SESSION_SECRET_KEY.encode(),
+        b64_payload.encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{b64_payload}.{signature}"
+
+
+def verify_web_chat_token(token: Optional[str]) -> Optional[dict]:
+    """Проверяет подписанный токен веб-сессии чата и гарантирует префикс web_."""
+    if not token or "." not in token:
+        return None
+    try:
+        b64_payload, signature = token.split(".", 1)
+        expected_signature = hmac.new(
+            SESSION_SECRET_KEY.encode(),
+            b64_payload.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(signature, expected_signature):
+            return None
+
+        payload_bytes = base64.urlsafe_b64decode(b64_payload.encode())
+        payload = json.loads(payload_bytes.decode())
+
+        if payload.get("purpose") != "web_chat":
+            return None
+        if time.time() > payload.get("exp", 0):
+            return None
+
+        sid = payload.get("sid")
+        bt = payload.get("bt")
+        if not isinstance(sid, str) or not sid.startswith("web_") or not isinstance(bt, str) or not bt:
+            return None
+
+        return {"session_id": sid, "business_type": bt, "exp": payload.get("exp")}
+    except Exception as e:
+        logger.warning(f"Ошибка проверки токена веб-сессии чата: {e}")
+        return None
+
 
 def verify_password(password: str) -> bool:
     """Безопасная проверка глоабльного пароля CRM (legacy)."""

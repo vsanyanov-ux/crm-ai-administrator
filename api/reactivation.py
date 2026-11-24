@@ -53,7 +53,7 @@ from services.reactivation_service import (
 )
 
 logger = logging.getLogger("ai_admin")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_crm_auth)])
 
 
 # --------------------------------------------------------------------------

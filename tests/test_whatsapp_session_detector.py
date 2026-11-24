@@ -9,6 +9,17 @@ import services.whatsapp_service as ws
 from services.telegram_service import broadcast_telegram_alert
 
 
+@pytest.fixture(autouse=True)
+def _allow_legacy_forma_tenant(monkeypatch):
+    import core.tenant as ct
+    orig = ct.get_all_tenants
+    def _mock_tenants():
+        data = dict(orig())
+        data["forma"] = ct._normalize_tenant_entry("forma", {"db_file": "forma.db", "aliases": ["potapova"]})
+        return data
+    monkeypatch.setattr(ct, "get_all_tenants", _mock_tenants)
+
+
 @pytest.fixture
 def client():
     c = TestClient(app)

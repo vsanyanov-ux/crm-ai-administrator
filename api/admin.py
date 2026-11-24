@@ -7,7 +7,8 @@
 - api/reactivation.py (кампании реактивации, чат оператора, пауза ИИ)
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from api.dependencies import verify_crm_auth
 
 # Импорт специализированных суб-роутеров
 from api.system import router as system_router
@@ -40,7 +41,7 @@ from api.reactivation import (
 from api.models import router as models_router
 
 # Главный роутер админки, объединяющий все разделы
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_crm_auth)])
 
 router.include_router(system_router)
 router.include_router(kb_router)

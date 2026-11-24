@@ -15,13 +15,13 @@ function formatDisplayPhone(phone) {
 }
 
 let sessionId = localStorage.getItem('demo_session_id');
-if (!sessionId) {
-    sessionId = 'session_' + Math.random().toString(36).substr(2, 9);
-    localStorage.setItem('demo_session_id', sessionId);
+if (sessionId && !sessionId.includes('.')) {
+    sessionId = null;
+    localStorage.removeItem('demo_session_id');
 }
 
 // Текущий активный бизнес
-let currentBusiness = 'forma';
+let currentBusiness = 'gladkaya';
 
 // Массив выбранных элементов (корзины)
 let cart = [];
@@ -194,11 +194,15 @@ function switchBusiness(businessType) {
     updateCartUI();
     
     // Сбрасываем сессию на бэкенде при переключении бизнеса
-    fetch('/api/reset', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId })
-    }).catch(err => console.error('Ошибка сброса сессии:', err));
+    if (sessionId) {
+        fetch('/api/reset', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId })
+        }).catch(err => console.error('Ошибка сброса сессии:', err));
+        sessionId = null;
+        localStorage.removeItem('demo_session_id');
+    }
     
     // Обновляем чат-виджет (аватарку, имя, приветствие)
     document.getElementById('chat-avatar-icon').className = `fa-solid ${db.botIcon}`;
@@ -538,6 +542,10 @@ async function sendMessageInternal(messageText, currentCart) {
         }
 
         const data = await response.json();
+        if (data.session_id) {
+            sessionId = data.session_id;
+            localStorage.setItem('demo_session_id', sessionId);
+        }
         
         appendMessage(data.reply, 'assistant', data.kb_chunks);
         addLog('YandexGPT', `Ответил: "${data.reply}"`, 'assistant');
@@ -714,17 +722,22 @@ function updateStatusBadge(badgeId, status, text) {
 
 async function resetDemo() {
     try {
-        const response = await fetch('/api/reset', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                session_id: sessionId
-            })
-        });
+        let response = { ok: true };
+        if (sessionId) {
+            response = await fetch('/api/reset', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    session_id: sessionId
+                })
+            });
+        }
 
         if (response.ok) {
+            sessionId = null;
+            localStorage.removeItem('demo_session_id');
             const db = businessesDatabase[currentBusiness];
             const messagesContainer = document.getElementById('chat-messages');
             messagesContainer.innerHTML = `

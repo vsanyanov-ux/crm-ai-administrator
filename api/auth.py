@@ -2,7 +2,7 @@ from fastapi import APIRouter, Response, Request, HTTPException, Cookie, Depends
 from pydantic import BaseModel
 import logging
 
-from api.dependencies import verify_admin_key
+from api.dependencies import verify_admin_key, is_production_env
 from core.security import (
     verify_hashed_password,
     hash_password,
@@ -52,8 +52,6 @@ def find_user_by_username(username: str):
     
     clean_u = username.strip()
     u_lower = clean_u.lower()
-    if u_lower in ("test", "тест", "test_max"):
-        ensure_test_tenant_user()
     
     candidates = [clean_u]
     if u_lower in ALIAS_MAP and ALIAS_MAP[u_lower] not in candidates:
@@ -158,12 +156,18 @@ async def login(req: LoginRequest, request: Request, response: Response):
     ui_config = get_tenant_ui_config(business_type)
     token = create_session_token(user_id=user_id, username=username, role=role, ttl_seconds=86400, business_type=business_type)
     
-    # Устанавливаем HttpOnly cookie
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        or is_production_env()
+    )
+    # Устанавливаем HttpOnly cookie (Secure в HTTPS/production)
     response.set_cookie(
         key="crm_session",
         value=token,
         max_age=86400,
         httponly=True,
+        secure=is_https,
         samesite="lax",
         path="/"
     )

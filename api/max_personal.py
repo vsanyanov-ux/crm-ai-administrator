@@ -23,7 +23,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel
 
 from agent_manager import agent_manager
-from api.dependencies import verify_crm_auth
+from api.dependencies import verify_crm_auth, verify_bridge_token
 from core.db.store import get_store
 from core.phone_utils import format_display_phone, is_valid_phone, normalize_phone
 from core.tenant import enforce_user_business_type, resolve_business_type
@@ -51,7 +51,8 @@ from services.order_service import resolve_real_phone
 from services.telegram_service import notify_admins_telegram
 
 logger = logging.getLogger("ai_admin")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_crm_auth)])
+webhook_router = APIRouter(dependencies=[Depends(verify_bridge_token)])
 
 _processing_messages = set()
 _processed_messages_deque = collections.deque(maxlen=1000)
@@ -359,7 +360,7 @@ async def trigger_max_personal_reply(
 
 # ── HTTP ЭНДПОИНТЫ ВЕБХУКА И УПРАВЛЕНИЯ МОСТОМ ──────────────────────────────
 
-@router.post("/max-personal/{business_type}/webhook")
+@webhook_router.post("/max-personal/{business_type}/webhook")
 async def max_personal_tenant_webhook(
     business_type: str,
     update: dict,

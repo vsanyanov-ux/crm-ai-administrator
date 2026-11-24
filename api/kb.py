@@ -13,7 +13,7 @@ from database import get_store
 from services.dialog_engine import process_dialog_turn
 
 logger = logging.getLogger("ai_admin.kb")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_crm_auth)])
 
 PROMPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prompts")
 

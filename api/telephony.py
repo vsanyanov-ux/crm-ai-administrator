@@ -4,12 +4,21 @@ from fastapi import APIRouter, Request, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from database import get_store
-from api.dependencies import verify_crm_auth, verify_admin_key
+from api.dependencies import verify_crm_auth, verify_admin_key, verify_telephony_webhook
 from services.call_bridge_service import handle_incoming_call
 
 logger = logging.getLogger("ai_admin.telephony")
 
-router = APIRouter(prefix="/telephony", tags=["Telephony Bridge"])
+router = APIRouter(
+    prefix="/telephony",
+    tags=["Telephony Bridge"],
+    dependencies=[Depends(verify_crm_auth)],
+)
+webhook_router = APIRouter(
+    prefix="/telephony",
+    tags=["Telephony Webhook"],
+    dependencies=[Depends(verify_telephony_webhook)],
+)
 
 
 class CallBridgeSettingsRequest(BaseModel):
@@ -36,7 +45,7 @@ class TestCallRequest(BaseModel):
 # УНИВЕРСАЛЬНЫЙ WEBHOOK ДЛЯ ТЕЛЕФОНИИ (MANGO, ZADARMA, MTS, MEGAFON, ANDROID)
 # ==============================================================================
 
-@router.post("/webhook")
+@webhook_router.post("/webhook")
 async def telephony_webhook(
     request: Request,
     business_type: Optional[str] = Query("gladkaya", description="Тип бизнеса")
@@ -154,7 +163,7 @@ async def telephony_webhook(
     return result
 
 
-@router.get("/webhook")
+@webhook_router.get("/webhook")
 async def telephony_webhook_verification():
     """
     Эндпоинт верификации для телефоний, отправляющих GET-проверку при настройке вебхука.

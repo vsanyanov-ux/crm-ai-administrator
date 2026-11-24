@@ -151,8 +151,8 @@ def test_admin_can_switch_while_master_is_pinned():
     master_user = {"user_id": 1, "username": "gladkaya", "role": "master", "business_type": "gladkaya"}
     admin_user = {"user_id": 1, "username": "gladkaya", "role": "admin", "business_type": "gladkaya"}
 
-    assert enforce_user_business_type(master_user, "forma") == "gladkaya"
-    assert enforce_user_business_type(admin_user, "forma") == "forma"
+    assert enforce_user_business_type(master_user, "test") == "gladkaya"
+    assert enforce_user_business_type(admin_user, "test") == "test"
 
 
 def test_multitenant_max_bridge_server(tmp_path):

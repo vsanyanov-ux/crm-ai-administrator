@@ -15,6 +15,17 @@ client = TestClient(app)
 client.cookies.set("crm_session", create_session_token(user_id=1, username="gladkaya", role="admin", business_type="gladkaya"))
 
 
+@pytest.fixture(autouse=True)
+def _allow_legacy_forma_tenant(monkeypatch):
+    import core.tenant as ct
+    orig = ct.get_all_tenants
+    def _mock_tenants():
+        data = dict(orig())
+        data["forma"] = ct._normalize_tenant_entry("forma", {"db_file": "forma.db", "aliases": ["potapova"]})
+        return data
+    monkeypatch.setattr(ct, "get_all_tenants", _mock_tenants)
+
+
 def test_bridge_urls_different_tenants(monkeypatch):
     """Проверяет корректное разделение URL мостов для Гладкой и Формы (Потаповой)."""
     monkeypatch.setenv("WHATSAPP_BRIDGE_URL_GLADKAYA", "http://whatsapp-bridge-gladkaya:3001")

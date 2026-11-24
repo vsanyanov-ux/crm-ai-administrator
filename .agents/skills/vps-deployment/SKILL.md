@@ -27,6 +27,8 @@ description: >-
 
 ### Шаг 1. Предполётная проверка (обязательно)
 ```powershell
+git status --porcelain   # Должно быть пусто (нельзя деплоить незакоммиченный код)
+git push origin main     # Синхронизация с GitHub перед выкаткой
 python -m pytest tests -q --ignore=tests/test_vladimir_booking.py --ignore=tests/test_vladimir_reschedule.py
 python evals/run_regression_evals.py --mock --threshold 95
 ```
@@ -50,6 +52,18 @@ curl -s -o /dev/null -w "%{http_code}\n" https://aida-platform.ru/api/system-hea
 Если маркер не найден — **деплой не применился**, образ старый. Пересобрать точечно:
 ```bash
 ssh ubuntu@185.149.147.251 "cd /app/crm-backend && docker compose build web && docker compose up -d web"
+```
+
+### Шаг 4. Фиксация релиза на GitHub
+После успешной проверки на проде:
+1. Обновить `CHANGELOG.md` (описание изменений) и `README.md` (если менялась архитектура, команды или конфиги).
+2. Закоммитить, поставить тег и создать релиз на GitHub:
+```powershell
+git add CHANGELOG.md README.md
+git commit -m "chore(release): prod-YYYY-MM-DD-HHMM"
+git tag prod-YYYY-MM-DD-HHMM
+git push origin main --follow-tags
+gh release create prod-YYYY-MM-DD-HHMM --generate-notes
 ```
 
 ## 3. Жёсткие правила
