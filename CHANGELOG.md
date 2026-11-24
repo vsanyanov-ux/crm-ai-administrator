@@ -1,5 +1,22 @@
 # История изменений (Changelog)
 
+## [4.48.0] — 2026-11-24
+### ⚖️ Завершение Фазы 3: 152-ФЗ и наблюдаемость
+* **Маскирование ПДн в логах (`core/pii_guard.py`, `main.py`, `api/telegram.py`, `api/maxbot.py`, `api/whatsapp.py`, `api/telephony.py`)**:
+  - Добавлен `PIIRedactionFilter(logging.Filter)` и `redact_dict_pii`; фильтр подключён к root-логгеру.
+  - Из логов вебхуков убраны сырые payload и тексты сообщений (оставлены только технические идентификаторы).
+* **Сквозное маскирование в Arize Phoenix / OpenTelemetry (`metrics.py`, `api/chat.py`)**:
+  - Добавлен `PIIRedactionSpanProcessor` и редакция `session.id`, `input.value`, `output.value` и `metadata` перед отправкой в OTel/Phoenix.
+* **Журнал доступа к ПДн (`core/db/base.py`, `core/db/repositories/audit.py`, `core/audit.py`, `api/admin.py`, `api/auth.py`, `api/crm.py`, `api/reactivation.py`, `api/kb.py`, `api/models.py`)**:
+  - Создана таблица `audit_logs` и репозиторий `AuditRepository`; фиксируются логины, просмотры/поиск/импорт/обновление/удаление/обезличивание карточек клиентов, просмотр и отправка сообщений в чате, экспорт, правка промптов/KB и смена конфига моделей.
+  - Добавлен эндпоинт `GET /api/admin/audit-logs` (только для `admin`).
+* **Ретеншн и обезличивание ПДн по 152-ФЗ (`services/retention_service.py`, `core/db/repositories/clients.py`, `api/crm.py`, `api/admin.py`)**:
+  - Добавлено обезличивание клиента `POST /api/clients/{client_id}/anonymize` с очисткой связанных ПДн и переписок.
+  - Запущен суточный цикл `retention_loop` (`DATA_RETENTION_DAYS=180`, аудит — `365`) и ручной запуск `POST /api/admin/retention/run` (только для `admin`).
+* **Безопасная обработка ошибок (`core/errors.py`, `main.py`, `api/*.py`)**:
+  - Убрана утечка сырых `str(e)` из 500-ответов API; внедрён `safe_internal_error` с уникальным `error_id` и глобальный обработчик исключений.
+* **Тесты (`tests/test_phase3_observability_152fz.py`)**: 7 тестов Фазы 3; общий прогон `341 passed`.
+
 ## [4.47.0] — 2026-11-24
 ### 🛡️ Завершение Фазы 1 (Security Sprint): подписи вебхуков, изоляция веб-чата и hardening продакшена
 * **Подписи входящих вебхуков (`api/dependencies.py`, `api/telegram.py`, `api/whatsapp.py`, `api/max_personal.py`, `api/maxbot.py`, `api/telephony.py`, `whatsapp_bridge/index.js`, `max_bridge/server.py`)**:
