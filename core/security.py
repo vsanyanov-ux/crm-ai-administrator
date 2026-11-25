@@ -13,6 +13,13 @@ load_dotenv()
 
 logger = logging.getLogger("ai_admin")
 
+
+def is_production_env() -> bool:
+    """Возвращает True, если приложение запущено в production-окружении."""
+    env = (os.getenv("APP_ENV") or os.getenv("ENV") or os.getenv("ENVIRONMENT") or "").strip().lower()
+    return env in ("prod", "production")
+
+
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "")
 CRM_PASSWORD = os.getenv("CRM_PASSWORD", "")
 SESSION_SECRET_KEY = os.getenv("SESSION_SECRET_KEY", "")

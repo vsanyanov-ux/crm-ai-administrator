@@ -215,6 +215,12 @@ async def start_reminder_service():
     logger.info("Фоновый сервис мониторинга сессии WhatsApp запущен.")
     asyncio.create_task(retention_loop(interval_seconds=86400))
     logger.info("Фоновый сервис ретеншна ПДн (152-ФЗ) запущен.")
+    try:
+        from api.maxbot import register_max_notify_webhook
+        asyncio.create_task(register_max_notify_webhook())
+        logger.info("Фоновая проверка подписки вебхука оповещений MAX (с message_callback) запущена.")
+    except Exception as e_max:
+        logger.warning(f"Ошибка фоновой регистрации вебхука оповещений MAX: {e_max}")
 
 from api import admin, orders, chat, telegram, maxbot, max_personal, whatsapp, auth, telephony, feedback, rsi
 

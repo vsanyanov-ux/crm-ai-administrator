@@ -33,10 +33,10 @@ tenants:
 
   test:
     display_name: "Кабинет косметолога | Александра"
-    subtitle: "ИИ-ассистент & Реактивация (@se15084870_bot)"
+    subtitle: "ИИ-ассистент & Реактивация"
     db_file: "test.db"
     cabinet_address: "Кабинет косметолога (Александра)"
-    primary_channel: "maxbot"
+    primary_channel: "max_personal"
     strict_telegram_isolation: true
     ui_profile: "compact"
     allowed_tabs:
@@ -53,6 +53,8 @@ tenants:
       - "test_max"
       - "alexandra_rehearsal"
       - "alexandra"
+      - "alexandra_tmp"
     usernames:
       - "test"
       - "alexandra"
+      - "alexandra_tmp"

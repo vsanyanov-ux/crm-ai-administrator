@@ -622,7 +622,7 @@ async def register_maxbot_webhook_for_tenant(business_type: str, custom_token: O
             # 2. Создаем подписку на актуальный webhook_url
             payload = {
                 "url": webhook_url,
-                "update_types": ["message_created", "bot_started"],
+                "update_types": ["message_created", "bot_started", "message_callback"],
             }
             maxbot_secret = os.getenv("MAXBOT_WEBHOOK_SECRET", "").strip()
             if maxbot_secret:
@@ -644,6 +644,30 @@ async def register_maxbot_webhook_for_tenant(business_type: str, custom_token: O
         raise
     except Exception as e:
         raise safe_internal_error(logger, "Ошибка вызова MAX API subscriptions", e)
+
+
+async def register_max_notify_webhook():
+    """Регистрирует /api/maxbot/notify/webhook для общего бота оповещений с поддержкой message_callback."""
+    from core.config import get_max_notify_token, APP_PUBLIC_URL
+    token = get_max_notify_token()
+    if not token or "your_max" in token:
+        return
+    webhook_url = f"{APP_PUBLIC_URL.rstrip('/')}/api/maxbot/notify/webhook"
+    api_url = "https://platform-api.max.ru/subscriptions"
+    headers = {
+        "Authorization": token,
+        "Content-Type": "application/json; charset=utf-8",
+    }
+    payload = {
+        "url": webhook_url,
+        "update_types": ["message_created", "bot_started", "message_callback"],
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            await client.post(api_url, json=payload, headers=headers)
+            logger.info(f"[MaxNotify] Зарегистрирован вебхук оповещений {webhook_url} с message_callback")
+    except Exception as e:
+        logger.warning(f"[MaxNotify] Ошибка регистрации вебхука оповещений: {e}")
 
 
 @router.get("/maxbot/tenant-config")
