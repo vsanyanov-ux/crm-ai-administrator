@@ -1,5 +1,16 @@
 # История изменений (Changelog)
 
+## [4.54.0] — 2026-11-25
+### 🩹 Исправление вебхука MaxBot в production (снятие блокировки 503)
+* **Авторизация вебхуков (`api/dependencies.py`)**:
+  - Секрет `MAXBOT_WEBHOOK_SECRET` сделан опциональным, как того требует архитектура MAX Platform API (секрет отправляется платформой только если он был явно задан при создании подписки).
+  - Устранена ошибка `503 MaxBot webhook secret is not configured in production`, из-за которой бот в MAX переставал отвечать на входящие сообщения клиентов.
+  - При наличии секрета в `.env` он валидируется со строгой проверкой через постоянное время (`hmac.compare_digest`).
+* **Регрессионные тесты (`tests/test_maxbot_webhook_auth.py`)**:
+  - Добавлены тесты `test_maxbot_webhook_optional_secret_in_production` и `test_maxbot_webhook_enforces_secret_when_configured`.
+* **Чеклист реальных ситуаций (`REAL_SITUATIONS_CHECKLIST.md`)**:
+  - Добавлена проверка 3.27 в Блок 3 (27/27 проверок).
+
 ## [4.53.0] — 2026-11-25
 ### 🩹 Исправление Content-Security-Policy для фронтенд CDN (flatpickr, FontAwesome, Google Fonts)
 * **CSP Headers (`main.py`)**:
