@@ -208,6 +208,8 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
     callback_obj = update.get("callback_query") or update.get("callback") or {}
     user_id = (
         callback_obj.get("user_id")
+        or (callback_obj.get("user") or {}).get("user_id")
+        or (callback_obj.get("user") or {}).get("id")
         or (callback_obj.get("from") or {}).get("id")
         or (callback_obj.get("from") or {}).get("user_id")
         or sender_obj.get("user_id")
@@ -218,7 +220,13 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
     if not user_id:
         return {"status": "ignored", "reason": "no_user_id"}
 
-    user_name = sender_obj.get("first_name") or sender_obj.get("display_name") or sender_obj.get("name") or "Мастер"
+    user_name = (
+        (callback_obj.get("user") or {}).get("name")
+        or sender_obj.get("first_name")
+        or sender_obj.get("display_name")
+        or sender_obj.get("name")
+        or "Мастер"
+    )
     cb_payload = (
         callback_obj.get("payload")
         or callback_obj.get("callback_data")
@@ -231,15 +239,23 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
     cmd = raw_text.lower()
     clean_cmd = cmd.lstrip("/").replace("-", " ").replace("_", " ")
 
-    query_id = callback_obj.get("query_id") or callback_obj.get("id") or update.get("query_id")
+    query_id = (
+        callback_obj.get("callback_id")
+        or callback_obj.get("query_id")
+        or callback_obj.get("id")
+        or update.get("callback_id")
+        or update.get("query_id")
+    )
     if query_id:
         try:
             from core.config import get_max_notify_token
             import requests
             t_notif = get_max_notify_token()
-            requests.get(
-                f"https://platform-api.max.ru/messages/answerCallbackQuery?queryId={query_id}",
-                headers={"Authorization": t_notif},
+            # В MAX Bot API ответ на callback отправляется через POST /answers?callback_id=...
+            requests.post(
+                f"https://platform-api.max.ru/answers?callback_id={query_id}",
+                headers={"Authorization": t_notif, "Content-Type": "application/json; charset=utf-8"},
+                json={"message": {"text": "🟢 ИИ включен обратно!"}},
                 timeout=3
             )
         except Exception:

@@ -21,12 +21,72 @@ def is_test_environment() -> bool:
     )
 
 
+def _build_max_attachments_from_reply_markup(reply_markup: dict) -> list:
+    """
+    Преобразует стандартный reply_markup (inline_keyboard) во вложения MAX Bot API (attachments).
+    Формат dev.max.ru:
+    attachments: [
+        {
+            "type": "inline_keyboard",
+            "payload": {
+                "buttons": [
+                    [
+                        {"type": "callback", "text": "...", "payload": "..."},
+                        {"type": "link", "text": "...", "url": "..."}
+                    ]
+                ]
+            }
+        }
+    ]
+    """
+    if not reply_markup or not isinstance(reply_markup, dict):
+        return []
+    ik = reply_markup.get("inline_keyboard", [])
+    if not ik:
+        return []
+
+    max_rows = []
+    for row in ik:
+        max_row = []
+        for btn in row:
+            btn_title = btn.get("text") or "▶️ Включить ИИ обратно"
+            btn_url = btn.get("url")
+            cb = btn.get("callback_data") or btn.get("payload") or ""
+            if btn_url:
+                max_row.append({
+                    "type": "link",
+                    "text": btn_title,
+                    "url": btn_url,
+                })
+            elif cb:
+                max_row.append({
+                    "type": "callback",
+                    "text": btn_title,
+                    "payload": cb,
+                })
+        if max_row:
+            max_rows.append(max_row)
+
+    if not max_rows:
+        return []
+
+    return [
+        {
+            "type": "inline_keyboard",
+            "payload": {
+                "buttons": max_rows,
+            },
+        }
+    ]
+
+
 def send_maxbot_message(
     chat_id: str,
     text: str,
     max_retries: int = 3,
     business_type: str = "gladkaya",
     is_user: Optional[bool] = None,
+    reply_markup: dict = None,
 ):
     """
     Отправляет текстовое сообщение в MAX (Messenger / Bot API) с повторными попытками.
@@ -61,6 +121,11 @@ def send_maxbot_message(
     payload_plain = {
         "text": plain_text,
     }
+
+    attachments = _build_max_attachments_from_reply_markup(reply_markup)
+    if attachments:
+        payload_html["attachments"] = attachments
+        payload_plain["attachments"] = attachments
 
     headers = {
         "Authorization": token,
@@ -160,26 +225,13 @@ def send_max_notify_message(
     plain_text = strip_all_formatting(text)
 
     # Если есть callback data для включения ИИ обратно, добавляем быструю подсказку и инлайн-кнопку
-    max_inline_keyboard = []
+    max_attachments = _build_max_attachments_from_reply_markup(reply_markup)
+
     if reply_markup and isinstance(reply_markup, dict):
         ik = reply_markup.get("inline_keyboard", [])
         for row in ik:
-            max_row = []
             for btn in row:
                 cb = btn.get("callback_data") or btn.get("payload") or ""
-                btn_title = btn.get("text") or "▶️ Включить ИИ обратно"
-                if cb:
-                    max_row.append({
-                        "text": btn_title,
-                        "callback_data": cb,
-                        "style": "primary"
-                    })
-            if max_row:
-                max_inline_keyboard.append(max_row)
-
-        for row in ik:
-            for btn in row:
-                cb = btn.get("callback_data") or ""
                 if cb.startswith("unpause_") or "unpause" in cb:
                     quick_unpause_hint = f"\n\n▶️ <i>Или ответьте текстом:</i> <code>/{cb}</code>"
                     formatted_html += quick_unpause_hint
@@ -189,9 +241,9 @@ def send_max_notify_message(
     payload_html = {"text": formatted_html, "format": "html"}
     payload_plain = {"text": plain_text}
 
-    if max_inline_keyboard:
-        payload_html["inline_keyboard"] = max_inline_keyboard
-        payload_plain["inline_keyboard"] = max_inline_keyboard
+    if max_attachments:
+        payload_html["attachments"] = max_attachments
+        payload_plain["attachments"] = max_attachments
 
     headers = {
         "Authorization": token,

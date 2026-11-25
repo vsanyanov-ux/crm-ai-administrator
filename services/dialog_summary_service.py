@@ -25,12 +25,13 @@ def format_recent_dialog_context(
 ) -> str:
     """
     Форматирует последние несколько реплик диалога в компактный список для уведомления.
+    Автоматически устраняет дублирование реплик, парных ходов и вырезает служебные теги.
     """
     all_turns: List[Tuple[str, str]] = []
     
     from llm import clean_response_text
 
-    # Собираем реплики из истории
+    # 1. Собираем реплики из истории
     if history:
         for msg in history:
             role = msg.get("role", "")
@@ -41,18 +42,34 @@ def format_recent_dialog_context(
             role_label = "Клиент" if role == "user" else "ИИ"
             all_turns.append((role_label, txt))
             
-    # Добавляем текущую пару (если их еще нет в хвосте истории)
+    # 2. Добавляем текущую пару (только если их еще нет в хвосте истории)
     c_user = clean_response_text(str(current_user_msg or "")).strip()
     c_ai = clean_response_text(str(current_ai_reply or "")).strip()
-    if c_user and (not all_turns or all_turns[-1][1] != c_user):
+
+    tail_user_texts = [t[1] for t in all_turns[-2:] if t[0] == "Клиент"]
+    if c_user and c_user not in tail_user_texts:
         all_turns.append(("Клиент", c_user))
-    if c_ai and (not all_turns or all_turns[-1][1] != c_ai):
+
+    tail_ai_texts = [t[1] for t in all_turns[-2:] if t[0] == "ИИ"]
+    if c_ai and c_ai not in tail_ai_texts:
         all_turns.append(("ИИ", c_ai))
         
     if not all_turns:
         return ""
+
+    # 3. Дедупликация подряд идущих одинаковых сообщений
+    deduped_turns: List[Tuple[str, str]] = []
+    for r, t in all_turns:
+        if deduped_turns and deduped_turns[-1] == (r, t):
+            continue
+        deduped_turns.append((r, t))
+    all_turns = deduped_turns
+
+    # 4. Дедупликация зацикленных пар ходов (Клиент + ИИ, Клиент + ИИ)
+    if len(all_turns) >= 4 and all_turns[-4:-2] == all_turns[-2:]:
+        all_turns = all_turns[:-2]
         
-    # Берем последние max_turns реплик
+    # 5. Берем последние max_turns реплик
     recent = all_turns[-max_turns:]
     lines = []
     for role, text in recent:
