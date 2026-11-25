@@ -172,12 +172,11 @@ def test_docker_compose_hardened():
     for p in web_ports:
         assert str(p).startswith("127.0.0.1:"), f"web port '{p}' is not bound to 127.0.0.1"
 
-    # gRPC OTel коллектор Phoenix (4317) привязан строго к 127.0.0.1
+    # Phoenix Web UI (проксируется через Nginx на 6006 с SSL, внутренний порт 6007 на 127.0.0.1)
     phoenix_ports = services["phoenix"].get("ports", [])
-    assert any("6006:6006" in str(p) for p in phoenix_ports), "phoenix UI port 6006 must be accessible"
+    assert any("6006" in str(p) or "6007" in str(p) for p in phoenix_ports), "phoenix UI port must be accessible"
     for p in phoenix_ports:
-        if "4317" in str(p):
-            assert str(p).startswith("127.0.0.1:"), f"phoenix gRPC collector port '{p}' must be bound to 127.0.0.1"
+        assert str(p).startswith("127.0.0.1:"), f"phoenix port '{p}' must be bound to 127.0.0.1"
 
     # Uptime Kuma порт 3001 опубликован для дашборда администратора
     uptime_ports = services["uptime-kuma"].get("ports", [])
