@@ -102,6 +102,15 @@ function _renderMaxStatusBannerAndQr(data) {
     const qrContainer = document.getElementById('max-qr-container');
     const pill = document.getElementById('max-status-pill');
     const pillText = document.getElementById('max-status-text');
+    const startQrBtn = document.getElementById('max-start-qr-btn');
+
+    if (startQrBtn) {
+        if (status === 'WAIT_2FA' || status === 'READY' || status === 'AUTHENTICATED') {
+            startQrBtn.style.display = 'none';
+        } else {
+            startQrBtn.style.display = 'inline-flex';
+        }
+    }
 
     if (pill && pillText) {
         if (status === 'READY') {
@@ -110,7 +119,7 @@ function _renderMaxStatusBannerAndQr(data) {
             pillText.textContent = `MAX: ${labelName}`;
         } else if (status === 'QR_READY' || status === 'WAIT_CODE' || status === 'WAIT_2FA') {
             pill.className = 'wa-status-pill wa-status-qr';
-            pillText.textContent = status === 'QR_READY' ? 'MAX: Ждет QR' : 'MAX: Введите код';
+            pillText.textContent = status === 'QR_READY' ? 'MAX: Ждет QR' : (status === 'WAIT_2FA' ? 'MAX: Пароль 2FA' : 'MAX: Введите код');
         } else if (status === 'CONNECTING' || status === 'STARTING') {
             pill.className = 'wa-status-pill wa-status-qr';
             pillText.textContent = 'MAX: Запуск...';
@@ -190,8 +199,9 @@ function _updateMaxAlertsButton(enabled) {
 }
 
 async function checkMaxPersonalStatus(manual = false) {
+    const tenant = detectMaxPersonalTenant();
     try {
-        const res = await fetch('/api/max-personal/status');
+        const res = await fetch(`/api/max-personal/status?business_type=${encodeURIComponent(tenant)}`);
         if (!res.ok) return;
         const data = await res.json();
         _renderMaxStatusBannerAndQr(data);
@@ -204,11 +214,16 @@ async function checkMaxPersonalStatus(manual = false) {
 }
 
 async function handleStartMaxQrAuth() {
+    const tenant = detectMaxPersonalTenant();
     const btn = document.getElementById('max-start-qr-btn');
     if (btn) btn.disabled = true;
     try {
         switchMaxAuthTab('qr');
-        const res = await fetch('/api/max-personal/auth/qr', { method: 'POST' });
+        const res = await fetch('/api/max-personal/auth/qr', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ business_type: tenant })
+        });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Ошибка запуска QR');
         _renderMaxStatusBannerAndQr(data);
@@ -226,13 +241,14 @@ async function handleRequestMaxSmsCode() {
         if (typeof showToast === 'function') showToast('Введите номер телефона', 'warning');
         return;
     }
+    const tenant = detectMaxPersonalTenant();
     const btn = document.getElementById('max-request-code-btn');
     if (btn) btn.disabled = true;
     try {
         const res = await fetch('/api/max-personal/auth/request-code', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phone }),
+            body: JSON.stringify({ phone, business_type: tenant }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Ошибка отправки SMS');
@@ -254,13 +270,14 @@ async function handleSubmitMaxSmsCode() {
         if (typeof showToast === 'function') showToast('Введите код из SMS', 'warning');
         return;
     }
+    const tenant = detectMaxPersonalTenant();
     const btn = document.getElementById('max-submit-code-btn');
     if (btn) btn.disabled = true;
     try {
         const res = await fetch('/api/max-personal/auth/submit-code', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code, password }),
+            body: JSON.stringify({ code, password, business_type: tenant }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Ошибка подтверждения кода');
@@ -284,11 +301,12 @@ async function handleQuick2FaSubmit() {
         if (typeof showToast === 'function') showToast('Введите облачный пароль 2FA', 'warning');
         return;
     }
+    const tenant = detectMaxPersonalTenant();
     try {
         const res = await fetch('/api/max-personal/auth/submit-code', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password }),
+            body: JSON.stringify({ password, business_type: tenant }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Неверный пароль 2FA');
@@ -305,8 +323,13 @@ async function handleQuick2FaSubmit() {
 
 async function handleResetMaxSession() {
     if (!confirm('Сбросить текущую сессию личного MAX?')) return;
+    const tenant = detectMaxPersonalTenant();
     try {
-        const res = await fetch('/api/max-personal/reset-session', { method: 'POST' });
+        const res = await fetch('/api/max-personal/reset-session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ business_type: tenant })
+        });
         const data = await res.json();
         _renderMaxStatusBannerAndQr(data);
         if (typeof showToast === 'function') showToast('Сессия MAX сброшена', 'info');
@@ -316,8 +339,13 @@ async function handleResetMaxSession() {
 }
 
 async function handleRestartMaxBridge() {
+    const tenant = detectMaxPersonalTenant();
     try {
-        const res = await fetch('/api/max-personal/restart-bridge', { method: 'POST' });
+        const res = await fetch('/api/max-personal/restart-bridge', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ business_type: tenant })
+        });
         const data = await res.json();
         _renderMaxStatusBannerAndQr(data);
         if (typeof showToast === 'function') showToast('MAX мост перезапущен', 'info');
@@ -329,11 +357,12 @@ async function handleRestartMaxBridge() {
 async function handleToggleMaxAlerts(event) {
     if (event) event.stopPropagation();
     const currentlyEnabled = currentMaxStatusState?.alerts_enabled !== false;
+    const tenant = detectMaxPersonalTenant();
     try {
         const res = await fetch('/api/max-personal/alerts-settings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ alerts_enabled: !currentlyEnabled }),
+            body: JSON.stringify({ alerts_enabled: !currentlyEnabled, business_type: tenant }),
         });
         const data = await res.json();
         if (currentMaxStatusState) currentMaxStatusState.alerts_enabled = data.alerts_enabled;
