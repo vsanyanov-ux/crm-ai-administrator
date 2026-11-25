@@ -159,20 +159,39 @@ def send_max_notify_message(
     formatted_html = markdown_to_html(text)
     plain_text = strip_all_formatting(text)
 
-    # Если есть callback data для включения ИИ обратно, добавляем быструю подсказку для мастера
+    # Если есть callback data для включения ИИ обратно, добавляем быструю подсказку и инлайн-кнопку
+    max_inline_keyboard = []
     if reply_markup and isinstance(reply_markup, dict):
         ik = reply_markup.get("inline_keyboard", [])
+        for row in ik:
+            max_row = []
+            for btn in row:
+                cb = btn.get("callback_data") or btn.get("payload") or ""
+                btn_title = btn.get("text") or "▶️ Включить ИИ обратно"
+                if cb:
+                    max_row.append({
+                        "text": btn_title,
+                        "callback_data": cb,
+                        "style": "primary"
+                    })
+            if max_row:
+                max_inline_keyboard.append(max_row)
+
         for row in ik:
             for btn in row:
                 cb = btn.get("callback_data") or ""
                 if cb.startswith("unpause_") or "unpause" in cb:
-                    quick_unpause_hint = f"\n\n▶️ <i>Чтобы включить ИИ обратно, ответьте:</i> <code>/{cb}</code>"
+                    quick_unpause_hint = f"\n\n▶️ <i>Или ответьте текстом:</i> <code>/{cb}</code>"
                     formatted_html += quick_unpause_hint
-                    plain_text += f"\n\n▶️ Чтобы включить ИИ обратно, ответьте: /{cb}"
+                    plain_text += f"\n\n▶️ Или ответьте текстом: /{cb}"
                     break
 
     payload_html = {"text": formatted_html, "format": "html"}
     payload_plain = {"text": plain_text}
+
+    if max_inline_keyboard:
+        payload_html["inline_keyboard"] = max_inline_keyboard
+        payload_plain["inline_keyboard"] = max_inline_keyboard
 
     headers = {
         "Authorization": token,

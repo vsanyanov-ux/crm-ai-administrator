@@ -3,9 +3,8 @@
 Обеспечивает анализ фотографий косметики (баночки, флаконы, этикетки, составы),
 присылаемых клиентками в Telegram и WhatsApp.
 
-Архитектура каскада:
+Архитектура:
 1. Primary: deepseek-v4-flash-vision-exp (1M контекст, семейство DeepSeek V4)
-2. Fallback: gpt-4o-mini (высокоточный и быстрый OCR мелкого шрифта на этикетках)
 """
 
 import os
@@ -88,9 +87,7 @@ def _call_vision_model(model_name: str, base64_image: str, mime_type: str = "ima
 def describe_cosmetics_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> Optional[str]:
     """
     Основной метод распознавания косметического средства по байтам изображения.
-    Использует автоматический каскад:
-    1. Primary: deepseek-v4-flash-vision-exp
-    2. Fallback: gpt-4o-mini
+    Использует primary vision-модель deepseek-v4-flash-vision-exp.
     """
     if not image_bytes or len(image_bytes) < 100:
         logger.warning("[Vision] Передан пустой или слишком маленький поток байтов.")
@@ -109,21 +106,14 @@ def describe_cosmetics_image(image_bytes: bytes, mime_type: str = "image/jpeg") 
         logger.info("[Vision] Успешно распознано через deepseek-v4-flash-vision-exp!")
         return result
 
-    # 2. Fallback: gpt-4o-mini
-    logger.warning("[Vision] Primary deepseek-v4-flash-vision-exp не вернул ответ. Переключение на fallback: gpt-4o-mini...")
-    fallback_result = _call_vision_model("gpt-4o-mini", base64_image, mime_type=mime_type, timeout=20)
-    if fallback_result:
-        logger.info("[Vision] Успешно распознано через fallback gpt-4o-mini!")
-        return fallback_result
-
-    logger.error("[Vision] Все модели распознавания изображений завершились неудачей.")
+    logger.warning("[Vision] Распознавание изображений через deepseek-v4-flash-vision-exp не вернуло результат.")
     return None
 
 
 async def async_describe_cosmetics_image(image_bytes: bytes, mime_type: str = "image/jpeg") -> Optional[str]:
     """
     Асинхронная неблокирующая обертка для распознавания косметических средств в пуле потоков.
-    Исключает задержки Event Loop при сетевых запросах к Vision API (DeepSeek V4 Vision / GPT-4o-mini).
+    Исключает задержки Event Loop при сетевых запросах к Vision API (DeepSeek V4 Vision).
     """
     import asyncio
     return await asyncio.to_thread(describe_cosmetics_image, image_bytes, mime_type=mime_type)

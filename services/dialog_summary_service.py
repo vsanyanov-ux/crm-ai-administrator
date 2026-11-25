@@ -13,6 +13,7 @@ import logging
 import os
 import requests
 from typing import List, Dict, Any, Tuple
+from llm import clean_response_text
 
 logger = logging.getLogger("ai_admin.summary")
 
@@ -27,20 +28,22 @@ def format_recent_dialog_context(
     """
     all_turns: List[Tuple[str, str]] = []
     
+    from llm import clean_response_text
+
     # Собираем реплики из истории
     if history:
         for msg in history:
             role = msg.get("role", "")
             raw_t = msg.get("text") or msg.get("content") or ""
-            txt = str(raw_t).strip() if raw_t is not None else ""
+            txt = clean_response_text(str(raw_t)).strip() if raw_t is not None else ""
             if not txt or txt.startswith("<system_feedback>"):
                 continue
             role_label = "Клиент" if role == "user" else "ИИ"
             all_turns.append((role_label, txt))
             
     # Добавляем текущую пару (если их еще нет в хвосте истории)
-    c_user = str(current_user_msg or "").strip()
-    c_ai = str(current_ai_reply or "").strip()
+    c_user = clean_response_text(str(current_user_msg or "")).strip()
+    c_ai = clean_response_text(str(current_ai_reply or "")).strip()
     if c_user and (not all_turns or all_turns[-1][1] != c_user):
         all_turns.append(("Клиент", c_user))
     if c_ai and (not all_turns or all_turns[-1][1] != c_ai):
@@ -72,8 +75,8 @@ def generate_handover_summary_deepseek(
     Генерирует выжимку сути диалога через DeepSeek (2-3 конкретных предложения)
     с указанием процедур, цен, страхов и существующих записей.
     """
-    u_msg = str(user_message or "").strip()
-    a_reply = str(ai_reply or "").strip()
+    u_msg = clean_response_text(str(user_message or "")).strip()
+    a_reply = clean_response_text(str(ai_reply or "")).strip()
     c_name = str(client_name or "Клиент").strip()
 
     recent_dialog_formatted = format_recent_dialog_context(
@@ -105,7 +108,7 @@ def generate_handover_summary_deepseek(
     dialog_turns_text = []
     for msg in (history or []):
         r = "Клиент" if msg.get("role") == "user" else "ИИ-ассистент"
-        t = str(msg.get("text") or msg.get("content") or "").strip()
+        t = clean_response_text(str(msg.get("text") or msg.get("content") or "")).strip()
         if t and not t.startswith("<system_feedback>"):
             dialog_turns_text.append(f"{r}: {t}")
             

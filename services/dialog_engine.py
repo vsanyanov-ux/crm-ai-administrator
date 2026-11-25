@@ -1323,6 +1323,9 @@ def _handle_verbal_handover_notifications(
         summary_block = f"📋 <b>Суть обращения (DeepSeek):</b>\n{summary_text}\n\n" if summary_text else ""
         context_block = f"📜 <b>Контекст диалога:</b>\n{recent_context}\n\n" if recent_context else ""
 
+        from llm import clean_response_text
+        clean_user_req = clean_response_text(user_message).strip()
+
         if is_price_clarification:
             notify_text = (
                 f"🔔 <b>ВНИМАНИЕ! Требуется связаться с клиентом для уточнения цены / наличия товара ({channel.upper()})!</b>\n\n"
@@ -1330,8 +1333,7 @@ def _handle_verbal_handover_notifications(
                 f"📞 <b>Контакты:</b> {disp_phone}\n\n"
                 f"{summary_block}"
                 f"{context_block}"
-                f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
-                f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n"
+                f"💬 <b>Запрос клиента:</b> \"{clean_user_req}\"\n"
                 f"📝 <b>Задача мастеру:</b> Связаться с клиентом для уточнения точной цены/наличия товара к визиту.\n\n"
                 f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
             )
@@ -1342,8 +1344,7 @@ def _handle_verbal_handover_notifications(
                 f"📞 <b>Контакты:</b> {disp_phone}\n\n"
                 f"{summary_block}"
                 f"{context_block}"
-                f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
-                f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
+                f"💬 <b>Запрос клиента:</b> \"{clean_user_req}\"\n\n"
                 f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"
             )
 

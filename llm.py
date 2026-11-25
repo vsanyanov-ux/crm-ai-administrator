@@ -862,6 +862,8 @@ def clean_response_text(text: str) -> str:
         r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]",
         r"\\*\[\\*TRANSFER\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]",
         r"\\*\[\\*TRANSFER\\*\]",
+        r"\[\*?TRANSFER.*?\]",
+        r"TRANSFER_TO_HUMAN",
         r"<think>.*?</think>",
         r"<thought>.*?</thought>",
         r"<think>.*$",

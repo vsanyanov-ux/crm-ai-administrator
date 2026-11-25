@@ -205,14 +205,45 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
     sender_obj = message_obj.get("sender") or update.get("from") or {}
     recipient_obj = message_obj.get("recipient") or update.get("chat") or {}
 
-    user_id = sender_obj.get("user_id") or sender_obj.get("id") or recipient_obj.get("chat_id") or recipient_obj.get("id")
+    callback_obj = update.get("callback_query") or update.get("callback") or {}
+    user_id = (
+        callback_obj.get("user_id")
+        or (callback_obj.get("from") or {}).get("id")
+        or (callback_obj.get("from") or {}).get("user_id")
+        or sender_obj.get("user_id")
+        or sender_obj.get("id")
+        or recipient_obj.get("chat_id")
+        or recipient_obj.get("id")
+    )
     if not user_id:
         return {"status": "ignored", "reason": "no_user_id"}
 
     user_name = sender_obj.get("first_name") or sender_obj.get("display_name") or sender_obj.get("name") or "Мастер"
-    raw_text = (body_obj.get("text") or update.get("text") or update.get("payload") or "").strip()
+    cb_payload = (
+        callback_obj.get("payload")
+        or callback_obj.get("callback_data")
+        or callback_obj.get("data")
+        or update.get("payload")
+        or update.get("callback_data")
+        or ""
+    )
+    raw_text = (body_obj.get("text") or update.get("text") or cb_payload or "").strip()
     cmd = raw_text.lower()
     clean_cmd = cmd.lstrip("/").replace("-", " ").replace("_", " ")
+
+    query_id = callback_obj.get("query_id") or callback_obj.get("id") or update.get("query_id")
+    if query_id:
+        try:
+            from core.config import get_max_notify_token
+            import requests
+            t_notif = get_max_notify_token()
+            requests.get(
+                f"https://platform-api.max.ru/messages/answerCallbackQuery?queryId={query_id}",
+                headers={"Authorization": t_notif},
+                timeout=3
+            )
+        except Exception:
+            pass
 
     from services.maxbot_service import send_max_notify_message
 

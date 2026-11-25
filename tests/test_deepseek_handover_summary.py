@@ -23,6 +23,16 @@ def test_format_recent_dialog_context():
     assert "ИИ:" in formatted
     assert "Переведи на человека" in formatted
 
+def test_transfer_tag_is_stripped_from_context():
+    hist = [
+        {"role": "user", "text": "Переведите на мастеров."},
+        {"role": "assistant", "text": "Конечно, передаю ваш диалог Александре! [TRANSFER_TO_HUMAN]"}
+    ]
+    formatted = format_recent_dialog_context(hist, "Переведите на мастеров.", "Передаю [TRANSFER_TO_HUMAN]", max_turns=4)
+    assert "[TRANSFER_TO_HUMAN]" not in formatted
+    assert "TRANSFER" not in formatted
+    assert "Александре!" in formatted
+
 def test_single_message_handover():
     # Если клиент сразу написал "позови мастера", DeepSeek не тратит токены, а выдает понятную заглушку
     summary, recent = generate_handover_summary_deepseek(

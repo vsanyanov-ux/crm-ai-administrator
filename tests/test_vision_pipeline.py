@@ -20,19 +20,34 @@ if hasattr(sys.stderr, "reconfigure"):
 # Добавляем корень проекта в sys.path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from unittest.mock import patch
 from services.vision_service import describe_cosmetics_image
 from services.dialog_engine import process_dialog_turn
 from database import store
 
 def test_cosmetics_image_recognition():
-    """Тест прямого распознавания фотографии косметического средства."""
+    """Тест прямого распознавания фотографии косметического средства (изолированный от сети mock)."""
     img_path = Path("Tatyana/Правки от 14-08-26/Кондиционеры для тонких волос/IMG_1568.PNG")
     assert img_path.exists(), f"Тестовое изображение не найдено: {img_path}"
 
     with open(img_path, "rb") as f:
         img_bytes = f.read()
 
-    description = describe_cosmetics_image(img_bytes, mime_type="image/png")
+    mock_response = (
+        "1. Бренд: UTE\n"
+        "2. Название продукта: Growth & Volume Conditioner\n"
+        "3. Категория и тип: Кондиционер для объема\n"
+        "4. Назначение: Тонкие волосы\n"
+        "5. Активные компоненты: Протеины шелка, розмарин"
+    )
+
+    with patch("services.vision_service._call_vision_model", return_value=mock_response) as mock_call:
+        description = describe_cosmetics_image(img_bytes, mime_type="image/png")
+        assert mock_call.called, "Модель не была вызвана"
+        # Проверяем, что вызывается только deepseek-v4-flash-vision-exp (никаких платных gpt-4o-mini)
+        called_model = mock_call.call_args[0][0]
+        assert called_model == "deepseek-v4-flash-vision-exp", f"Ожидалась deepseek-v4-flash-vision-exp, вызвано: {called_model}"
+
     assert description is not None, "Vision-модель вернула None"
     assert len(description.strip()) > 20, "Описание слишком короткое"
     
