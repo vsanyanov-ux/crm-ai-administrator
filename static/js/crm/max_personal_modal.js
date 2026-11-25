@@ -114,6 +114,20 @@ function _renderMaxStatusBannerAndQr(data) {
                 <img src="${data.qr}" alt="MAX QR Code" style="width: 210px; height: 210px; border-radius: 10px; background: #fff; padding: 8px;">
                 <div style="font-size: 0.78rem; color: #c4b5fd; margin-top: 8px;">Откройте MAX на телефоне → Настройки → Устройства → Сканировать QR</div>
             `;
+        } else if (status === 'WAIT_2FA') {
+            qrContainer.innerHTML = `
+                <div style="color: #fbbf24; font-size: 2.2rem; margin-bottom: 8px;"><i class="fas fa-shield-alt"></i></div>
+                <div style="font-weight: 600; color: #f0f6fc; margin-bottom: 4px;">Требуется облачный пароль (2FA)</div>
+                <div style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 12px;">${_escapeMaxHtml(data?.message || 'Введите облачный пароль 2FA от MAX:')}</div>
+                <div style="display: flex; gap: 8px; width: 100%; max-width: 320px;">
+                    <input type="password" id="max-modal-quick-2fa" placeholder="Пароль 2FA" onkeydown="if(event.key==='Enter') handleQuick2FaSubmit();" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.3); color: #fff;">
+                    <button type="button" class="btn-primary" onclick="handleQuick2FaSubmit()" style="padding: 8px 14px;">Войти</button>
+                </div>
+            `;
+            setTimeout(() => {
+                const inp = document.getElementById('max-modal-quick-2fa');
+                if (inp) inp.focus();
+            }, 100);
         } else {
             qrContainer.innerHTML = `<p style="color: var(--text-muted); font-size: 0.85rem;">${_escapeMaxHtml(data?.message || 'Нажмите «Получить QR-код» для подключения')}</p>`;
         }
@@ -223,6 +237,32 @@ async function handleSubmitMaxSmsCode() {
         if (typeof showToast === 'function') showToast(e.message || 'Ошибка входа MAX', 'error');
     } finally {
         if (btn) btn.disabled = false;
+    }
+}
+
+async function handleQuick2FaSubmit() {
+    const inp = document.getElementById('max-modal-quick-2fa');
+    const password = (inp?.value || '').trim();
+    if (!password) {
+        if (typeof showToast === 'function') showToast('Введите облачный пароль 2FA', 'warning');
+        return;
+    }
+    try {
+        const res = await fetch('/api/max-personal/auth/submit-code', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Неверный пароль 2FA');
+        _renderMaxStatusBannerAndQr(data);
+        if (data.status === 'READY') {
+            if (typeof showToast === 'function') showToast('Личный MAX успешно подключен!', 'success');
+        } else {
+            if (typeof showToast === 'function') showToast('Пароль отправлен, завершаем вход...', 'info');
+        }
+    } catch (e) {
+        if (typeof showToast === 'function') showToast(e.message || 'Ошибка 2FA', 'error');
     }
 }
 

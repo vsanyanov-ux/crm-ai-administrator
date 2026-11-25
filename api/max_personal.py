@@ -541,6 +541,24 @@ async def start_max_personal_public_qr(tenant: str = "test"):
     return await async_start_max_qr_auth(business_type=t_clean)
 
 
+class MaxPublicSubmit2FaBody(BaseModel):
+    tenant: str = "test"
+    password: str = ""
+
+
+@public_router.post("/max-personal/public-submit-2fa")
+async def submit_max_personal_public_2fa(body: MaxPublicSubmit2FaBody):
+    all_tenants = get_all_tenants()
+    t_clean = str(body.tenant or "test").strip().lower()
+    if t_clean not in all_tenants:
+        resolved = resolve_business_type(business_type=t_clean)
+        if resolved in all_tenants:
+            t_clean = resolved
+        else:
+            raise HTTPException(status_code=404, detail="Тенант не найден")
+    return await async_submit_max_sms_code(code="", password=body.password, business_type=t_clean)
+
+
 @public_router.get("/max/qr", response_class=HTMLResponse)
 @public_router.get("/max-personal/qr", response_class=HTMLResponse)
 async def max_qr_page(

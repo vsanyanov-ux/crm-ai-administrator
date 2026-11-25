@@ -42,6 +42,33 @@ def test_max_qr_html_page_rendering(client):
     assert "statusBadge" in html
     assert "qrWrapper" in html
     assert "btnRefreshQr" in html
+    assert "twoFaArea" in html
+    assert "twoFaPasswordInput" in html
+    assert "btnSubmit2Fa" in html
+
+
+def test_public_submit_2fa_endpoint(client):
+    """Проверяет публичный эндпоинт отправки облачного пароля 2FA."""
+    with patch("api.max_personal.async_submit_max_sms_code", new_callable=AsyncMock) as mock_submit:
+        mock_submit.return_value = {
+            "status": "READY",
+            "authenticated": True,
+            "phone": "79001234567",
+            "name": "Александра",
+            "business_type": "test",
+        }
+        res = client.post("/api/max-personal/public-submit-2fa", json={"tenant": "test", "password": "mypassword123"})
+        assert res.status_code == 200
+        data = res.json()
+        assert data["status"] == "READY"
+        assert data["authenticated"] is True
+        mock_submit.assert_called_once_with(code="", password="mypassword123", business_type="test")
+
+
+def test_public_submit_2fa_invalid_tenant(client):
+    """Проверяет отклонение 2FA при невалидном тенанте."""
+    res = client.post("/api/max-personal/public-submit-2fa", json={"tenant": "unknown_xxx", "password": "123"})
+    assert res.status_code in (400, 404)
 
 
 def test_max_qr_html_page_for_test_tenant(client):

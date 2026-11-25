@@ -153,6 +153,22 @@
             border-radius: 16px;
             margin-bottom: 20px;
         }
+        .twofa-box {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px 18px;
+            background: rgba(245, 158, 11, 0.08);
+            border: 1px solid rgba(245, 158, 11, 0.28);
+            border-radius: 16px;
+            margin-bottom: 20px;
+        }
+        .twofa-icon {
+            font-size: 46px;
+            color: var(--accent-amber);
+            margin-bottom: 12px;
+        }
         .success-icon {
             font-size: 52px;
             color: var(--accent-green);
@@ -308,6 +324,25 @@
             </div>
         </div>
 
+        <!-- 2FA Block (Shown when 2FA password is required) -->
+        <div id="twoFaArea" class="twofa-box">
+            <div class="twofa-icon">
+                <i class="fas fa-shield-alt"></i>
+            </div>
+            <h2 style="font-size: 18px; font-weight: 700; color: #f9fafb; margin-bottom: 6px;">Требуется облачный пароль (2FA)</h2>
+            <div id="twoFaHint" style="font-size: 12.5px; color: #fbbf24; margin-bottom: 10px;"></div>
+            <p style="font-size: 13px; color: #9ca3af; line-height: 1.5; margin-bottom: 16px;">
+                Ваш аккаунт MAX защищен двухфакторной аутентификацией. Введите облачный пароль от MAX для завершения привязки:
+            </p>
+            <div style="display: flex; flex-direction: column; gap: 10px; width: 100%;">
+                <input type="password" id="twoFaPasswordInput" placeholder="Введите пароль 2FA" onkeydown="if(event.key==='Enter') submit2FaPassword();" style="padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.35); color: #fff; font-size: 15px; outline: none; width: 100%; box-sizing: border-box; text-align: center;">
+                <button type="button" id="btnSubmit2Fa" class="btn btn-primary" onclick="submit2FaPassword()" style="width: 100%;">
+                    <i class="fas fa-key"></i> Подтвердить вход
+                </button>
+            </div>
+            <div id="twoFaError" style="font-size: 12px; color: #f87171; margin-top: 8px; display: none;"></div>
+        </div>
+
         <!-- Success Block (Shown when connected) -->
         <div id="successArea" class="success-box">
             <div class="success-icon">
@@ -352,6 +387,8 @@
             const qrArea = document.getElementById('qrArea');
             const successArea = document.getElementById('successArea');
             const successPhone = document.getElementById('successPhone');
+            const twoFaArea = document.getElementById('twoFaArea');
+            const twoFaHint = document.getElementById('twoFaHint');
             const btnRefresh = document.getElementById('btnRefreshQr');
 
             if (status === 'READY' || status === 'AUTHENTICATED') {
@@ -360,6 +397,7 @@
                 statusText.innerHTML = `<i class="fas fa-check"></i> MAX подключен (${label})`;
 
                 qrArea.style.display = 'none';
+                if (twoFaArea) twoFaArea.style.display = 'none';
                 successArea.style.display = 'flex';
                 if (successPhone) {
                     const phoneDisplay = data?.phone ? `+${data.phone}` : (data?.name || '');
@@ -369,7 +407,29 @@
                 return;
             }
 
-            // Not connected
+            if (status === 'WAIT_2FA') {
+                badge.className = 'status-badge';
+                badge.style.background = 'rgba(245, 158, 11, 0.15)';
+                badge.style.color = '#fbbf24';
+                badge.style.borderColor = 'rgba(245, 158, 11, 0.4)';
+                statusText.innerHTML = '<i class="fas fa-key"></i> Требуется облачный пароль 2FA';
+
+                qrArea.style.display = 'none';
+                successArea.style.display = 'none';
+                if (twoFaArea) twoFaArea.style.display = 'flex';
+                if (twoFaHint) {
+                    twoFaHint.textContent = data?.password_hint ? `Подсказка: ${data.password_hint}` : '';
+                }
+                const pwdInput = document.getElementById('twoFaPasswordInput');
+                if (pwdInput && document.activeElement !== pwdInput) {
+                    pwdInput.focus();
+                }
+                if (btnRefresh) btnRefresh.style.display = 'inline-flex';
+                return;
+            }
+
+            // Other statuses
+            if (twoFaArea) twoFaArea.style.display = 'none';
             qrArea.style.display = 'block';
             successArea.style.display = 'none';
             if (btnRefresh) btnRefresh.style.display = 'inline-flex';
@@ -392,6 +452,44 @@
                     qrLoading.style.display = 'block';
                     qrImage.style.display = 'none';
                 }
+            }
+        }
+
+        async function submit2FaPassword() {
+            const pwdInput = document.getElementById('twoFaPasswordInput');
+            const btn = document.getElementById('btnSubmit2Fa');
+            const errDiv = document.getElementById('twoFaError');
+            const pwd = (pwdInput?.value || '').trim();
+
+            if (!pwd) {
+                if (errDiv) {
+                    errDiv.textContent = 'Пожалуйста, введите облачный пароль';
+                    errDiv.style.display = 'block';
+                }
+                return;
+            }
+
+            if (btn) btn.disabled = true;
+            if (errDiv) errDiv.style.display = 'none';
+
+            try {
+                const res = await fetch('/api/max-personal/public-submit-2fa', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tenant: tenantSlug, password: pwd })
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    throw new Error(data.detail || data.message || 'Неверный пароль 2FA');
+                }
+                updateStatusUI(data);
+            } catch (e) {
+                if (errDiv) {
+                    errDiv.textContent = e.message || 'Ошибка проверки пароля 2FA';
+                    errDiv.style.display = 'block';
+                }
+            } finally {
+                if (btn) btn.disabled = false;
             }
         }
 
