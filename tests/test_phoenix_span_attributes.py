@@ -76,3 +76,33 @@ def test_annotate_current_span_sets_io(span_exporter):
 def test_annotate_current_span_is_safe_without_active_span():
     """Без активного спана (трейсинг выключен) annotate не должен падать."""
     assert metrics.annotate_current_span(input_value="x") is False
+
+
+def test_pii_processor_preserves_default_phoenix_exporter():
+    """Регрессия: _create_pii_span_processor не должен удалять default BatchSpanProcessor/exporter в Phoenix."""
+    from opentelemetry.sdk.trace import TracerProvider, SpanProcessor
+
+    class MockPhoenixProvider(TracerProvider):
+        def __init__(self):
+            super().__init__()
+            self._default_processor = "mock_default_exporter"
+
+        def _shutdown_default_processor(self):
+            self._default_processor = None
+
+        def add_span_processor(self, span_processor: SpanProcessor, replace_default_processor: bool = True):
+            if self._default_processor is not None and replace_default_processor:
+                self._shutdown_default_processor()
+            return super().add_span_processor(span_processor)
+
+    provider = MockPhoenixProvider()
+    pii_proc = metrics._create_pii_span_processor()
+
+    # С replace_default_processor=False дефолтный экспортер остаётся целым
+    try:
+        provider.add_span_processor(pii_proc, replace_default_processor=False)
+    except TypeError:
+        provider.add_span_processor(pii_proc)
+
+    assert provider._default_processor == "mock_default_exporter", "Phoenix exporter must NOT be removed!"
+

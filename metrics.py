@@ -148,7 +148,10 @@ def _init_phoenix() -> None:
         provider = trace.get_tracer_provider()
         pii_processor = _create_pii_span_processor()
         if pii_processor is not None and hasattr(provider, "add_span_processor"):
-            provider.add_span_processor(pii_processor)
+            try:
+                provider.add_span_processor(pii_processor, replace_default_processor=False)
+            except TypeError:
+                provider.add_span_processor(pii_processor)
         _tracer = trace.get_tracer(PHOENIX_PROJECT_NAME)
         logger.info(
             f"Arize Phoenix успешно инициализирован. "
