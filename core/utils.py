@@ -741,8 +741,13 @@ def estimate_service_price(service_name: str, business_type: str = "gladkaya", d
     try:
         from core.db.store import get_store
         target_store = get_store(business_type)
-        if target_store and hasattr(target_store, "get_services"):
-            services = target_store.get_services() or []
+        if target_store:
+            services = []
+            if hasattr(target_store, "services") and hasattr(target_store.services, "get_services"):
+                services = target_store.services.get_services(business_type=business_type) or []
+            elif hasattr(target_store, "get_services"):
+                services = target_store.get_services() or []
+
             best_price = None
             best_score = 0
             s_norm = s_lower.replace("ё", "е")
@@ -763,6 +768,20 @@ def estimate_service_price(service_name: str, business_type: str = "gladkaya", d
                     best_price = srv_price
             if best_price is not None:
                 return best_price
+
+            # Проверка по каталогу косметики (если доступен)
+            if hasattr(target_store, "cosmetics") and hasattr(target_store.cosmetics, "get_catalog"):
+                try:
+                    catalog = target_store.cosmetics.get_catalog(business_type=business_type, in_stock_only=False) or []
+                    for item in catalog:
+                        c_price = float(item.get("price") or 0.0)
+                        if c_price <= 0:
+                            continue
+                        c_name = f"{item.get('brand', '')} {item.get('name', '')}".lower().strip().replace("ё", "е")
+                        if s_norm in c_name or c_name in s_norm:
+                            return c_price
+                except Exception:
+                    pass
     except Exception:
         pass
 
@@ -807,3 +826,41 @@ def estimate_service_price(service_name: str, business_type: str = "gladkaya", d
         return 2500.0
         
     return 0.0
+
+
+def is_procedure_or_service(service_name: str, business_type: str = "") -> bool:
+    """
+    Определяет, является ли позиция очной салонной/кабинетной процедурой/услугой
+    (в отличие от доставки товаров или косметических средств).
+    """
+    if not service_name:
+        return False
+    srv_lower = str(service_name).lower().strip()
+
+    # 1. Проверка по реальному каталогу услуг в БД
+    try:
+        from core.db.store import get_store
+        target_store = get_store(business_type)
+        if target_store:
+            services = []
+            if hasattr(target_store, "services") and hasattr(target_store.services, "get_services"):
+                services = target_store.services.get_services(business_type=business_type) or []
+            elif hasattr(target_store, "get_services"):
+                services = target_store.get_services() or []
+            for s in services:
+                s_name = str(s.get("name") or "").lower().strip()
+                if s_name and (s_name == srv_lower or s_name in srv_lower or srv_lower in s_name):
+                    return True
+    except Exception:
+        pass
+
+    # 2. Обширный список маркеров процедур во всех отраслях (косметология, салон, парикмахерская, школа)
+    proc_keywords = (
+        "чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием", "приём",
+        "prx", "биоре", "уход", "лифтинг", "rf", "аппарат", "губ", "инъекц", "ботокс", "мезо", "контурн",
+        "коллаген", "плазм", "эпиляц", "депиляц", "макияж", "брови", "ресниц", "маникюр", "педикюр",
+        "полировк", "окрашиван", "срез", "мыть", "укладк", "спа", "spa", "процедур", "scratch", "minecraft",
+        "робототехник", "python", "веб", "web", "unity"
+    )
+    return any(kw in srv_lower for kw in proc_keywords)
+

@@ -106,6 +106,8 @@ def test_strict_telegram_bot_and_chat_id_isolation(monkeypatch):
     monkeypatch.setenv("TELEGRAM_ALERT_CHAT_IDS", "504826449,1424993494")
     monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID_TEST", "504826449")
     monkeypatch.setenv("TELEGRAM_ALERT_CHAT_IDS_TEST", "504826449")
+    monkeypatch.setenv("MAX_ADMIN_USER_IDS_TEST", "")
+    monkeypatch.setenv("MAX_ADMIN_CHAT_IDS_TEST", "")
 
     assert get_telegram_token("test") == ""
     assert get_telegram_token("gladkaya") != ""
@@ -646,5 +648,29 @@ def test_maxbot_tenant_config_alerts_toggle_and_test_endpoint():
     ui_cfg = auth_res.json()["user"]["ui_config"]
     assert ui_cfg["show_telegram_settings"] is False
     assert ui_cfg["show_maxbot_settings"] is True
+
+
+def test_test_tenant_max_admin_notification_routing():
+    """
+    Проверяет, что при инициализации test тенанта корректно заполняется max_admin_chat_ids
+    и вызов notify_admins_telegram успешно доставляет операционное оповещение в MAX (даже без отдельного бота TG).
+    """
+    t_store = get_store("test")
+    t_store.set_setting("max_admin_chat_ids", "")
+    
+    # Инициализация должна проставить дефолтный ID мастера в MAX
+    init_test_tenant()
+    assert t_store.get_setting("max_admin_chat_ids") == "13649703"
+    
+    from core.config import get_admin_max_chat_ids
+    assert "13649703" in get_admin_max_chat_ids("test")
+
+    from services.telegram_service import notify_admins_telegram
+    with patch("services.maxbot_service.send_max_notify_message", return_value={"status": "sent", "chat_id": "13649703"}) as mock_send_max:
+        sent = notify_admins_telegram("🛍 Новая запись в CRM (#1001)!", business_type="test")
+        assert "13649703" in sent
+        assert mock_send_max.call_count == 1
+        assert mock_send_max.call_args.kwargs["chat_id"] == "13649703"
+
 
 

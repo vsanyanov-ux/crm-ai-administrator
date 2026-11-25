@@ -66,7 +66,8 @@ class OrdersRepository:
                 if m2:
                     clean_addr = m2.group(1).split("|")[0].strip()
 
-        is_proc = any(w in (service_name or "").lower() for w in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием", "prx", "биоре", "уход"))
+        from core.utils import is_procedure_or_service
+        is_proc = is_procedure_or_service(service_name or "")
         if not clean_addr:
             if is_proc:
                 if default_cabinet_address:

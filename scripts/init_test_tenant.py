@@ -221,6 +221,11 @@ def init_test_tenant() -> dict:
     if not current_chat_ids:
         test_store.set_setting("telegram_admin_chat_ids", "504826449")
 
+    current_max_chat_ids = (test_store.get_setting("max_admin_chat_ids", "") or "").strip()
+    if not current_max_chat_ids:
+        default_max_admin = (os.getenv("MAX_ADMIN_USER_IDS_TEST") or "13649703").strip()
+        test_store.set_setting("max_admin_chat_ids", default_max_admin)
+
     with test_store.db.connect() as conn:
         journal_mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
 

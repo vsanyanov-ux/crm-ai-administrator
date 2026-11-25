@@ -118,6 +118,12 @@ def tool_create_cosmetic_order(order: Union[CosmeticOrderInput, Dict[str, Any]],
     from core.tenant import resolve_business_type
     target_biz = resolve_business_type(business_type=business_type or getattr(order, "business_type", None))
     connector = get_crm_connector(target_biz)
+
+    amount_val = float(order.amount or 0.0)
+    if amount_val <= 0.0:
+        from core.utils import estimate_service_price
+        amount_val = estimate_service_price(items_str, business_type=target_biz)
+
     payload = {
         "client_name": order.client_name,
         "phone": norm_phone,
@@ -125,8 +131,8 @@ def tool_create_cosmetic_order(order: Union[CosmeticOrderInput, Dict[str, Any]],
         "booking_time": booking_time_str,
         "address": delivery_target,
         "delivery_type": delivery_target,
-        "descr": f"Товар: {items_str}. Адрес/Способ получения: {delivery_target}. {order.notes}".strip(),
-        "amount": float(order.amount or 0.0)
+        "descr": order.notes.strip() if order.notes else "",
+        "amount": amount_val
     }
     
     result = connector.send_lead(payload, target_biz, session_id)
@@ -153,6 +159,11 @@ def tool_book_appointment(booking: Union[AppointmentBookingInput, Dict[str, Any]
     from core.tenant import resolve_business_type
     target_biz = resolve_business_type(business_type=business_type or getattr(booking, "business_type", None))
 
+    amount_val = float(booking.amount or 0.0)
+    if amount_val <= 0.0:
+        from core.utils import estimate_service_price
+        amount_val = estimate_service_price(booking.service, business_type=target_biz)
+
     connector = get_crm_connector(target_biz)
     payload = {
         "client_name": booking.client_name,
@@ -160,8 +171,8 @@ def tool_book_appointment(booking: Union[AppointmentBookingInput, Dict[str, Any]
         "service": booking.service,
         "booking_time": resolved_time,
         "address": booking.address or "",
-        "descr": booking.notes or f"Услуга: {booking.service}",
-        "amount": float(booking.amount or 0.0),
+        "descr": booking.notes.strip() if booking.notes else "",
+        "amount": amount_val,
         "is_reschedule": bool(booking.is_reschedule),
     }
 

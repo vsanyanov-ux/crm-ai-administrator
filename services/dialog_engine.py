@@ -914,12 +914,16 @@ def _assemble_turn_context(
 
 
 def _normalize_and_enrich_order(order_data: dict, session_messages: list, business_type: str, session_id: str) -> dict:
-    """Обогащает адрес доставки и кабинетные координаты для заказа."""
+    """Обогащает адрес доставки, кабинетные координаты и сумму заказа из прайса."""
     if not order_data.get("business_type"):
         order_data["business_type"] = business_type
 
-    srv_lower = str(order_data.get("service", "")).lower()
-    is_proc = any(kw in srv_lower for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "урок", "стрижк", "массаж", "прием"))
+    from core.utils import is_procedure_or_service, estimate_service_price
+    target_service = order_data.get("service") or order_data.get("items") or ""
+    if isinstance(target_service, list):
+        target_service = ", ".join(str(s) for s in target_service)
+
+    is_proc = is_procedure_or_service(target_service, business_type=business_type)
     if is_proc:
         from core.tenant import get_tenant_cabinet_address
         cab_addr = get_tenant_cabinet_address(business_type)
@@ -951,6 +955,18 @@ def _normalize_and_enrich_order(order_data: dict, session_messages: list, busine
             cur_addr = f"{cur_addr} (СДЭК)"
             order_data["address"] = cur_addr
             order_data["delivery_type"] = cur_addr
+
+    # Автоматическое определение суммы из каталога/прайса, если она не передана
+    cur_amount = order_data.get("amount") or order_data.get("price") or 0.0
+    try:
+        cur_amount_val = float(cur_amount or 0.0)
+    except (ValueError, TypeError):
+        cur_amount_val = 0.0
+
+    if cur_amount_val <= 0.0 and target_service:
+        est_price = estimate_service_price(target_service, business_type=business_type)
+        if est_price > 0:
+            order_data["amount"] = est_price
 
     update_session_state(session_id, order_data, business_type=business_type)
     return order_data
@@ -1288,11 +1304,32 @@ def _handle_verbal_handover_notifications(
         disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
         cb_data = get_unpause_callback_data(channel, chat_id)
 
+        # Генерация умной AI-выжимки сути диалога через DeepSeek
+        summary_text = ""
+        recent_context = ""
+        try:
+            from services.dialog_summary_service import generate_handover_summary_deepseek
+            hist_msgs = active_store.get_session_messages(session_id) or []
+            summary_text, recent_context = generate_handover_summary_deepseek(
+                history=hist_msgs,
+                user_message=user_message,
+                ai_reply=cleaned_reply,
+                client_name=disp_name,
+                business_type=business_type,
+            )
+        except Exception as e_sum:
+            logger.warning(f"[DialogEngine] Не удалось сгенерировать выжимку DeepSeek: {e_sum}")
+
+        summary_block = f"📋 <b>Суть обращения (DeepSeek):</b>\n{summary_text}\n\n" if summary_text else ""
+        context_block = f"📜 <b>Контекст диалога:</b>\n{recent_context}\n\n" if recent_context else ""
+
         if is_price_clarification:
             notify_text = (
                 f"🔔 <b>ВНИМАНИЕ! Требуется связаться с клиентом для уточнения цены / наличия товара ({channel.upper()})!</b>\n\n"
                 f"👤 <b>Клиент:</b> {disp_name}\n"
-                f"📞 <b>Контакты:</b> {disp_phone}\n"
+                f"📞 <b>Контакты:</b> {disp_phone}\n\n"
+                f"{summary_block}"
+                f"{context_block}"
                 f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
                 f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n"
                 f"📝 <b>Задача мастеру:</b> Связаться с клиентом для уточнения точной цены/наличия товара к визиту.\n\n"
@@ -1302,7 +1339,9 @@ def _handle_verbal_handover_notifications(
             notify_text = (
                 f"🔔 <b>ВНИМАНИЕ! ИИ передал диалог администратору ({channel.upper()})!</b>\n\n"
                 f"👤 <b>Клиент:</b> {disp_name}\n"
-                f"📞 <b>Контакты:</b> {disp_phone}\n"
+                f"📞 <b>Контакты:</b> {disp_phone}\n\n"
+                f"{summary_block}"
+                f"{context_block}"
                 f"💬 <b>Запрос клиента:</b> \"{user_message}\"\n"
                 f"🤖 <b>Ответ ИИ:</b> \"{cleaned_reply}\"\n\n"
                 f"ℹ️ <i>ИИ приостановил автоответы. Подключитесь к диалогу вручную.</i>"

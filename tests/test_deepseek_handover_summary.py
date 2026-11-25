@@ -1,0 +1,66 @@
+# -*- coding: utf-8 -*-
+"""
+tests/test_deepseek_handover_summary.py — Проверка формирования выжимки диалога через DeepSeek.
+"""
+
+import pytest
+import os
+from unittest.mock import patch, MagicMock
+from services.dialog_summary_service import (
+    format_recent_dialog_context,
+    generate_handover_summary_deepseek,
+)
+
+def test_format_recent_dialog_context():
+    hist = [
+        {"role": "user", "text": "Здравствуйте! Сколько стоит чистка?"},
+        {"role": "assistant", "text": "Здравствуйте! Чистка стоит 3000 руб."},
+        {"role": "user", "text": "А пилинг?"},
+        {"role": "assistant", "text": "Пилинг от 2500 руб."}
+    ]
+    formatted = format_recent_dialog_context(hist, "Переведи на человека", "Перевожу", max_turns=4)
+    assert "Клиент:" in formatted
+    assert "ИИ:" in formatted
+    assert "Переведи на человека" in formatted
+
+def test_single_message_handover():
+    # Если клиент сразу написал "позови мастера", DeepSeek не тратит токены, а выдает понятную заглушку
+    summary, recent = generate_handover_summary_deepseek(
+        history=[],
+        user_message="Позовите мастера срочно",
+        ai_reply="Передаю",
+        client_name="Анна"
+    )
+    assert "Клиент сразу запросил" in summary
+    assert "Позовите мастера срочно" in summary
+
+@patch.dict(os.environ, {"DEEPSEEK_API_KEY": "sk-test-valid-key-12345"})
+@patch("services.dialog_summary_service.requests.post")
+def test_deepseek_summary_success(mock_post):
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": "Клиентка Анна интересуется чисткой и пилингом, обсуждали цены. Попросила мастера Александру, запись не оформлена."
+                }
+            }
+        ]
+    }
+    mock_post.return_value = mock_resp
+
+    hist = [
+        {"role": "user", "text": "Здравствуйте! Сколько стоит чистка лица?"},
+        {"role": "assistant", "text": "Здравствуйте! Чистка стоит 3000 руб."}
+    ]
+    summary, recent = generate_handover_summary_deepseek(
+        history=hist,
+        user_message="Позовите мастера Александру",
+        ai_reply="Передаю",
+        client_name="Анна"
+    )
+
+    assert "Клиентка Анна интересуется" in summary
+    assert "чисткой" in summary
+    assert mock_post.called

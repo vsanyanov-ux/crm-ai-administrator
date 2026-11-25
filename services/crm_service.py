@@ -333,6 +333,7 @@ class LocalCRMConnector(BaseCRMConnector):
     @observe_crm_sync
     def send_lead(self, order_data: dict, business_type: str, session_id: str, extra_info: dict = None) -> dict:
         from core.tenant import resolve_business_type, get_tenant_cabinet_address
+        from core.utils import is_procedure_or_service, estimate_service_price
         resolved_biz = resolve_business_type(business_type=business_type)
         client_name = order_data.get("client_name") or order_data.get("name") or (extra_info.get("first_name") if extra_info else "Клиент")
         phone = order_data.get("phone") or order_data.get("client_phone") or ""
@@ -343,7 +344,15 @@ class LocalCRMConnector(BaseCRMConnector):
         booking_time = order_data.get("booking_time") or order_data.get("appointment_time") or ""
         cab_addr = get_tenant_cabinet_address(resolved_biz)
         default_addr = f"🏢 Кабинет: {cab_addr}" if cab_addr and not cab_addr.startswith("🏢") and cab_addr != "Кабинет" else (cab_addr if cab_addr and cab_addr.startswith("🏢") else "🏢 Кабинет")
+        
+        is_proc = is_procedure_or_service(service, business_type=resolved_biz)
         address = order_data.get("address") or order_data.get("delivery_type") or default_addr
+
+        # Для процедур адрес всегда салонный кабинет (защита от мусорных дат/слов диалога)
+        if is_proc:
+            if not address or not address.startswith("🏢") or any(kw in address.lower() for kw in ("завтра", "сегодня", "лифтинг", "лица", "урок", "чистк")):
+                address = default_addr
+
         descr = order_data.get("descr") or order_data.get("notes") or ""
 
         target_store = get_store(resolved_biz)
@@ -361,10 +370,16 @@ class LocalCRMConnector(BaseCRMConnector):
 
             # 2. Формируем запись для таблицы orders
             descr_clean = descr.strip() if descr else ""
-            if not descr_clean and service:
-                descr_clean = f"Товар/Услуга: {service}"
 
             raw_amount = order_data.get("amount") or order_data.get("price") or 0.0
+            try:
+                raw_amount = float(raw_amount or 0.0)
+            except (ValueError, TypeError):
+                raw_amount = 0.0
+
+            if raw_amount <= 0.0 and service:
+                raw_amount = estimate_service_price(service, business_type=resolved_biz)
+
             order_dict = {
                 "business_type": resolved_biz,
                 "name": client_name,
@@ -402,7 +417,8 @@ class LocalCRMConnector(BaseCRMConnector):
                 skip_notify = True
             if order_data.get("skip_notify") or order_data.get("is_test"):
                 skip_notify = True
-            if os.environ.get("ENV") == "test" or os.environ.get("TESTING") == "1" or os.environ.get("PYTEST_CURRENT_TEST"):
+            force_notify = (extra_info and extra_info.get("force_notify")) or order_data.get("force_notify")
+            if not force_notify and (os.environ.get("ENV") == "test" or os.environ.get("TESTING") == "1" or os.environ.get("PYTEST_CURRENT_TEST")):
                 skip_notify = True
 
             if not skip_notify:
@@ -410,7 +426,7 @@ class LocalCRMConnector(BaseCRMConnector):
                     from services.telegram_service import notify_admins_telegram
                     from core.phone_utils import format_display_phone
                     disp_phone = format_display_phone(phone, phone) if phone else "Не указан"
-                    amount_str = f"{raw_amount:,.0f} ₽".replace(",", " ") if raw_amount else "Уточняется"
+                    amount_str = f"{raw_amount:,.0f} ₽".replace(",", " ") if raw_amount and raw_amount > 0 else "Уточняется"
                     
                     if is_new:
                         header = f"🛍 <b>Новый заказ / Заявка в CRM (#{order_id})!</b>"
@@ -426,8 +442,25 @@ class LocalCRMConnector(BaseCRMConnector):
                         f"📍 <b>Способ получения / Адрес:</b> {address}\n"
                         f"💰 <b>Сумма:</b> {amount_str}\n"
                     )
-                    if descr_clean and descr_clean != f"Товар/Услуга: {service}":
-                        notify_text += f"📝 <b>Примечания:</b> {descr_clean}\n"
+
+                    # Формируем примечания: никогда не дублируем название услуги или адрес
+                    clean_notes = descr_clean
+                    if clean_notes:
+                        clean_notes = re.sub(rf"^(?:Товар/Услуга|Товар / Услуга|Услуга|Товар|Выбранный курс):\s*{re.escape(service)}\s*[|.,;\n]*", "", clean_notes, flags=re.IGNORECASE).strip()
+                        clean_notes = re.sub(rf"^{re.escape(service)}\s*[|.,;\n]*", "", clean_notes, flags=re.IGNORECASE).strip()
+                        if clean_notes.lower().strip() in (
+                            service.lower().strip(),
+                            f"услуга: {service.lower().strip()}",
+                            f"товар: {service.lower().strip()}",
+                            f"товар/услуга: {service.lower().strip()}",
+                            f"выбранный курс: {service.lower().strip()}"
+                        ):
+                            clean_notes = ""
+                        if address and address in clean_notes:
+                            clean_notes = clean_notes.replace(address, "").strip(" |.,;:-")
+
+                    if clean_notes:
+                        notify_text += f"📝 <b>Примечания:</b> {clean_notes}\n"
                         
                     notify_admins_telegram(
                         text=notify_text,
