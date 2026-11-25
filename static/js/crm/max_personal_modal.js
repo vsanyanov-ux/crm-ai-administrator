@@ -16,17 +16,54 @@ function _escapeMaxHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
+function detectMaxPersonalTenant() {
+    try {
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlTenant = urlParams.get('tenant') || urlParams.get('business_type');
+        if (urlTenant) return urlTenant.trim().toLowerCase();
+    } catch (_) {}
+
+    const user = window.currentUser || (typeof currentTenantUser !== 'undefined' ? currentTenantUser : null);
+    if (user && user.business_type) {
+        return String(user.business_type).toLowerCase().trim();
+    }
+    const u = (user?.username || '').toLowerCase();
+    if (u === 'test' || u.startsWith('test_') || u.includes('alexandra')) return 'test';
+    if (u === 'forma') return 'forma';
+
+    if (document.body?.dataset?.tenant) return document.body.dataset.tenant.toLowerCase().trim();
+    if (document.body?.classList.contains('tenant-test')) return 'test';
+    if (document.body?.classList.contains('tenant-forma')) return 'forma';
+    if (document.body?.classList.contains('tenant-alexandra')) return 'test';
+
+    try {
+        const stored = localStorage.getItem('crm_business_type') || localStorage.getItem('current_tenant');
+        if (stored) return stored.trim().toLowerCase();
+    } catch (_) {}
+
+    if (document.body?.classList.contains('channel-max-personal')) return 'test';
+
+    return 'test';
+}
+
 function showMaxPersonalModal() {
     const modal = document.getElementById('maxPersonalModal');
     if (modal) modal.classList.add('active');
+
+    const tenant = detectMaxPersonalTenant();
+    const extLink = document.getElementById('max-external-qr-link');
+    if (extLink) {
+        extLink.href = `/max/qr?tenant=${encodeURIComponent(tenant)}`;
+    }
+
     checkMaxPersonalStatus(true);
     setTimeout(() => {
-        if (!currentMaxStatusState || (currentMaxStatusState.status !== 'READY' && currentMaxStatusState.status !== 'QR_READY')) {
+        if (!currentMaxStatusState || currentMaxStatusState.status === 'DISCONNECTED' || currentMaxStatusState.status === 'OFFLINE') {
             handleStartMaxQrAuth();
         }
     }, 350);
     if (maxModalPollTimer) clearInterval(maxModalPollTimer);
-    maxModalPollTimer = setInterval(() => checkMaxPersonalStatus(false), 2500);
+    maxModalPollTimer = setInterval(() => checkMaxPersonalStatus(false), 2000);
 }
 
 function closeMaxPersonalModal() {

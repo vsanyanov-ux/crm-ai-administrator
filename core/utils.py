@@ -659,18 +659,38 @@ def is_human_handover_requested(text: str) -> bool:
 HANDOVER_PHRASES = [
     "передаю ваш запрос",
     "передаю ваш вопрос",
+    "передаю ваш диалог",
+    "передаю диалог",
+    "передаю вас",
     "передаю запрос",
+    "передала ваш запрос",
+    "передала ваш диалог",
+    "передал ваш запрос",
+    "передал ваш диалог",
+    "передал диалог",
+    "передала диалог",
     "передаю татьяне",
+    "передаю александре",
     "передаю администратору",
     "передаю оператору",
+    "передаю мастеру",
     "передаю управление",
     "наш сотрудник свяжется",
+    "свяжется с вами в ближайшее время",
     "оператор передал управление",
     "минутку, передаю",
     "перевожу диалог",
     "переведу на",
+    "перевожу на",
     "[transfer_to_human]"
 ]
+
+HANDOVER_REGEX = re.compile(
+    r"(?:переда(?:ю|ла|л|дим|дут)|перевод(?:жу|ит|им)|перевед(?:у|ем))\s+(?:ваш\s+)?(?:диалог|запрос|вопрос|контакт|детал|сообщен|управлен|номер|обращен)"
+    r"|свяж(?:ется|усь|емся)\s+с\s+вами\s+в\s+ближайш"
+    r"|\[transfer_to_human\]",
+    re.IGNORECASE
+)
 
 def is_handover_msg(msg: dict) -> bool:
     if not isinstance(msg, dict):
@@ -678,34 +698,36 @@ def is_handover_msg(msg: dict) -> bool:
     if msg.get("role") != "assistant":
         return False
     txt = (msg.get("text") or "").lower()
+    if HANDOVER_REGEX.search(txt):
+        return True
     return any(phrase in txt for phrase in HANDOVER_PHRASES)
 
 def extract_unanswered_user_messages(session_messages: list) -> tuple[str | None, list]:
     """
     Анализирует историю сообщений при снятии ИИ с паузы:
-    1. Отсекает автоматические служебные сообщения (о передаче оператору) с конца истории.
-    2. Извлекает все неотвеченные сообщения пользователя, идущие подряд в конце истории.
+    1. Если последнее сообщение от ассистента (включая handover-сообщения) — значит клиент уже получил ответ.
+       Неотвеченных сообщений нет, сессия готова ждать нового сообщения от клиента.
+    2. Если в конце истории есть сообщения от пользователя ('user'), отправленные во время паузы,
+       извлекает их для генерации ответа.
     Возвращает (unanswered_text, cleaned_session_messages).
     """
     if not session_messages:
         return None, []
-        
+
+    # Если последнее сообщение от ассистента — клиент УЖЕ получил ответ, нет неотвеченных сообщений!
+    if session_messages[-1].get("role") == "assistant":
+        return None, session_messages
+
     messages = [dict(m) for m in session_messages]
-    
-    # Отсекаем автоматические handover-сообщения с конца истории
-    while messages and is_handover_msg(messages[-1]):
-        messages.pop()
-        
-    # Собираем все сообщения от пользователя ('user'), идущие подряд в конце
     user_msgs = []
     while messages and messages[-1].get("role") == "user":
         user_msgs.insert(0, messages.pop().get("text", "").strip())
-        
+
     if user_msgs:
         unanswered_text = "\n".join([m for m in user_msgs if m])
         return unanswered_text, messages
-        
-    return None, messages
+
+    return None, session_messages
 
 def extract_last_operator_message(session_messages: list) -> str | None:
     """

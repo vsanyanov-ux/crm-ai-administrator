@@ -329,11 +329,11 @@ async def trigger_max_personal_reply(
     else:
         unanswered, cleaned = extract_unanswered_user_messages(session_messages)
         if unanswered:
-            tenant_store.save_session_messages(target_sid, cleaned)
             if is_human_handover_requested(unanswered):
-                last_msg_text = f"<system_feedback>Оператор снял паузу в MAX для клиента {client_name}. Ранее клиент писал: '{unanswered}'. Пожалуйста, ответьте по теме и помогите без повторного перевода на человека.</system_feedback>"
-            else:
-                last_msg_text = unanswered
+                logger.info(f"Сессия MAX Personal {target_sid}. Неотвеченное сообщение было запросом человека, автоответ не требуется.")
+                return {"status": "ok", "action": "unpaused_idle"}
+            tenant_store.save_session_messages(target_sid, cleaned)
+            last_msg_text = unanswered
         else:
             last_op = extract_last_operator_message(session_messages)
             if last_op:
@@ -342,7 +342,8 @@ async def trigger_max_personal_reply(
                     f"Управление передано вам. НЕ здоровайтесь заново и сразу предложите целевое действие (запись/уход).</system_feedback>"
                 )
             else:
-                last_msg_text = f"<system_feedback>Оператор передал управление ИИ-ассистенту в MAX для клиента {client_name}. Продолжите диалог.</system_feedback>"
+                logger.info(f"Сессия MAX Personal {target_sid}. Нет неотвеченных сообщений. Сессия возобновлена без лишней отправки сообщения.")
+                return {"status": "ok", "action": "unpaused_idle"}
 
     mock_update = {
         "is_unpause_trigger": True,

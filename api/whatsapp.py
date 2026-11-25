@@ -216,11 +216,11 @@ async def trigger_whatsapp_reply(chat_id: str, sender_name: str = None, business
     else:
         unanswered_user_text, cleaned_messages = extract_unanswered_user_messages(session_messages)
         if unanswered_user_text:
-            tenant_store.save_session_messages(session_id, cleaned_messages)
             if is_human_handover_requested(unanswered_user_text):
-                last_msg_text = f"<system_feedback>Оператор снял паузу и передал управление ИИ-ассистенту для клиента {sender_name}. Ранее клиент писал: '{unanswered_user_text}'. Пожалуйста, вежливо ответь клиенту по теме обращения и предложи помощь, НЕ запрашивая администратора снова.</system_feedback>"
-            else:
-                last_msg_text = unanswered_user_text
+                logger.info(f"Сессия WhatsApp {session_id}. Неотвеченное сообщение было запросом человека, автоответ не требуется.")
+                return {"status": "ok", "action": "unpaused_idle"}
+            tenant_store.save_session_messages(session_id, cleaned_messages)
+            last_msg_text = unanswered_user_text
         else:
             last_op_msg = extract_last_operator_message(session_messages)
             if last_op_msg:
@@ -237,10 +237,8 @@ async def trigger_whatsapp_reply(chat_id: str, sender_name: str = None, business
                     f"предложите свободные дни/время для записи на процедуру либо консультацию.</system_feedback>"
                 )
             else:
-                last_msg_text = (
-                    f"<system_feedback>Оператор передал управление ИИ-ассистенту для клиента {sender_name}. "
-                    f"Пожалуйста, вежливо продолжите диалог с клиентом с учетом предыдущих сообщений и предложите помощь.</system_feedback>"
-                )
+                logger.info(f"Сессия WhatsApp {session_id}. Нет неотвеченных сообщений. Сессия возобновлена без лишней отправки сообщения.")
+                return {"status": "ok", "action": "unpaused_idle"}
 
     mock_update = {
         "is_unpause_trigger": True,

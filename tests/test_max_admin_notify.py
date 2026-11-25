@@ -140,3 +140,22 @@ def test_max_notify_webhook_message_callback_with_message_body_text():
         assert mock_confirm.call_count == 1
         assert mock_trigger.await_count == 1
 
+
+@pytest.mark.asyncio
+async def test_trigger_maxbot_reply_returns_unpaused_idle_after_handover():
+    from api.maxbot import trigger_maxbot_reply
+    store = get_store("test")
+    session_id = "maxbot_test_unpause_idle"
+    # Диалог, где бот перевел на человека
+    history = [
+        {"role": "user", "text": "Позови Александру"},
+        {"role": "assistant", "text": "Конечно, передаю ваш диалог Александре. Она свяжется с вами в ближайшее время!"}
+    ]
+    store.save_session_messages(session_id, history)
+    store.save_session_state(session_id, {"ai_paused": False, "client_name": "Анна"})
+
+    with patch("api.maxbot.maxbot_webhook_inner") as mock_webhook:
+        res = await trigger_maxbot_reply(chat_id="test_unpause_idle", business_type="test")
+        assert res == {"status": "ok", "action": "unpaused_idle"}
+        # Убеждаемся, что бот НЕ отправлял клиенту повторное дублирующее сообщение!
+        assert mock_webhook.call_count == 0

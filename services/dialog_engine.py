@@ -1861,13 +1861,15 @@ async def _process_dialog_turn_locked(
             is_unpause_trigger=is_unpause_trigger,
         )
 
-        # 8. Проверка эскалации на человека от LLM
-        should_handover = _handle_verbal_handover_notifications(
-            session_id=session_id, user_message=user_message, ai_raw_reply=ai_raw_reply,
-            cleaned_reply=cleaned_reply, business_type=business_type, channel=channel,
-            chat_id=chat_id, sender_phone=sender_phone, client_name=client_name,
-            session_state=session_state, active_store=active_store
-        )
+        # 8. Проверка эскалации на человека от LLM (никогда не переводим в паузу на ходу unpause)
+        should_handover = False
+        if not is_unpause_trigger:
+            should_handover = _handle_verbal_handover_notifications(
+                session_id=session_id, user_message=user_message, ai_raw_reply=ai_raw_reply,
+                cleaned_reply=cleaned_reply, business_type=business_type, channel=channel,
+                chat_id=chat_id, sender_phone=sender_phone, client_name=client_name,
+                session_state=session_state, active_store=active_store
+            )
 
         # 9. Инструменты CRM (отмена или оформление записи/заказа)
         order_created, cleaned_reply = _apply_order_and_cancel_tools(

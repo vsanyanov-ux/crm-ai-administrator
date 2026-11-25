@@ -142,12 +142,13 @@ async def trigger_maxbot_reply(chat_id: str, business_type: str = "gladkaya", ba
     else:
         unanswered_user_text, cleaned_messages = extract_unanswered_user_messages(session_messages)
         if unanswered_user_text:
+            if is_human_handover_requested(unanswered_user_text):
+                logger.info(f"Сессия MAX Bot {session_id}. Неотвеченное сообщение было запросом человека, автоответ не требуется.")
+                return {"status": "ok", "action": "unpaused_idle"}
+
             tenant_store.save_session_messages(session_id, cleaned_messages)
             logger.info(f"Сессия MAX Bot {session_id}. Найдено неотвеченное сообщение клиента при снятии с паузы: '{unanswered_user_text}'. Передаем в ИИ.")
-            if is_human_handover_requested(unanswered_user_text):
-                last_msg_text = f"<system_feedback>Оператор снял паузу и передал управление ИИ-ассистенту для клиента {first_name}. Ранее клиент писал: '{unanswered_user_text}'. Пожалуйста, вежливо ответь клиенту по теме обращения и предложи помощь, НЕ запрашивая администратора снова.</system_feedback>"
-            else:
-                last_msg_text = unanswered_user_text
+            last_msg_text = unanswered_user_text
         else:
             # Если последнее сообщение от оператора/мастера (assistant), инжектируем системную подсказку
             last_op_msg = extract_last_operator_message(session_messages)
@@ -163,8 +164,8 @@ async def trigger_maxbot_reply(chat_id: str, business_type: str = "gladkaya", ba
                 )
                 logger.info(f"Сессия MAX Bot {session_id}. Последнее сообщение от оператора: '{last_op_msg}'. Инжектируем специализированный prompt.")
             else:
-                last_msg_text = f"<system_feedback>Оператор передал управление ИИ-ассистенту в MAX Bot для клиента {first_name}. Пожалуйста, вежливо продолжите диалог с клиентом и предложите помощь.</system_feedback>"
-                logger.info(f"Сессия MAX Bot {session_id}. Последнее сообщение от оператора/ассистента. Инжектируем системный prompt.")
+                logger.info(f"Сессия MAX Bot {session_id}. Нет неотвеченных сообщений. Сессия возобновлена без лишней отправки сообщения.")
+                return {"status": "ok", "action": "unpaused_idle"}
 
     mock_update = {
         "is_unpause_trigger": True,
