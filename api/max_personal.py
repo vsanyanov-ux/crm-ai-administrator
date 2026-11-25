@@ -20,13 +20,14 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from agent_manager import agent_manager
 from api.dependencies import verify_crm_auth, verify_bridge_token
 from core.db.store import get_store
 from core.phone_utils import format_display_phone, is_valid_phone, normalize_phone
-from core.tenant import enforce_user_business_type, resolve_business_type
+from core.tenant import enforce_user_business_type, resolve_business_type, get_all_tenants, get_tenant_config
 from core.utils import (
     extract_last_operator_message,
     extract_unanswered_user_messages,
@@ -53,6 +54,7 @@ from services.telegram_service import notify_admins_telegram
 logger = logging.getLogger("ai_admin")
 router = APIRouter(dependencies=[Depends(verify_crm_auth)])
 webhook_router = APIRouter(dependencies=[Depends(verify_bridge_token)])
+public_router = APIRouter()
 
 _processing_messages = set()
 _processed_messages_deque = collections.deque(maxlen=1000)
@@ -509,3 +511,115 @@ async def update_max_alerts_settings_route(
         "business_type": b_type,
         "alerts_enabled": saved,
     }
+
+
+# ── ПУБЛИЧНЫЕ ЭНДПОИНТЫ И СТРАНИЦА QR-АВТОРИЗАЦИИ ───────────────────────────
+
+@public_router.get("/max-personal/public-status")
+async def get_max_personal_public_status(tenant: str = "test"):
+    all_tenants = get_all_tenants()
+    t_clean = str(tenant or "test").strip().lower()
+    if t_clean not in all_tenants:
+        resolved = resolve_business_type(business_type=t_clean)
+        if resolved in all_tenants:
+            t_clean = resolved
+        else:
+            raise HTTPException(status_code=404, detail="Тенант не найден")
+    return await async_get_max_bridge_status(business_type=t_clean)
+
+
+@public_router.post("/max-personal/public-qr")
+async def start_max_personal_public_qr(tenant: str = "test"):
+    all_tenants = get_all_tenants()
+    t_clean = str(tenant or "test").strip().lower()
+    if t_clean not in all_tenants:
+        resolved = resolve_business_type(business_type=t_clean)
+        if resolved in all_tenants:
+            t_clean = resolved
+        else:
+            raise HTTPException(status_code=404, detail="Тенант не найден")
+    return await async_start_max_qr_auth(business_type=t_clean)
+
+
+@public_router.get("/max/qr", response_class=HTMLResponse)
+@public_router.get("/max-personal/qr", response_class=HTMLResponse)
+async def max_qr_page(
+    tenant: str = "test",
+    business_type: str = None,
+    request: Request = None,
+) -> HTMLResponse:
+    """
+    Публичная веб-страница сканирования QR-кода личного мессенджера MAX
+    с мгновенной генерацией и автоматическим обновлением в реальном времени.
+    """
+    raw_tenant = business_type or tenant or "test"
+    try:
+        t_clean = resolve_business_type(business_type=raw_tenant)
+    except Exception:
+        t_clean = "test"
+
+    cfg = get_tenant_config(t_clean)
+    display_name = cfg.get("display_name") or "Косметолог Александра"
+    subtitle = cfg.get("subtitle") or "Личный кабинет косметолога"
+
+    try:
+        status_data = await async_get_max_bridge_status(business_type=t_clean)
+    except Exception:
+        status_data = {}
+
+    current_status = (status_data.get("status") or "DISCONNECTED").upper()
+    current_qr = status_data.get("qr") or ""
+    is_authenticated = status_data.get("authenticated", False) or current_status in ("READY", "AUTHENTICATED")
+    is_qr_ready = current_status == "QR_READY" and bool(current_qr)
+
+    if is_authenticated:
+        phone_val = status_data.get('phone')
+        phone_str = f"+{phone_val}" if phone_val else "Сессия активна"
+        status_text = f"Подключен ({phone_str})"
+        qr_loading_style = "display: none;"
+        qr_image_style = "display: none;"
+        qr_image_src = ""
+    elif is_qr_ready:
+        status_text = "Ожидание сканирования QR-кода"
+        qr_loading_style = "display: none;"
+        qr_image_style = "display: block;"
+        qr_image_src = current_qr
+    else:
+        status_text = "Генерация QR-кода web.max.ru..."
+        qr_loading_style = "display: block;"
+        qr_image_style = "display: none;"
+        qr_image_src = ""
+        try:
+            asyncio.create_task(async_start_max_qr_auth(business_type=t_clean))
+        except Exception:
+            pass
+
+    static_file_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "max_qr.html")
+    try:
+        with open(static_file_path, "r", encoding="utf-8") as f:
+            html = f.read()
+    except Exception as e:
+        logger.error(f"Не удалось прочитать {static_file_path}: {e}")
+        return HTMLResponse(
+            content=f"<h1>MAX Personal Bridge</h1><p>Ошибка загрузки шаблона: {e}</p>",
+            status_code=500,
+        )
+
+    html = (
+        html.replace("{{TENANT}}", t_clean)
+        .replace("{{DISPLAY_NAME}}", display_name)
+        .replace("{{SUBTITLE}}", subtitle)
+        .replace("{{STATUS_TEXT}}", status_text)
+        .replace("{{QR_LOADING_STYLE}}", qr_loading_style)
+        .replace("{{QR_IMAGE_STYLE}}", qr_image_style)
+        .replace("{{QR_IMAGE_SRC}}", qr_image_src)
+    )
+
+    return HTMLResponse(
+        content=html,
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )

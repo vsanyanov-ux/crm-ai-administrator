@@ -96,3 +96,47 @@ def test_max_notify_webhook_start_and_unpause():
         assert store.get_session_state(session_id).get("ai_paused") is False
         assert mock_confirm.call_count == 1
         assert mock_trigger.await_count == 1
+
+
+def test_max_notify_webhook_message_callback_with_message_body_text():
+    client = TestClient(app)
+    store = get_store("test")
+    session_id = "maxbot_13649703"
+    store.save_session_state(session_id, {"ai_paused": True, "session_active": True})
+    assert store.get_session_state(session_id).get("ai_paused") is True
+
+    # Имитируем реальный webhook от MAX Bot API при клике по инлайн-кнопке:
+    # update_type=message_callback, есть message.body.text (исходный текст алерта)
+    # и callback.payload с unpause_max_13649703
+    payload_callback = {
+        "update_type": "message_callback",
+        "timestamp": 1795616947000,
+        "callback": {
+            "callback_id": "cb_test_99",
+            "payload": "unpause_max_13649703",
+            "user": {
+                "user_id": 13649703,
+                "name": "Владимир"
+            }
+        },
+        "message": {
+            "body": {
+                "text": "🔔 ВНИМАНИЕ! ИИ передал диалог администратору (MAXBOT)!\n\nКонтекст диалога..."
+            }
+        }
+    }
+
+    with patch("services.maxbot_service.send_max_notify_message") as mock_confirm, \
+         patch("api.maxbot.trigger_maxbot_reply", new=AsyncMock()) as mock_trigger, \
+         patch("requests.post") as mock_ans:
+        mock_ans.return_value = MagicMock(status_code=200)
+
+        res = client.post("/api/maxbot/notify/webhook", json=payload_callback)
+        assert res.status_code == 200
+        data = res.json()
+        assert data["action"] == "unpaused"
+        # Проверяем, что сессия успешно снята с паузы!
+        assert store.get_session_state(session_id).get("ai_paused") is False
+        assert mock_confirm.call_count == 1
+        assert mock_trigger.await_count == 1
+

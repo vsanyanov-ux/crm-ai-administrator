@@ -235,6 +235,7 @@ app.include_router(telegram.webhook_router, prefix="/api")
 app.include_router(maxbot.router, prefix="/api")
 app.include_router(maxbot.webhook_router, prefix="/api")
 app.include_router(max_personal.router, prefix="/api")
+app.include_router(max_personal.public_router, prefix="/api")
 app.include_router(max_personal.webhook_router, prefix="/api")
 app.include_router(whatsapp.router, prefix="/api")
 app.include_router(whatsapp.webhook_router, prefix="/api")
@@ -318,6 +319,16 @@ async def root_whatsapp_qr(
 ):
     from api.whatsapp import whatsapp_qr_page
     return await whatsapp_qr_page(tenant=tenant, business_type=business_type, current_user=current_user)
+
+@app.get("/max/qr", response_class=HTMLResponse)
+@app.get("/max-personal/qr", response_class=HTMLResponse)
+async def root_max_qr(
+    tenant: str = "test",
+    business_type: str = None,
+    request: Request = None,
+):
+    from api.max_personal import max_qr_page
+    return await max_qr_page(tenant=tenant, business_type=business_type, request=request)
 
 @app.get("/crm")
 @app.get("/dashboard")

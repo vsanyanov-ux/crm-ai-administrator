@@ -235,7 +235,10 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         or update.get("callback_data")
         or ""
     )
-    raw_text = (body_obj.get("text") or update.get("text") or cb_payload or "").strip()
+    if update.get("update_type") == "message_callback" or cb_payload:
+        raw_text = (cb_payload or "").strip()
+    else:
+        raw_text = (body_obj.get("text") or update.get("text") or "").strip()
     cmd = raw_text.lower()
     clean_cmd = cmd.lstrip("/").replace("-", " ").replace("_", " ")
 
@@ -297,14 +300,21 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         send_max_notify_message(user_id, welcome_text, is_user=True)
         return {"status": "ok", "action": "bound_tenant", "tenant": target_tenant, "user_id": user_id}
 
-    # 2. Снятие ИИ с паузы по /unpause [callback_data]
-    if clean_cmd.startswith("unpause") or clean_cmd.startswith("включить"):
+    # 2. Снятие ИИ с паузы по /unpause [callback_data] или по нажатию callback-кнопки
+    if (
+        clean_cmd.startswith("unpause")
+        or clean_cmd.startswith("включить")
+        or update.get("update_type") == "message_callback"
+        or cb_payload.startswith("unpause")
+    ):
         parts = raw_text.split(maxsplit=1)
         cb_data = ""
-        if len(parts) > 1:
+        if len(parts) > 1 and parts[1].strip():
             cb_data = parts[1].strip()
         elif "_" in raw_text:
             cb_data = raw_text.lstrip("/")
+        elif cb_payload:
+            cb_data = cb_payload
 
         # Определяем тенант мастера (ищем в каком тенанте зарегистрирован этот user_id)
         target_tenant = "test"
@@ -315,6 +325,8 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
             if str(user_id) in configured:
                 target_tenant = t_candidate
                 break
+
+        logger.info(f"[MaxNotifyWebhook] Снятие с паузы: cb_data='{cb_data}', user_id={user_id}, target_tenant={target_tenant}")
 
         tenant_store = get_store(target_tenant)
 

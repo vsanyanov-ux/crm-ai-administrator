@@ -20,8 +20,13 @@ function showMaxPersonalModal() {
     const modal = document.getElementById('maxPersonalModal');
     if (modal) modal.classList.add('active');
     checkMaxPersonalStatus(true);
+    setTimeout(() => {
+        if (!currentMaxStatusState || (currentMaxStatusState.status !== 'READY' && currentMaxStatusState.status !== 'QR_READY')) {
+            handleStartMaxQrAuth();
+        }
+    }, 350);
     if (maxModalPollTimer) clearInterval(maxModalPollTimer);
-    maxModalPollTimer = setInterval(() => checkMaxPersonalStatus(false), 3000);
+    maxModalPollTimer = setInterval(() => checkMaxPersonalStatus(false), 2500);
 }
 
 function closeMaxPersonalModal() {

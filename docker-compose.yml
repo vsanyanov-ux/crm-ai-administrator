@@ -19,6 +19,7 @@ services:
       - WHATSAPP_BRIDGE_URL_GLADKAYA=http://whatsapp-bridge:3001
       - MAX_PERSONAL_BRIDGE_URL=http://max-bridge-test:3005
       - MAX_PERSONAL_BRIDGE_URL_TEST=http://max-bridge-test:3005
+      - MAX_PERSONAL_BRIDGE_URL_ALEXANDRA_TMP=http://max-bridge-test:3005
       - PHOENIX_BASE_URL=http://phoenix:6006
       - PHOENIX_API_KEY=${PHOENIX_ADMIN_SECRET:-${PHOENIX_API_KEY:-}}
       - PHOENIX_PROJECT_NAME=Reactivator
