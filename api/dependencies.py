@@ -68,6 +68,9 @@ def verify_maxbot_webhook(
 ) -> None:
     """Проверяет секрет вебхука MaxBot (заголовок X-Max-Bot-Api-Secret)."""
     expected = os.getenv("MAXBOT_WEBHOOK_SECRET", "").strip()
+    if not expected:
+        # Секрет MaxBot опционален: MAX Platform API передает secret только если он был передан при подписке
+        return
     provided = x_max_bot_api_secret or request.query_params.get("token")
     _verify_shared_secret(provided, expected, "MaxBot")
 
