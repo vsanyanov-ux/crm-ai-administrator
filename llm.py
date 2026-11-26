@@ -869,12 +869,29 @@ def clean_response_text(text: str) -> str:
         r"<think>.*$",
         r"<thought>.*$",
         r"<system_feedback>.*?</system_feedback>",
-        r"<system_feedback>"
+        r"<system_feedback>",
+        # Специальные токены моделей (BOS, EOS, ChatML, DeepSeek, Qwen, Llama)
+        r"<[\s\|_]*begin_of_sentence[\s\|_]*>",
+        r"<[\s\|_]*end_of_sentence[\s\|_]*>",
+        r"<[｜\s]*begin of sentence[｜\s]*>",
+        r"<[｜\s]*end of sentence[｜\s]*>",
+        r"<\|im_start\|>.*?<\|im_end\|>",
+        r"<\|(?:im_start|im_end|eot_id|start_header_id|end_header_id|bos|eos)\b[^>]*>",
+        r"<\/?s>",
     ]
     
     cleaned = text
     for p in patterns:
         cleaned = re.sub(p, "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    
+    # 0. Зачистка служебных комментариев / рассуждений / заметок в начале сообщения
+    comment_header_patterns = [
+        r"^\s*#+\s*(?:Комментарий|Пояснение|Примечание|Мысли|Размышления|Рассуждение|Служебная запись|Служебное сообщение)\s*:.*?(?:\n+|$)",
+        r"^\s*(?:Комментарий|Пояснение|Примечание|Служебная запись|Служебное сообщение)\s*(?:мастера|оператора|ассистента|администратора|ИИ|llm)?\s*:.*?(?:\n+|$)",
+        r"^\s*#+\s*Передаю управление\s*(?:ассистенту|боту|оператору|мастеру)?.*?(?:\n+|$)",
+    ]
+    for cp in comment_header_patterns:
+        cleaned = re.sub(cp, "", cleaned, flags=re.DOTALL | re.IGNORECASE)
     
     # 1. Если модель повторила историю диалога и вывела "Ассистент: ...",
     # забираем последнюю реплику ассистента.

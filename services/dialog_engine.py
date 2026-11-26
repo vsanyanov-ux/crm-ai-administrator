@@ -1575,7 +1575,7 @@ def _finalize_turn_and_journey(
     active_store
 ) -> DialogResult:
     """Сохраняет финальное сообщение ассистента в историю и логирует событие Customer Journey."""
-    if not session_messages or session_messages[-1].get("role") != "assistant":
+    if cleaned_reply and (not session_messages or session_messages[-1].get("text") != cleaned_reply):
         session_messages.append({"role": "assistant", "text": cleaned_reply})
         active_store.save_session_messages(session_id, session_messages)
 
@@ -1624,8 +1624,9 @@ def _invoke_llm_and_slots(
     """Подготавливает историю, вызывает LLM и обрабатывает запрос слотов. Возвращает (ai_raw_reply, session_messages, is_error)."""
     session_messages = active_store.get_session_messages(session_id)
     if user_message:
-        session_messages.append({"role": "user", "text": sanitize_user_input(user_message)})
-        active_store.save_session_messages(session_id, session_messages)
+        if not user_message.strip().startswith("<system_feedback>"):
+            session_messages.append({"role": "user", "text": sanitize_user_input(user_message)})
+            active_store.save_session_messages(session_id, session_messages)
 
     session_state = active_store.get_session_state(session_id) or {}
     reset_idx = int(session_state.get("broadcast_reset_index") or 0)
@@ -1641,6 +1642,13 @@ def _invoke_llm_and_slots(
         if m.get("role") == "assistant" and ("ORDER_JSON" in raw_t.upper() or "CANCEL_JSON" in raw_t.upper()):
             raw_t = re.sub(r"\[/?(?:ORDER|CANCEL)[-_]JSON\].*?\[/(?:ORDER|CANCEL)[-_]JSON\]", "", raw_t, flags=re.DOTALL | re.IGNORECASE).strip()
         clean_history_messages.append({**m, "text": raw_t})
+
+    # Если текущий ход вызван служебной инструкцией (<system_feedback>), передаем ее в LLM как user message
+    if user_message and user_message.strip().startswith("<system_feedback>"):
+        fb_content = user_message.strip()
+        clean_fb = re.sub(r"<\/?system_feedback>", "", fb_content).strip()
+        clean_history_messages.append({"role": "user", "text": f"[Инструкция управления]: {clean_fb}"})
+
     history = trim_history_by_tokens(clean_history_messages)
     logger.info(f"[DialogEngine] ({business_type}/{channel}) Сессия {session_id}. Запрос к LLM: {user_message}")
 
@@ -1851,6 +1859,15 @@ async def _process_dialog_turn_locked(
 
         # 7. Валидация заказа и гарды (с неблокирующей рефлексией при нарушении правил)
         cleaned_reply = clean_response_text(ai_raw_reply)
+        if is_unpause_trigger:
+            cleaned_reply = re.sub(
+                r"^\s*(?:Здравствуйте|Добрый\s+(?:день|вечер|утр[оа])|Приветствую|Доброго\s+времени\s+суток)[\s!.,🌸✨]*",
+                "",
+                cleaned_reply,
+                flags=re.IGNORECASE,
+            ).strip()
+            if cleaned_reply and cleaned_reply[0].islower():
+                cleaned_reply = cleaned_reply[0].upper() + cleaned_reply[1:]
         ai_raw_reply, order_data, cleaned_reply = await asyncio.to_thread(
             _apply_dialog_guardrails,
             session_id=session_id, user_message=user_message, ai_raw_reply=ai_raw_reply,

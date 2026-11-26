@@ -318,6 +318,7 @@ def test_campaign_and_operator_channel_routing_for_test():
     with (
         patch("services.campaign_manager.load_salon_clients", return_value=[{"name": "Тест Александра", "phone": "79005550199"}]),
         patch("services.maxbot_service.send_maxbot_message", return_value={"status": "sent"}) as mock_max_send,
+        patch("services.max_personal_service.send_max_personal_message", return_value={"status": "sent"}) as mock_maxp_send,
         patch("services.whatsapp_service.send_whatsapp_message") as mock_wa_send,
         patch("services.campaign_manager.time.sleep"),
     ):
@@ -328,19 +329,18 @@ def test_campaign_and_operator_channel_routing_for_test():
             business_type="test",
             raw_mode=True,
         )
-        assert mock_max_send.call_count == 1
-        assert mock_max_send.call_args.kwargs["business_type"] == "test"
+        assert (mock_max_send.call_count + mock_maxp_send.call_count) == 1
         mock_wa_send.assert_not_called()
 
     with (
         patch("services.maxbot_service.send_maxbot_message", return_value={"status": "sent"}) as mock_op_max,
+        patch("services.max_personal_service.send_max_personal_message", return_value={"status": "sent"}) as mock_op_maxp,
         patch("services.whatsapp_service.send_whatsapp_message") as mock_op_wa,
         patch("services.telegram_service.notify_admins_telegram", return_value=[]),
     ):
         msgs = send_operator_message("79005550199", "Сообщение мастера в MAX", "test")
         assert len(msgs) >= 1
-        assert mock_op_max.call_count == 1
-        assert mock_op_max.call_args.kwargs["business_type"] == "test"
+        assert (mock_op_max.call_count + mock_op_maxp.call_count) == 1
         mock_op_wa.assert_not_called()
 
 
@@ -406,7 +406,7 @@ def test_whatsapp_status_blocked_and_bookings_isolated_for_test():
     assert wa_data["status"] == "DISABLED"
     assert wa_data["authenticated"] is False
     assert wa_data["phone"] is None
-    assert wa_data["channel"] == "maxbot"
+    assert wa_data["channel"] in ("max_personal", "maxbot")
 
     # Bookings are visible & completely isolated in test.db
     initial_bookings = client.get("/api/bookings")

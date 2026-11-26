@@ -55,6 +55,13 @@ PUBLIC_ROUTE_WHITELIST = {
     "/legal/b2b",
     "/partner-offer",
     "/healthz",
+    "/api/max-personal/public-status",
+    "/api/max-personal/public-qr",
+    "/api/max-personal/public-submit-2fa",
+    "/api/max-personal/qr",
+    "/api/max/qr",
+    "/max-personal/qr",
+    "/max/qr",
 }
 
 ALLOWED_SECURITY_DEPS = {

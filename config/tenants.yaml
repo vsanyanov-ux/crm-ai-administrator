@@ -53,8 +53,6 @@ tenants:
       - "test_max"
       - "alexandra_rehearsal"
       - "alexandra"
-      - "alexandra_tmp"
     usernames:
       - "test"
       - "alexandra"
-      - "alexandra_tmp"

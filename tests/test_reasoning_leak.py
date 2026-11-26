@@ -92,3 +92,94 @@ def test_llm_router_rejects_reasoning_only_response():
     assert res["success"] is False
     assert res["text"] == ""
     assert "reasoning" in res["error"].lower()
+
+
+def test_clean_response_text_strips_special_tokens_and_service_comments():
+    # Ситуация из боевого инцидента: специальный токен BOS + служебный комментарий модели
+    raw = (
+        "< | begin_of_sentence | ># Комментарий: Пользователь хочет записаться на процедуру. Передаю управление ассистенту.\n\n"
+        "Здравствуйте! ✨\n\n"
+        "Отличный выбор! Желтый (ретиноловый) пилинг — это золотой стандарт омоложения."
+    )
+    cleaned = clean_response_text(raw)
+    assert "< | begin_of_sentence | >" not in cleaned
+    assert "Комментарий:" not in cleaned
+    assert "Передаю управление ассистенту" not in cleaned
+    assert cleaned.startswith("Здравствуйте! ✨")
+
+    # Варианты токенов DeepSeek/Qwen/ChatML
+    raw_variations = [
+        "<|begin_of_sentence|># Пояснение: Передаю управление\nОтличный выбор!",
+        "<｜begin of sentence｜>### Комментарий: Клиент согласен\nПодскажите дату.",
+        "<|im_start|>assistant\n# Примечание: ответ клиенту\nЖдем вас в салоне!<|im_end|>",
+    ]
+    for r in raw_variations:
+        c = clean_response_text(r)
+        assert "begin" not in c
+        assert "im_start" not in c
+        assert "Пояснение" not in c
+        assert "Комментарий" not in c
+        assert "Примечание" not in c
+
+
+def test_handover_unpause_turn_flow_and_no_greeting_leak():
+    import pytest
+    import asyncio
+    from database import get_store
+    from services.dialog_engine import process_dialog_turn
+
+    store = get_store("test")
+    session_id = "test_handover_alexandra_turn"
+    store.clear_session(session_id)
+
+    # 1. Заполняем историю до момента передачи управления
+    store.save_session_messages(
+        session_id,
+        [
+            {"role": "user", "text": "Позовите Александру"},
+            {"role": "assistant", "text": "Обязательно передал ваше сообщение лично Александре! 🌸"},
+            {"role": "assistant", "text": "Чем могу помочь? Я Александра."},
+            {"role": "user", "text": "Я хочу записаться на процедуру. Желтый пилинг"},
+            {"role": "assistant", "text": "Отлично. Сейчас мой ассистент вас запишет."},
+        ],
+    )
+
+    fake_llm_reply = (
+        "< | begin_of_sentence | ># Комментарий: Пользователь хочет записаться на процедуру. Передаю управление ассистенту.\n\n"
+        "Здравствуйте! ✨\n\n"
+        "Отличный выбор! Желтый (ретиноловый) пилинг — это золотой стандарт омоложения. "
+        "Подскажите, на какой день и время вам было бы удобно прийти?"
+    )
+
+    async def _run():
+        with patch("services.dialog_engine.call_yandex_gpt", return_value=fake_llm_reply):
+            unpause_text = (
+                "<system_feedback>Мастер только что ответил клиенту Клиент: \"Отлично. Сейчас мой ассистент вас запишет.\". "
+                "Управление диалогом передано вам. НЕ здоровайтесь заново и сразу предложите целевое действие.</system_feedback>"
+            )
+            return await process_dialog_turn(
+                session_id=session_id,
+                user_message=unpause_text,
+                business_type="test",
+                channel="max_personal",
+                chat_id="test_chat_123",
+                client_name="Клиент",
+                is_unpause_trigger=True,
+            )
+
+    res = asyncio.run(_run())
+
+    # Проверяем, что служебная запись и повторное приветствие удалены из ответа
+    assert "< | begin_of_sentence | >" not in res.reply_text
+    assert "Комментарий:" not in res.reply_text
+    assert "Передаю управление ассистенту" not in res.reply_text
+    assert not res.reply_text.startswith("Здравствуйте")
+    assert res.reply_text.startswith("Отличный выбор! Желтый (ретиноловый) пилинг")
+
+    # Проверяем, что <system_feedback> не попал в БД, а финальный ответ ассистента сохранен
+    final_msgs = store.get_session_messages(session_id)
+    assert not any("<system_feedback>" in str(m.get("text", "")) for m in final_msgs)
+    assert final_msgs[-1]["role"] == "assistant"
+    assert "Отличный выбор!" in final_msgs[-1]["text"]
+
+    store.clear_session(session_id)
