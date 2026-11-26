@@ -146,11 +146,14 @@ def test_masked_phone_confirmation_fixes_appended_asterisks():
         "Подтвердите номер: +7 (900) ***-[PHONE_1]",
         "Подтвердите номер: ****[PHONE_1]",
         "Подтвердите номер: [PHONE_MASKED_1]",
+        "Ваш номер в базе: **+7 (***) ***-XX-XX** (скрыт для безопасности).",
+        "Ваш номер в базе: +7 (***) ***-**-**.",
     ]
     for reply in bad_replies:
         restored = ctx.unmask_text(reply)
         assert "+7 (***) ***-29-82" in restored, f"Expected masked phone in: {restored}"
         assert "79001312982" not in restored, f"Full phone leaked in: {restored}"
+        assert "XX-XX" not in restored, f"Literal XX-XX leaked in: {restored}"
 
     # Обычный жирный шрифт и [ORDER_JSON] продолжают восстанавливаться полностью
     normal_and_json = (
@@ -172,6 +175,7 @@ def test_masked_phone_confirmation_fixes_appended_asterisks():
     assert markdown_to_html("+7 (***) ***-29-82") == "+7 (***) ***-29-82"
     assert markdown_to_whatsapp("**+7 (***) ***-29-82**") == "*+7 (***) ***-29-82*"
     assert strip_all_formatting("**+7 (***) ***-29-82**") == "+7 (***) ***-29-82"
+    assert markdown_to_html("**+7 (***) ***-XX-XX**") == "<b>+7 (***) ***-XX-XX</b>"
 
 
 def test_call_deepseek_handles_masked_phone_confirmation(monkeypatch):
@@ -196,5 +200,6 @@ def test_call_deepseek_handles_masked_phone_confirmation(monkeypatch):
     assert "900" not in sent_str
     assert "131" not in sent_str
     assert "[PHONE_MASKED_N]" in sent_str
+    assert "XX-XX" not in sent_str
     assert "+7 (***) ***-29-82" in str(res)
     assert "79001312982" not in str(res)

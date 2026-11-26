@@ -69,10 +69,15 @@ def is_pii_masking_enabled(provider: str = "") -> bool:
 _PHONE_MASKING_GUIDANCE = (
     "\n\n### [ПРАВИЛО РАБОТЫ С ТОКЕНАМИ ТЕЛЕФОНОВ]\n"
     "Токен [PHONE_N] (например, [PHONE_1]) заменяет ПОЛНЫЙ номер телефона целиком. "
-    "КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО дописывать перед или после [PHONE_N] звёздочки или префиксы (например, +7****[PHONE_1]). "
-    "Если нужно попросить клиента подтвердить номер из базы в частично скрытом виде со звёздочками — используй строго [PHONE_MASKED_N] "
-    "(например, [PHONE_MASKED_1], он автоматически превратится в +7 (***) ***-XX-XX). "
+    "КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО дописывать перед или после [PHONE_N] звёздочки или префиксы (например, +7****[PHONE_1]), "
+    "а также запрещено придумывать маску со звёздочками или буквами X вручную! "
+    "Если нужно показать клиенту номер из базы в частично скрытом виде со звёздочками и последними цифрами — "
+    "выведи строго токен [PHONE_MASKED_N] (например, [PHONE_MASKED_1] для [PHONE_1]), сервер сам подставит реальную маску. "
     "В служебных блоках [ORDER_JSON] и [CANCEL_JSON] всегда передавай [PHONE_N]."
+)
+
+_LITERAL_PLACEHOLDER_MASK_RE = re.compile(
+    r"(?<!\d)(?:\+?7|8)[\s\-\(]*(?:\([*•xXхХ]{2,}\)|[*•xXхХ]{2,})(?:[\s\-\(\)]*[*•xXхХ]{2,})*[\s\-]*[xXхХ*]{2,4}(?:[\s\-]*[xXхХ*]{2})?(?!\d)"
 )
 
 _JSON_BLOCK_SPLIT_RE = re.compile(
@@ -305,6 +310,10 @@ class PIIMaskingContext:
             for token, original in self._reverse_map.items():
                 if token in segment:
                     segment = segment.replace(token, original)
+
+            if self._phone_counter == 1 and "[PHONE_MASKED_1]" in self._masked_phone_map:
+                single_masked = self._masked_phone_map["[PHONE_MASKED_1]"]
+                segment = _LITERAL_PLACEHOLDER_MASK_RE.sub(single_masked, segment)
 
             parts[idx] = sanitize_masked_phones_in_text(segment)
 
