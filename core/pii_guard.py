@@ -14,6 +14,8 @@ import re
 import logging
 from typing import Any, Dict, List, Optional
 
+from core.phone_utils import format_masked_phone, sanitize_masked_phones_in_text
+
 logger = logging.getLogger("core.pii_guard")
 
 # Регулярные выражения для поиска ПДн
@@ -64,6 +66,21 @@ def is_pii_masking_enabled(provider: str = "") -> bool:
     return prov not in ("yandex", "yandexgpt", "mock", "local")
 
 
+_PHONE_MASKING_GUIDANCE = (
+    "\n\n### [ПРАВИЛО РАБОТЫ С ТОКЕНАМИ ТЕЛЕФОНОВ]\n"
+    "Токен [PHONE_N] (например, [PHONE_1]) заменяет ПОЛНЫЙ номер телефона целиком. "
+    "КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО дописывать перед или после [PHONE_N] звёздочки или префиксы (например, +7****[PHONE_1]). "
+    "Если нужно попросить клиента подтвердить номер из базы в частично скрытом виде со звёздочками — используй строго [PHONE_MASKED_N] "
+    "(например, [PHONE_MASKED_1], он автоматически превратится в +7 (***) ***-XX-XX). "
+    "В служебных блоках [ORDER_JSON] и [CANCEL_JSON] всегда передавай [PHONE_N]."
+)
+
+_JSON_BLOCK_SPLIT_RE = re.compile(
+    r"(\\*\[\\*(?:ORDER|CANCEL)[-_](?:JSON|BOOKING)\\*\].*?\\*\[\\*\/\\*(?:ORDER|CANCEL)[-_](?:JSON|BOOKING)\\*\])",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
 class PIIMaskingContext:
     """Контекст обратимого маскирования ПДн в рамках одного запроса к LLM."""
 
@@ -71,6 +88,7 @@ class PIIMaskingContext:
         self.enabled = enabled
         self._forward_map: Dict[str, str] = {}
         self._reverse_map: Dict[str, str] = {}
+        self._masked_phone_map: Dict[str, str] = {}
         self._phone_counter = 0
         self._email_counter = 0
         self._client_name = ""
@@ -135,8 +153,13 @@ class PIIMaskingContext:
 
         self._phone_counter += 1
         token = f"[PHONE_{self._phone_counter}]"
+        masked_token = f"[PHONE_MASKED_{self._phone_counter}]"
         self._forward_map[clean] = token
         self._reverse_map[token] = clean
+        masked_display = format_masked_phone(clean)
+        if masked_display:
+            self._masked_phone_map[token] = masked_display
+            self._masked_phone_map[masked_token] = masked_display
         return token
 
     def register_email(self, raw_email: str) -> str:
@@ -209,15 +232,83 @@ class PIIMaskingContext:
             result.append(item)
         return result
 
+    def append_phone_masking_guidance(self, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Добавляет к системному сообщению инструкцию по безопасному использованию [PHONE_N] и [PHONE_MASKED_N]."""
+        if not self.enabled or not messages:
+            return messages
+        has_phone_token = any(
+            isinstance(m, dict) and "[PHONE_" in str(m.get("content") or m.get("text") or "")
+            for m in messages
+        )
+        if not has_phone_token:
+            return messages
+        for msg in messages:
+            if isinstance(msg, dict) and msg.get("role") == "system":
+                if isinstance(msg.get("content"), str) and "[PHONE_MASKED_N]" not in msg["content"]:
+                    msg["content"] += _PHONE_MASKING_GUIDANCE
+                elif isinstance(msg.get("text"), str) and "[PHONE_MASKED_N]" not in msg["text"]:
+                    msg["text"] += _PHONE_MASKING_GUIDANCE
+                break
+        return messages
+
     def unmask_text(self, text: str) -> str:
-        """Восстанавливает реальные ПДн в ответе модели (включая [ORDER_JSON])."""
+        """Восстанавливает реальные ПДн в ответе модели (включая [ORDER_JSON]), исправляя артефакты маскирования со звёздочками."""
         if not self.enabled or not text or not self._reverse_map:
             return text
-        restored = text
-        for token, original in self._reverse_map.items():
-            if token in restored:
-                restored = restored.replace(token, original)
-        return restored
+
+        parts = _JSON_BLOCK_SPLIT_RE.split(text)
+        for idx, segment in enumerate(parts):
+            if not segment:
+                continue
+            is_json_block = idx % 2 == 1
+            if is_json_block:
+                for token, original in self._reverse_map.items():
+                    if token in segment:
+                        segment = segment.replace(token, original)
+                    if token.startswith("[PHONE_"):
+                        masked_tok = token.replace("[PHONE_", "[PHONE_MASKED_", 1)
+                        if masked_tok in segment:
+                            segment = segment.replace(masked_tok, original)
+                parts[idx] = segment
+                continue
+
+            # Для обычного текста: сначала исправляем попытки модели приписать звёздочки к [PHONE_N] (напр. +7****[PHONE_1])
+            for token, original in self._reverse_map.items():
+                if not token.startswith("[PHONE_"):
+                    continue
+                masked_display = self._masked_phone_map.get(token) or format_masked_phone(original)
+                if not masked_display:
+                    continue
+                esc_tok = re.escape(token)
+                masked_tok = token.replace("[PHONE_", "[PHONE_MASKED_", 1)
+                if masked_tok in segment:
+                    segment = segment.replace(masked_tok, masked_display)
+                # Префикс со страной/кодом + маска (например: +7****[PHONE_1], +7 (***) ***-[PHONE_1], +7 (900) ***-[PHONE_1])
+                segment = re.sub(
+                    rf"(?<!\d)(?:\+?7|8)(?:[\s\-\(\)]*\d{{1,3}})?[\s\-\(\)]*[*•xXхХ]{{2,}}(?:[\s\-\(\)]*[*•xXхХ]+)*[\s\-\(\)]*{esc_tok}",
+                    masked_display,
+                    segment,
+                )
+                # Префикс из 3+ звёздочек/маски без кода страны (например: ****[PHONE_1], (***) [PHONE_1]), не трогая **bold**
+                segment = re.sub(
+                    rf"(?<![*•xXхХ])(?:\([*•xXхХ]{{2,}}\)|[*•xXхХ]{{3,}}|[•xXхХ]{{2,}})(?:[\s\-\(\)]*[*•xXхХ]+)*[\s\-\(\)]*{esc_tok}",
+                    masked_display,
+                    segment,
+                )
+                # Суффикс маски после [PHONE_1] (например: [PHONE_1]****)
+                segment = re.sub(
+                    rf"{esc_tok}[\s\-\(\)]*(?:\([*•xXхХ]{{2,}}\)|[*•xXхХ]{{3,}}|[•xXхХ]{{2,}})(?:[\s\-\(\)]*[*•xXхХ]+)*",
+                    masked_display,
+                    segment,
+                )
+
+            for token, original in self._reverse_map.items():
+                if token in segment:
+                    segment = segment.replace(token, original)
+
+            parts[idx] = sanitize_masked_phones_in_text(segment)
+
+        return "".join(parts)
 
 
 def redact_pii(text: Any) -> str:

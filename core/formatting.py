@@ -10,6 +10,10 @@
 import re
 from typing import Optional
 
+_MASKED_PHONE_DISPLAY_RE = re.compile(
+    r"(?<!\d)(?:\+?7|8)[\s\-\(]*(?:\d{3}[\s\-\)]*)?(?:\([*•xXхХ]{2,}\)|[*•xXхХ]{2,})(?:[\s\-\(\)]*[*•xXхХ]{2,})*[\s\-]*\d{2,4}(?:[\s\-]*\d{2})?"
+)
+
 
 def markdown_to_html(text: str) -> str:
     """
@@ -59,6 +63,11 @@ def markdown_to_html(text: str) -> str:
         lambda m: _save_code_or_link(m.group(0)),
         escaped_text,
     )
+    # Защищаем замаскированные номера телефонов (+7 (***) ***-29-82, +7******2982), чтобы звездочки маски не превращались в <b>/<i>
+    escaped_text = _MASKED_PHONE_DISPLAY_RE.sub(
+        lambda m: _save_code_or_link(m.group(0)),
+        escaped_text,
+    )
     # Жирный (**text**)
     escaped_text = re.compile(r"\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*").sub(r"<b>\1</b>", escaped_text)
     # Курсив (*text*)
@@ -88,6 +97,12 @@ def markdown_to_whatsapp(text: str) -> str:
     if not text:
         return ""
 
+    # Защищаем замаскированные номера телефонов (+7 (***) ***-29-82 и т.д.) от преобразования ** -> *
+    masked_phones = []
+    def _save_masked_phone(match: re.Match) -> str:
+        masked_phones.append(match.group(0))
+        return f"WAMASKEDPHONE{len(masked_phones) - 1}XYZ"
+
     # Сначала преобразуем HTML-теги (если они есть) в нативный WhatsApp
     clean = re.sub(r"<\/?(?:b|strong)>", "*", text)
     clean = re.sub(r"<\/?(?:i|em)>", "_", clean)
@@ -95,10 +110,15 @@ def markdown_to_whatsapp(text: str) -> str:
     # Удаляем прочие неподдерживаемые HTML-теги
     clean = re.sub(r"<[^>]+>", "", clean)
 
+    clean = _MASKED_PHONE_DISPLAY_RE.sub(_save_masked_phone, clean)
+
     # Преобразуем двойные звездочки Markdown в одинарные для WhatsApp
     clean = re.sub(r"\*\*(?=\S)([^\n*]+?)(?<=\S)\*\*", r"*\1*", clean)
     # Зачеркивание Markdown (~~text~~ -> ~text~)
     clean = re.sub(r"~~(?=\S)([^\n~]+?)(?<=\S)~~", r"~\1~", clean)
+
+    for i, mp in enumerate(masked_phones):
+        clean = clean.replace(f"WAMASKEDPHONE{i}XYZ", mp)
 
     return clean
 
@@ -110,8 +130,14 @@ def strip_all_formatting(text: str) -> str:
     """
     if not text:
         return ""
+    masked_phones = []
+    def _save_masked_phone(match: re.Match) -> str:
+        masked_phones.append(match.group(0))
+        return f"STRIPMASKEDPHONE{len(masked_phones) - 1}XYZ"
+
     # Удаляем HTML-теги
     clean = re.sub(r"<[^>]+>", "", text)
+    clean = _MASKED_PHONE_DISPLAY_RE.sub(_save_masked_phone, clean)
     # Удаляем звёздочки Markdown
     clean = re.sub(r"\*{1,3}([^*\n]+?)\*{1,3}", r"\1", clean)
     # Удаляем подчеркивания и зачеркивания
@@ -119,4 +145,6 @@ def strip_all_formatting(text: str) -> str:
     clean = re.sub(r"~~(?=\S)([^\n~]+?)(?<=\S)~~", r"\1", clean)
     # Удаляем бэктики кода
     clean = re.sub(r"`{1,3}([^`\n]+?)`{1,3}", r"\1", clean)
+    for i, mp in enumerate(masked_phones):
+        clean = clean.replace(f"STRIPMASKEDPHONE{i}XYZ", mp)
     return clean.strip()

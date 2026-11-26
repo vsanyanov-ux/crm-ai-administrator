@@ -150,4 +150,7 @@ def clean_response_text(text: str) -> str:
     # Нормализация markdown
     cleaned = cleaned.replace(r"\*\*", "**")
 
+    from core.phone_utils import sanitize_masked_phones_in_text
+    cleaned = sanitize_masked_phones_in_text(cleaned)
+
     return cleaned.strip()

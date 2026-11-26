@@ -174,3 +174,82 @@ def clean_phones_from_text(text: str) -> list[str]:
         if is_valid_phone(cleaned):
             cleaned_list.append(cleaned)
     return cleaned_list
+
+
+def format_masked_phone(phone: str) -> str:
+    """
+    Форматирует телефонный номер с реальным маскированием средних цифр звездочками.
+    Пример: 79001312982 -> +7 (***) ***-29-82.
+    """
+    if not phone:
+        return ""
+    digits = re.sub(r"\D", "", str(phone).strip())
+    if not digits:
+        return ""
+    norm = normalize_phone(digits)
+    if len(norm) == 11 and norm.startswith("7"):
+        return f"+7 (***) ***-{norm[7:9]}-{norm[9:11]}"
+    if len(digits) >= 7:
+        return f"+{digits[0]}{'*' * (len(digits) - 5)}{digits[-4:]}"
+    return ""
+
+
+_JSON_TAG_SEGMENT_RE = re.compile(
+    r"(\\*\[\\*(?:ORDER|CANCEL)[-_](?:JSON|BOOKING)\\*\].*?\\*\[\\*\/\\*(?:ORDER|CANCEL)[-_](?:JSON|BOOKING)\\*\])",
+    re.DOTALL | re.IGNORECASE,
+)
+
+_TRAILING_PHONE_DIGITS_RE = re.compile(
+    r"((?:\+?7|8)?[\s\-\(\)]*\d{3}[\s\-\)\(]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2})$"
+)
+
+_MALFORMED_MASK_PREFIX_CC_RE = re.compile(
+    r"(?<!\d)(?:\+?7|8)(?:[\s\-\(\)]*\d{1,3})?[\s\-\(\)]*[*•xXхХ]{2,}(?:[\s\-\(\)]*[*•xXхХ]+)*[\s\-\(\)]*"
+    r"(?:\+?7|8)?[\s\-\(\)]*\d{3}[\s\-\)\(]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}(?!\d)"
+)
+
+_MALFORMED_MASK_PREFIX_BARE_RE = re.compile(
+    r"(?<![*•xXхХ])(?:\([*•xXхХ]{2,}\)|[*•xXхХ]{3,}|[•xXхХ]{2,})(?:[\s\-\(\)]*[*•xXхХ]+)*[\s\-\(\)]*"
+    r"(?:\+?7|8)[\s\-\(\)]*\d{3}[\s\-\)\(]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}(?!\d)"
+)
+
+_MALFORMED_MASK_SUFFIX_RE = re.compile(
+    r"(?<!\d)(?:\+?7|8)[\s\-\(\)]*\d{3}[\s\-\)\(]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}(?!\d)"
+    r"[\s\-\(\)]*(?:\([*•xXхХ]{2,}\)|[*•xXхХ]{3,}|[•xXхХ]{2,})(?:[\s\-\(\)]*[*•xXхХ]+)*"
+)
+
+
+def _replace_malformed_phone_match(match: re.Match) -> str:
+    full_match = match.group(0)
+    tail_m = _TRAILING_PHONE_DIGITS_RE.search(full_match)
+    if tail_m:
+        masked = format_masked_phone(tail_m.group(1))
+        if masked:
+            return masked
+    # Для суффиксной маски (телефон + ****)
+    head_m = re.match(r"^((?:\+?7|8)[\s\-\(\)]*\d{3}[\s\-\)\(]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2})", full_match)
+    if head_m:
+        masked = format_masked_phone(head_m.group(1))
+        if masked:
+            return masked
+    return full_match
+
+
+def sanitize_masked_phones_in_text(text: str) -> str:
+    """
+    Исправляет артефакты маскирования телефонов (например, '+7****79001312982' -> '+7 (***) ***-29-82'),
+    сохраняя нетронутыми служебные блоки [ORDER_JSON] / [CANCEL_JSON] и обычный жирный Markdown (**+7...**).
+    """
+    if not text or not isinstance(text, str):
+        return text
+
+    parts = _JSON_TAG_SEGMENT_RE.split(text)
+    for idx in range(0, len(parts), 2):
+        seg = parts[idx]
+        if not seg:
+            continue
+        seg = _MALFORMED_MASK_PREFIX_CC_RE.sub(_replace_malformed_phone_match, seg)
+        seg = _MALFORMED_MASK_PREFIX_BARE_RE.sub(_replace_malformed_phone_match, seg)
+        seg = _MALFORMED_MASK_SUFFIX_RE.sub(_replace_malformed_phone_match, seg)
+        parts[idx] = seg
+    return "".join(parts)

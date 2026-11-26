@@ -125,3 +125,76 @@ def test_call_deepseek_masks_outbound_payload(monkeypatch):
 
     assert "Елена" in str(res)
     assert "+79185554433" in str(res)
+
+
+def test_masked_phone_confirmation_fixes_appended_asterisks():
+    from core.phone_utils import format_masked_phone, sanitize_masked_phones_in_text
+    from core.formatting import markdown_to_html, markdown_to_whatsapp, strip_all_formatting
+
+    assert format_masked_phone("79001312982") == "+7 (***) ***-29-82"
+    assert format_masked_phone("+7 (900) 131-29-82") == "+7 (***) ***-29-82"
+    assert format_masked_phone("89001312982") == "+7 (***) ***-29-82"
+
+    # Регрессия: бот дописывал +7**** перед [PHONE_1], раскрывая весь номер (+7****79001312982)
+    ctx = PIIMaskingContext(enabled=True, client_name="Анна", extra_phones=["79001312982"])
+    ctx.mask_text("Данные клиента: Имя: Анна, Телефон: +7 (900) 131-29-82")
+
+    bad_replies = [
+        "Для подтверждения записи, пожалуйста, подтвердите ваш номер телефона: +7****[PHONE_1] — он у нас есть в базе, всё верно?",
+        "Подтвердите номер: **+7****[PHONE_1]**",
+        "Подтвердите номер: +7 (***) ***-[PHONE_1]",
+        "Подтвердите номер: +7 (900) ***-[PHONE_1]",
+        "Подтвердите номер: ****[PHONE_1]",
+        "Подтвердите номер: [PHONE_MASKED_1]",
+    ]
+    for reply in bad_replies:
+        restored = ctx.unmask_text(reply)
+        assert "+7 (***) ***-29-82" in restored, f"Expected masked phone in: {restored}"
+        assert "79001312982" not in restored, f"Full phone leaked in: {restored}"
+
+    # Обычный жирный шрифт и [ORDER_JSON] продолжают восстанавливаться полностью
+    normal_and_json = (
+        "Записала вас, номер **[PHONE_1]** сохранён.\n"
+        '[ORDER_JSON]\n{"client_name": "[CLIENT_NAME]", "phone": "[PHONE_1]", "service": "Пилинг"}\n[/ORDER_JSON]'
+    )
+    restored_ok = ctx.unmask_text(normal_and_json)
+    assert "**79001312982**" in restored_ok
+    assert '"phone": "79001312982"' in restored_ok
+
+    # Прямая санация текста (даже без PII masking) исправляет +7****79001312982, но не ломает **+79001312982**
+    assert sanitize_masked_phones_in_text("Номер: +7****79001312982 — верно?") == "Номер: +7 (***) ***-29-82 — верно?"
+    assert sanitize_masked_phones_in_text("Номер: **+7****79001312982**") == "Номер: **+7 (***) ***-29-82**"
+    assert sanitize_masked_phones_in_text("Номер: **+79001312982**") == "Номер: **+79001312982**"
+    assert llm.clean_response_text("Подтвердите: +7****79001312982") == "Подтвердите: +7 (***) ***-29-82"
+
+    # Омниканальное форматирование не ломает звёздочки маски на теги <b>/<i>
+    assert markdown_to_html("**+7 (***) ***-29-82**") == "<b>+7 (***) ***-29-82</b>"
+    assert markdown_to_html("+7 (***) ***-29-82") == "+7 (***) ***-29-82"
+    assert markdown_to_whatsapp("**+7 (***) ***-29-82**") == "*+7 (***) ***-29-82*"
+    assert strip_all_formatting("**+7 (***) ***-29-82**") == "+7 (***) ***-29-82"
+
+
+def test_call_deepseek_handles_masked_phone_confirmation(monkeypatch):
+    monkeypatch.setenv("PII_MASKING_ENABLED", "auto")
+    captured_payloads = []
+
+    def fake_send(url, headers, payload):
+        captured_payloads.append(payload)
+        return True, "Подтвердите ваш номер телефона: +7****[PHONE_1] — он у нас есть в базе, всё верно?", 10, 14
+
+    monkeypatch.setattr(llm, "_send_deepseek_http_request", fake_send)
+
+    res = llm.call_deepseek(
+        api_key="test-key",
+        history=[{"role": "user", "text": "Запишите на пятницу на 10:00"}],
+        business_type="test",
+        additional_context="Данные клиента из сообщения/канала связи: Имя: Анна, Телефон: +7 (900) 131-29-82.",
+    )
+
+    assert len(captured_payloads) == 1
+    sent_str = str(captured_payloads[0])
+    assert "900" not in sent_str
+    assert "131" not in sent_str
+    assert "[PHONE_MASKED_N]" in sent_str
+    assert "+7 (***) ***-29-82" in str(res)
+    assert "79001312982" not in str(res)

@@ -579,14 +579,18 @@ def call_deepseek(api_key: str, history: list, business_type: str = "salon", ses
                 messages.append({"role": role, "content": content})
         payload = {
             "model": model_name,
-            "messages": pii_ctx.mask_messages(messages),
+            "messages": pii_ctx.append_phone_masking_guidance(pii_ctx.mask_messages(messages)),
             "temperature": 0.3,
             "max_tokens": 4000
         }
     else:
+        masked_input = pii_ctx.mask_text(build_conversation_input(prompt, history))
+        if pii_ctx.enabled and "[PHONE_" in masked_input:
+            from core.pii_guard import _PHONE_MASKING_GUIDANCE
+            masked_input += _PHONE_MASKING_GUIDANCE
         payload = {
             "model": model_name,
-            "input": pii_ctx.mask_text(build_conversation_input(prompt, history)),
+            "input": masked_input,
             "temperature": 0.3,
             "max_tokens": 4000
         }
@@ -679,7 +683,13 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
                     messages.append({"role": msg["role"], "content": msg.get("text", "").strip() or "..."})
                 
                 base_url = os.getenv("DEEPSEEK_API_URL", "https://api.aitunnel.ru/v1").replace("/chat/completions", "")
-                fb_res = execute_model_request(effective_key, base_url, fallback_model, fb_pii_ctx.mask_messages(messages), timeout_sec=12.0)
+                fb_res = execute_model_request(
+                    effective_key,
+                    base_url,
+                    fallback_model,
+                    fb_pii_ctx.append_phone_masking_guidance(fb_pii_ctx.mask_messages(messages)),
+                    timeout_sec=12.0,
+                )
                 
                 if fb_res.get("success") and fb_res.get("text"):
                     logger.info(f"✅ Успешный перехват Fallback! Модель: {fallback_model}, Latency: {fb_res['elapsed_sec']}s, Cost: {fb_res['cost_rub']} RUB")
@@ -703,7 +713,13 @@ def call_llm(api_key: str, folder_id: str, history: list, business_type: str = "
                 for msg in history:
                     messages.append({"role": msg["role"], "content": msg.get("text", "").strip() or "..."})
                 base_url = os.getenv("DEEPSEEK_API_URL", "https://api.aitunnel.ru/v1").replace("/chat/completions", "")
-                fb_res = execute_model_request(effective_key, base_url, "qwen-2.5-32b-instruct", fb_pii_ctx.mask_messages(messages), timeout_sec=12.0)
+                fb_res = execute_model_request(
+                    effective_key,
+                    base_url,
+                    "qwen-2.5-32b-instruct",
+                    fb_pii_ctx.append_phone_masking_guidance(fb_pii_ctx.mask_messages(messages)),
+                    timeout_sec=12.0,
+                )
                 if fb_res.get("success") and fb_res.get("text"):
                     return LLMResponse(fb_pii_ctx.unmask_text(fb_res["text"]), fb_res["input_tokens"], fb_res["output_tokens"], constructed_prompt=prompt)
             except Exception as fb_err:
@@ -918,6 +934,9 @@ def clean_response_text(text: str) -> str:
 
     # 3. Нормализация Markdown-выделения (убираем экранирующие бэкслеши от LLM: \*\* -> **)
     cleaned = cleaned.replace(r"\*\*", "**")
+
+    from core.phone_utils import sanitize_masked_phones_in_text
+    cleaned = sanitize_masked_phones_in_text(cleaned)
 
     return cleaned.strip()
 
