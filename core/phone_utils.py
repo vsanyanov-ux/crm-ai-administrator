@@ -178,8 +178,9 @@ def clean_phones_from_text(text: str) -> list[str]:
 
 def format_masked_phone(phone: str) -> str:
     """
-    Форматирует телефонный номер с реальным маскированием средних цифр звездочками.
-    Пример: 79001312982 -> +7 (***) ***-29-82.
+    Форматирует телефонный номер с реальным маскированием средних цифр.
+    Использует безопасный для Markdown-парсеров мессенджеров (MAX/Telegram/WhatsApp) символ '•':
+    Пример: 79001312982 -> +7 (•••) •••-29-82.
     """
     if not phone:
         return ""
@@ -188,9 +189,9 @@ def format_masked_phone(phone: str) -> str:
         return ""
     norm = normalize_phone(digits)
     if len(norm) == 11 and norm.startswith("7"):
-        return f"+7 (***) ***-{norm[7:9]}-{norm[9:11]}"
+        return f"+7 (•••) •••-{norm[7:9]}-{norm[9:11]}"
     if len(digits) >= 7:
-        return f"+{digits[0]}{'*' * (len(digits) - 5)}{digits[-4:]}"
+        return f"+{digits[0]}{'•' * (len(digits) - 5)}{digits[-4:]}"
     return ""
 
 

@@ -69,15 +69,15 @@ def is_pii_masking_enabled(provider: str = "") -> bool:
 _PHONE_MASKING_GUIDANCE = (
     "\n\n### [ПРАВИЛО РАБОТЫ С ТОКЕНАМИ ТЕЛЕФОНОВ]\n"
     "Токен [PHONE_N] (например, [PHONE_1]) заменяет ПОЛНЫЙ номер телефона целиком. "
-    "КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО дописывать перед или после [PHONE_N] звёздочки или префиксы (например, +7****[PHONE_1]), "
-    "а также запрещено придумывать маску со звёздочками или буквами X вручную! "
-    "Если нужно показать клиенту номер из базы в частично скрытом виде со звёздочками и последними цифрами — "
-    "выведи строго токен [PHONE_MASKED_N] (например, [PHONE_MASKED_1] для [PHONE_1]), сервер сам подставит реальную маску. "
+    "КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО дописывать перед или после [PHONE_N] звёздочки, точки или префиксы (например, +7****[PHONE_1] или +7 (***) ***-[PHONE_1]), "
+    "а также запрещено придумывать маску вручную! "
+    "Если нужно показать клиенту номер из базы в частично скрытом виде (с последними цифрами) — "
+    "выведи ТОЛЬКО один токен [PHONE_MASKED_N] (например, [PHONE_MASKED_1] для [PHONE_1]), сервер сам подставит готовую маску. "
     "В служебных блоках [ORDER_JSON] и [CANCEL_JSON] всегда передавай [PHONE_N]."
 )
 
 _LITERAL_PLACEHOLDER_MASK_RE = re.compile(
-    r"(?<!\d)(?:\+?7|8)[\s\-\(]*(?:\([*•xXхХ]{2,}\)|[*•xXхХ]{2,})(?:[\s\-\(\)]*[*•xXхХ]{2,})*[\s\-]*[xXхХ*]{2,4}(?:[\s\-]*[xXхХ*]{2})?(?!\d)"
+    r"(?<!\d)(?:\+?7|8)[\s\-\(]*(?:\([*•xXхХ]{2,}\)|[*•xXхХ]{2,})(?:[\s\-\(\)]*[*•xXхХ]{2,})*[\s\-]+(?:[xXхХ*•]{2}[\s\-]+[xXхХ*•]{2}|[xXхХ]{4})(?![\s\-]*\d)"
 )
 
 _JSON_BLOCK_SPLIT_RE = re.compile(
@@ -277,35 +277,36 @@ class PIIMaskingContext:
                 parts[idx] = segment
                 continue
 
-            # Для обычного текста: сначала исправляем попытки модели приписать звёздочки к [PHONE_N] (напр. +7****[PHONE_1])
+            # Для обычного текста: сначала исправляем попытки модели приписать звёздочки/маску к [PHONE_N] или [PHONE_MASKED_N]
             for token, original in self._reverse_map.items():
                 if not token.startswith("[PHONE_"):
                     continue
                 masked_display = self._masked_phone_map.get(token) or format_masked_phone(original)
                 if not masked_display:
                     continue
-                esc_tok = re.escape(token)
                 masked_tok = token.replace("[PHONE_", "[PHONE_MASKED_", 1)
+                for candidate_tok in (masked_tok, token):
+                    esc_tok = re.escape(candidate_tok)
+                    # Префикс со страной/кодом + маска (например: +7****[PHONE_1], +7 (***) ***-[PHONE_1], +7 (900) ***-[PHONE_1])
+                    segment = re.sub(
+                        rf"(?<!\d)(?:\+?7|8)(?:[\s\-\(\)]*\d{{1,3}})?[\s\-\(\)]*[*•xXхХ]{{2,}}(?:[\s\-\(\)]*[*•xXхХ]+)*[\s\-\(\)]*{esc_tok}",
+                        masked_display,
+                        segment,
+                    )
+                    # Префикс из 3+ звёздочек/маски без кода страны (например: ****[PHONE_1], (***) [PHONE_1]), не трогая **bold**
+                    segment = re.sub(
+                        rf"(?<![*•xXхХ])(?:\([*•xXхХ]{{2,}}\)|[*•xXхХ]{{3,}}|[•xXхХ]{{2,}})(?:[\s\-\(\)]*[*•xXхХ]+)*[\s\-\(\)]*{esc_tok}",
+                        masked_display,
+                        segment,
+                    )
+                    # Суффикс маски после токена (например: [PHONE_1]****)
+                    segment = re.sub(
+                        rf"{esc_tok}[\s\-\(\)]*(?:\([*•xXхХ]{{2,}}\)|[*•xXхХ]{{3,}}|[•xXхХ]{{2,}})(?:[\s\-\(\)]*[*•xXхХ]+)*",
+                        masked_display,
+                        segment,
+                    )
                 if masked_tok in segment:
                     segment = segment.replace(masked_tok, masked_display)
-                # Префикс со страной/кодом + маска (например: +7****[PHONE_1], +7 (***) ***-[PHONE_1], +7 (900) ***-[PHONE_1])
-                segment = re.sub(
-                    rf"(?<!\d)(?:\+?7|8)(?:[\s\-\(\)]*\d{{1,3}})?[\s\-\(\)]*[*•xXхХ]{{2,}}(?:[\s\-\(\)]*[*•xXхХ]+)*[\s\-\(\)]*{esc_tok}",
-                    masked_display,
-                    segment,
-                )
-                # Префикс из 3+ звёздочек/маски без кода страны (например: ****[PHONE_1], (***) [PHONE_1]), не трогая **bold**
-                segment = re.sub(
-                    rf"(?<![*•xXхХ])(?:\([*•xXхХ]{{2,}}\)|[*•xXхХ]{{3,}}|[•xXхХ]{{2,}})(?:[\s\-\(\)]*[*•xXхХ]+)*[\s\-\(\)]*{esc_tok}",
-                    masked_display,
-                    segment,
-                )
-                # Суффикс маски после [PHONE_1] (например: [PHONE_1]****)
-                segment = re.sub(
-                    rf"{esc_tok}[\s\-\(\)]*(?:\([*•xXхХ]{{2,}}\)|[*•xXхХ]{{3,}}|[•xXхХ]{{2,}})(?:[\s\-\(\)]*[*•xXхХ]+)*",
-                    masked_display,
-                    segment,
-                )
 
             for token, original in self._reverse_map.items():
                 if token in segment:
