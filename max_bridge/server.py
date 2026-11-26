@@ -339,12 +339,58 @@ class TenantMaxSession:
                     self.auth_meta_file.unlink()
                 except Exception:
                     pass
+            self.phone = None
+            self.user_id = None
+            self.name = None
+            self.auth_mode = None
 
         self.authenticated = False
         self.qr_data_url = None
         self.qr_raw = None
         self.password_hint = None
         self.is_closing = False
+
+    @staticmethod
+    async def is_personal_dialog_message(active_client: Any, message: Any, chat_id: Any) -> bool:
+        """
+        Разрешает пересылку только для личных диалогов 1-на-1.
+        Игнорирует групповые чаты, каналы, комментарии к постам (post_id) и «Избранное» (chat_id <= 0).
+        """
+        if chat_id is None:
+            return False
+        if getattr(message, "post_id", None) is not None:
+            return False
+
+        try:
+            chat_int = int(chat_id)
+        except (TypeError, ValueError):
+            return False
+
+        if chat_int <= 0:
+            return False
+
+        chat_obj = None
+        for c in getattr(active_client, "chats", None) or []:
+            if getattr(c, "id", None) == chat_int:
+                chat_obj = c
+                break
+
+        if chat_obj is None and hasattr(active_client, "get_chat"):
+            try:
+                chat_obj = await active_client.get_chat(chat_int)
+            except Exception:
+                chat_obj = None
+
+        if chat_obj is not None:
+            if getattr(chat_obj, "is_group", False) or getattr(chat_obj, "is_channel", False):
+                return False
+            if getattr(chat_obj, "is_dialog", None) is False:
+                return False
+            chat_type = str(getattr(chat_obj, "type", "") or "").upper()
+            if chat_type and "DIALOG" not in chat_type:
+                return False
+
+        return True
 
     def _attach_handlers(self, client: Any, mode: str, phone: str = "") -> None:
         session = self
@@ -388,6 +434,10 @@ class TenantMaxSession:
                 text_lower = text.lower()
                 if cid_str in ("609960315", "14158716") or any(p in text_lower for p in ("новый вход", "new sign-in detected", "обнаружили вход в профиль")):
                     logger.info(f"[MAX Bridge:{session.tenant}] Ignoring system security notification from chat {chat_id}")
+                    return
+
+                if not await session.is_personal_dialog_message(active_client, message, chat_id):
+                    logger.info(f"[MAX Bridge:{session.tenant}] Ignoring non-dialog/group/channel message from chat {chat_id}")
                     return
 
                 sender_id = getattr(message, "sender", None)

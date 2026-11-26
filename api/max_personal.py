@@ -101,6 +101,29 @@ def is_max_service_or_security_message(raw_chat_id: str, text: str = "", sender_
     return any(p in lower for p in security_patterns)
 
 
+def is_max_group_or_channel_chat(raw_chat_id: str, update: dict = None) -> bool:
+    """
+    Отсекает групповые чаты, каналы и «Избранное» в личном MAX:
+    в PyMax диалоги 1-на-1 имеют положительный chat_id, а группы/каналы — отрицательный (или тип != dialog).
+    """
+    cid = str(raw_chat_id or "").strip()
+    if cid:
+        try:
+            if int(cid) <= 0:
+                return True
+        except ValueError:
+            pass
+
+    upd = update or {}
+    sender_data = upd.get("senderData", {}) or {}
+    if upd.get("isGroup") is True or sender_data.get("isGroup") is True:
+        return True
+    chat_type = str(upd.get("chatType") or sender_data.get("chatType") or "").strip().lower()
+    if chat_type and chat_type not in ("dialog", "private", "direct"):
+        return True
+    return False
+
+
 def _resolve_max_session_id(tenant_store, raw_chat_id: str, real_phone: str) -> tuple[str, str]:
     """
     Возвращает канонический session_id ('max_personal_<phone>' если телефон известен, иначе 'max_personal_<chat_id>')
@@ -147,6 +170,10 @@ async def max_personal_webhook_inner(
     if is_max_service_or_security_message(raw_chat_id, text, sender_name):
         logger.info(f"[MAX Personal] Игнорируем сервисное уведомление безопасности MAX от {raw_chat_id} ({b_type}).")
         return {"status": "ignored", "reason": "security_notification"}
+
+    if is_max_group_or_channel_chat(raw_chat_id, update):
+        logger.info(f"[MAX Personal] Игнорируем сообщение из группового чата/канала MAX {raw_chat_id} ({b_type}).")
+        return {"status": "ignored", "reason": "group_or_channel_chat"}
 
     real_phone = resolve_real_phone(
         sender_phone=sender_phone_raw,
@@ -251,7 +278,7 @@ async def _process_max_outgoing(update: dict, business_type: str) -> None:
     sender_data = update.get("senderData", {}) or {}
     raw_chat_id = str(sender_data.get("chatId") or update.get("chatId") or "").strip()
     sender_phone_raw = str(sender_data.get("senderPhoneNumber") or "").strip()
-    if not raw_chat_id:
+    if not raw_chat_id or is_max_group_or_channel_chat(raw_chat_id, update):
         return
 
     real_phone = resolve_real_phone(sender_phone=sender_phone_raw, chat_id=raw_chat_id, store=tenant_store)
