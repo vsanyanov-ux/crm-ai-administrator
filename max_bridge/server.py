@@ -384,6 +384,12 @@ class TenantMaxSession:
                     return
 
                 chat_id = getattr(message, "chat_id", None)
+                cid_str = str(chat_id or "").strip()
+                text_lower = text.lower()
+                if cid_str in ("609960315", "14158716") or any(p in text_lower for p in ("новый вход", "new sign-in detected", "обнаружили вход в профиль")):
+                    logger.info(f"[MAX Bridge:{session.tenant}] Ignoring system security notification from chat {chat_id}")
+                    return
+
                 sender_id = getattr(message, "sender", None)
                 me_contact = getattr(getattr(active_client, "me", None), "contact", None)
                 my_id = getattr(me_contact, "id", None)

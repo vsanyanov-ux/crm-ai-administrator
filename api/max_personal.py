@@ -74,6 +74,31 @@ def _mark_processed(msg_id: str) -> None:
         _processed_messages_set.add(msg_id)
 
 
+def is_max_service_or_security_message(raw_chat_id: str, text: str = "", sender_name: str = "") -> bool:
+    """
+    Определяет системные сервисные чаты и уведомления безопасности MAX
+    (например, чат безопасности 609960315 / 14158716, 'Новый вход', 'Sign-in detected'),
+    на которые бот категорически не должен отвечать, чтобы избежать ошибки chat.control и сброса сессии.
+    """
+    cid = str(raw_chat_id or "").strip()
+    if cid in ("609960315", "14158716"):
+        return True
+    if sender_name and sender_name.strip().lower() in ("безопасность", "security"):
+        return True
+    lower = (text or "").lower()
+    security_patterns = (
+        "новый вход",
+        "new sign-in detected",
+        "обнаружили вход в профиль",
+        "sign-in detected using your phone number",
+        "настройки → устройства",
+        "settings → devices",
+        "выйти на всех устройствах",
+        "sign out on all devices",
+    )
+    return any(p in lower for p in security_patterns)
+
+
 def _resolve_max_session_id(tenant_store, raw_chat_id: str, real_phone: str) -> tuple[str, str]:
     """
     Возвращает канонический session_id ('max_personal_<phone>' если телефон известен, иначе 'max_personal_<chat_id>')
@@ -116,6 +141,10 @@ async def max_personal_webhook_inner(
 
     if not raw_chat_id or not text:
         return {"status": "ignored", "reason": "empty_chat_or_text"}
+
+    if is_max_service_or_security_message(raw_chat_id, text, sender_name):
+        logger.info(f"[MAX Personal] Игнорируем сервисное уведомление безопасности MAX от {raw_chat_id} ({b_type}).")
+        return {"status": "ignored", "reason": "security_notification"}
 
     real_phone = resolve_real_phone(
         sender_phone=sender_phone_raw,

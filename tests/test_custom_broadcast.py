@@ -256,6 +256,28 @@ class TestCustomBroadcast(unittest.TestCase):
         self.assertIn("📍 ИП Гладкая", sent_text)
         self.assertEqual(sent_text.lower().count("записаться"), 1)
 
+    def test_determine_client_status_not_falsely_paused_by_stale_alt_session(self):
+        """Проверяем, что активная сессия рассылки не глушится старой паузой из другого канала."""
+        from services.reactivation_service import determine_client_status
+        fake_store = MagicMock()
+        all_sessions = {
+            "whatsapp_79001312982@c.us": [{"role": "assistant", "text": "Старое сообщение"}],
+            "max_personal_79001312982": [{"role": "assistant", "text": "Свежая акция"}]
+        }
+        states = {
+            "whatsapp_79001312982@c.us": {"ai_paused": True, "session_active": True},
+            "max_personal_79001312982": {"ai_paused": False, "session_active": True, "last_campaign_send": 1795669094.0}
+        }
+        status = determine_client_status(
+            phone="79001312982",
+            normalized_phone="79001312982",
+            reactivated_phones=set(),
+            all_sessions=all_sessions,
+            target_store=fake_store,
+            states_cache=states
+        )
+        self.assertNotEqual(status, "paused")
+
 
 if __name__ == "__main__":
     unittest.main()

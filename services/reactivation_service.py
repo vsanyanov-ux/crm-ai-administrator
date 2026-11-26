@@ -489,14 +489,14 @@ def find_target_session(
             is_pref_channel = 1 if (prefer_whatsapp and s_id.startswith("whatsapp_")) else 0
 
         st = states_cache.get(s_id, {})
-        recency = float(st.get("last_active_time") or 0.0)
+        recency = float(st.get("last_active_time") or st.get("last_campaign_send") or 0.0)
         if recency == 0.0 and st.get("updated_at"):
             try:
                 recency = datetime.fromisoformat(str(st["updated_at"]).replace("Z", "")[:19]).timestamp()
             except Exception:
                 recency = 0.0
 
-        return (is_pref_channel, recency, has_msgs, exact_match, msg_count)
+        return (recency, is_pref_channel, has_msgs, exact_match, msg_count)
 
     matching.sort(key=sort_key, reverse=True)
     return matching[0]
@@ -598,7 +598,9 @@ def determine_client_status(
     all_sessions: dict,
     target_store = None,
     states_cache: dict = None,
-    active_window_days: int = DEFAULT_ACTIVE_WINDOW_DAYS
+    active_window_days: int = DEFAULT_ACTIVE_WINDOW_DAYS,
+    business_type: str = "gladkaya",
+    prefer_channel: str = None,
 ) -> str:
     """
     Вычисляет статус клиента:
@@ -611,13 +613,34 @@ def determine_client_status(
         from database import store as default_store
         target_store = default_store
 
+    if not prefer_channel:
+        try:
+            from core.tenant import get_tenant_primary_channel
+            prefer_channel = get_tenant_primary_channel(business_type)
+        except Exception:
+            prefer_channel = "whatsapp"
+
     norm_phone = normalized_phone or normalize_phone(phone)
     matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache)
-            
-    for s_id in matching_sessions:
-        state = states_cache.get(s_id) if states_cache is not None else target_store.get_session_state(s_id)
-        if state and state.get("ai_paused"):
+    target_session = find_target_session(phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache, prefer_channel=prefer_channel)
+
+    # Приоритет отдаем целевой (активной) сессии клиента, чтобы старая сессия другого канала не ставила ложную паузу
+    if target_session:
+        target_state = states_cache.get(target_session) if states_cache is not None else target_store.get_session_state(target_session)
+        if target_state and target_state.get("ai_paused") is False and target_state.get("last_campaign_send"):
+            pass  # Сессия только что запущена рассылкой и активна
+        elif target_state and target_state.get("ai_paused"):
             return "paused"
+        else:
+            for s_id in matching_sessions:
+                state = states_cache.get(s_id) if states_cache is not None else target_store.get_session_state(s_id)
+                if state and state.get("ai_paused"):
+                    return "paused"
+    else:
+        for s_id in matching_sessions:
+            state = states_cache.get(s_id) if states_cache is not None else target_store.get_session_state(s_id)
+            if state and state.get("ai_paused"):
+                return "paused"
 
     if norm_phone and norm_phone in reactivated_phones:
         return "reactivated"
@@ -753,7 +776,7 @@ def get_reactivation_clients_list(b_type: str, retention_days: int = DEFAULT_RET
         if not client.get("first_name"):
             client["first_name"] = extract_first_name(client.get("name", ""))
         client["status"] = determine_client_status(
-            phone, normalized_phone, reactivated_phones, all_sessions, target_store=target_store, states_cache=states_cache
+            phone, normalized_phone, reactivated_phones, all_sessions, target_store=target_store, states_cache=states_cache, business_type=b_type
         )
             
     return clients

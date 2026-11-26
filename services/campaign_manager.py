@@ -619,6 +619,21 @@ def _run_campaign_thread(
             msgs.append({"role": "assistant", "text": message})
             target_store.save_session_messages(session_id, msgs)
 
+            # Синхронно снимаем паузу со всех связанных сессий клиента (WhatsApp, MAX и т.д.),
+            # чтобы рассылка гарантированно оставляла ИИ в активном режиме диалога.
+            try:
+                from services.channel_pause_service import _collect_matching_sessions
+                matching_sids = _collect_matching_sessions(target_store, session_id, target_id=norm_phone)
+                for alt_sid in matching_sids:
+                    if alt_sid != session_id:
+                        alt_st = target_store.get_session_state(alt_sid) or {}
+                        if alt_st.get("ai_paused"):
+                            alt_st["ai_paused"] = False
+                            alt_st["session_active"] = True
+                            target_store.save_session_state(alt_sid, alt_st)
+            except Exception as e_unpause:
+                logger.debug(f"[Campaign] Could not sync unpause to matching sessions: {e_unpause}")
+
             increment_daily_campaign_sent(target_store)
             with _campaign_lock:
                 t_state = _get_campaign_state_for_tenant(business_type)
