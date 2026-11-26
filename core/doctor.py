@@ -69,6 +69,15 @@ def check_sqlite_databases(project_root: str) -> List[CheckResult]:
     results = []
     db_names = ["crm.db", "gladkaya.db", "test.db"]
 
+    # Автоматическое обнаружение баз данных динамических тенантов
+    tenants_dir = os.path.join(project_root, "tenants")
+    if os.path.isdir(tenants_dir):
+        for f in sorted(os.listdir(tenants_dir)):
+            if f.endswith(".db"):
+                rel_path = os.path.join("tenants", f)
+                if rel_path not in db_names:
+                    db_names.append(rel_path)
+
     for db_name in db_names:
         db_path = os.path.join(project_root, db_name)
         if not os.path.exists(db_path):
@@ -383,6 +392,75 @@ def check_external_providers() -> List[CheckResult]:
     return results
 
 
+# ── ПРОВЕРКИ МЕССЕНДЖЕРА MAX И БЕЗОПАСНОСТИ ─────────────────────────────────
+
+def check_max_platform() -> List[CheckResult]:
+    results = []
+    # 1. MAX Bot API
+    maxbot_token = os.getenv("MAXBOT_API_TOKEN") or os.getenv("MAX_BOT_TOKEN")
+    if maxbot_token:
+        results.append(CheckResult(
+            category="MAX Platform",
+            name="MAX Bot API Token",
+            passed=True,
+            severity="INFO",
+            detail=f"Токен MAX Bot настроен ({maxbot_token[:6]}...)"
+        ))
+
+    # 2. MAX Personal Bridge (порт 8004 или контейнер max-bridge-test)
+    max_bridge_url = os.getenv("MAX_BRIDGE_URL", "http://localhost:8004").rstrip("/")
+    try:
+        req = urllib.request.Request(f"{max_bridge_url}/health", headers={"User-Agent": "AIDoctor/1.0"})
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            if resp.status == 200:
+                results.append(CheckResult(
+                    category="MAX Platform",
+                    name="MAX Personal Bridge Health",
+                    passed=True,
+                    severity="INFO",
+                    detail=f"Bridge доступен на {max_bridge_url}"
+                ))
+    except Exception:
+        pass
+
+    return results
+
+
+def check_security_and_compliance() -> List[CheckResult]:
+    results = []
+    env_name = os.getenv("ENV", "development").lower()
+    session_secret = os.getenv("SESSION_SECRET_KEY", "")
+
+    if not session_secret:
+        if env_name == "production":
+            results.append(CheckResult(
+                category="Security",
+                name="Session Secret & HMAC Key",
+                passed=False,
+                severity="CRITICAL",
+                detail="SESSION_SECRET_KEY не задан в .env для продакшена!",
+                recommendation="Сгенерируйте и установите стойкий SESSION_SECRET_KEY для защиты кук и HMAC QR-токенов."
+            ))
+        else:
+            results.append(CheckResult(
+                category="Security",
+                name="Session Secret & HMAC Key",
+                passed=True,
+                severity="INFO",
+                detail="SESSION_SECRET_KEY не задан (активен временный ключ разработки)"
+            ))
+    else:
+        results.append(CheckResult(
+            category="Security",
+            name="Session Secret & HMAC Key",
+            passed=True,
+            severity="INFO",
+            detail="Стойкий ключ сессий и HMAC-подписей активен"
+        ))
+
+    return results
+
+
 # ── ГЛАВНЫЙ ОРКЕСТРАТОР ДИАГНОСТИКИ ──────────────────────────────────────────
 
 def diagnose_system(project_root: Optional[str] = None) -> DoctorReport:
@@ -398,7 +476,9 @@ def diagnose_system(project_root: Optional[str] = None) -> DoctorReport:
     all_checks: List[CheckResult] = []
     all_checks.extend(check_sqlite_databases(project_root))
     all_checks.extend(check_whatsapp_bridge(project_root))
+    all_checks.extend(check_max_platform())
     all_checks.extend(check_external_providers())
+    all_checks.extend(check_security_and_compliance())
 
     report.checks = all_checks
     report.total_checks = len(all_checks)
