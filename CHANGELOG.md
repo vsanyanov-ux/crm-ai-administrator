@@ -1,5 +1,16 @@
 # История изменений (Changelog)
 
+## [4.55.0] — 2026-11-26
+### 🩹 Исправление маскирования номера телефона при подтверждении из базы
+* **PII Guard & Phone Utils (`core/pii_guard.py`, `core/phone_utils.py`, `llm.py`, `core/llm/parsing.py`)**:
+  - Устранена утечка полного номера при попытке LLM закрыть часть цифр звёздочками (вместо `+7****79001312982` теперь выводится корректная маска `+7 (***) ***-29-82`).
+  - Добавлены `format_masked_phone()` и `sanitize_masked_phones_in_text()` с сохранением полных телефонов внутри `[ORDER_JSON]`/`[CANCEL_JSON]` и обычной жирной разметки (`**+7...**`).
+  - В `PIIMaskingContext` добавлен токен `[PHONE_MASKED_N]`, инструкция для внешней LLM (`append_phone_masking_guidance`) и перехват артефактов вида `+7****[PHONE_N]` при размаскировании.
+* **Омниканальное форматирование (`core/formatting.py`)**:
+  - Защищены замаскированные номера (`+7 (***) ***-29-82`) от преобразования звёздочек в HTML/Markdown теги (`<b>`/`<i>`) при отправке в Telegram, MAX и WhatsApp.
+* **Регрессионные тесты и чеклист (`tests/test_pii_guard.py`, `REAL_SITUATIONS_CHECKLIST.md`)**:
+  - Добавлены тесты `test_masked_phone_confirmation_fixes_appended_asterisks` и `test_call_deepseek_handles_masked_phone_confirmation`; добавлена проверка 3.34 в Блок 3.
+
 ## [4.54.0] — 2026-11-25
 ### 🩹 Исправление вебхука MaxBot в production (снятие блокировки 503)
 * **Авторизация вебхуков (`api/dependencies.py`)**:
