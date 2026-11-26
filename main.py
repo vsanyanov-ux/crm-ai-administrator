@@ -30,7 +30,7 @@ from services.cosmetic_reminder_service import cosmetic_reminder_loop
 from services.whatsapp_service import whatsapp_session_monitor_loop
 from services.retention_service import retention_loop
 
-from api.dependencies import verify_crm_auth, is_production_env
+from api.dependencies import verify_crm_auth, is_production_env, verify_max_qr_access
 from core.tenant import InvalidTenantError
 from core.security import generate_csrf_token, verify_csrf_token
 
@@ -326,9 +326,10 @@ async def root_max_qr(
     tenant: str = "test",
     business_type: str = None,
     request: Request = None,
+    qr_access: dict = Depends(verify_max_qr_access),
 ):
     from api.max_personal import max_qr_page
-    return await max_qr_page(tenant=tenant, business_type=business_type, request=request)
+    return await max_qr_page(tenant=tenant, business_type=business_type, request=request, qr_access=qr_access)
 
 @app.get("/crm")
 @app.get("/dashboard")

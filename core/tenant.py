@@ -128,6 +128,13 @@ def _normalize_tenant_entry(slug: str, raw: Dict[str, Any]) -> Dict[str, Any]:
     entry.setdefault("clients_label", "База клиентов" if entry["ui_profile"] == "compact" else "База клиентов 360°")
     entry["show_telegram_settings"] = bool(entry.get("show_telegram_settings", entry["strict_telegram_isolation"]))
     entry["show_maxbot_settings"] = bool(entry.get("show_maxbot_settings", False))
+    entry["show_max_personal_settings"] = bool(
+        entry.get("show_max_personal_settings", entry["primary_channel"] == "max_personal")
+    )
+    entry.setdefault(
+        "specialist_name",
+        "Татьяна" if clean_slug == "gladkaya" else ("Александра" if clean_slug == "test" else ""),
+    )
     entry.setdefault(
         "cabinet_address",
         "пр. Строителей, 8" if clean_slug == "gladkaya" else ""
@@ -272,6 +279,8 @@ def get_tenant_ui_config(business_type: Optional[str] = None) -> Dict[str, Any]:
         "clients_label": cfg["clients_label"],
         "show_telegram_settings": cfg["show_telegram_settings"],
         "show_maxbot_settings": bool(cfg.get("show_maxbot_settings", False)),
+        "show_max_personal_settings": bool(cfg.get("show_max_personal_settings", False)),
+        "specialist_name": str(cfg.get("specialist_name") or ""),
     }
 
 
@@ -368,3 +377,25 @@ def get_tenant_cabinet_address(business_type: Optional[str] = None) -> str:
     if b_type == "gladkaya":
         return "пр. Строителей, 8"
     return "Кабинет"
+
+
+def get_tenant_specialist_name(business_type: Optional[str] = None) -> str:
+    """Возвращает имя специалиста/мастера для активного тенанта (из конфига или БД)."""
+    cfg = get_tenant_config(business_type)
+    spec = str(cfg.get("specialist_name") or "").strip()
+    if spec:
+        return spec
+    b_type = resolve_business_type(business_type=business_type)
+    try:
+        from core.db.store import get_store
+        t_store = get_store(b_type)
+        users = t_store.users.get_all_users()
+        if users:
+            full_name = str(users[0].get("full_name") or "").strip()
+            if full_name:
+                return full_name.split()[0]
+    except Exception:
+        pass
+    if b_type == "gladkaya":
+        return "Татьяна"
+    return ""

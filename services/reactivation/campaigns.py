@@ -1,0 +1,285 @@
+# -*- coding: utf-8 -*-
+"""Списки клиентов реактивации, статистика ROI, генерация черновиков, AI-копирайтинг и экспорт."""
+
+import logging
+from typing import Any, Dict, List, Optional
+
+from core.fio_utils import extract_first_name
+from core.phone_utils import normalize_phone
+from database import get_store
+from services.reactivation.sessions import (
+    DEFAULT_RETENTION_DAYS,
+    determine_client_status,
+    find_matching_sessions,
+    get_normalized_session,
+    get_reactivated_phones,
+)
+from services.reactivation.templates import generate_personalized_message_salon, has_deposit, load_salon_clients
+
+logger = logging.getLogger("ai_admin")
+
+
+def get_reactivation_clients_list(b_type: str, retention_days: int = DEFAULT_RETENTION_DAYS) -> List[Dict[str, Any]]:
+    """Возвращает список клиентов с рассчитанными статусами для тенанта."""
+    target_store = get_store(b_type)
+    clients = load_salon_clients(business_type=b_type)
+    reactivated_phones = get_reactivated_phones(target_store, retention_days=retention_days)
+
+    try:
+        all_sessions = target_store.get_all_sessions()
+        states_cache = target_store.get_all_session_states()
+    except Exception as e:
+        logger.error(f"Error fetching sessions for {b_type}: {e}")
+        all_sessions = {}
+        states_cache = {}
+
+    for client in clients:
+        phone = (client.get("phone") or "").strip()
+        if not phone:
+            continue
+        normalized_phone = normalize_phone(phone)
+        if not client.get("first_name"):
+            client["first_name"] = extract_first_name(client.get("name", ""))
+        client["status"] = determine_client_status(
+            phone,
+            normalized_phone,
+            reactivated_phones,
+            all_sessions,
+            target_store=target_store,
+            states_cache=states_cache,
+            business_type=b_type,
+        )
+
+    return clients
+
+
+def calculate_reactivation_stats(b_type: str, retention_days: int = DEFAULT_RETENTION_DAYS) -> Dict[str, Any]:
+    """Рассчитывает статистику реактивации, балансов и прогнозируемый ROI."""
+    target_store = get_store(b_type)
+    clients = load_salon_clients(business_type=b_type)
+    total_clients = len(clients)
+
+    clients_with_deposit = sum(1 for c in clients if has_deposit(c.get("balance", "")))
+    reactivated_phones = get_reactivated_phones(target_store, retention_days=retention_days)
+
+    try:
+        all_sessions = target_store.get_all_sessions()
+        states_cache = target_store.get_all_session_states()
+    except Exception:
+        all_sessions = {}
+        states_cache = {}
+
+    sleeping_count = active_count = paused_count = reactivated_count = 0
+
+    for c in clients:
+        phone = (c.get("phone") or "").strip()
+        normalized_phone = normalize_phone(phone)
+        status = determine_client_status(
+            phone,
+            normalized_phone,
+            reactivated_phones,
+            all_sessions,
+            target_store=target_store,
+            states_cache=states_cache,
+            business_type=b_type,
+        )
+        if status == "reactivated":
+            reactivated_count += 1
+        elif status == "paused":
+            paused_count += 1
+        elif status == "active":
+            active_count += 1
+        else:
+            sleeping_count += 1
+
+    return {
+        "total_clients": total_clients,
+        "clients_with_deposit": clients_with_deposit,
+        "clients_without_deposit": total_clients - clients_with_deposit,
+        "sleeping": sleeping_count,
+        "active": active_count,
+        "paused": paused_count,
+        "reactivated": reactivated_count,
+        "roi": reactivated_count * 2500,
+        "retention_days": retention_days,
+    }
+
+
+def start_reactivation_drafts(
+    b_type: str,
+    prompt: str = "",
+    segment: str = "all",
+    target_phones: Optional[List[str]] = None,
+    raw_mode: bool = False,
+    include_footer: bool = True,
+    include_name: bool = True,
+) -> Dict[str, Any]:
+    """Генерирует черновики сообщений для клиентов и сохраняет их в базе данных."""
+    target_store = get_store(b_type)
+    logger.info(f"Запуск генерации сообщений для бизнеса '{b_type}' ('{segment}'), промпт: '{prompt}', include_name={include_name}")
+    clients = load_salon_clients(business_type=b_type)
+    if target_phones:
+        target_norm = set(normalize_phone(p) for p in target_phones if p)
+        clients = [c for c in clients if normalize_phone(c.get("phone", "")) in target_norm]
+
+    processed_count = 0
+    reactivated_clients = []
+
+    from core.tenant import get_tenant_primary_channel
+
+    primary_channel = get_tenant_primary_channel(b_type)
+
+    for client in clients:
+        phone = client.get("phone", "").strip()
+        if not phone:
+            continue
+
+        message = generate_personalized_message_salon(
+            client,
+            prompt,
+            business_type=b_type,
+            raw_mode=raw_mode,
+            include_footer=include_footer,
+            include_name=include_name,
+        )
+        _, _, session_id = get_normalized_session(phone, channel=primary_channel)
+        try:
+            state = target_store.get_session_state(session_id)
+            state["reactivation_message"] = message
+            state["business_type"] = b_type
+            target_store.save_session_state(session_id, state)
+            processed_count += 1
+        except Exception as e:
+            logger.error(f"Error saving draft message for {phone} ({b_type}): {e}")
+
+        prev_serv = client.get("previous_service") or ("Салон «Форма»" if b_type == "forma" else "Консультация косметолога")
+        reactivated_clients.append(
+            {
+                "name": client.get("name", ""),
+                "first_name": client.get("first_name") or extract_first_name(client.get("name", "")),
+                "phone": phone,
+                "balance": client.get("balance", ""),
+                "previous_service": prev_serv,
+                "status": "sleeping",
+                "generated_message": message,
+            }
+        )
+
+    return {
+        "status": "success",
+        "clients_processed": processed_count,
+        "clients": reactivated_clients,
+    }
+
+
+def compose_ai_message(task: str, b_type: str) -> str:
+    """Генерирует текст рассылки с помощью нейросети."""
+    biz_names = {
+        "forma": "салона красоты и центра подологии «Форма»",
+        "it_school": "детской IT-школы программирования KIBERone",
+        "gladkaya": "кабинета косметологии Татьяны Гладкой",
+        "test": "кабинета эстетической косметологии",
+    }
+    biz_title = biz_names.get(b_type)
+    if not biz_title:
+        try:
+            from core.tenant import get_tenant_config
+
+            biz_title = f"кабинета «{get_tenant_config(b_type).get('display_name') or b_type}»"
+        except Exception:
+            biz_title = "бьюти-салона"
+
+    sys_prompt = (
+        f"Ты опытный копирайтер и маркетолог для {biz_title}.\n"
+        "Твоя задача — написать короткое, теплое, вовлекающее сообщение для рассылки клиентам в мессенджере по запросу пользователя.\n\n"
+        "Правила:\n"
+        "1. Обязательно начни с приветствия: 'Здравствуйте, {имя}! 🌸'\n"
+        "2. Текст должен быть компактным (3-6 предложений), живым, с уместными эмодзи (2-4 штуки).\n"
+        "3. Четко раскрой суть предложения или напоминания из задачи пользователя.\n"
+        "4. В конце добавь мягкий призыв к действию (например: 'Подберем для вас удобное время? Записаться можно прямо в ответном сообщении! ☝🏼').\n"
+        "5. НЕ придумывай вводных слов вроде 'Вот ваше сообщение:'. Верни ТОЛЬКО готовый текст сообщения."
+    )
+
+    try:
+        from llm import call_llm
+
+        history = [{"role": "user", "text": f"Составь текст рассылки по задаче: {task}"}]
+        llm_resp = call_llm(history, system_prompt=sys_prompt, business_type=b_type)
+        composed_text = llm_resp.text.strip()
+        if composed_text.startswith('"') and composed_text.endswith('"'):
+            composed_text = composed_text[1:-1].strip()
+        return composed_text
+    except Exception as e:
+        logger.error(f"Error in ai_compose: {e}")
+        return (
+            f"Здравствуйте, {{имя}}! 🌸\n\n"
+            f"У нас отличная новость: {task}!\n\n"
+            "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼"
+        )
+
+
+def export_client_messages(b_type: str, format_type: str = "whatsapp") -> Dict[str, Any]:
+    """Экспортирует сгенерированные сообщения для текущего тенанта."""
+    from core.tenant import get_tenant_primary_channel
+
+    primary_channel = get_tenant_primary_channel(b_type)
+    target_store = get_store(b_type)
+    clients = load_salon_clients(business_type=b_type)
+
+    export_data = []
+    for client in clients:
+        phone = client.get("phone", "").strip()
+        _, _, session_id = get_normalized_session(phone, channel=primary_channel)
+
+        try:
+            state = target_store.get_session_state(session_id)
+            message = state.get("reactivation_message", "")
+        except Exception:
+            message = ""
+
+        if not message:
+            message = generate_personalized_message_salon(client, "", business_type=b_type)
+
+        export_data.append(
+            {
+                "client_name": client.get("name", ""),
+                "phone": phone,
+                "message": message,
+                "balance": client.get("balance", ""),
+            }
+        )
+
+    return {"format": format_type, "messages": export_data, "count": len(export_data)}
+
+
+def clear_client_draft_service(phone: str, b_type: str) -> None:
+    """Очищает сохраненный черновик рассылки для конкретного клиента."""
+    from core.tenant import get_tenant_primary_channel
+
+    primary_channel = get_tenant_primary_channel(b_type)
+    target_store = get_store(b_type)
+    norm_phone = normalize_phone(phone)
+    all_sessions = target_store.get_all_sessions()
+    matching_sessions = find_matching_sessions(phone, norm_phone, all_sessions, target_store=target_store)
+    if not matching_sessions:
+        _, _, session_id = get_normalized_session(phone, channel=primary_channel)
+        matching_sessions = [session_id]
+
+    for s_id in matching_sessions:
+        state = target_store.get_session_state(s_id)
+        if "reactivation_message" in state:
+            state["reactivation_message"] = ""
+            target_store.save_session_state(s_id, state)
+
+
+def clear_all_drafts_service(b_type: str) -> int:
+    """Очищает все сохраненные черновики рассылки для текущего тенанта."""
+    target_store = get_store(b_type)
+    states = target_store.get_all_session_states()
+    cleared_count = 0
+    for s_id, state in states.items():
+        if state.get("reactivation_message"):
+            state["reactivation_message"] = ""
+            target_store.save_session_state(s_id, state)
+            cleared_count += 1
+    return cleared_count

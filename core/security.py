@@ -306,6 +306,65 @@ def verify_web_chat_token(token: Optional[str]) -> Optional[dict]:
         return None
 
 
+def create_max_qr_token(tenant: str, ttl_seconds: int = 86400) -> str:
+    """Создаёт HMAC-подписанный токен доступа к странице и API привязки MAX QR."""
+    clean_tenant = (tenant or "").strip().lower()
+    if not clean_tenant:
+        raise ValueError("Tenant slug must not be empty")
+    expiry = int(time.time()) + int(ttl_seconds)
+    data = {
+        "purpose": "max_qr",
+        "tenant": clean_tenant,
+        "exp": expiry,
+    }
+    payload = json.dumps(data, separators=(",", ":"))
+    b64_payload = base64.urlsafe_b64encode(payload.encode()).decode()
+    signature = hmac.new(
+        SESSION_SECRET_KEY.encode(),
+        b64_payload.encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{b64_payload}.{signature}"
+
+
+def verify_max_qr_token(
+    token: Optional[str],
+    expected_tenant: Optional[str] = None,
+) -> Optional[dict]:
+    """Проверяет подписанный токен доступа к MAX QR и при необходимости сверяет тенанта."""
+    if not token or "." not in token:
+        return None
+    try:
+        b64_payload, signature = token.split(".", 1)
+        expected_signature = hmac.new(
+            SESSION_SECRET_KEY.encode(),
+            b64_payload.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(signature, expected_signature):
+            return None
+
+        payload_bytes = base64.urlsafe_b64decode(b64_payload.encode())
+        payload = json.loads(payload_bytes.decode())
+
+        if payload.get("purpose") != "max_qr":
+            return None
+        if time.time() > payload.get("exp", 0):
+            return None
+
+        tenant = payload.get("tenant")
+        if not isinstance(tenant, str) or not tenant.strip():
+            return None
+        clean_tenant = tenant.strip().lower()
+        if expected_tenant is not None and clean_tenant != expected_tenant.strip().lower():
+            return None
+
+        return {"tenant": clean_tenant, "exp": payload.get("exp")}
+    except Exception as e:
+        logger.warning(f"Ошибка проверки токена MAX QR: {e}")
+        return None
+
+
 def verify_password(password: str) -> bool:
     """Безопасная проверка глоабльного пароля CRM (legacy)."""
     if not CRM_PASSWORD:

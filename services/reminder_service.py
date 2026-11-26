@@ -4,6 +4,8 @@ from datetime import datetime, timedelta
 from database import store
 from services.whatsapp_service import send_whatsapp_message
 from services.telegram_service import send_telegram_message
+from services.max_personal_service import send_max_personal_message
+from services.maxbot_service import send_maxbot_message
 from core.phone_utils import normalize_phone, is_valid_phone
 from core.utils import get_msk_now
 
@@ -33,7 +35,7 @@ def _get_target_stores(business_type: str = None) -> list:
     from core.db.store import get_store
 
     if business_type:
-        slug = resolve_business_type(business_type)
+        slug = resolve_business_type(business_type=business_type)
         return [(slug, get_store(slug))]
 
     all_tenants = get_all_tenants()
@@ -169,19 +171,49 @@ def _send_booking_message(booking: dict, message_text: str, reminder_tag: str, b
         logger.info(f"[AutoReminder] Клиент {raw_phone} в стоп-листе. Напоминание ({reminder_tag}, Запись ID {booking_id}) пропущено.")
         return False
 
-    # 1. Отправка через WhatsApp
+    primary_channel = "whatsapp"
+    if not _is_store_mocked():
+        try:
+            from core.tenant import get_tenant_primary_channel
+            primary_channel = get_tenant_primary_channel(business_type)
+        except Exception:
+            primary_channel = "whatsapp"
+
+    sent_channel = primary_channel
+
+    # 1. Отправка по номеру телефона (WhatsApp / MAX Personal / MAX Bot)
     if raw_phone and is_valid_phone(raw_phone, allow_dummy=True):
         phone = normalize_phone(raw_phone)
-        whatsapp_chat_id = f"{phone}@c.us"
-        try:
-            send_whatsapp_message(whatsapp_chat_id, message_text, business_type=business_type)
-            sent = True
-            logger.info(f"[AutoReminder] WhatsApp напоминание ({reminder_tag}, {business_type}) отправлено клиенту {phone} (Запись ID {booking_id})")
-        except Exception as we:
-            logger.error(f"[AutoReminder] Ошибка отправки WhatsApp ({reminder_tag}, {business_type}) клиенту {phone}: {we}")
+        if primary_channel == "max_personal":
+            try:
+                st = s.get_session_state(f"max_personal_{phone}") or {}
+                target_chat = str(st.get("max_chat_id") or st.get("chat_id") or phone)
+                send_max_personal_message(target_chat, message_text, phone=phone, business_type=business_type)
+                sent = True
+                logger.info(f"[AutoReminder] MAX Personal напоминание ({reminder_tag}, {business_type}) отправлено клиенту {phone} (Запись ID {booking_id})")
+            except Exception as me:
+                logger.error(f"[AutoReminder] Ошибка отправки MAX Personal ({reminder_tag}, {business_type}) клиенту {phone}: {me}")
+        elif primary_channel == "maxbot":
+            try:
+                st = s.get_session_state(f"maxbot_{phone}") or {}
+                target_chat = str(st.get("maxbot_chat_id") or st.get("chat_id") or phone)
+                send_maxbot_message(target_chat, message_text, business_type=business_type)
+                sent = True
+                logger.info(f"[AutoReminder] MAX Bot напоминание ({reminder_tag}, {business_type}) отправлено клиенту {phone} (Запись ID {booking_id})")
+            except Exception as mbe:
+                logger.error(f"[AutoReminder] Ошибка отправки MAX Bot ({reminder_tag}, {business_type}) клиенту {phone}: {mbe}")
+        else:
+            whatsapp_chat_id = f"{phone}@c.us"
+            try:
+                send_whatsapp_message(whatsapp_chat_id, message_text, business_type=business_type)
+                sent = True
+                logger.info(f"[AutoReminder] WhatsApp напоминание ({reminder_tag}, {business_type}) отправлено клиенту {phone} (Запись ID {booking_id})")
+            except Exception as we:
+                logger.error(f"[AutoReminder] Ошибка отправки WhatsApp ({reminder_tag}, {business_type}) клиенту {phone}: {we}")
 
     # 2. Если указан цифровой telegram_chat_id
     elif raw_phone and str(raw_phone).isdigit() and len(str(raw_phone)) > 5:
+        sent_channel = "telegram"
         try:
             send_telegram_message(int(raw_phone), message_text, business_type=business_type)
             sent = True
@@ -190,12 +222,19 @@ def _send_booking_message(booking: dict, message_text: str, reminder_tag: str, b
             logger.error(f"[AutoReminder] Ошибка отправки Telegram ({reminder_tag}, {business_type}) в chat_id {raw_phone}: {te}")
 
     if sent:
-        # Сохраняем в контекст сессии ИИ (для Telegram используем канонический ключ tg_{business_type}_{chat_id})
+        # Сохраняем в контекст сессии ИИ
         try:
-            is_wa = is_valid_phone(raw_phone, allow_dummy=True)
-            phone_key = normalize_phone(raw_phone) if is_wa else str(raw_phone)
+            is_phone_target = is_valid_phone(raw_phone, allow_dummy=True)
+            phone_key = normalize_phone(raw_phone) if is_phone_target else str(raw_phone)
             b_slug = (business_type or "gladkaya").strip() or "gladkaya"
-            session_id = f"whatsapp_{phone_key}@c.us" if is_wa else f"tg_{b_slug}_{phone_key}"
+            if not is_phone_target:
+                session_id = f"tg_{b_slug}_{phone_key}"
+            elif sent_channel == "max_personal":
+                session_id = f"max_personal_{phone_key}"
+            elif sent_channel == "maxbot":
+                session_id = f"maxbot_{phone_key}"
+            else:
+                session_id = f"whatsapp_{phone_key}@c.us"
             s.append_session_message(session_id, "assistant", message_text)
         except Exception as se:
             logger.debug(f"[AutoReminder] Не удалось записать в сессию: {se}")

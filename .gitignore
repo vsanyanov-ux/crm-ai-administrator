@@ -58,6 +58,8 @@ database/
 *.xlsx
 yc-sa-key.json
 logs*.txt
+deploy_*.txt
+prompts/history/*_backup_*.md
 
 # Отладочные скрипты
 scratch/

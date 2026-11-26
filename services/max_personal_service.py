@@ -64,31 +64,44 @@ def _normalize_text(text: str) -> str:
     return t
 
 
-def register_recent_max_bot_message(target_id: str, text: str, id_message: str = None) -> None:
-    """Регистрирует исходящее сообщение бота в личном MAX для защиты от ложной паузы ИИ."""
+def register_recent_max_bot_message(
+    target_id: str,
+    text: str,
+    id_message: str = None,
+    business_type: str = "test",
+) -> None:
+    """Регистрирует исходящее сообщение бота в личном MAX для защиты от ложной паузы ИИ (строго в рамках тенанта)."""
     now = time.time()
     clean = (text or "").strip()
     norm = _normalize_text(clean)
-    key = str(target_id or "global")
+    b_key = _canon_max_tenant(business_type)
+    key = f"{b_key}:{str(target_id or 'global')}"
     with _recent_max_bot_lock:
         lst = _recent_max_bot_messages.setdefault(key, [])
         lst.append({"text": clean, "norm": norm, "idMessage": id_message, "ts": now})
         _recent_max_bot_messages[key] = [m for m in lst if now - m["ts"] < 300.0]
 
 
-def is_recent_max_bot_message(target_id: str, text: str = "", id_message: str = None) -> bool:
-    """Проверяет, было ли сообщение в MAX отправлено самим ботом в последние 5 минут."""
+def is_recent_max_bot_message(
+    target_id: str,
+    text: str = "",
+    id_message: str = None,
+    business_type: str = "test",
+) -> bool:
+    """Проверяет, было ли сообщение в MAX отправлено самим ботом данного тенанта в последние 5 минут."""
     now = time.time()
     clean = (text or "").strip()
     norm = _normalize_text(clean)
-    key = str(target_id or "")
+    b_key = _canon_max_tenant(business_type)
+    prefix = f"{b_key}:"
+    key = f"{prefix}{str(target_id or '')}"
 
     with _recent_max_bot_lock:
         candidates = []
         if key in _recent_max_bot_messages:
             candidates.extend(_recent_max_bot_messages[key])
         for k, msgs in _recent_max_bot_messages.items():
-            if k != key:
+            if k.startswith(prefix) and k != key:
                 candidates.extend(msgs)
 
         for m in candidates:
@@ -395,9 +408,9 @@ async def async_send_max_personal_message(
     """Асинхронно отправляет сообщение через мост личного MAX."""
     b_key = _canon_max_tenant(business_type)
     target = str(chat_id or phone or "").strip()
-    register_recent_max_bot_message(target, text)
+    register_recent_max_bot_message(target, text, business_type=b_key)
     if phone:
-        register_recent_max_bot_message(phone, text)
+        register_recent_max_bot_message(phone, text, business_type=b_key)
 
     bridge_url = get_max_bridge_url(b_key)
     payload = {"chatId": str(chat_id or ""), "phone": str(phone or ""), "message": text}
@@ -410,7 +423,7 @@ async def async_send_max_personal_message(
                     data = res.json()
                     sent_id = data.get("idMessage")
                     if sent_id:
-                        register_recent_max_bot_message(target, text, id_message=sent_id)
+                        register_recent_max_bot_message(target, text, id_message=sent_id, business_type=b_key)
                     logger.info(f"[MAX Personal {b_key}] Сообщение отправлено в {target}")
                     return data
                 err_msg = f"Код {res.status_code}: {res.text[:150]}"
@@ -438,9 +451,9 @@ def send_max_personal_message(
     """Синхронно отправляет сообщение через мост личного MAX."""
     b_key = _canon_max_tenant(business_type)
     target = str(chat_id or phone or "").strip()
-    register_recent_max_bot_message(target, text)
+    register_recent_max_bot_message(target, text, business_type=b_key)
     if phone:
-        register_recent_max_bot_message(phone, text)
+        register_recent_max_bot_message(phone, text, business_type=b_key)
 
     bridge_url = get_max_bridge_url(b_key)
     payload = {"chatId": str(chat_id or ""), "phone": str(phone or ""), "message": text}
@@ -451,7 +464,7 @@ def send_max_personal_message(
                 data = res.json()
                 sent_id = data.get("idMessage")
                 if sent_id:
-                    register_recent_max_bot_message(target, text, id_message=sent_id)
+                    register_recent_max_bot_message(target, text, id_message=sent_id, business_type=b_key)
                 logger.info(f"[MAX Personal {b_key}] Сообщение отправлено в {target}")
                 return data
             err_msg = f"Код {res.status_code}: {res.text[:150]}"

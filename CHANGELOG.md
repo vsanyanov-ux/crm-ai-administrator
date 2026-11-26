@@ -1,5 +1,26 @@
 # История изменений (Changelog)
 
+## [4.56.0] — 2026-11-26
+### 🏗️ Модульный рефакторинг ядра, мультитенантность MAX Personal и защита QR/бэкапов
+* **Декомпозиция 5 крупных модулей с обратной совместимостью**:
+  - `services/dialog_engine.py` (фасад 102 строки) декомпозирован в пакет `services/dialog/` (`_compat.py`, `locks.py`, `context_builder.py`, `guardrails.py`, `handover.py`, `order_actions.py`, `engine.py`, `__init__.py`) с динамическим `get_verbal_handover_patterns()`.
+  - `api/crm.py` удалён и преобразован в модульный роутер-пакет `api/crm/` (`schemas.py`, `clients.py` с корректным тенантным путём `kb_file`, `catalog.py`, `bookings.py`, `analytics.py`, `__init__.py`).
+  - `services/reactivation_service.py` (фасад 96 строк) разбит на пакет `services/reactivation/` (`templates.py` с универсальным футером тенанта, `sessions.py`, `campaigns.py`, `operator_chat.py`, `__init__.py`).
+  - `llm.py` (фасад 81 строка) вынесен в пакет `core/llm/` (`types.py`, `prompts.py`, `mock.py`, `parsing.py`, `providers.py`, `__init__.py`) с изоляцией фолбэков промптов и поддержкой mock-проксирования.
+  - `core/utils.py` (фасад 132 строки) разделён на `core/date_parser.py`, `core/handover_utils.py` и `core/pricing_utils.py`.
+* **Мультитенантная готовность MAX Personal (`core/tenant.py`, `config/tenants.yaml`, `api/max_personal.py`, `services/max_personal_service.py`, `services/reminder_service.py`, `services/cosmetic_reminder_service.py`, `services/call_bridge_service.py`, `api/orders.py`, `static/js/crm/core.js`, `static/css/crm_base.css`)**:
+  - Добавлены поля `specialist_name` и `show_max_personal_settings` (`get_tenant_ui_config`, `get_tenant_specialist_name`), пилюля подключения MAX доступна также для `gladkaya`, убран хардкодный фолбэк на `test` в `detectMaxPersonalTenant()`.
+  - Изолированы ключи дедупликации и анти-эха (`f"{b_type}:{id_message}"`, `f"{b_key}:{target_id}"`), добавлена отправка напоминаний о визитах и косметике через `max_personal`/`maxbot`, перехват звонков через `max_personal`, а в `scripts/create_tenant.py` добавлен аргумент `--specialist`.
+  - В `tests/test_max_multitenant_migration.py` добавлены регрессионные тесты мультитенантной миграции и изоляции.
+* **Защита QR-ссылок и API личного MAX подписанными HMAC-токенами (`core/security.py`, `api/dependencies.py`, `api/max_personal.py`, `main.py`, `static/max_qr.html`, `static/js/crm/max_personal_modal.js`, `scripts/create_tenant.py`, `tests/test_max_qr_registration.py`, `tests/test_phase1_security.py`)**:
+  - В `core/security.py` добавлены `create_max_qr_token` и `verify_max_qr_token`; в `api/dependencies.py` добавлена зависимость `verify_max_qr_access` (проверяет либо подписанный QR-токен строго для своего тенанта, либо авторизованную CRM-сессию с изоляцией не-админов).
+  - Эндпоинты `/max/qr`, `/max-personal/qr`, `/api/max-personal/public-status`, `/api/max-personal/public-qr` и `/api/max-personal/public-submit-2fa` закрыты `verify_max_qr_access`; добавлен `GET /api/max-personal/qr-link` для генерации временных подписанных ссылок из CRM.
+  - Фронтенд (`static/max_qr.html`, `static/js/crm/max_personal_modal.js`) автоматически передаёт `X-Max-QR-Token` и `X-CSRF-Token`, а `scripts/create_tenant.py` при создании тенанта на `max_personal` генерирует готовую ссылку на 7 дней (`max_qr_url`).
+* **Мультитенантные бэкапы и персистентность промптов/БЗ (`deploy/backup.sh`, `docker-compose.yml`, `deploy/deploy_ru_vps.ps1`)**:
+  - `deploy/backup.sh` делает горячее резервное копирование (`sqlite3 .backup`) как корневых `crm.db`, `gladkaya.db`, `test.db`, так и всех динамических баз `tenants/*.db`, включает `tenants/registry.yaml`, `prompts/` и `knowledge_base/`, сохранён с LF и очищает временный каталог снимка через `trap`.
+  - В `docker-compose.yml` (`services.web.volumes`) добавлены `./prompts:/app/prompts` и `./knowledge_base:/app/knowledge_base`, а в `deploy/deploy_ru_vps.ps1` добавлено создание папок `prompts` и `knowledge_base` на VPS.
+* **Чистка репозитория (`.gitignore`)**: удалены временные/артефактные файлы (`=`, `deploy_log.txt`, `deploy_new.txt`, `deploy_output.txt`, бэкапы истории промптов) и добавлены правила игнорирования `deploy_*.txt` и `prompts/history/*_backup_*.md`.
+
 ## [4.55.0] — 2026-11-26
 ### 🩹 Исправление маскирования номера телефона при подтверждении из базы
 * **PII Guard & Phone Utils (`core/pii_guard.py`, `core/phone_utils.py`, `llm.py`, `core/llm/parsing.py`)**:

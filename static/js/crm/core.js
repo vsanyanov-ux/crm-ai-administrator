@@ -125,6 +125,7 @@
                     clientsLabel: cfg.clients_label || 'База клиентов',
                     showTelegramSettings: Boolean(cfg.show_telegram_settings),
                     showMaxBotSettings: Boolean(cfg.show_maxbot_settings),
+                    showMaxPersonalSettings: Boolean(cfg.show_max_personal_settings || String(cfg.primary_channel || '').toLowerCase() === 'max_personal'),
                 };
             }
             const fullName = (user?.full_name || '').toLowerCase();
@@ -145,6 +146,7 @@
                     clientsLabel: 'База клиентов',
                     showTelegramSettings: false,
                     showMaxBotSettings: true,
+                    showMaxPersonalSettings: true,
                 };
             }
             const isForma = bType === 'forma' ||
@@ -191,7 +193,7 @@
 
             // Очищаем предыдущие классы тенанта и канала на body
             Array.from(document.body.classList).forEach(cls => {
-                if (cls.startsWith('tenant-') || cls.startsWith('channel-') || cls === 'has-dedicated-tg') {
+                if (cls.startsWith('tenant-') || cls.startsWith('channel-') || cls === 'has-dedicated-tg' || cls === 'has-max-personal') {
                     document.body.classList.remove(cls);
                 }
             });
@@ -199,6 +201,9 @@
             document.body.classList.add(`channel-${ui.primaryChannel.replace(/_/g, '-')}`);
             if (ui.showTelegramSettings) {
                 document.body.classList.add('has-dedicated-tg');
+            }
+            if (ui.primaryChannel === 'max_personal' || ui.showMaxPersonalSettings) {
+                document.body.classList.add('has-max-personal');
             }
 
             const allTabIds = ['bookings', 'catalog', 'services', 'cosmetics', 'clients', 'reactivator', 'telephony', 'kb', 'analytics', 'quality', 'models'];
@@ -241,6 +246,7 @@
             const isMaxPersonal = ui.primaryChannel === 'max_personal';
             const isMaxBot = ui.primaryChannel === 'maxbot';
             const showMaxBot = isMaxBot || Boolean(ui.showMaxBotSettings);
+            const showMaxPersonal = isMaxPersonal || Boolean(ui.showMaxPersonalSettings);
 
             if (waStatusPill) {
                 if (isWhatsapp) waStatusPill.style.display = '';
@@ -251,7 +257,7 @@
                 else waAlertsPill.style.setProperty('display', 'none', 'important');
             }
             if (maxStatusPill) {
-                if (isMaxPersonal) maxStatusPill.style.setProperty('display', 'inline-flex', 'important');
+                if (showMaxPersonal) maxStatusPill.style.setProperty('display', 'inline-flex', 'important');
                 else maxStatusPill.style.setProperty('display', 'none', 'important');
             }
             if (maxBotPill) {
@@ -340,6 +346,10 @@
                 if (typeof checkWhatsAppStatus === 'function') {
                     checkWhatsAppStatus();
                     whatsAppStatusIntervalId = setInterval(checkWhatsAppStatus, 10000);
+                }
+                if (ui.showMaxPersonalSettings && typeof checkMaxPersonalStatus === 'function') {
+                    checkMaxPersonalStatus();
+                    maxStatusIntervalId = setInterval(checkMaxPersonalStatus, 10000);
                 }
             }
         }

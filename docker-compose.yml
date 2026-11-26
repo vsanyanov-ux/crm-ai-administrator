@@ -10,6 +10,8 @@ services:
       - ./gladkaya.db:/app/gladkaya.db
       - ./test.db:/app/test.db
       - ./tenants:/app/tenants
+      - ./prompts:/app/prompts
+      - ./knowledge_base:/app/knowledge_base
       - ./media_29036565:/app/media_29036565
     env_file:
       - .env

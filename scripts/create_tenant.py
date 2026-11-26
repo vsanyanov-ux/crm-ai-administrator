@@ -26,9 +26,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from core.config import APP_PUBLIC_URL
 from core.db.repositories.regulations import DEFAULT_REGULATIONS_SEEDS
 from core.db.store import get_store
-from core.security import hash_password
+from core.security import create_max_qr_token, hash_password
 from core.tenant import RUNTIME_TENANTS_PATH, get_all_tenants, invalidate_tenant_cache
 
 SLUG_RE = re.compile(r"^[a-z0-9_]{2,40}$")
@@ -45,6 +46,7 @@ def provision_tenant(
     channel: str = "max_personal",
     chat_id: str = "",
     profile: str = "compact",
+    specialist_name: str = "",
     registry_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     clean_slug = (slug or "").strip().lower()
@@ -93,6 +95,7 @@ def provision_tenant(
         "display_name": name,
         "subtitle": sub_text,
         "db_file": db_rel_path,
+        "specialist_name": (specialist_name or "").strip(),
         "primary_channel": channel,
         "strict_telegram_isolation": True,
         "ui_profile": profile,
@@ -166,6 +169,11 @@ def provision_tenant(
         else:
             kb_file.write_text(f"# Услуги и цены: {name}\n\nЗаполните актуальный прайс и правила подготовки.\n", encoding="utf-8")
 
+    max_qr_url = ""
+    if channel == "max_personal":
+        max_qr_token = create_max_qr_token(clean_slug, ttl_seconds=7 * 86400)
+        max_qr_url = f"{APP_PUBLIC_URL}/max/qr?tenant={clean_slug}&token={max_qr_token}"
+
     return {
         "slug": clean_slug,
         "username": clean_user,
@@ -176,6 +184,7 @@ def provision_tenant(
         "telegram_chat_id": clean_chat_id,
         "prompt_file": str(prompt_path),
         "kb_dir": str(kb_dir),
+        "max_qr_url": max_qr_url,
     }
 
 
@@ -189,6 +198,7 @@ def main() -> None:
     parser.add_argument("--channel", default="max_personal", choices=["max_personal", "maxbot", "whatsapp"], help="Основной мессенджер")
     parser.add_argument("--chat-id", default="", help="Отдельный Telegram chat_id мастера для уведомлений")
     parser.add_argument("--profile", default="compact", choices=["compact", "full"], help="Набор вкладок меню")
+    parser.add_argument("--specialist", default="", help="Имя мастера/специалиста (для хэндовера)")
     args = parser.parse_args()
 
     res = provision_tenant(
@@ -200,11 +210,14 @@ def main() -> None:
         channel=args.channel,
         chat_id=args.chat_id,
         profile=args.profile,
+        specialist_name=args.specialist,
     )
     print(
         f"[create_tenant] Создан кабинет '{res['slug']}' (user='{res['username']}', id={res['user_id']}, "
         f"channel={res['channel']}, db={res['db_file']})"
     )
+    if res.get("max_qr_url"):
+        print(f"[create_tenant] Подписанная ссылка MAX QR (7 дней): {res['max_qr_url']}")
 
 
 if __name__ == "__main__":

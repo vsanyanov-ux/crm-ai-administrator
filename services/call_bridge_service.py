@@ -6,6 +6,7 @@ from typing import Dict, Any, Optional
 from core.phone_utils import normalize_phone, is_valid_phone, format_display_phone
 from database import get_store
 from services.whatsapp_service import send_whatsapp_message, get_whatsapp_provider
+from services.max_personal_service import send_max_personal_message
 from services.sms_service import send_sms
 from services.journey_service import STAGE_GREETING
 
@@ -52,15 +53,37 @@ def format_bridge_message(
     return text.strip()
 
 
-def _dispatch_bridge_messages(caller_phone: str, message_text: str, settings: dict) -> tuple[list, dict]:
+def _dispatch_bridge_messages(caller_phone: str, message_text: str, settings: dict, business_type: str = "gladkaya") -> tuple[list, dict]:
     preferred_channel = settings.get("preferred_channel", "whatsapp_first")
     channel_used = []
     delivery_results = {}
 
-    if preferred_channel in ("whatsapp_first", "whatsapp_only", "both"):
+    primary_channel = "whatsapp"
+    try:
+        from core.tenant import get_tenant_primary_channel
+        primary_channel = get_tenant_primary_channel(business_type)
+    except Exception:
+        primary_channel = "whatsapp"
+
+    use_max_personal = (
+        preferred_channel in ("max_first", "max_only", "max_personal")
+        or (preferred_channel == "whatsapp_first" and primary_channel == "max_personal")
+    )
+
+    if use_max_personal:
+        try:
+            max_res = send_max_personal_message(caller_phone, message_text, phone=caller_phone, business_type=business_type)
+            delivery_results["max_personal"] = max_res
+            if isinstance(max_res, dict) and max_res.get("status") != "mock":
+                channel_used.append("max_personal")
+            logger.info(f"[Call Bridge] MAX Personal отправлен на {caller_phone} ({business_type}): {max_res}")
+        except Exception as e:
+            logger.error(f"[Call Bridge] Ошибка отправки MAX Personal на {caller_phone}: {e}")
+            delivery_results["max_personal_error"] = str(e)
+    elif preferred_channel in ("whatsapp_first", "whatsapp_only", "both"):
         try:
             wa_chat_id = f"{caller_phone}@c.us"
-            wa_res = send_whatsapp_message(wa_chat_id, message_text)
+            wa_res = send_whatsapp_message(wa_chat_id, message_text, business_type=business_type)
             delivery_results["whatsapp"] = wa_res
             channel_used.append("whatsapp")
             logger.info(f"[Call Bridge] WhatsApp отправлен на {caller_phone}: {wa_res}")
@@ -70,7 +93,8 @@ def _dispatch_bridge_messages(caller_phone: str, message_text: str, settings: di
 
     sms_needed = (preferred_channel in ("sms_only", "both")) or (
         preferred_channel == "whatsapp_first" and (
-            get_whatsapp_provider() == "mock" or "whatsapp_error" in delivery_results
+            (use_max_personal and ("max_personal_error" in delivery_results or not channel_used))
+            or (not use_max_personal and (get_whatsapp_provider() == "mock" or "whatsapp_error" in delivery_results))
         )
     )
 
@@ -167,15 +191,17 @@ def handle_incoming_call(
         "Здравствуйте! Не успела ответить на звонок — сейчас на процедуре. "
         "Наш ИИ-администратор на связи 24/7, готов ответить на любые вопросы и записать вас онлайн: {link}"
     )
-    telegram_bot = settings.get("telegram_bot_username") or "GladkayaBeautyBot"
-    whatsapp_num = settings.get("whatsapp_phone") or "79001312982"
+    from core.tenant import is_strictly_isolated_tenant
+    strict_iso = is_strictly_isolated_tenant(biz)
+    telegram_bot = settings.get("telegram_bot_username") or ("" if strict_iso else "GladkayaBeautyBot")
+    whatsapp_num = settings.get("whatsapp_phone") or ("" if strict_iso else "79001312982")
 
     message_text = format_bridge_message(
         template=template, caller_phone=caller_phone,
         telegram_bot_username=telegram_bot, whatsapp_phone=whatsapp_num, business_type=biz
     )
 
-    channel_used, delivery_results = _dispatch_bridge_messages(caller_phone, message_text, settings)
+    channel_used, delivery_results = _dispatch_bridge_messages(caller_phone, message_text, settings, business_type=biz)
     _ensure_crm_lead_and_journey(store, caller_phone, caller_name, biz)
 
     channels_str = "+".join(channel_used) if channel_used else "none"

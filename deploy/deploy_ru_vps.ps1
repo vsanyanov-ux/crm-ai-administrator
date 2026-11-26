@@ -134,7 +134,7 @@ Write-Output "Backing up DBs, extracting files and rebuilding Docker containers 
 $remoteCommands = @"
 set -e
 cd $DestDir
-mkdir -p tenants media_29036565 backups
+mkdir -p tenants prompts knowledge_base media_29036565 backups
 touch test.db
 if [ -f deploy/backup.sh ]; then bash deploy/backup.sh || true; fi
 unzip -o deploy_temp.zip

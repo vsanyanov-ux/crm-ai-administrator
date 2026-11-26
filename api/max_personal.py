@@ -19,14 +19,16 @@ import time
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from agent_manager import agent_manager
-from api.dependencies import verify_crm_auth, verify_bridge_token
+from api.dependencies import verify_crm_auth, verify_bridge_token, verify_max_qr_access
+from core.config import APP_PUBLIC_URL
 from core.db.store import get_store
 from core.phone_utils import format_display_phone, is_valid_phone, normalize_phone
+from core.security import create_max_qr_token
 from core.tenant import enforce_user_business_type, resolve_business_type, get_all_tenants, get_tenant_config
 from core.utils import (
     extract_last_operator_message,
@@ -308,10 +310,11 @@ async def _process_max_outgoing(update: dict, business_type: str) -> None:
 async def _process_max_incoming_bg(update: dict, business_type: str) -> None:
     b_type = resolve_business_type(business_type=business_type or "test")
     id_message = str(update.get("idMessage") or "").strip()
+    dedup_key = f"{b_type}:{id_message}" if id_message else ""
     try:
         await max_personal_webhook_inner(update, business_type=b_type)
     finally:
-        _mark_processed(id_message)
+        _mark_processed(dedup_key)
 
 
 async def trigger_max_personal_reply(
@@ -414,7 +417,7 @@ async def max_personal_tenant_webhook(
         msg_data = update.get("messageData", {}) or {}
         out_text = ((msg_data.get("textMessageData") or {}).get("textMessage") or "").strip()
 
-        if is_recent_max_bot_message(raw_chat_id, out_text, id_message):
+        if is_recent_max_bot_message(raw_chat_id, out_text, id_message, business_type=b_type):
             return {"status": "ok", "reason": "bot_own_message"}
 
         if background_tasks:
@@ -427,10 +430,11 @@ async def max_personal_tenant_webhook(
         return {"status": "ignored", "reason": f"unsupported webhook type: {type_webhook}"}
 
     if id_message:
+        dedup_key = f"{b_type}:{id_message}"
         with _messages_lock:
-            if id_message in _processed_messages_set or id_message in _processing_messages:
+            if dedup_key in _processed_messages_set or dedup_key in _processing_messages:
                 return {"status": "ok", "reason": "duplicate"}
-            _processing_messages.add(id_message)
+            _processing_messages.add(dedup_key)
 
     if background_tasks:
         background_tasks.add_task(_process_max_incoming_bg, update, b_type)
@@ -466,6 +470,27 @@ async def get_max_personal_status_route(
 ):
     b_type = enforce_user_business_type(current_user, business_type)
     return await async_get_max_bridge_status(business_type=b_type)
+
+
+@router.get("/max-personal/qr-link")
+async def get_max_personal_qr_link_route(
+    business_type: Optional[str] = None,
+    ttl_hours: int = Query(24, ge=1, le=168),
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Генерирует подписанную временную ссылку и токен для безопасной привязки MAX по QR."""
+    b_type = enforce_user_business_type(current_user, business_type)
+    ttl_seconds = ttl_hours * 3600
+    token = create_max_qr_token(b_type, ttl_seconds=ttl_seconds)
+    rel_url = f"/max/qr?tenant={b_type}&token={token}"
+    return {
+        "status": "ok",
+        "tenant": b_type,
+        "token": token,
+        "expires_in_seconds": ttl_seconds,
+        "relative_url": rel_url,
+        "url": f"{APP_PUBLIC_URL}{rel_url}",
+    }
 
 
 @router.post("/max-personal/auth/qr")
@@ -546,46 +571,35 @@ async def update_max_alerts_settings_route(
 # ── ПУБЛИЧНЫЕ ЭНДПОИНТЫ И СТРАНИЦА QR-АВТОРИЗАЦИИ ───────────────────────────
 
 @public_router.get("/max-personal/public-status")
-async def get_max_personal_public_status(tenant: str = "test"):
-    all_tenants = get_all_tenants()
-    t_clean = str(tenant or "test").strip().lower()
-    if t_clean not in all_tenants:
-        resolved = resolve_business_type(business_type=t_clean)
-        if resolved in all_tenants:
-            t_clean = resolved
-        else:
-            raise HTTPException(status_code=404, detail="Тенант не найден")
+async def get_max_personal_public_status(
+    tenant: str = "test",
+    qr_access: dict = Depends(verify_max_qr_access),
+):
+    t_clean = qr_access["tenant"]
     return await async_get_max_bridge_status(business_type=t_clean)
 
 
 @public_router.post("/max-personal/public-qr")
-async def start_max_personal_public_qr(tenant: str = "test"):
-    all_tenants = get_all_tenants()
-    t_clean = str(tenant or "test").strip().lower()
-    if t_clean not in all_tenants:
-        resolved = resolve_business_type(business_type=t_clean)
-        if resolved in all_tenants:
-            t_clean = resolved
-        else:
-            raise HTTPException(status_code=404, detail="Тенант не найден")
+async def start_max_personal_public_qr(
+    tenant: str = "test",
+    qr_access: dict = Depends(verify_max_qr_access),
+):
+    t_clean = qr_access["tenant"]
     return await async_start_max_qr_auth(business_type=t_clean)
 
 
 class MaxPublicSubmit2FaBody(BaseModel):
     tenant: str = "test"
     password: str = ""
+    token: Optional[str] = None
 
 
 @public_router.post("/max-personal/public-submit-2fa")
-async def submit_max_personal_public_2fa(body: MaxPublicSubmit2FaBody):
-    all_tenants = get_all_tenants()
-    t_clean = str(body.tenant or "test").strip().lower()
-    if t_clean not in all_tenants:
-        resolved = resolve_business_type(business_type=t_clean)
-        if resolved in all_tenants:
-            t_clean = resolved
-        else:
-            raise HTTPException(status_code=404, detail="Тенант не найден")
+async def submit_max_personal_public_2fa(
+    body: MaxPublicSubmit2FaBody,
+    qr_access: dict = Depends(verify_max_qr_access),
+):
+    t_clean = qr_access["tenant"]
     return await async_submit_max_sms_code(code="", password=body.password, business_type=t_clean)
 
 
@@ -595,16 +609,14 @@ async def max_qr_page(
     tenant: str = "test",
     business_type: str = None,
     request: Request = None,
+    qr_access: dict = Depends(verify_max_qr_access),
 ) -> HTMLResponse:
     """
-    Публичная веб-страница сканирования QR-кода личного мессенджера MAX
+    Веб-страница сканирования QR-кода личного мессенджера MAX
     с мгновенной генерацией и автоматическим обновлением в реальном времени.
     """
-    raw_tenant = business_type or tenant or "test"
-    try:
-        t_clean = resolve_business_type(business_type=raw_tenant)
-    except Exception:
-        t_clean = "test"
+    t_clean = qr_access["tenant"]
+    qr_token = qr_access.get("qr_token") or ""
 
     cfg = get_tenant_config(t_clean)
     display_name = cfg.get("display_name") or "Косметолог Александра"
@@ -655,6 +667,7 @@ async def max_qr_page(
 
     html = (
         html.replace("{{TENANT}}", t_clean)
+        .replace("{{QR_TOKEN}}", qr_token)
         .replace("{{DISPLAY_NAME}}", display_name)
         .replace("{{SUBTITLE}}", subtitle)
         .replace("{{STATUS_TEXT}}", status_text)

@@ -1,35 +1,30 @@
-"""Генератор MOCK-ответов для режима эмуляции LLM."""
+# -*- coding: utf-8 -*-
+"""Универсальный генератор mock-ответов LLM для тестов и эмуляции без API-ключей."""
 
 import json
-import logging
-
-from agent_manager import agent_manager
-
-logger = logging.getLogger(__name__)
 
 
 def generate_mock_response(user_text: str, history: list, business_type: str = "salon") -> str:
-    """
-    Универсальный генератор MOCK ответов на базе конфигурации агента.
-    """
+    """Универсальный генератор MOCK ответов на базе конфигурации агента."""
     user_text_lower = user_text.lower()
+    from agent_manager import agent_manager
+
     agent = agent_manager.get_agent(business_type)
 
-    if "договор" in user_text_lower or "человек" in user_text_lower or "менеджер" in user_text_lower or "безнал" in user_text_lower:
+    if any(kw in user_text_lower for kw in ("договор", "человек", "менеджер", "безнал")):
         return "Передаю ваше обращение администратору. Пожалуйста, ожидайте.\n\n[TRANSFER_TO_HUMAN]"
 
     if "инициализация чата" in user_text_lower or "системное уведомление" in user_text_lower:
         return f"Здравствуйте! Вас приветствует {agent.name}. Чем я могу вам помочь?"
 
-    all_history_text = " ".join([m.get("text", "") for m in history if isinstance(m, dict)]).lower() if history else user_text_lower
+    all_history_text = (
+        " ".join([m.get("text", "") for m in history if isinstance(m, dict)]).lower()
+        if history
+        else user_text_lower
+    )
 
-    # Если ввели цифры и пытаются отправить заказ
-    if any(char.isdigit() for char in all_history_text) and (
-        "запис" in all_history_text or "хочу" in all_history_text or "урок" in all_history_text
-        or "номер" in all_history_text or "тел" in all_history_text or "+" in all_history_text
-        or "пилинг" in all_history_text
-    ):
-        # Генерируем универсальный JSON
+    trigger_words = ("запис", "хочу", "урок", "номер", "тел", "+", "пилинг")
+    if any(char.isdigit() for char in all_history_text) and any(w in all_history_text for w in trigger_words):
         mock_data = {}
         for rule in agent.validation:
             field = rule.get("field")
@@ -64,15 +59,13 @@ def generate_mock_response(user_text: str, history: list, business_type: str = "
     if "привет" in user_text_lower or "здравствуй" in user_text_lower:
         return f"Здравствуйте! Я {agent.name}. Что вас интересует?"
 
-    # Обработка перехваченных системных уведомлений в эмуляторе (check_slot)
     if "check_slot" in agent.features:
         if "результат проверки расписания:" in user_text_lower:
             if "свободно" in user_text_lower:
                 return "Отлично! Слот свободен. Напишите ваши данные (имя, телефон) для завершения бронирования."
             elif "занято" in user_text_lower:
                 return "К сожалению, это время занято. Выберите другое."
-        # Если просят время
         if "14:00" in user_text_lower or "14.00" in user_text_lower:
-            return "Минутку, сейчас я проверю наше расписание...\n\n[CHECK_SLOT]{\"date\": \"2026-06-06\", \"time\": \"14:00\"}[/CHECK_SLOT]"
+            return 'Минутку, сейчас я проверю наше расписание...\n\n[CHECK_SLOT]{"date": "2026-06-06", "time": "14:00"}[/CHECK_SLOT]'
 
     return "Пожалуйста, предоставьте необходимые данные для оформления."

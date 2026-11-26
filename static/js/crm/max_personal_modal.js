@@ -24,24 +24,29 @@ function detectMaxPersonalTenant() {
     } catch (_) {}
 
     const user = window.currentUser || (typeof currentTenantUser !== 'undefined' ? currentTenantUser : null);
+    if (user?.ui_config?.slug) {
+        return String(user.ui_config.slug).toLowerCase().trim();
+    }
     if (user && user.business_type) {
         return String(user.business_type).toLowerCase().trim();
     }
     const u = (user?.username || '').toLowerCase();
     if (u === 'test' || u.startsWith('test_') || u.includes('alexandra')) return 'test';
     if (u === 'forma') return 'forma';
+    if (u === 'gladkaya') return 'gladkaya';
 
     if (document.body?.dataset?.tenant) return document.body.dataset.tenant.toLowerCase().trim();
-    if (document.body?.classList.contains('tenant-test')) return 'test';
-    if (document.body?.classList.contains('tenant-forma')) return 'forma';
-    if (document.body?.classList.contains('tenant-alexandra')) return 'test';
+    const tenantClass = Array.from(document.body?.classList || []).find(c => c.startsWith('tenant-'));
+    if (tenantClass) {
+        const slugFromClass = tenantClass.slice(7).trim().toLowerCase();
+        if (slugFromClass === 'alexandra') return 'test';
+        if (slugFromClass) return slugFromClass;
+    }
 
     try {
         const stored = localStorage.getItem('crm_business_type') || localStorage.getItem('current_tenant');
         if (stored) return stored.trim().toLowerCase();
     } catch (_) {}
-
-    if (document.body?.classList.contains('channel-max-personal')) return 'test';
 
     return 'test';
 }
@@ -54,6 +59,14 @@ function showMaxPersonalModal() {
     const extLink = document.getElementById('max-external-qr-link');
     if (extLink) {
         extLink.href = `/max/qr?tenant=${encodeURIComponent(tenant)}`;
+        fetch(`/api/max-personal/qr-link?business_type=${encodeURIComponent(tenant)}`)
+            .then(res => res.ok ? res.json() : null)
+            .then(data => {
+                if (data && data.relative_url) {
+                    extLink.href = data.relative_url;
+                }
+            })
+            .catch(() => {});
     }
 
     checkMaxPersonalStatus(true);

@@ -1,7 +1,7 @@
 ﻿# 💎 AIDA (AI Dynamic Administrator)
 ### Автономная платформа управления клиентским сервисом на базе Recursive Self-Improvement (RSI)
 
-![Version](https://img.shields.io/badge/version-4.46.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aidaplatform.ru-success)](https://aidaplatform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
+![Version](https://img.shields.io/badge/version-4.56.0-blue) ![AIDA Platform](https://img.shields.io/badge/AIDA-Enterprise%20RSI-purple) ![Agentic Standard](https://img.shields.io/badge/Agentic%20Standard-Google%20ADK%2097.5%25-success) ![Golden Benchmark](https://img.shields.io/badge/Golden%20Benchmark-36%2F36%20PASS%20(100%25)-brightgreen) ![Python](https://img.shields.io/badge/python-3.11-green) ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688) ![Docker](https://img.shields.io/badge/docker-ready-blue) [![Domain](https://img.shields.io/badge/Domain-aidaplatform.ru-success)](https://aidaplatform.ru) [![Observability](https://img.shields.io/badge/Observability-Arize%20Phoenix-purple)](https://app.phoenix.arize.com)
 
 **AIDA** (*AI Dynamic Administrator*) — автономная флагманская платформа клиентского сервиса и реактивации базы, оснащенная замкнутым циклом рекурсивного самосовершенствования (**Recursive Self-Improvement / RSI**). 
 
@@ -228,7 +228,8 @@
 │   ├── telephony.py      # Мост перевода звонков в чат (Call-to-Chat Webhook & Settings)
 │   ├── system.py         # Системное здоровье (/system-health), сессии и пинг каналов
 │   ├── kb.py             # Управление базой знаний, файлами и промптами
-│   ├── crm.py            # CRUD клиентов и записей с поддержкой tenant_id
+│   ├── crm/              # Модульный CRUD клиентов, каталога, броней и аналитики (tenant-aware)
+│   ├── max_personal.py   # Вебхуки, QR-авторизация (HMAC-токены) и управление MAX Personal
 │   ├── reactivation.py   # Кампании реактивации, Live-чат оператора и ручные ответы
 │   ├── chat.py           # Веб-чат эндпоинт
 │   ├── telegram.py       # Вебхук и интеграция Telegram Bot
@@ -243,10 +244,13 @@
 │   ├── config.py         # Конфигурация приложения и чтение .env
 │   ├── phone_utils.py    # Стандартизированная нормализация и валидация телефонов
 │   ├── fio_utils.py      # Извлечение имен, классификация пола и транслитерация
-│   ├── utils.py          # Санитизация входных данных, handover, парсинг дат
+│   ├── utils.py          # Фасад обратной совместимости (date_parser, handover_utils, pricing_utils)
+│   ├── llm/              # Модульный адаптер LLM (providers, prompts, parsing, mock, types)
 │   └── schemas.py        # Pydantic модели запросов и ответов
 ├── services/             # Сервисы бизнес-логики
-│   ├── dialog_engine.py  # Unified Dialog Engine (process_dialog_turn)
+│   ├── dialog/           # Пакет Unified Dialog Engine (engine, guardrails, context_builder, handover)
+│   ├── dialog_engine.py  # Фасад обратной совместимости для process_dialog_turn
+│   ├── reactivation/     # Пакет реактивации (campaigns, sessions, operator_chat, templates)
 │   ├── call_bridge_service.py # Мост перехвата звонков и отправки ссылок
 │   ├── sms_service.py        # Шлюз отправки SMS (SMS.RU / SMSC.RU / Mock)
 │   ├── journey_service.py    # Отслеживание стадий Customer Journey (CJM)
@@ -281,8 +285,9 @@
 ├── deploy/               # Скрипты и конфигурации деплоя
 │   ├── deploy_vps.ps1    # Скрипт быстрого деплоя на VPS
 │   ├── create_release.ps1# Автоматизация выпуска релизов и версионирования
+│   ├── deploy_ru_vps.ps1 # Деплой на российский VPS (152-ФЗ)
 │   ├── auto-disk-cleanup.sh # Автоматическая очистка диска на VPS
-│   ├── backup.sh         # Скрипт резервного копирования
+│   ├── backup.sh         # Горячее РК корневых БД, tenants/*.db, prompts/ и KB
 │   └── crm-nginx.conf    # Конфигурация Nginx
 ├── knowledge_base/       # Мульти-арендная база знаний (RAG)
 ├── prompts/              # Системные промпты по направлениям бизнеса
@@ -291,7 +296,7 @@
 ├── static/               # Веб-дашборд и Live-чат оператора
 ├── database.py           # Слой хранения SQLite / YDB (crm.db)
 ├── agent_manager.py      # Менеджер конфигурации мульти-агентов
-├── llm.py                # Адаптер вызова DeepSeek / YandexGPT
+├── llm.py                # Фасад обратной совместимости для core/llm/
 ├── main.py               # Точка входа приложения FastAPI
 ├── Dockerfile            # Dockerfile бэкенда
 └── docker-compose.yml    # Описание контейнеров сервиса

@@ -124,3 +124,101 @@ def verify_crm_auth(
             return payload
 
     raise HTTPException(status_code=401, detail="Требуется авторизация в панели CRM.")
+
+
+async def verify_max_qr_access(
+    request: Request,
+    crm_session: str | None = Cookie(None),
+    x_admin_api_key: str | None = Header(None),
+    x_max_qr_token: str | None = Header(None),
+) -> dict:
+    """
+    Проверяет доступ к странице и API привязки личного MAX по QR:
+    1) Либо по подписанному HMAC-токену MAX QR (?token=..., X-Max-QR-Token, body.token),
+    2) Либо по авторизованной CRM-сессии (crm_session / Bearer / X-Admin-API-Key) с изоляцией тенанта.
+    """
+    from core.security import create_max_qr_token, verify_max_qr_token
+    from core.tenant import InvalidTenantError, is_admin_user, resolve_business_type
+
+    raw_tenant = (
+        request.query_params.get("business_type")
+        or request.query_params.get("tenant")
+        or ""
+    ).strip()
+    provided_token = (
+        x_max_qr_token
+        or request.query_params.get("token")
+        or ""
+    ).strip()
+
+    if request.method in ("POST", "PUT", "PATCH") and (not raw_tenant or not provided_token):
+        try:
+            body = await request.json()
+            if isinstance(body, dict):
+                if not raw_tenant:
+                    raw_tenant = str(body.get("business_type") or body.get("tenant") or "").strip()
+                if not provided_token:
+                    provided_token = str(body.get("token") or "").strip()
+        except Exception:
+            pass
+
+    if provided_token:
+        qr_payload = verify_max_qr_token(provided_token)
+        if not qr_payload:
+            raise HTTPException(status_code=401, detail="Недействительный или истёкший токен доступа к QR MAX.")
+        try:
+            token_tenant = resolve_business_type(business_type=qr_payload["tenant"])
+        except InvalidTenantError:
+            raise HTTPException(status_code=401, detail="Неизвестный кабинет в токене QR.")
+
+        if raw_tenant:
+            try:
+                req_tenant = resolve_business_type(business_type=raw_tenant)
+            except InvalidTenantError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            if req_tenant != token_tenant:
+                raise HTTPException(status_code=403, detail="Токен QR выдан для другого кабинета.")
+
+        return {
+            "auth_type": "qr_token",
+            "tenant": token_tenant,
+            "qr_token": provided_token,
+        }
+
+    user = None
+    if ADMIN_API_KEY and x_admin_api_key and hmac.compare_digest(x_admin_api_key, ADMIN_API_KEY):
+        user = {"user_id": 1, "username": "gladkaya", "role": "admin"}
+    else:
+        session_token = crm_session
+        if not session_token:
+            auth_header = request.headers.get("Authorization")
+            if auth_header and auth_header.startswith("Bearer "):
+                session_token = auth_header.split(" ", 1)[1]
+        if session_token:
+            user = verify_session_token(session_token)
+
+    if user:
+        if raw_tenant:
+            try:
+                req_tenant = resolve_business_type(business_type=raw_tenant)
+            except InvalidTenantError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            if not is_admin_user(user):
+                user_tenant = resolve_business_type(current_user=user, business_type=None)
+                if req_tenant != user_tenant:
+                    raise HTTPException(status_code=403, detail="Нет доступа к QR-подключению чужого кабинета.")
+                resolved_tenant = user_tenant
+            else:
+                resolved_tenant = req_tenant
+        else:
+            resolved_tenant = resolve_business_type(current_user=user, business_type=None)
+
+        qr_token = create_max_qr_token(resolved_tenant, ttl_seconds=3600)
+        return {
+            "auth_type": "crm_session",
+            "tenant": resolved_tenant,
+            "user": user,
+            "qr_token": qr_token,
+        }
+
+    raise HTTPException(status_code=401, detail="Требуется подписанная ссылка QR или авторизация в панели CRM.")

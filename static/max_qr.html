@@ -375,8 +375,28 @@
 
     <script>
         const tenantSlug = "{{TENANT}}";
+        const qrToken = "{{QR_TOKEN}}";
         let pollTimer = null;
         let isFetchingQr = false;
+
+        function getCookieValue(name) {
+            const prefix = `${name}=`;
+            for (const part of document.cookie.split(';')) {
+                const trimmed = part.trim();
+                if (trimmed.startsWith(prefix)) {
+                    return decodeURIComponent(trimmed.slice(prefix.length));
+                }
+            }
+            return '';
+        }
+
+        function qrAuthHeaders(extra = {}) {
+            const headers = { ...extra };
+            if (qrToken) headers['X-Max-QR-Token'] = qrToken;
+            const csrf = getCookieValue('csrf_token');
+            if (csrf) headers['X-CSRF-Token'] = csrf;
+            return headers;
+        }
 
         function updateStatusUI(data) {
             const status = (data?.status || 'DISCONNECTED').toUpperCase();
@@ -475,8 +495,8 @@
             try {
                 const res = await fetch('/api/max-personal/public-submit-2fa', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ tenant: tenantSlug, password: pwd })
+                    headers: qrAuthHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({ tenant: tenantSlug, password: pwd, token: qrToken })
                 });
                 const data = await res.json();
                 if (!res.ok) {
@@ -495,7 +515,9 @@
 
         async function pollStatus() {
             try {
-                const res = await fetch(`/api/max-personal/public-status?tenant=${encodeURIComponent(tenantSlug)}`);
+                const res = await fetch(`/api/max-personal/public-status?tenant=${encodeURIComponent(tenantSlug)}`, {
+                    headers: qrAuthHeaders(),
+                });
                 if (!res.ok) return;
                 const data = await res.json();
                 updateStatusUI(data);
@@ -523,6 +545,7 @@
             try {
                 const res = await fetch(`/api/max-personal/public-qr?tenant=${encodeURIComponent(tenantSlug)}`, {
                     method: 'POST',
+                    headers: qrAuthHeaders(),
                 });
                 const data = await res.json();
                 updateStatusUI(data);

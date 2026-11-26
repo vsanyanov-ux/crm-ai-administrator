@@ -46,7 +46,8 @@
             display: none !important;
         }
 
-        body.channel-max-personal #max-status-pill {
+        body.channel-max-personal #max-status-pill,
+        body.has-max-personal #max-status-pill {
             display: inline-flex !important;
         }
 

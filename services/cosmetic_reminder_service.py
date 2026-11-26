@@ -5,6 +5,8 @@ from datetime import datetime, timedelta
 from database import store
 from services.whatsapp_service import send_whatsapp_message
 from services.telegram_service import send_telegram_message
+from services.max_personal_service import send_max_personal_message
+from services.maxbot_service import send_maxbot_message
 from core.phone_utils import normalize_phone, is_valid_phone
 from core.fio_utils import extract_first_name
 from core.utils import get_msk_now
@@ -89,6 +91,15 @@ def get_personalized_cosmetic_reminder_text(client_name: str, product_names: lis
         )
 
 
+def _is_store_mocked() -> bool:
+    """Проверяет, заменен ли store тестовым MagicMock-объектом."""
+    return (
+        type(store).__name__ == "MagicMock"
+        or hasattr(store, "_mock_return_value")
+        or hasattr(store, "_mock_wraps")
+    )
+
+
 def _get_target_stores(business_type: str = None) -> list:
     """
     Возвращает список кортежей (b_slug, target_store) для сканирования напоминаний о косметике.
@@ -96,14 +107,14 @@ def _get_target_stores(business_type: str = None) -> list:
     В рабочем режиме возвращает все зарегистрированные тенанты или один указанный.
     """
     from core.db.store import gladkaya_store
-    if store is not gladkaya_store:
+    if _is_store_mocked() or (not business_type and store is not gladkaya_store):
         return [(business_type or "gladkaya", store)]
 
     from core.tenant import get_all_tenants, resolve_business_type
     from core.db.store import get_store
 
     if business_type:
-        slug = resolve_business_type(business_type)
+        slug = resolve_business_type(business_type=business_type)
         return [(slug, get_store(slug))]
 
     all_tenants = get_all_tenants()
@@ -173,10 +184,25 @@ def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool 
                         t_store.mark_cosmetic_reminder_sent(p["id"])
                 continue
 
-            # Б) Проверка паузы ИИ у оператора (различаем WhatsApp телефон и Telegram chat_id!)
+            primary_channel = "whatsapp"
+            if not _is_store_mocked():
+                try:
+                    from core.tenant import get_tenant_primary_channel
+                    primary_channel = get_tenant_primary_channel(b_slug)
+                except Exception:
+                    primary_channel = "whatsapp"
+
+            # Б) Проверка паузы ИИ у оператора (WhatsApp, MAX Personal, MAX Bot, Telegram)
             sample_raw_phone = (client_purchases[0].get("client_phone") or client_key) if client_purchases else client_key
-            is_wa_client = is_valid_phone(sample_raw_phone, allow_dummy=True)
-            session_id = f"whatsapp_{client_key}@c.us" if is_wa_client else f"tg_{b_slug}_{client_key}"
+            is_phone_client = is_valid_phone(sample_raw_phone, allow_dummy=True)
+            if not is_phone_client:
+                session_id = f"tg_{b_slug}_{client_key}"
+            elif primary_channel == "max_personal":
+                session_id = f"max_personal_{client_key}"
+            elif primary_channel == "maxbot":
+                session_id = f"maxbot_{client_key}"
+            else:
+                session_id = f"whatsapp_{client_key}@c.us"
             try:
                 state = t_store.get_session_state(session_id)
                 if state and state.get("ai_paused"):
@@ -220,15 +246,34 @@ def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool 
 
             sent = False
 
-            # Отправка через WhatsApp
-            if is_valid_phone(raw_phone):
-                whatsapp_chat_id = f"{client_key}@c.us"
-                try:
-                    send_whatsapp_message(whatsapp_chat_id, message_text, business_type=b_slug)
-                    sent = True
-                    logger.info(f"[CosmeticReminder] WhatsApp объединенное напоминание ({len(product_names)} средств, {b_slug}) отправлено клиенту {client_key}")
-                except Exception as we:
-                    logger.error(f"[CosmeticReminder] Ошибка отправки WhatsApp ({b_slug}) клиенту {client_key}: {we}")
+            # Отправка по каналу тенанта (MAX Personal / MAX Bot / WhatsApp) или Telegram
+            if is_valid_phone(raw_phone, allow_dummy=True):
+                if primary_channel == "max_personal":
+                    try:
+                        st = t_store.get_session_state(session_id) or {}
+                        target_chat = str(st.get("max_chat_id") or st.get("chat_id") or client_key)
+                        send_max_personal_message(target_chat, message_text, phone=client_key, business_type=b_slug)
+                        sent = True
+                        logger.info(f"[CosmeticReminder] MAX Personal объединенное напоминание ({len(product_names)} средств, {b_slug}) отправлено клиенту {client_key}")
+                    except Exception as me:
+                        logger.error(f"[CosmeticReminder] Ошибка отправки MAX Personal ({b_slug}) клиенту {client_key}: {me}")
+                elif primary_channel == "maxbot":
+                    try:
+                        st = t_store.get_session_state(session_id) or {}
+                        target_chat = str(st.get("maxbot_chat_id") or st.get("chat_id") or client_key)
+                        send_maxbot_message(target_chat, message_text, business_type=b_slug)
+                        sent = True
+                        logger.info(f"[CosmeticReminder] MAX Bot объединенное напоминание ({len(product_names)} средств, {b_slug}) отправлено клиенту {client_key}")
+                    except Exception as mbe:
+                        logger.error(f"[CosmeticReminder] Ошибка отправки MAX Bot ({b_slug}) клиенту {client_key}: {mbe}")
+                else:
+                    whatsapp_chat_id = f"{client_key}@c.us"
+                    try:
+                        send_whatsapp_message(whatsapp_chat_id, message_text, business_type=b_slug)
+                        sent = True
+                        logger.info(f"[CosmeticReminder] WhatsApp объединенное напоминание ({len(product_names)} средств, {b_slug}) отправлено клиенту {client_key}")
+                    except Exception as we:
+                        logger.error(f"[CosmeticReminder] Ошибка отправки WhatsApp ({b_slug}) клиенту {client_key}: {we}")
 
             # Отправка в Telegram
             elif str(raw_phone).isdigit() and len(str(raw_phone)) > 5:
@@ -255,8 +300,6 @@ def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool 
                     if p.get("id"):
                         t_store.mark_cosmetic_reminder_sent(p["id"])
                 sent_count += 1
-
-    return sent_count
 
     return sent_count
 

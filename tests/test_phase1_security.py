@@ -55,13 +55,6 @@ PUBLIC_ROUTE_WHITELIST = {
     "/legal/b2b",
     "/partner-offer",
     "/healthz",
-    "/api/max-personal/public-status",
-    "/api/max-personal/public-qr",
-    "/api/max-personal/public-submit-2fa",
-    "/api/max-personal/qr",
-    "/api/max/qr",
-    "/max-personal/qr",
-    "/max/qr",
 }
 
 ALLOWED_SECURITY_DEPS = {
@@ -71,6 +64,7 @@ ALLOWED_SECURITY_DEPS = {
     "verify_bridge_token",
     "verify_maxbot_webhook",
     "verify_telephony_webhook",
+    "verify_max_qr_access",
 }
 
 
@@ -417,5 +411,89 @@ def test_content_security_policy_headers_allow_frontend_cdns():
     assert "https://fonts.googleapis.com" in csp, "Google Fonts CSS must be allowed in CSP style-src"
     assert "https://fonts.gstatic.com" in csp, "Google Fonts webfonts must be allowed in CSP font-src"
     assert "frame-ancestors 'none'" in csp, "Clickjacking protection frame-ancestors 'none' must be present"
+
+
+def test_max_qr_routes_require_signed_token_or_crm_auth(anon_client, monkeypatch):
+    from unittest.mock import AsyncMock
+    from core.security import create_max_qr_token, create_session_token
+
+    monkeypatch.setattr(
+        "api.max_personal.async_get_max_bridge_status",
+        AsyncMock(return_value={"status": "QR_READY", "authenticated": False, "qr": "data:image/png;base64,ok"}),
+    )
+    monkeypatch.setattr(
+        "api.max_personal.async_start_max_qr_auth",
+        AsyncMock(return_value={"status": "QR_READY", "authenticated": False, "qr": "data:image/png;base64,ok"}),
+    )
+    monkeypatch.setattr(
+        "api.max_personal.async_submit_max_sms_code",
+        AsyncMock(return_value={"status": "READY", "authenticated": True}),
+    )
+
+    # 1. Анонимные запросы без токена и сессии -> 401
+    assert anon_client.get("/max/qr?tenant=test").status_code == 401
+    assert anon_client.get("/api/max-personal/public-status?tenant=test").status_code == 401
+    assert anon_client.post("/api/max-personal/public-qr?tenant=test").status_code == 401
+    assert anon_client.post("/api/max-personal/public-submit-2fa", json={"tenant": "test", "password": "pw"}).status_code == 401
+
+    # 2. Невалидный и просроченный токены -> 401
+    expired_token = create_max_qr_token("test", ttl_seconds=-10)
+    for bad_tok in ("forged.token", expired_token):
+        assert anon_client.get(f"/max/qr?tenant=test&token={bad_tok}").status_code == 401
+        assert anon_client.get(f"/api/max-personal/public-status?tenant=test&token={bad_tok}").status_code == 401
+        assert anon_client.post(f"/api/max-personal/public-qr?tenant=test&token={bad_tok}").status_code == 401
+
+    # 3. Кросс-тенантный токен (токен выдан для test, запрашивается gladkaya) -> 403
+    test_token = create_max_qr_token("test", ttl_seconds=3600)
+    assert anon_client.get(f"/max/qr?tenant=gladkaya&token={test_token}").status_code == 403
+    assert anon_client.get(f"/api/max-personal/public-status?tenant=gladkaya&token={test_token}").status_code == 403
+    assert anon_client.post(f"/api/max-personal/public-qr?tenant=gladkaya&token={test_token}").status_code == 403
+
+    # 4. Не-админская CRM-сессия test получает 403 при доступе к gladkaya
+    master_client = TestClient(main.app)
+    master_session = create_session_token(user_id=2, username="test", role="master", business_type="test")
+    master_client.cookies.set("crm_session", master_session)
+    assert master_client.get("/max/qr?tenant=gladkaya").status_code == 403
+    assert master_client.post("/api/max-personal/public-qr?tenant=gladkaya").status_code == 403
+
+    # 5. Авторизованный запрос /api/max-personal/qr-link выдаёт валидный подписанный токен
+    link_res = master_client.get("/api/max-personal/qr-link")
+    assert link_res.status_code == 200
+    link_data = link_res.json()
+    assert link_data["tenant"] == "test"
+    issued_token = link_data["token"]
+
+    assert anon_client.get(f"/max/qr?tenant=test&token={issued_token}").status_code == 200
+    assert anon_client.get(
+        "/api/max-personal/public-status?tenant=test",
+        headers={"X-Max-QR-Token": issued_token},
+    ).status_code == 200
+    assert anon_client.post(
+        "/api/max-personal/public-qr?tenant=test",
+        headers={"X-Max-QR-Token": issued_token},
+    ).status_code == 200
+    assert anon_client.post(
+        "/api/max-personal/public-submit-2fa",
+        json={"tenant": "test", "password": "pw", "token": issued_token},
+    ).status_code == 200
+
+
+def test_multitenant_backup_and_compose_volumes():
+    import yaml
+
+    compose_data = yaml.safe_load((PROJECT_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    web_volumes = compose_data["services"]["web"]["volumes"]
+    assert "./prompts:/app/prompts" in web_volumes
+    assert "./knowledge_base:/app/knowledge_base" in web_volumes
+    assert "./tenants:/app/tenants" in web_volumes
+
+    backup_bytes = (PROJECT_ROOT / "deploy" / "backup.sh").read_bytes()
+    assert b"\r" not in backup_bytes, "deploy/backup.sh must use LF line endings"
+    backup_text = backup_bytes.decode("utf-8")
+    assert "tenants/*.db" in backup_text
+    assert "tenants/registry.yaml" in backup_text
+    assert "prompts" in backup_text
+    assert "knowledge_base" in backup_text
+
 
 
