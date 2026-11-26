@@ -5,9 +5,9 @@
 * **PII Guard & Phone Utils (`core/pii_guard.py`, `core/phone_utils.py`, `llm.py`, `core/llm/parsing.py`)**:
   - Устранена утечка полного номера при попытке LLM закрыть часть цифр звёздочками (вместо `+7****79001312982` теперь выводится корректная маска `+7 (***) ***-29-82`).
   - Добавлены `format_masked_phone()` и `sanitize_masked_phones_in_text()` с сохранением полных телефонов внутри `[ORDER_JSON]`/`[CANCEL_JSON]` и обычной жирной разметки (`**+7...**`).
-  - В `PIIMaskingContext` добавлен токен `[PHONE_MASKED_N]`, инструкция для внешней LLM (`append_phone_masking_guidance`) и перехват артефактов вида `+7****[PHONE_N]` при размаскировании.
+  - В `PIIMaskingContext` добавлен токен `[PHONE_MASKED_N]`, инструкция для внешней LLM (`append_phone_masking_guidance`), перехват артефактов вида `+7****[PHONE_N]` и буквальных шаблонов вроде `+7 (***) ***-XX-XX` (`_LITERAL_PLACEHOLDER_MASK_RE`) при размаскировании.
 * **Омниканальное форматирование (`core/formatting.py`)**:
-  - Защищены замаскированные номера (`+7 (***) ***-29-82`) от преобразования звёздочек в HTML/Markdown теги (`<b>`/`<i>`) при отправке в Telegram, MAX и WhatsApp.
+  - Защищены замаскированные номера (`+7 (***) ***-29-82`, а также шаблоны с `XX-XX`) от преобразования звёздочек в HTML/Markdown теги (`<b>`/`<i>`) при отправке в Telegram, MAX и WhatsApp.
 * **Регрессионные тесты и чеклист (`tests/test_pii_guard.py`, `REAL_SITUATIONS_CHECKLIST.md`)**:
   - Добавлены тесты `test_masked_phone_confirmation_fixes_appended_asterisks` и `test_call_deepseek_handles_masked_phone_confirmation`; добавлена проверка 3.34 в Блок 3.
 
