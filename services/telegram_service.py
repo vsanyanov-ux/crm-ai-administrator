@@ -123,7 +123,7 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
     for attempt in range(1, max_retries + 1):
         try:
             logger.info(f"Отправка сообщения в Telegram chat_id {chat_id} (попытка {attempt}/{max_retries}): {text[:100]}...")
-            res = requests.post(url, json=payload, timeout=5, proxies=get_telegram_proxies())
+            res = requests.post(url, json=payload, timeout=2.0, proxies=get_telegram_proxies())
             if res.status_code != 200:
                 logger.error(f"Ошибка отправки в Telegram (попытка {attempt}): {res.status_code}, Ответ: {res.text}")
                 
@@ -133,7 +133,7 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
                     plain_payload = payload.copy()
                     plain_payload.pop("parse_mode", None)
                     plain_payload["text"] = re.sub(r"<[^>]*>", "", text)
-                    res_plain = requests.post(url, json=plain_payload, timeout=5, proxies=get_telegram_proxies())
+                    res_plain = requests.post(url, json=plain_payload, timeout=2.0, proxies=get_telegram_proxies())
                     if res_plain.status_code == 200:
                         logger.info("Сообщение успешно отправлено в Telegram в текстовом режиме без HTML.")
                         return
@@ -144,10 +144,13 @@ def send_telegram_message(chat_id: int, text: str, max_retries: int = 3, busines
             else:
                 logger.info(f"Сообщение успешно отправлено в Telegram chat_id {chat_id}")
                 return
+        except requests.exceptions.ConnectTimeout as ct_err:
+            logger.warning(f"Telegram API недоступен (таймаут подключения, блокировка сети или отсутствие VPN): {ct_err}. Пропуск повторов.")
+            break
         except Exception as e:
             logger.warning(f"Исключение при отправке сообщения в Telegram (попытка {attempt}): {e}")
             if attempt == max_retries:
-                logger.exception("Все попытки отправки сообщения в Telegram исчерпаны")
+                logger.warning("Все попытки отправки сообщения в Telegram исчерпаны")
                 break
             time.sleep(0.2 * (2 ** (attempt - 1)))
 
