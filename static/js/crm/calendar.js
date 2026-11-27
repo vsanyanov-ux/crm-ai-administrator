@@ -25,7 +25,9 @@
 
             if (currentCalFilter !== 'all') {
                 if (currentCalFilter === 'completed') {
-                    filtered = filtered.filter(b => b.status === 'completed' || b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено');
+                    filtered = filtered.filter(b => b.status === 'completed' || b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено' || b.status === 'no_show' || b.status === 'неявка');
+                } else if (currentCalFilter === 'no_show') {
+                    filtered = filtered.filter(b => b.status === 'no_show' || b.status === 'неявка');
                 } else {
                     filtered = filtered.filter(b => b.status === currentCalFilter);
                 }
@@ -361,10 +363,12 @@
                 if (slotBookings.length > 0) {
                     slotBookings.forEach(b => {
                         const itemInfo = getItemTypeInfo(b.service_name);
+                        const isNoShow = b.status === 'no_show' || b.status === 'неявка';
                         let statusBadge = '';
                         if (b.status === 'new') statusBadge = '<span class="status-badge status-new">Ожидает</span>';
                         else if (b.status === 'confirmed') statusBadge = '<span class="status-badge status-confirmed">Подтверждена</span>';
                         else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
+                        else if (isNoShow) statusBadge = '<span class="status-badge status-noshow"><i class="fas fa-user-slash"></i> Неявка</span>';
                         else statusBadge = '<span class="status-badge status-cancelled">Отменено</span>';
 
                         html += `

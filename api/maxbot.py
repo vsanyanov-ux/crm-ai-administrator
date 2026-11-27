@@ -50,6 +50,7 @@ _updates_lock = threading.Lock()
 _notify_dedup_lock = threading.Lock()
 _processed_notify_events = collections.deque(maxlen=500)
 _processed_notify_events_set = set()
+_booking_action_lock = threading.Lock()
 
 @observe(name="maxbot-webhook")
 async def maxbot_webhook_inner(business_type: str, update: dict, background_tasks: BackgroundTasks = None):
@@ -297,10 +298,11 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
                 ack_text = "🟢 ИИ включен обратно!"
 
             # В MAX Bot API ответ на callback отправляется через POST /answers?callback_id=...
+            # Передаем {"text": ack_text}, а НЕ {"message": ...}, чтобы не плодить лишний пузырь-дубликат в чате уведомлений
             requests.post(
                 f"https://platform-api.max.ru/answers?callback_id={query_id}",
                 headers={"Authorization": t_notif, "Content-Type": "application/json; charset=utf-8"},
-                json={"message": {"text": ack_text}},
+                json={"text": ack_text},
                 timeout=3
             )
         except Exception:
@@ -356,63 +358,78 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         b_id = int(m_id.group(1)) if m_id else None
         is_done = "done" in cmd or cb_payload.startswith("booking_done") or "booking done" in clean_cmd
 
-        # Находим тенант мастера
-        target_tenant = "test"
-        from core.tenant import get_all_tenants
-        for t_candidate in get_all_tenants():
-            t_s = get_store(t_candidate)
-            configured = t_s.get_setting("max_admin_chat_ids", "") or ""
-            if str(user_id) in configured:
-                target_tenant = t_candidate
-                break
-
-        tenant_store = get_store(target_tenant)
-        booking = tenant_store.get_booking_by_id(b_id) if b_id else None
-
-        # Если не найден в определенном тенанте мастера, ищем по всем зарегистрированным тенантам
-        if not booking and b_id:
+        with _booking_action_lock:
+            # Находим тенант мастера
+            target_tenant = "test"
+            from core.tenant import get_all_tenants
             for t_candidate in get_all_tenants():
-                candidate_store = get_store(t_candidate)
-                b_cand = candidate_store.get_booking_by_id(b_id)
-                if b_cand:
-                    booking = b_cand
-                    tenant_store = candidate_store
+                t_s = get_store(t_candidate)
+                configured = t_s.get_setting("max_admin_chat_ids", "") or ""
+                if str(user_id) in configured:
                     target_tenant = t_candidate
                     break
 
-        if not booking:
-            send_max_notify_message(
-                user_id,
-                f"⚠️ Запись №{b_id or ''} не найдена в базе данных.",
-                is_user=True,
-            )
-            return {"status": "error", "reason": "booking_not_found"}
+            tenant_store = get_store(target_tenant)
+            booking = tenant_store.get_booking_by_id(b_id) if b_id else None
 
-        c_name = booking.get("client_name") or "Клиент"
-        srv_name = booking.get("service_name") or "процедура"
+            # Если не найден в определенном тенанте мастера, ищем по всем зарегистрированным тенантам
+            if not booking and b_id:
+                for t_candidate in get_all_tenants():
+                    candidate_store = get_store(t_candidate)
+                    b_cand = candidate_store.get_booking_by_id(b_id)
+                    if b_cand:
+                        booking = b_cand
+                        tenant_store = candidate_store
+                        target_tenant = t_candidate
+                        break
 
-        if is_done:
-            tenant_store.update_booking_status(b_id, "completed")
-            confirm_msg = (
-                f"✅ <b>Визит подтвержден!</b>\n\n"
-                f"Запись №{b_id} (<b>{c_name}</b>, {srv_name}) отмечена как <b>«Выполнен»</b>.\n\n"
-                f"Напоминания о неявке клиенту отправлены не будут. Спасибо! 🌸"
-            )
-            send_max_notify_message(user_id, confirm_msg, is_user=True)
-            return {"status": "ok", "action": "booking_completed", "booking_id": b_id}
-        else:
-            tenant_store.update_booking_status(b_id, "no_show")
-            tenant_store.mark_booking_reminder_sent(b_id, reminder_type="noshow")
-            from services.reminder_service import send_noshow_client_message
-            sent_client = send_noshow_client_message(booking, business_type=target_tenant, target_store=tenant_store)
-            status_text = "Клиенту отправлено мягкое заботливое сообщение с предложением перенести визит." if sent_client else "Клиент отмечен в базе как не явившийся."
-            confirm_msg = (
-                f"❌ <b>Неявка зафиксирована</b>\n\n"
-                f"Запись №{b_id} (<b>{c_name}</b>, {srv_name}) отмечена как <b>«Неявка»</b>.\n\n"
-                f"{status_text}"
-            )
-            send_max_notify_message(user_id, confirm_msg, is_user=True)
-            return {"status": "ok", "action": "booking_noshow", "booking_id": b_id}
+            if not booking:
+                send_max_notify_message(
+                    user_id,
+                    f"⚠️ Запись №{b_id or ''} не найдена в базе данных.",
+                    is_user=True,
+                )
+                return {"status": "error", "reason": "booking_not_found"}
+
+            c_name = booking.get("client_name") or "Клиент"
+            srv_name = booking.get("service_name") or "процедура"
+            c_status = str(booking.get("status") or "").strip().lower()
+            already_noshow_sent = bool(booking.get("reminder_sent_noshow"))
+
+            if is_done:
+                if c_status in ("completed", "выполнен", "выполнено", "проведено", "завершен", "оплачено"):
+                    logger.info(f"[MaxNotifyWebhook] Запись №{b_id} уже выполнена. Игнорируем повторное подтверждение.")
+                    return {"status": "ok", "action": "already_completed", "booking_id": b_id}
+
+                tenant_store.update_booking_status(b_id, "completed")
+                confirm_msg = (
+                    f"✅ <b>Визит подтвержден!</b>\n\n"
+                    f"Запись №{b_id} (<b>{c_name}</b>, {srv_name}) отмечена как <b>«Выполнен»</b>.\n\n"
+                    f"Напоминания о неявке клиенту отправлены не будут. Спасибо! 🌸"
+                )
+                send_max_notify_message(user_id, confirm_msg, is_user=True)
+                return {"status": "ok", "action": "booking_completed", "booking_id": b_id}
+            else:
+                if c_status in ("no_show", "неявка") or already_noshow_sent:
+                    logger.info(f"[MaxNotifyWebhook] Запись №{b_id} уже отмечена как 'no_show' (already_sent={already_noshow_sent}). Игнорируем дублирующее нажатие.")
+                    return {"status": "ok", "action": "already_noshow", "booking_id": b_id}
+
+                if c_status in ("completed", "выполнен", "выполнено", "проведено", "завершен", "оплачено"):
+                    logger.warning(f"[MaxNotifyWebhook] Запись №{b_id} уже отмечена как '{c_status}'. Нельзя перевести в неявку.")
+                    return {"status": "ok", "action": "conflict_already_completed", "booking_id": b_id}
+
+                tenant_store.update_booking_status(b_id, "no_show")
+                tenant_store.mark_booking_reminder_sent(b_id, reminder_type="noshow")
+                from services.reminder_service import send_noshow_client_message
+                sent_client = send_noshow_client_message(booking, business_type=target_tenant, target_store=tenant_store)
+                status_text = "Клиенту отправлено мягкое заботливое сообщение с предложением перенести визит." if sent_client else "Клиент отмечен в базе как не явившийся."
+                confirm_msg = (
+                    f"❌ <b>Неявка зафиксирована</b>\n\n"
+                    f"Запись №{b_id} (<b>{c_name}</b>, {srv_name}) отмечена как <b>«Неявка»</b>.\n\n"
+                    f"{status_text}"
+                )
+                send_max_notify_message(user_id, confirm_msg, is_user=True)
+                return {"status": "ok", "action": "booking_noshow", "booking_id": b_id}
 
     # 3. Снятие ИИ с паузы по /unpause [callback_data] или по нажатию callback-кнопки
     if (

@@ -283,8 +283,22 @@
                         vTbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Записей пока нет</td></tr>';
                     } else {
                         vTbody.innerHTML = bookings.map(b => {
-                            const statusColor = b.status === 'completed' ? 'var(--accent-green)' : b.status === 'confirmed' ? '#60a5fa' : 'var(--accent-yellow)';
-                            const statusText = b.status === 'completed' ? 'Проведен' : b.status === 'confirmed' ? 'Подтвержден' : 'Ожидает';
+                            const s = String(b.status || '').toLowerCase().trim();
+                            let statusColor = 'var(--accent-yellow)';
+                            let statusText = 'Ожидает';
+                            if (s === 'completed' || s === 'проведено' || s === 'выполнен') {
+                                statusColor = 'var(--accent-green)';
+                                statusText = 'Проведен';
+                            } else if (s === 'confirmed' || s === 'подтвержден') {
+                                statusColor = '#60a5fa';
+                                statusText = 'Подтвержден';
+                            } else if (s === 'no_show' || s === 'неявка') {
+                                statusColor = '#fb7185';
+                                statusText = 'Неявка';
+                            } else if (s === 'cancelled' || s === 'отменен' || s === 'отменено') {
+                                statusColor = 'var(--accent-red)';
+                                statusText = 'Отменен';
+                            }
                             return `
                                 <tr>
                                     <td><strong>${escapeHtml(b.booking_date || '')}</strong> <span style="color: var(--text-muted);">${escapeHtml(b.booking_time || '')}</span></td>

@@ -166,7 +166,9 @@
             if (activeBookingTab === 'all') {
                 filtered = filtered.filter(b => b.status === 'new' || b.status === 'confirmed');
             } else if (activeBookingTab === 'completed') {
-                filtered = filtered.filter(b => b.status === 'completed' || b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено');
+                filtered = filtered.filter(b => b.status === 'completed' || b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено' || b.status === 'no_show' || b.status === 'неявка');
+            } else if (activeBookingTab === 'no_show') {
+                filtered = filtered.filter(b => b.status === 'no_show' || b.status === 'неявка');
             } else {
                 filtered = filtered.filter(b => b.status === activeBookingTab);
             }
@@ -230,9 +232,12 @@
                     }
 
                     const isCancelled = b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено';
+                    const isNoShow = b.status === 'no_show' || b.status === 'неявка';
                     let statusBadge = '';
                     if (b.status === 'completed') {
                         statusBadge = '<span class="status-badge status-completed"><i class="fas fa-check-circle"></i> Проведено</span>';
+                    } else if (isNoShow) {
+                        statusBadge = '<span class="status-badge status-noshow"><i class="fas fa-user-slash"></i> Неявка</span>';
                     } else if (isCancelled) {
                         statusBadge = '<span class="status-badge status-cancelled"><i class="fas fa-times-circle"></i> Отменено</span>';
                     } else {
@@ -269,6 +274,9 @@
                         </td>
                         <td>
                             <div class="history-actions">
+                                <button class="btn-action reschedule" style="padding: 0.4rem 0.8rem; font-size: 0.82rem;" onclick="rescheduleBooking(${b.id})" title="Перезаписать клиента на другое время">
+                                    <i class="fas fa-calendar-plus"></i> Перезаписать
+                                </button>
                                 <button class="btn-action confirm" style="padding: 0.4rem 0.8rem; font-size: 0.82rem;" onclick="updateBookingStatus(${b.id}, 'confirmed')" title="Восстановить запись в подтвержденные">
                                     <i class="fas fa-undo"></i> Восстановить
                                 </button>
@@ -290,10 +298,14 @@
                     const card = document.createElement('div');
                     card.className = 'booking-card';
 
+                    const isCancelled = b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено';
+                    const isNoShow = b.status === 'no_show' || b.status === 'неявка';
+
                     let statusBadge = '';
                     if (b.status === 'new') statusBadge = '<span class="status-badge status-new">Ожидает</span>';
                     else if (b.status === 'confirmed') statusBadge = '<span class="status-badge status-confirmed">Подтверждена</span>';
                     else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
+                    else if (isNoShow) statusBadge = '<span class="status-badge status-noshow"><i class="fas fa-user-slash"></i> Неявка</span>';
                     else statusBadge = '<span class="status-badge status-cancelled">Отменено</span>';
 
                     const sourceBadge = getBookingSourceBadge(b.source);
@@ -305,17 +317,20 @@
                         if (parts.length === 3) dateFormatted = `${parseInt(parts[2])} ${RU_MONTHS[parseInt(parts[1])-1]}`;
                     }
 
-                    const isCancelled = b.status === 'cancelled' || b.status === 'отменен' || b.status === 'отменено';
-                    const showConfirm = b.status !== 'confirmed' && b.status !== 'completed' && !isCancelled;
-                    const showComplete = b.status !== 'completed' && !isCancelled;
-                    const showCancel = b.status !== 'completed' && !isCancelled;
+                    const showConfirm = b.status !== 'confirmed' && b.status !== 'completed' && !isCancelled && !isNoShow;
+                    const showComplete = b.status !== 'completed' && !isCancelled && !isNoShow;
+                    const showCancel = b.status !== 'completed' && !isCancelled && !isNoShow;
+                    const showNoShow = (b.status === 'confirmed' || b.status === 'new') && !isCancelled && !isNoShow;
+                    const showReschedule = isNoShow;
 
                     let actionsHtml = '';
-                    if (showConfirm || showComplete || showCancel) {
+                    if (showConfirm || showComplete || showCancel || showNoShow || showReschedule) {
                         actionsHtml = `
                         <div class="card-actions">
                             ${showConfirm ? `<button class="btn-action confirm" onclick="updateBookingStatus(${b.id}, 'confirmed')">Подтвердить</button>` : ''}
                             ${showComplete ? `<button class="btn-action complete" onclick="updateBookingStatus(${b.id}, 'completed')">Проведено</button>` : ''}
+                            ${showNoShow ? `<button class="btn-action noshow" onclick="markBookingNoShow(${b.id})" title="Отметить неявку">Не пришел</button>` : ''}
+                            ${showReschedule ? `<button class="btn-action reschedule" onclick="rescheduleBooking(${b.id})" title="Подобрать новое время"><i class="fas fa-calendar-plus"></i> Перезаписать</button>` : ''}
                             ${showCancel ? `<button class="btn-action cancel" onclick="openConfirmModal(${b.id})">Отменить</button>` : ''}
                         </div>`;
                     }
@@ -382,7 +397,7 @@
             document.getElementById('m_name').value = prefilled.name || '';
             document.getElementById('m_phone').value = prefilled.phone || '';
             document.getElementById('m_service').value = prefilled.service || '';
-            document.getElementById('m_notes').value = '';
+            document.getElementById('m_notes').value = prefilled.notes || '';
             if (document.getElementById('m_source')) {
                 document.getElementById('m_source').value = prefilled.source || 'manual';
             }
@@ -403,6 +418,26 @@
 
         function closeBookingModal() {
             document.getElementById('bookingModal').classList.remove('active');
+        }
+
+        async function markBookingNoShow(id) {
+            const b = allBookings.find(x => x.id === id);
+            const clientName = b ? b.client_name : 'клиента';
+            if (!confirm(`Отметить неявку для «${clientName}»? Запись сохранится в истории со статусом «Неявка».`)) return;
+            await updateBookingStatus(id, 'no_show');
+        }
+
+        function rescheduleBooking(id) {
+            const b = allBookings.find(x => x.id === id);
+            if (!b) return;
+            openBookingModal({
+                name: b.client_name || '',
+                phone: b.client_phone || '',
+                service: b.service_name || '',
+                amount: b.amount || '',
+                source: b.source || 'manual',
+                notes: `Перенос визита #${b.id} (неявка ${b.booking_date || ''})`
+            });
         }
 
         function openBookingForDate(dateStr, timeStr = '10:00') {
@@ -487,10 +522,12 @@
 
             document.getElementById('bd_amount').textContent = b.amount ? `${Number(b.amount).toLocaleString('ru-RU')} ₽` : 'Не указана (0 ₽)';
 
+            const isNoShow = b.status === 'no_show' || b.status === 'неявка';
             let statusBadge = '';
             if (b.status === 'new') statusBadge = '<span class="status-badge status-new">Ожидает</span>';
             else if (b.status === 'confirmed') statusBadge = '<span class="status-badge status-confirmed">Подтверждена</span>';
             else if (b.status === 'completed') statusBadge = '<span class="status-badge status-completed">Проведено</span>';
+            else if (isNoShow) statusBadge = '<span class="status-badge status-noshow"><i class="fas fa-user-slash"></i> Неявка</span>';
             else statusBadge = '<span class="status-badge status-cancelled">Отменено</span>';
             document.getElementById('bd_status_badge').innerHTML = statusBadge;
 
@@ -521,10 +558,14 @@
             const btnConfirm = document.getElementById('bd_btn_confirm');
             const btnComplete = document.getElementById('bd_btn_complete');
             const btnCancel = document.getElementById('bd_btn_cancel');
+            const btnNoShow = document.getElementById('bd_btn_noshow');
+            const btnReschedule = document.getElementById('bd_btn_reschedule');
 
-            if (btnConfirm) btnConfirm.style.display = (b.status !== 'confirmed' && b.status !== 'completed' && !isCancelled) ? 'inline-flex' : 'none';
-            if (btnComplete) btnComplete.style.display = (b.status !== 'completed' && !isCancelled) ? 'inline-flex' : 'none';
-            if (btnCancel) btnCancel.style.display = (!isCancelled) ? 'inline-flex' : 'none';
+            if (btnConfirm) btnConfirm.style.display = (b.status !== 'confirmed' && b.status !== 'completed' && !isCancelled && !isNoShow) ? 'inline-flex' : 'none';
+            if (btnComplete) btnComplete.style.display = (b.status !== 'completed' && !isCancelled && !isNoShow) ? 'inline-flex' : 'none';
+            if (btnCancel) btnCancel.style.display = (!isCancelled && !isNoShow) ? 'inline-flex' : 'none';
+            if (btnNoShow) btnNoShow.style.display = (b.status === 'confirmed' || b.status === 'new') ? 'inline-flex' : 'none';
+            if (btnReschedule) btnReschedule.style.display = (isNoShow || isCancelled) ? 'inline-flex' : 'none';
 
             document.getElementById('bookingDetailsModal').classList.add('active');
         }
@@ -537,6 +578,20 @@
             if (!selectedDetailsBookingId) return;
             await updateBookingStatus(selectedDetailsBookingId, 'confirmed');
             closeBookingDetailsModal();
+        }
+
+        async function handleDetailsNoShow() {
+            if (!selectedDetailsBookingId) return;
+            const id = selectedDetailsBookingId;
+            closeBookingDetailsModal();
+            await markBookingNoShow(id);
+        }
+
+        function handleDetailsReschedule() {
+            if (!selectedDetailsBookingId) return;
+            const id = selectedDetailsBookingId;
+            closeBookingDetailsModal();
+            rescheduleBooking(id);
         }
 
         async function handleDetailsComplete() {
@@ -633,5 +688,10 @@
                 alert('Ошибка соединения с сервером');
             }
         }
+
+        window.markBookingNoShow = markBookingNoShow;
+        window.rescheduleBooking = rescheduleBooking;
+        window.handleDetailsNoShow = handleDetailsNoShow;
+        window.handleDetailsReschedule = handleDetailsReschedule;
 
 

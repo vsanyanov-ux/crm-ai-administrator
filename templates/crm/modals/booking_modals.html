@@ -131,6 +131,12 @@
                 <button id="bd_btn_complete" class="btn-action complete" onclick="handleDetailsComplete()">
                     <i class="fas fa-check-double"></i> Проведено
                 </button>
+                <button id="bd_btn_reschedule" class="btn-action reschedule" onclick="handleDetailsReschedule()" style="display: none;">
+                    <i class="fas fa-calendar-plus"></i> Перезаписать
+                </button>
+                <button id="bd_btn_noshow" class="btn-action noshow" onclick="handleDetailsNoShow()" style="display: none;">
+                    <i class="fas fa-user-slash"></i> Не пришел
+                </button>
                 <button class="btn-action" style="background: var(--bg-card-hover); color: white;" onclick="handleDetailsEdit()">
                     <i class="fas fa-edit"></i> Изменить
                 </button>
@@ -178,6 +184,7 @@
                         <option value="new">⏳ Ожидает подтверждения</option>
                         <option value="confirmed">✅ Подтверждена</option>
                         <option value="completed">💼 Проведено</option>
+                        <option value="no_show">🚫 Неявка (клиент не пришел)</option>
                         <option value="cancelled">❌ Отменено</option>
                     </select>
                 </div>

@@ -69,6 +69,9 @@ function showMaxPersonalModal() {
             .catch(() => {});
     }
 
+    if (typeof checkTenantMaxBotConfig === 'function') {
+        checkTenantMaxBotConfig();
+    }
     checkMaxPersonalStatus(true);
     setTimeout(() => {
         if (!currentMaxStatusState || currentMaxStatusState.status === 'DISCONNECTED' || currentMaxStatusState.status === 'OFFLINE') {
@@ -192,22 +195,35 @@ function _renderMaxStatusBannerAndQr(data) {
         }
     }
 
-    _updateMaxAlertsButton(data?.alerts_enabled !== false);
+    if (currentMaxBotConfigState) {
+        _updateMaxAlertsButton(currentMaxBotConfigState.alerts_enabled !== false);
+    }
 }
 
 function _updateMaxAlertsButton(enabled) {
     const btn = document.getElementById('maxAlertsToggleBtn');
-    if (!btn) return;
-    if (enabled) {
-        btn.style.background = 'rgba(34, 197, 94, 0.14)';
-        btn.style.color = '#4ade80';
-        btn.style.borderColor = 'rgba(34, 197, 94, 0.35)';
-        btn.innerHTML = '<i class="fas fa-bell"></i> Включены';
-    } else {
-        btn.style.background = 'rgba(239, 68, 68, 0.14)';
-        btn.style.color = '#f87171';
-        btn.style.borderColor = 'rgba(239, 68, 68, 0.35)';
-        btn.innerHTML = '<i class="fas fa-bell-slash"></i> Отключены';
+    const icon = document.getElementById('maxAlertsIcon');
+    if (btn) {
+        if (enabled) {
+            btn.style.background = 'rgba(34, 197, 94, 0.14)';
+            btn.style.color = '#4ade80';
+            btn.style.borderColor = 'rgba(34, 197, 94, 0.35)';
+            btn.innerHTML = '<i class="fas fa-bell"></i> Включены';
+        } else {
+            btn.style.background = 'rgba(239, 68, 68, 0.14)';
+            btn.style.color = '#f87171';
+            btn.style.borderColor = 'rgba(239, 68, 68, 0.35)';
+            btn.innerHTML = '<i class="fas fa-bell-slash"></i> Отключены';
+        }
+    }
+    if (icon) {
+        if (enabled) {
+            icon.className = 'fas fa-bell';
+            icon.style.color = '#4ade80';
+        } else {
+            icon.className = 'fas fa-bell-slash';
+            icon.style.color = '#f87171';
+        }
     }
 }
 
@@ -369,23 +385,7 @@ async function handleRestartMaxBridge() {
 
 async function handleToggleMaxAlerts(event) {
     if (event) event.stopPropagation();
-    const currentlyEnabled = currentMaxStatusState?.alerts_enabled !== false;
-    const tenant = detectMaxPersonalTenant();
-    try {
-        const res = await fetch('/api/max-personal/alerts-settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ alerts_enabled: !currentlyEnabled, business_type: tenant }),
-        });
-        const data = await res.json();
-        if (currentMaxStatusState) currentMaxStatusState.alerts_enabled = data.alerts_enabled;
-        _updateMaxAlertsButton(data.alerts_enabled);
-        if (typeof showToast === 'function') {
-            showToast(data.alerts_enabled ? 'Оповещения MAX включены' : 'Оповещения MAX отключены', 'info');
-        }
-    } catch (e) {
-        if (typeof showToast === 'function') showToast('Ошибка изменения настроек оповещений', 'error');
-    }
+    return handleToggleMaxBotAlerts(event);
 }
 
 /* ---------- Dedicated Tenant Telegram Bot Modal ---------- */
@@ -551,15 +551,15 @@ function _updateMaxBotAlertsUI(enabled) {
     const modalIcon = document.getElementById('maxbotModalAlertIcon');
     if (modalBtn) {
         if (isEnabled) {
-            modalBtn.innerHTML = '<i class="fas fa-bell"></i> Включено';
+            modalBtn.innerHTML = '<i class="fas fa-bell"></i> Включены';
             modalBtn.style.background = 'rgba(34, 197, 94, 0.14)';
             modalBtn.style.color = '#4ade80';
             modalBtn.style.borderColor = 'rgba(34, 197, 94, 0.35)';
         } else {
-            modalBtn.innerHTML = '<i class="fas fa-bell-slash"></i> Отключено';
-            modalBtn.style.background = 'rgba(148, 163, 184, 0.12)';
-            modalBtn.style.color = '#94a3b8';
-            modalBtn.style.borderColor = 'rgba(148, 163, 184, 0.25)';
+            modalBtn.innerHTML = '<i class="fas fa-bell-slash"></i> Отключены';
+            modalBtn.style.background = 'rgba(239, 68, 68, 0.14)';
+            modalBtn.style.color = '#f87171';
+            modalBtn.style.borderColor = 'rgba(239, 68, 68, 0.35)';
         }
     }
     if (modalIcon) {
@@ -568,9 +568,11 @@ function _updateMaxBotAlertsUI(enabled) {
             modalIcon.style.color = '#4ade80';
         } else {
             modalIcon.className = 'fas fa-bell-slash';
-            modalIcon.style.color = '#94a3b8';
+            modalIcon.style.color = '#f87171';
         }
     }
+
+    _updateMaxAlertsButton(isEnabled);
 }
 
 async function handleToggleMaxBotAlerts(event = null) {
@@ -583,12 +585,13 @@ async function handleToggleMaxBotAlerts(event = null) {
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Не удалось переключить статус оповещений MAX');
         currentMaxBotConfigState = data;
-        _updateMaxBotAlertsUI(data.alerts_enabled !== false);
+        const isEnabled = data.alerts_enabled !== false;
+        _updateMaxBotAlertsUI(isEnabled);
         await checkTenantMaxBotConfig();
         if (typeof showToast === 'function') {
-            const msg = data.alerts_enabled !== false
-                ? 'Оповещения MAX-бота включены'
-                : 'Оповещение о том, что бот не настроен, отключено';
+            const msg = isEnabled
+                ? 'Оповещения через MAX notifier включены'
+                : 'Оповещения о ненастроенном MAX-боте через MAX notifier отключены';
             showToast(msg, 'info');
         }
     } catch (e) {
@@ -606,6 +609,7 @@ async function checkTenantMaxBotConfig() {
         const pill = document.getElementById('maxbot-pill');
         const pillText = document.getElementById('maxbot-pill-text');
         const alertsEnabled = data.alerts_enabled !== false;
+        _updateMaxBotAlertsUI(alertsEnabled);
 
         if (pill && pillText) {
             if (data.configured) {

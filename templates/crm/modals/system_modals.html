@@ -172,17 +172,17 @@
                 Проверка состояния MAX моста...
             </div>
 
-            <!-- MAX Disconnect Alerts Toggle -->
+            <!-- MAX Notifier Unconfigured Bot Alerts Toggle -->
             <div id="maxAlertsToggleContainer" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; text-align: left;">
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                     <div style="font-size: 0.83rem; font-weight: 600; color: #f0f6fc; display: flex; align-items: center; gap: 6px;">
-                        <i class="fas fa-bell" style="color: #4ade80;"></i> Оповещения в Telegram
+                        <i id="maxAlertsIcon" class="fas fa-bell" style="color: #4ade80;"></i> Оповещения в MAX (MAX notifier)
                     </div>
                     <div style="font-size: 0.74rem; color: #94a3b8;">
-                        Присылать алерт в отдельный Telegram-бот, если MAX отключится
+                        Присылать алерт о ненастроенном MAX-боте через MAX notifier
                     </div>
                 </div>
-                <button type="button" id="maxAlertsToggleBtn" onclick="handleToggleMaxAlerts(event)" class="btn-secondary" style="white-space: nowrap; padding: 6px 12px; font-size: 0.8rem; border-radius: 8px; background: rgba(34, 197, 94, 0.14); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35);">
+                <button type="button" id="maxAlertsToggleBtn" onclick="handleToggleMaxBotAlerts(event)" class="btn-secondary" style="white-space: nowrap; padding: 6px 12px; font-size: 0.8rem; border-radius: 8px; background: rgba(34, 197, 94, 0.14); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35);">
                     <i class="fas fa-bell"></i> Включены
                 </button>
             </div>
@@ -311,14 +311,14 @@
             <div id="maxbotAlertsToggleContainer" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; text-align: left;">
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                     <div style="font-size: 0.83rem; font-weight: 600; color: #f0f6fc; display: flex; align-items: center; gap: 6px;">
-                        <i id="maxbotModalAlertIcon" class="fas fa-bell" style="color: #4ade80;"></i> Оповещение о ненастроенном боте
+                        <i id="maxbotModalAlertIcon" class="fas fa-bell" style="color: #4ade80;"></i> Оповещения в MAX (MAX notifier)
                     </div>
                     <div style="font-size: 0.74rem; color: #94a3b8;">
-                        Показывать предупреждение в шапке и слать алерты, если бот не настроен
+                        Присылать алерт о ненастроенном MAX-боте через MAX notifier
                     </div>
                 </div>
                 <button type="button" id="maxbotModalAlertBtn" onclick="handleToggleMaxBotAlerts(event)" class="btn-secondary" style="white-space: nowrap; padding: 6px 12px; font-size: 0.8rem; border-radius: 8px; background: rgba(34, 197, 94, 0.14); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35);">
-                    <i class="fas fa-bell"></i> Включено
+                    <i class="fas fa-bell"></i> Включены
                 </button>
             </div>
 

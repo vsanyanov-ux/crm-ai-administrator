@@ -205,6 +205,20 @@ def test_max_notify_webhook_booking_done_and_noshow():
         assert mock_notify.call_count == 1
         assert "Визит подтвержден" in mock_notify.call_args[0][1]
 
+        # Идемпотентность: повторный клик booking_done не должен слать повторных уведомлений
+        payload_done_dup = {
+            "update_type": "message_callback",
+            "callback": {
+                "callback_id": "cb_done_2",
+                "payload": f"booking_done_{b_id}",
+                "user": {"id": 13649703, "name": "Татьяна"}
+            }
+        }
+        res_done_dup = client.post("/api/maxbot/notify/webhook", json=payload_done_dup)
+        assert res_done_dup.status_code == 200
+        assert res_done_dup.json()["action"] == "already_completed"
+        assert mock_notify.call_count == 1
+
     # 3. Тестируем клик по кнопке [❌ Не пришел]: callback booking_noshow_{b_id2}
     b_id2 = store.add_booking(
         client_name="Марина",
@@ -243,3 +257,29 @@ def test_max_notify_webhook_booking_done_and_noshow():
         assert mock_client_msg.call_count == 1
         assert mock_notify.call_count == 1
         assert "Неявка зафиксирована" in mock_notify.call_args[0][1]
+
+        # 4. Проверяем полную идемпотентность: повторный клик или ретрай вебхука НЕ должен
+        # слать повторные сообщения ни клиенту, ни мастеру в notifier!
+        payload_noshow_dup = {
+            "update_type": "message_callback",
+            "callback": {
+                "callback_id": "cb_noshow_2",
+                "payload": f"booking_noshow_{b_id2}",
+                "user": {"id": 13649703, "name": "Татьяна"}
+            }
+        }
+        res_noshow_dup = client.post("/api/maxbot/notify/webhook", json=payload_noshow_dup)
+        assert res_noshow_dup.status_code == 200
+        data_dup = res_noshow_dup.json()
+        assert data_dup["action"] == "already_noshow"
+        # call_count по-прежнему строго 1 (никаких дубликатов клиенту и в notifier)!
+        assert mock_client_msg.call_count == 1
+        assert mock_notify.call_count == 1
+
+        # 5. Проверяем, что в answers передается text, а не message (не создается лишний пузырь сообщения в чате)
+        ans_calls = [c for c in mock_ans.call_args_list if len(c.args) > 0 and "answers?callback_id=" in str(c.args[0])]
+        for c in ans_calls:
+            kwargs = c.kwargs or {}
+            json_body = kwargs.get("json") or {}
+            assert "message" not in json_body, "Ответ на callback_id не должен содержать поле message, иначе дублируется сообщение в чате"
+            assert "text" in json_body
