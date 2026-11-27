@@ -31,6 +31,39 @@ from services.order_service import (
 logger = logging.getLogger("ai_admin")
 
 
+EXPLICIT_BOOKING_PATTERNS = [
+    r"\bподтвержда(?:ю|ем|ет|ют|л|ла)\s+(вашу\s+)?запись\b",
+    r"\bподтверждение\s+записи\b",
+    r"\bподтверждаю\s+(бронь|визит|время|заказ)\b",
+    r"\bзапись\s+(подтверждаю|подтверждена|оформлена|создана|зафиксирована)\b",
+    r"\bзаписал(а)?\s+вас\b",
+    r"\bзаписал(а)?\s+(вас\s+)?на\s+(?:консультаци|процедур|при[её]м|урок|заняти|стрижк|пилинг|\d{1,2}[:\.\s]\d{2})\b",
+    r"\bвы\s+записаны\b",
+    r"\b(зафиксировал|зафиксировала|забронировал|забронировала)\s+(вас|запись|время|визит)\b",
+    r"\bоформил(а)?\s+(для\s+вас\s+)?(заказ|доставку)\b",
+    r"\b(заказ|доставка)\s+(оформлен[ао]?|принят[ао]?|сохранен[ао]?|подтвержден[ао]?)\b",
+    r"\bперен[её]с(ла)?\s+(вашу\s+)?запись\b",
+    r"\bпереношу\s+(вашу\s+)?запись\b",
+    r"\bпереписал(а)?\s+(вас|запись)\b",
+    r"\bперезаписал(а)?\s+(вас|запись)\b",
+    r"\bперенос\s+(вашей\s+)?записи\b",
+]
+
+
+def is_explicit_booking_confirmation(reply_text: str) -> bool:
+    """Проверяет, содержит ли ответ модели явное прямое подтверждение записи/заказа."""
+    if not reply_text:
+        return False
+    lower = reply_text.lower()
+    clarifying_keywords = (
+        "какой", "какая", "какие", "какую", "подскажите", "уточните", "выберите",
+        "какой вариант", "какое средство", "какой крем", "какой бренд",
+    )
+    if "?" in reply_text and any(kw in lower for kw in clarifying_keywords):
+        return False
+    return any(re.search(p, lower) for p in EXPLICIT_BOOKING_PATTERNS)
+
+
 def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
     """Проверяет, содержит ли ответ модели ложные утверждения об успешной записи/заказе."""
     if not reply_text:
@@ -44,26 +77,17 @@ def is_hallucinated_booking_confirmation(reply_text: str) -> bool:
     if "?" in reply_text and any(kw in lower for kw in clarifying_keywords):
         return False
 
-    patterns = [
-        r"\bзаписал(а)?\s+вас\b",
-        r"\bзаписал(а)?\s+(вас\s+)?на\s+(консультаци|процедур|при[её]м|урок|заняти|стрижк|пилинг)\b",
-        r"\bвы\s+записаны\b",
-        r"\bзапись\s+(оформлена|создана|подтверждена|зафиксирована)\b",
-        r"\b(зафиксировал|зафиксировала|забронировал|забронировала)\s+(вас|запись|время|визит)\b",
-        r"\bоформил(а)?\s+(для\s+вас\s+)?(заказ|доставку)\b",
-        r"\b(заказ|доставка)\s+(оформлен[ао]?|принят[ао]?|сохранен[ао]?|подтвержден[ао]?)\b",
+    if is_explicit_booking_confirmation(reply_text):
+        return True
+
+    softer_patterns = [
         r"\b(жд[её]м|будем\s+ждать|буду\s+ждать)\s+вас\b",
         r"\bждите\s+(яндекс\s+)?доставку\b",
         r"\b(крем|сыворотк|шампунь|бальзам|средство|заказ)\s+будет\s+у\s+вас\b",
         r"\b(отправлю|отправим|доставим)\s+(вам\s+)?(яндекс\s+)?доставк",
         r"\bдо\s+встречи\s+(в\s+кабинете|на\s+строителей|в\s+салоне|на\s+уроке)\b",
-        r"\bперен[её]с(ла)?\s+(вашу\s+)?запись\b",
-        r"\bпереношу\s+(вашу\s+)?запись\b",
-        r"\bпереписал(а)?\s+(вас|запись)\b",
-        r"\bперезаписал(а)?\s+(вас|запись)\b",
-        r"\bперенос\s+(вашей\s+)?записи\b",
     ]
-    return any(re.search(p, lower) for p in patterns)
+    return any(re.search(p, lower) for p in softer_patterns)
 
 
 def is_business_autoresponder(text: str) -> bool:
@@ -484,20 +508,42 @@ def _apply_dialog_guardrails(
         re.search(r"\\*\[\\*TRANSFER\\*[-_]\\*TO\\*[-_]\\*(?:HUMAN|OPERATOR|ADMIN)\\*\]", ai_raw_reply, re.IGNORECASE)
     )
     should_handover = is_llm_handover or is_verbal_handover
-    already_booked = any("[ORDER_JSON]" in m.get("text", "") for m in session_messages[:-1] if isinstance(m, dict))
-    is_reschedule_or_new_request = any(
-        kw in reply_lower for kw in ("перенес", "перенёс", "переношу", "переписал", "перезаписал")
-    ) or any(
-        kw in user_lower
-        for kw in ("запиш", "записат", "перенес", "перезапи", "поменя", "другое время", "оформ", "достав", "заказат", "купит")
+
+    has_active_crm_booking = False
+    if active_store and hasattr(active_store, "get_client_bookings_summary"):
+        try:
+            summary = active_store.get_client_bookings_summary(phone=sender_phone, name=client_name)
+            has_active_crm_booking = bool(summary.get("active"))
+        except Exception as e:
+            logger.debug(f"[DialogEngine] Ошибка проверки активных броней: {e}")
+
+    recent_user_text = " ".join(
+        str(m.get("text", "")) for m in session_messages[-3:] if isinstance(m, dict) and m.get("role") == "user"
+    ).lower()
+    is_reschedule_or_new_request = (
+        any(kw in reply_lower for kw in ("перенес", "перенёс", "переношу", "переписал", "перезаписал"))
+        or any(
+            kw in user_lower
+            for kw in ("запиш", "записат", "перенес", "перезапи", "поменя", "другое время", "оформ", "достав", "заказат", "купит")
+        )
+        or any(
+            kw in recent_user_text
+            for kw in ("запиш", "записат", "перенес", "перезапи", "поменя", "другое время", "оформ", "достав", "заказат", "купит")
+        )
     )
 
-    if (
-        (not order_data)
-        and is_hallucinated_booking_confirmation(cleaned_reply)
-        and not should_handover
-        and (not already_booked or is_reschedule_or_new_request)
-    ):
+    is_explicit = is_explicit_booking_confirmation(cleaned_reply)
+    is_hallucinated = is_hallucinated_booking_confirmation(cleaned_reply)
+
+    # Триггерим гард если:
+    # 1. Ответ содержит ЯВНОЕ прямое подтверждение записи/заказа (is_explicit), но блока order_data нет — ВСЕГДА!
+    # 2. Или ответ содержит мягкие фразы («ждём вас»), но у клиента НЕТ активной брони в CRM (или он в процессе новой записи)
+    should_guard_booking = (not order_data) and not should_handover and (
+        is_explicit
+        or (is_hallucinated and (not has_active_crm_booking or is_reschedule_or_new_request))
+    )
+
+    if should_guard_booking:
         ai_raw_reply, order_data, cleaned_reply = _guard_hallucinated_booking(
             session_id,
             ai_raw_reply,
@@ -512,6 +558,25 @@ def _apply_dialog_guardrails(
             trace_id,
             additional_context,
         )
+        if not order_data and is_explicit:
+            from core.llm.parsing import extract_verbal_order_json
+            sess_phone = resolve_real_phone(
+                sender_phone=sender_phone,
+                chat_id=chat_id,
+                client_name=client_name,
+                store=active_store,
+                session_id=session_id,
+            )
+            v_order = extract_verbal_order_json(
+                cleaned_reply,
+                phone=sess_phone or sender_phone or "",
+                client_name=client_name or "",
+                business_type=business_type,
+            )
+            if v_order:
+                logger.info(f"[DialogEngine] Сессия {session_id}. Активирован verbal order fallback: {v_order}")
+                order_data = v_order
+
         if order_data:
             order_data = _normalize_and_enrich_order(order_data, session_messages, business_type, session_id)
             agent_obj = agent_manager.get_agent(business_type)

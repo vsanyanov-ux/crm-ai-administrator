@@ -41,6 +41,7 @@ from services.dialog.guardrails import (
     _normalize_and_enrich_order,
     _reflect_llm_correction,
     is_business_autoresponder,
+    is_explicit_booking_confirmation,
     is_hallucinated_booking_confirmation,
 )
 from services.dialog.handover import (
@@ -76,6 +77,7 @@ __all__ = [
     "_get_session_lock",
     "DialogResult",
     "get_unpause_callback_data",
+    "is_explicit_booking_confirmation",
     "is_hallucinated_booking_confirmation",
     "is_business_autoresponder",
     "_VERBAL_HANDOVER_PATTERNS",

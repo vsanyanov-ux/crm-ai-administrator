@@ -7,7 +7,12 @@
 import logging
 
 from core.llm.mock import generate_mock_response
-from core.llm.parsing import clean_response_text, extract_cancel_json, extract_order_json
+from core.llm.parsing import (
+    clean_response_text,
+    extract_cancel_json,
+    extract_order_json,
+    extract_verbal_order_json,
+)
 from core.llm.prompts import (
     PROMPT_CACHE_TTL_SECONDS,
     PROMPTS_DIR,

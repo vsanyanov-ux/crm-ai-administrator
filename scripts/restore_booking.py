@@ -102,10 +102,15 @@ def main() -> int:
         print("\nДата не указана — режим просмотра. Укажите --date, чтобы проверить/создать запись.")
         return 0
 
-    # 3. Проверка идемпотентности
-    duplicate = [b for b in bookings if str(b.get("booking_date")) == args.date]
+    # 3. Проверка идемпотентности: дублем считается только не-отмененная запись на то же время
+    duplicate = [
+        b for b in bookings
+        if str(b.get("booking_date")) == args.date
+        and b.get("booking_time") == args.time
+        and b.get("status") not in ("cancelled", "отменен", "отменено")
+    ]
     if duplicate:
-        print(f"\n✓ На {args.date} у клиента уже есть запись — восстанавливать нечего:")
+        print(f"\n✓ На {args.date} в {args.time} у клиента уже есть активная запись — восстанавливать нечего:")
         print(_fmt(duplicate))
         return 0
 

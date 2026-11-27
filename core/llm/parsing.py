@@ -38,6 +38,85 @@ def extract_order_json(text: str) -> dict:
     return None
 
 
+def extract_verbal_order_json(
+    text: str,
+    phone: str = "",
+    client_name: str = "",
+    business_type: str = "gladkaya",
+) -> dict:
+    """
+    Извлекает данные записи/заказа из явного текстового подтверждения ИИ,
+    если модель подтвердила дату, время и услугу, но забыла тег [ORDER_JSON].
+    """
+    if not text:
+        return None
+
+    clean_t = re.sub(r"[*_`]", "", text)
+
+    # 1. Поиск времени/даты
+    booking_time = ""
+    date_m = re.search(r"📅\s*([^\n]+)", clean_t)
+    time_m = re.search(r"⏰\s*([^\n]+)", clean_t)
+    if date_m and time_m:
+        booking_time = f"{date_m.group(1).strip()} в {time_m.group(1).strip()}"
+    elif time_m:
+        booking_time = time_m.group(1).strip()
+    else:
+        t_match = re.search(
+            r"(?i)(?:на|в)\s+((?:сегодня|завтра|послезавтра|понедельник\w*|вторник\w*|сред\w*|четверг\w*|пятниц\w*|суббот\w*|воскресень\w*|\d{1,2}\s+[а-яА-ЯёЁ]+)(?:\s+(?:в\s+)?\d{1,2}[:\.\s]\d{2})?)",
+            clean_t,
+        )
+        if t_match:
+            booking_time = t_match.group(1).strip()
+        else:
+            clock_m = re.search(r"(?i)\b(?:в|на)\s+(\d{1,2}[:\.]\d{2})\b", clean_t)
+            if clock_m:
+                booking_time = clock_m.group(1).strip()
+
+    # 2. Поиск услуги
+    service = ""
+    srv_m = re.search(r"💎\s*([^\n—–-]+)", clean_t)
+    if srv_m:
+        service = srv_m.group(1).strip()
+    else:
+        proc_m = re.search(
+            r"(?i)\b(желт\w*|жёлт\w*|ретинол\w*|чистк\w*|лифтинг\w*|пилинг\w*|уход\w*|губ\w*|ботокс\w*|карбокси\w*|массаж\w*)\b[^\n.,!]*",
+            clean_t,
+        )
+        if proc_m:
+            service = proc_m.group(0).strip()
+
+    # 3. Поиск суммы
+    amount = 0.0
+    amt_m = re.search(r"(\d[\d\s]*\d|\d+)\s*(?:₽|руб|rub)", clean_t, re.IGNORECASE)
+    if amt_m:
+        amt_str = amt_m.group(1).replace(" ", "")
+        try:
+            amount = float(amt_str)
+        except ValueError:
+            amount = 0.0
+
+    if not amount and service:
+        try:
+            from core.utils import estimate_service_price
+            amount = float(estimate_service_price(service, business_type=business_type) or 0.0)
+        except Exception:
+            pass
+
+    if not service or not booking_time:
+        return None
+
+    return {
+        "client_name": client_name or "Клиент",
+        "phone": phone or "",
+        "service": service,
+        "booking_time": booking_time,
+        "amount": amount,
+        "business_type": business_type,
+        "text_fallback": True,
+    }
+
+
 def extract_cancel_json(text: str) -> dict:
     """
     Ищет теги [CANCEL_JSON] или [CANCEL_BOOKING] в тексте и парсит JSON отмены записи.
