@@ -1,3 +1,11 @@
+---
+name: adk-agentic-standard
+description: >-
+  Аудит, модернизация и приведение любого проекта ИИ-агентов к промышленному стандарту Google ADK (Agent Development Kit)
+  и AEBOP™ (Agentic Engineering Body of Practices). Используйте этот навык, когда нужно "проверить проект на соответствие стандарту ADK",
+  "провести прожарку архитектуры агента", "внедрить ADK Tool Contracts и Callbacks", "настроить Quality Flywheel эвалы" или "стандартизировать ИИ-агента".
+---
+
 # Skill: ADK & AEBOP™ Agentic Engineering Standard
 
 Инструкция и руководство по аудиту, «прожарке» и приведению любого проекта ИИ-агента к промышленному стандарту **Google ADK** и **AEBOP™**.

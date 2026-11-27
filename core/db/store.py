@@ -195,6 +195,9 @@ class SQLiteStore:
     def get_all_bookings(self, tenant_id: int = None) -> list:
         return self.bookings.get_all_bookings(tenant_id)
 
+    def get_booking_by_id(self, booking_id: int):
+        return self.bookings.get_booking_by_id(booking_id)
+
     def get_client_bookings(self, phone: str = None, name: str = None, tenant_id: int = None) -> list:
         return self.bookings.get_client_bookings(phone, name, tenant_id)
 

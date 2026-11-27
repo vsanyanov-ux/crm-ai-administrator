@@ -26,7 +26,16 @@ if (-not $SkipEvals) {
         Write-Host "Fix issues or use 'deploy_ru_vps.ps1 -SkipEvals' for emergency deployment." -ForegroundColor Yellow
         exit 1
     }
-    Write-Host "✅ System Doctor passed! Proceeding to regression tests..." -ForegroundColor Green
+    Write-Host "✅ System Doctor passed! Proceeding to unit tests..." -ForegroundColor Green
+
+    Write-Host "🧪 Quality Gate: Running unit tests (pytest fast suite)..." -ForegroundColor Cyan
+    & $pyExe -m pytest "$ProjectRoot\tests" -q -p no:warnings --tb=line --ignore="$ProjectRoot\tests\test_vladimir_booking.py" --ignore="$ProjectRoot\tests\test_vladimir_reschedule.py"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "🚨 DEPLOYMENT BLOCKED! Unit tests failed." -ForegroundColor Red
+        Write-Host "Fix issues or use 'deploy_ru_vps.ps1 -SkipEvals' for emergency deployment." -ForegroundColor Yellow
+        exit 1
+    }
+    Write-Host "✅ Unit tests passed! Proceeding to regression tests..." -ForegroundColor Green
 
     Write-Host "🛡️ Quality Gate: Running pre-deploy regression tests (Adjudge / Evals)..." -ForegroundColor Cyan
     & $pyExe "$ProjectRoot\evals\run_regression_evals.py" --mock --threshold 85

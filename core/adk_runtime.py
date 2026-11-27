@@ -11,6 +11,7 @@ Implements the core ADK execution engine:
 
 import logging
 import json
+import re
 import time
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field

@@ -29,12 +29,30 @@ try {
     $Python = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
 
     Write-Host "`n========================================" -ForegroundColor Cyan
+    Write-Host " 0/3  Ruff Linter & Syntax Check" -ForegroundColor Cyan
+    Write-Host "========================================" -ForegroundColor Cyan
+    & $Python -m ruff check core api services
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "`n❌ Ruff обнаружил ошибки в коде. Останавливаем проверку." -ForegroundColor Red
+        exit $LASTEXITCODE
+    }
+
+    Write-Host "`n========================================" -ForegroundColor Cyan
+    Write-Host " 1/3  System Doctor (диагностика целостности)" -ForegroundColor Cyan
+    Write-Host "========================================" -ForegroundColor Cyan
+    & $Python -m core.doctor --strict
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "`n❌ System Doctor обнаружил критические ошибки. Останавливаем проверку." -ForegroundColor Red
+        exit $LASTEXITCODE
+    }
+
+    Write-Host "`n========================================" -ForegroundColor Cyan
     if ($Live) {
-        Write-Host " 1/2  Pytest FULL (включая живые E2E LLM-тесты)" -ForegroundColor Cyan
+        Write-Host " 2/3  Pytest FULL (включая живые E2E LLM-тесты)" -ForegroundColor Cyan
         Write-Host "========================================" -ForegroundColor Cyan
         & $Python -m pytest tests -q
     } else {
-        Write-Host " 1/2  Pytest FAST (логика, БД, интеграции без живых LLM E2E)" -ForegroundColor Cyan
+        Write-Host " 2/3  Pytest FAST (логика, БД, интеграции без живых LLM E2E)" -ForegroundColor Cyan
         Write-Host "========================================" -ForegroundColor Cyan
         & $Python -m pytest tests -q --ignore=tests/test_vladimir_booking.py --ignore=tests/test_vladimir_reschedule.py
     }

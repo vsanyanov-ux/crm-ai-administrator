@@ -384,11 +384,106 @@ def check_and_send_2h_reminders(business_type: str = None) -> int:
     return sent_count
 
 
+def send_noshow_client_message(booking: dict, business_type: str = "gladkaya", target_store=None) -> bool:
+    """
+    Отправляет клиенту мягкое заботливое сообщение с вопросом, удалось ли попасть на процедуру,
+    и предложением подобрать новое время визита (смягченная формулировка без утверждения о неявке).
+    """
+    client_name = booking.get("client_name") or "уважаемый клиент"
+    service_name = booking.get("service_name") or "приём"
+    place_text = get_booking_place_name(booking, target_store=target_store)
+
+    message_text = (
+        f"Здравствуйте, {client_name}! 👋\n\n"
+        f"Мы ждали вас сегодня {place_text} на процедуру {service_name}.\n"
+        f"Подскажите, пожалуйста, удалось ли вам дойти, или нужно перенести вашу запись на другой удобный день на этой или следующей неделе? "
+        f"Я с удовольствием помогу подобрать удобное свободное окошко! ❤️"
+    )
+    return _send_booking_message(booking, message_text, reminder_tag="noshow", business_type=business_type, target_store=target_store)
+
+
+def check_and_send_master_visit_verifications(business_type: str = None) -> int:
+    """
+    Проверяет записи, время начала которых наступило от 1 до 6 часов назад,
+    и отправляет мастеру в MAX интерактивный запрос с кнопками:
+    [✅ Визит состоялся] [❌ Не пришел / перенести].
+    Предотвращает ошибочную отправку сообщений клиентам, если мастер просто не успел закрыть визит в CRM.
+    """
+    from services.slots_service import _is_non_blocking_retail_delivery
+    from services.maxbot_service import notify_admins_max
+    now = get_msk_now()
+    sent_count = 0
+
+    for b_slug, t_store in _get_target_stores(business_type):
+        try:
+            bookings = t_store.get_all_bookings()
+        except Exception as e:
+            logger.error(f"[AutoReminder] Ошибка при получении записей для мастер-гейта ({b_slug}): {e}")
+            continue
+
+        for booking in bookings:
+            try:
+                status = str(booking.get("status", "")).strip().lower()
+                if status in ("completed", "выполнен", "выполнено", "проведено", "завершен", "оплачено", "cancelled", "отменен", "отменено", "отменена", "no_show"):
+                    continue
+
+                if _is_non_blocking_retail_delivery(booking):
+                    continue
+
+                if booking.get("reminder_sent_noshow"):
+                    continue
+
+                notes_str = str(booking.get("notes") or "")
+                if "[master_prompted]" in notes_str:
+                    continue
+
+                booking_dt = parse_booking_datetime(booking)
+                if not booking_dt:
+                    continue
+
+                time_passed = now - booking_dt
+                # Мастер получает запрос через 1–6 часов после начала визита
+                if timedelta(hours=1) <= time_passed <= timedelta(hours=6):
+                    client_name = booking.get("client_name") or "Клиент"
+                    client_phone = booking.get("client_phone") or ""
+                    service_name = booking.get("service_name") or "Процедура"
+                    booking_id = booking.get("id")
+                    formatted_time = booking_dt.strftime("%H:%M")
+
+                    text = (
+                        f"🔔 <b>Контроль визита ({formatted_time})</b>\n\n"
+                        f"👤 <b>{client_name}</b> (<code>{client_phone}</code>)\n"
+                        f"💆‍♀️ Услуга: {service_name}\n\n"
+                        f"Подскажите, состоялся ли визит?"
+                    )
+                    reply_markup = {
+                        "inline_keyboard": [
+                            [
+                                {"text": "✅ Визит состоялся", "callback_data": f"booking_done_{booking_id}"},
+                                {"text": "❌ Не пришел / перенести", "callback_data": f"booking_noshow_{booking_id}"}
+                            ]
+                        ]
+                    }
+
+                    sent_list = notify_admins_max(text, reply_markup=reply_markup, business_type=b_slug)
+                    if sent_list:
+                        new_notes = f"{notes_str} [master_prompted]".strip()
+                        t_store.update_booking(booking_id, notes=new_notes)
+                        sent_count += 1
+                        logger.info(f"[AutoReminder] Запрос подтверждения визита ID {booking_id} отправлен мастеру в MAX ({b_slug})")
+
+            except Exception as item_err:
+                logger.error(f"[AutoReminder] Ошибка при обработке мастер-гейта ID {booking.get('id')} ({b_slug}): {item_err}")
+
+    return sent_count
+
+
 def check_and_send_noshow_followups(business_type: str = None) -> int:
     """
-    Проверяет записи, время которых уже прошло (от 1 часа до 6 часов назад по МСК),
+    Проверяет записи, время которых прошло от 2 до 8 часов назад по МСК,
     но клиент не пришел (статус не 'completed'/'выполнен'/'отменен'),
     и отправляет мягкое заботливое сообщение с предложением перенести визит.
+    Увеличенный интервал (от 2 часов) дает мастеру запас времени закрыть визит без ложных срабатываний.
     """
     from services.slots_service import _is_non_blocking_retail_delivery
     now = get_msk_now()
@@ -417,22 +512,10 @@ def check_and_send_noshow_followups(business_type: str = None) -> int:
                 if not booking_dt:
                     continue
 
-                # Окно отправки: прошло от 1 часа до 6 часов после запланированного времени визита
+                # Безопасное окно отправки клиенту: от 2 часов до 8 часов после запланированного времени визита
                 time_passed = now - booking_dt
-                if timedelta(hours=1) <= time_passed <= timedelta(hours=6):
-                    client_name = booking.get("client_name") or "уважаемый клиент"
-                    service_name = booking.get("service_name") or "приём"
-                    place_text = get_booking_place_name(booking, target_store=t_store)
-
-                    message_text = (
-                        f"Здравствуйте, {client_name}! 👋\n\n"
-                        f"Мы ждали вас сегодня {place_text} на процедуру {service_name}, но вы не смогли подойти.\n"
-                        f"Очень надеемся, что у вас всё в порядке! ❤️\n\n"
-                        f"Подскажите, пожалуйста, перенести вашу запись на другой удобный день на этой или следующей неделе? "
-                        f"Я с удовольствием помогу подобрать удобное свободное окошко!"
-                    )
-
-                    if _send_booking_message(booking, message_text, reminder_tag="noshow", business_type=b_slug, target_store=t_store):
+                if timedelta(hours=2) <= time_passed <= timedelta(hours=8):
+                    if send_noshow_client_message(booking, business_type=b_slug, target_store=t_store):
                         booking_id = booking.get("id")
                         if booking_id:
                             t_store.mark_booking_reminder_sent(booking_id, reminder_type="noshow")
@@ -452,7 +535,11 @@ def check_and_send_noshow_followups(business_type: str = None) -> int:
 
 def check_and_send_all_booking_reminders(business_type: str = None, respect_quiet_hours: bool = False) -> dict:
     """
-    Запускает комплексную проверку всех типов напоминаний о визитах (за 24 часа, за 2 часа и No-Show фоллоу-апы).
+    Запускает комплексную проверку всех типов напоминаний о визитах:
+    - за 24 часа
+    - за 2 часа
+    - мастер-гейт в MAX (подтверждение статуса визита мастером)
+    - No-Show фоллоу-апы заботы клиентам (мягкое предложение перенести)
     При respect_quiet_hours=True не беспокоит клиентов ночью (вне окна 08:30–21:00 МСК для 24h/noshow, 07:30–21:00 для 2h).
     Возвращает статистику отправки.
     """
@@ -463,20 +550,24 @@ def check_and_send_all_booking_reminders(business_type: str = None, respect_quie
         allow_general = (8 * 60 + 30) <= cur_minutes < (21 * 60)
         sent_24h = check_and_send_24h_reminders(business_type=business_type) if allow_general else 0
         sent_2h = check_and_send_2h_reminders(business_type=business_type) if allow_2h else 0
+        sent_master = check_and_send_master_visit_verifications(business_type=business_type) if allow_general else 0
         sent_noshow = check_and_send_noshow_followups(business_type=business_type) if allow_general else 0
         return {
             "sent_24h": sent_24h,
             "sent_2h": sent_2h,
+            "sent_master": sent_master,
             "sent_noshow": sent_noshow,
             "total": sent_24h + sent_2h + sent_noshow,
         }
 
     sent_24h = check_and_send_24h_reminders(business_type=business_type)
     sent_2h = check_and_send_2h_reminders(business_type=business_type)
+    sent_master = check_and_send_master_visit_verifications(business_type=business_type)
     sent_noshow = check_and_send_noshow_followups(business_type=business_type)
     return {
         "sent_24h": sent_24h,
         "sent_2h": sent_2h,
+        "sent_master": sent_master,
         "sent_noshow": sent_noshow,
         "total": sent_24h + sent_2h + sent_noshow
     }

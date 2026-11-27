@@ -588,6 +588,7 @@ def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = "
     Оповещает администратора в Telegram, если сообщение клиенту не удалось доставить.
     Учитывает реальное состояние сессии WhatsApp: если сессия активна, не вводит в заблуждение сканированием QR-кода.
     """
+    from core.config import APP_PUBLIC_URL
     from services.telegram_service import broadcast_telegram_alert
     b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
     qr_url = get_qr_scan_url(b_key if b_key != "gladkaya" else None)

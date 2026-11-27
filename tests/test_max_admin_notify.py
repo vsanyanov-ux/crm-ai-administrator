@@ -159,3 +159,87 @@ async def test_trigger_maxbot_reply_returns_unpaused_idle_after_handover():
         assert res == {"status": "ok", "action": "unpaused_idle"}
         # Убеждаемся, что бот НЕ отправлял клиенту повторное дублирующее сообщение!
         assert mock_webhook.call_count == 0
+
+
+def test_max_notify_webhook_booking_done_and_noshow():
+    client = TestClient(app)
+    store = get_store("test")
+
+    # 1. Создаем тестовую запись
+    b_id = store.add_booking(
+        client_name="Любовь Денисова",
+        client_phone="79518288197",
+        service_name="Желтый (ретиноевый) пилинг",
+        booking_date="2026-11-25",
+        booking_time="17:30",
+        status="new",
+        tenant_id=1
+    )
+
+    # Привязываем мастера 13649703 к тенанту test
+    store.set_setting("max_admin_chat_ids", "13649703")
+
+    # 2. Клик мастера по кнопке [✅ Визит состоялся]: callback booking_done_{b_id}
+    payload_done = {
+        "update_type": "message_callback",
+        "callback": {
+            "callback_id": "cb_done_1",
+            "payload": f"booking_done_{b_id}",
+            "user": {"id": 13649703, "name": "Татьяна"}
+        }
+    }
+
+    with patch("services.maxbot_service.send_max_notify_message") as mock_notify, \
+         patch("requests.post") as mock_ans:
+        mock_ans.return_value = MagicMock(status_code=200)
+
+        res_done = client.post("/api/maxbot/notify/webhook", json=payload_done)
+        assert res_done.status_code == 200
+        data_done = res_done.json()
+        assert data_done["action"] == "booking_completed"
+        assert data_done["booking_id"] == b_id
+
+        # Проверяем, что в БД статус записи изменился на completed!
+        booking = store.get_booking_by_id(b_id)
+        assert booking["status"] == "completed"
+        assert mock_notify.call_count == 1
+        assert "Визит подтвержден" in mock_notify.call_args[0][1]
+
+    # 3. Тестируем клик по кнопке [❌ Не пришел]: callback booking_noshow_{b_id2}
+    b_id2 = store.add_booking(
+        client_name="Марина",
+        client_phone="79991112233",
+        service_name="Уход",
+        booking_date="2026-11-25",
+        booking_time="18:00",
+        status="new",
+        tenant_id=1
+    )
+
+    payload_noshow = {
+        "update_type": "message_callback",
+        "callback": {
+            "callback_id": "cb_noshow_1",
+            "payload": f"booking_noshow_{b_id2}",
+            "user": {"id": 13649703, "name": "Татьяна"}
+        }
+    }
+
+    with patch("services.maxbot_service.send_max_notify_message") as mock_notify, \
+         patch("services.reminder_service.send_noshow_client_message", return_value=True) as mock_client_msg, \
+         patch("requests.post") as mock_ans:
+        mock_ans.return_value = MagicMock(status_code=200)
+
+        res_noshow = client.post("/api/maxbot/notify/webhook", json=payload_noshow)
+        assert res_noshow.status_code == 200
+        data_noshow = res_noshow.json()
+        assert data_noshow["action"] == "booking_noshow"
+        assert data_noshow["booking_id"] == b_id2
+
+        # Проверяем, что в БД статус записи изменился на no_show и отправлено сообщение клиенту
+        booking2 = store.get_booking_by_id(b_id2)
+        assert booking2["status"] == "no_show"
+        assert booking2["reminder_sent_noshow"] == 1
+        assert mock_client_msg.call_count == 1
+        assert mock_notify.call_count == 1
+        assert "Неявка зафиксирована" in mock_notify.call_args[0][1]

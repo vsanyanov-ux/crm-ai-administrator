@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AIDA - Цифровая администрация</title>
+    <meta name="description" content="Штат из 3 цифровых сотрудников: Ресепшионист, Менеджер и Секретарь для частных косметологов и бьюти-клиник.">
+    <!-- Google Fonts: Outfit & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Custom Style Sheet -->
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="glass-bg-glow"></div>
+
+    <div class="app-container">
+        <!-- Header Section -->
+        <header class="app-header">
+            <div class="logo-area">
+                <div class="logo-icon" style="background: linear-gradient(135deg, #0088ff 0%, #00ffd5 100%);">
+                    <i class="fa-solid fa-spa" style="color: #0a0e1a; font-size: 1.8rem;"></i>
+                </div>
+                <div class="logo-text">
+                    <h1>AIDA - Цифровая администрация</h1>
+                    <p>Виртуальный микро-офис из 3 цифровых сотрудников для косметологов и бьюти-мастеров</p>
+                </div>
+            </div>
+            <div class="header-stats">
+                <div class="stat-card" id="total-agents-stat">
+                    <span class="stat-val">3</span>
+                    <span class="stat-lbl">Сотрудника в штате</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-val">24/7</span>
+                    <span class="stat-lbl">Сервис клиники</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-val">MAX</span>
+                    <span class="stat-lbl">Мессенджер-платформа</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Value Proposition Banner -->
+        <div style="background: rgba(20, 28, 52, 0.45); border: 1px solid rgba(0, 168, 255, 0.25); border-radius: 16px; padding: 1.25rem 1.75rem; margin-bottom: 2rem; backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 1rem;">
+                <div style="font-size: 2rem; color: #00ffd5;"><i class="fa-solid fa-crown"></i></div>
+                <div>
+                    <h3 style="font-size: 1.1rem; font-weight: 700; color: #ffffff; margin-bottom: 0.25rem;">Уровень премиальной клиники для частного мастера</h3>
+                    <p style="font-size: 0.9rem; color: #8c9cb5; margin: 0;">Ресепшионист встречает новичков 24/7 • Менеджер персонально заботится о постоянных клиентах • Секретарь держит руку на пульсе</p>
+                </div>
+            </div>
+            <div style="display: flex; gap: 0.75rem; align-items: center;">
+                <span style="font-size: 0.8rem; background: rgba(0, 230, 118, 0.15); color: #00e676; padding: 0.35rem 0.75rem; border-radius: 20px; font-weight: 600; border: 1px solid rgba(0, 230, 118, 0.3);">
+                    <i class="fa-solid fa-shield-halved"></i> 0% риска блокировок
+                </span>
+                <span style="font-size: 0.8rem; background: rgba(0, 136, 255, 0.15); color: #0088ff; padding: 0.35rem 0.75rem; border-radius: 20px; font-weight: 600; border: 1px solid rgba(0, 136, 255, 0.3);">
+                    <i class="fa-solid fa-mobile-screen"></i> 60 сек онбординг
+                </span>
+            </div>
+        </div>
+
+        <!-- Controls & Filters Section -->
+        <section class="controls-section">
+            <div class="search-bar-wrapper">
+                <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                <input type="text" id="search-input" placeholder="Поиск по навыкам, протоколам или роли сотрудника...">
+            </div>
+            
+            <div class="filter-group">
+                <button class="filter-btn active" data-filter="all"><i class="fa-solid fa-users-viewfinder"></i> Все сотрудники (Триада)</button>
+                <button class="filter-btn" data-filter="inbound"><i class="fa-solid fa-bell-concierge"></i> Ресепшионист</button>
+                <button class="filter-btn" data-filter="retention"><i class="fa-solid fa-heart-pulse"></i> Менеджер</button>
+                <button class="filter-btn" data-filter="internal"><i class="fa-solid fa-user-shield"></i> Секретарь</button>
+            </div>
+
+            <button class="btn btn-primary" id="open-add-modal-btn">
+                <i class="fa-solid fa-sliders"></i> Сконфигурировать агента
+            </button>
+        </section>
+
+        <!-- Main Content: Employee Grid -->
+        <main class="employee-grid" id="employee-grid">
+            <!-- Dynamic Content Injected Here by JS -->
+        </main>
+    </div>
+
+    <!-- Modal for Designing / Configuring Agent -->
+    <div class="modal-overlay" id="add-agent-modal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2><i class="fa-solid fa-gears text-primary"></i> Проектирование Цифрового Сотрудника Аиды</h2>
+                <button class="close-btn" id="close-modal-btn">&times;</button>
+            </div>
+            <form id="add-agent-form">
+                <div class="modal-body">
+                    <!-- General Details -->
+                    <div class="form-section">
+                        <h3>Основная информация</h3>
+                        <div class="form-group">
+                            <label for="agent-name">Название / Роль сотрудника <span class="required">*</span></label>
+                            <input type="text" id="agent-name" required placeholder="Например: ИИ-Трихолог / Консультант">
+                        </div>
+                        <div class="form-group">
+                            <label for="agent-desc">Описание деятельности / Зона ответственности <span class="required">*</span></label>
+                            <textarea id="agent-desc" rows="3" required placeholder="Чем занимается сотрудник в кабинете мастера..."></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="agent-path">Путь к кодовой базе Аиды</label>
+                            <input type="text" id="agent-path" placeholder="file:///c:/Users/vanya/Antigravity Projects/Corporate/AI Admin">
+                        </div>
+                    </div>
+
+                    <!-- Skills (Без процентов) -->
+                    <div class="form-section">
+                        <h3>Квалификация и Навыки</h3>
+                        <div class="form-group">
+                            <label for="agent-skills-input">Ключевые навыки (каждый с новой строки) <span class="required">*</span></label>
+                            <textarea id="agent-skills-input" rows="3" required placeholder="Встреча входящего трафика 24/7&#10;Презентация прайса и каталога услуг&#10;Онлайн-запись по сетке занятости CRM"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Pros & Cons -->
+                    <div class="form-section">
+                        <h3>Плюсы и Минусы</h3>
+                        <div class="grid-2-col">
+                            <div class="form-group">
+                                <label for="agent-pros">Плюсы (каждый с новой строки) <span class="required">*</span></label>
+                                <textarea id="agent-pros" rows="4" required placeholder="Мгновенный ответ 24/7&#10;Автопауза при ответе человека&#10;0% риска блокировок"></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label for="agent-cons">Минусы (каждый с новой строки) <span class="required">*</span></label>
+                                <textarea id="agent-cons" rows="4" required placeholder="Не может писать первым без контакта&#10;Работает строго по регламентам мастера"></textarea>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" id="cancel-modal-btn">Отмена</button>
+                    <button type="submit" class="btn btn-primary" id="save-agent-btn">Сохранить сотрудника</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Script Entry Point -->
+    <script src="app.js"></script>
+</body>
+</html>

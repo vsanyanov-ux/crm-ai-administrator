@@ -1,5 +1,23 @@
 # История изменений (Changelog)
 
+## [4.58.0] — 2026-11-27
+### 🤖 Агентная стандартизация (Roadmap Шумейко), тихий режим Pre-Deploy Quality Gate и MAX Notify
+* **Агентная экосистема и роадмап Agentic Development (`AGENTS.md`, `pyproject.toml`, `scripts/verify.py`, `scripts/agent_worktree.py`, `.cursor/mcp.json`, `.agents/skills/`)**:
+  - Создан каноничный контекстный манифест `AGENTS.md` в корне репозитория (System Map, Golden Rules: 152-ФЗ PII Guard, SQLite WAL `busy_timeout=30000`, Runbook команд).
+  - Настроен легковесный линтер `Ruff` с конфигурацией `pyproject.toml` и исправлено 4 скрытых runtime-бага (`NameError`: `APP_PUBLIC_URL` в `whatsapp_service.py`, `httpx` в `maxbot.py`, `re` в `adk_runtime.py`, `os` в репозиториях косметики и процедур).
+  - Внедрен сквозной цикл верификации `scripts/verify.py` и обновлен `scripts/verify.ps1`: Ruff $\rightarrow$ System Doctor $\rightarrow$ Pytest.
+  - Активирован защитный хук `.git/hooks/pre-commit`, блокирующий коммиты при непройденных тестах или синтаксических сбоях.
+  - Стандартизирована структура каталога `.agents/skills/`: удалены разрозненные файлы из корня и консолидированы навыки `adk-agentic-standard`, `zen-architecture-auditor`, `github-release`, `vps-deployment`, `antifragile-red-team`, `bugfix-flywheel`.
+  - Реализован инструмент параллельной разработки `scripts/agent_worktree.py` (`create`, `list`, `remove`) для безопасного запуска независимых AI-агентов в изолированных директориях.
+  - Подключены Dev MCP серверы (`.cursor/mcp.json`) для безопасного чтения и анализа SQLite (`gladkaya.db`, `crm.db`).
+* **Оптимизация контекста тестов и тихого режима Quality Gate (из сессии bf9c1af6)**:
+  - В `scripts/verify.py` добавлены компактные флаги `pytest` (`-p no:warnings --tb=line`), экономящие до 95% токенов LLM контекста без потери информативности.
+  - В скрипт выкатки на прод `deploy/deploy_ru_vps.ps1` интегрирован автоматический прогон юнит-тестов (401 тест) в блок `# 0. Pre-Deploy Quality Gate`, блокирующий деплой при любых регрессиях.
+  - Актуализирован регламент в `.agents/skills/vps-deployment/SKILL.md`.
+* **Уведомления администратора в MAX Messenger и визитные напоминания (`api/maxbot.py`, `services/reminder_service.py`, `tests/test_max_admin_notify.py`, `tests/test_visit_reminders.py`)**:
+  - Реализована маршрутизация административных оповещений о бронированиях и действиях Киры через бота MAX (`send_max_notify_message`).
+  - Улучшена обработка напоминаний о предстоящих процедурах с тенантной изоляцией.
+
 ## [4.57.0] — 2026-11-26
 ### 📱 Практикум eSIM в онбординге и проверки MAX/Security в System Doctor
 * **Интерактивный онбординг двух номеров через eSIM (`static/onboarding.html`, `templates/crm/modals/quality_modals.html`, `ONBOARDING_FRAMEWORK.md`)**:

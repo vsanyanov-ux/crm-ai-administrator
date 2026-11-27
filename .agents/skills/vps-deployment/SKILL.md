@@ -29,7 +29,8 @@ description: >-
 ```powershell
 git status --porcelain   # Должно быть пусто (нельзя деплоить незакоммиченный код)
 git push origin main     # Синхронизация с GitHub перед выкаткой
-python -m pytest tests -q --ignore=tests/test_vladimir_booking.py --ignore=tests/test_vladimir_reschedule.py
+# Быстрая проверка (тихий режим, без лишнего вывода и токенов):
+python -m pytest tests -q -p no:warnings --tb=line --ignore=tests/test_vladimir_booking.py --ignore=tests/test_vladimir_reschedule.py
 python evals/run_regression_evals.py --mock --threshold 95
 ```
 Если правился код — сначала [`bugfix-flywheel`](../bugfix-flywheel/SKILL.md) (тест на баг, чеклист).
@@ -38,7 +39,7 @@ python evals/run_regression_evals.py --mock --threshold 95
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\deploy\deploy_ru_vps.ps1
 ```
-Скрипт: quality gate (`core.doctor --strict` + `evals --mock --threshold 85`) → ZIP без `*.db`/`.env` → SCP → на сервере `backup.sh` → `unzip` → `docker compose build web whatsapp-bridge max-bridge-test` → `up -d` → `import_cosmetics_from_excel.py` → `init_test_tenant.py`.
+Скрипт: автоматический quality gate (`core.doctor --strict` + `pytest -q` + `evals --mock --threshold 85`) → ZIP без `*.db`/`.env` → SCP → на сервере `backup.sh` → `unzip` → `docker compose build web whatsapp-bridge max-bridge-test` → `up -d` → `import_cosmetics_from_excel.py` → `init_test_tenant.py`.
 
 ### Шаг 3. Проверка (не пропускать!)
 ```bash

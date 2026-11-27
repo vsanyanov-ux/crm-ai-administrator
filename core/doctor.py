@@ -140,7 +140,7 @@ def check_sqlite_databases(project_root: str) -> List[CheckResult]:
                     passed=False,
                     severity="WARNING",
                     detail=f"Текущий режим: {current_mode} (рекомендуется WAL)",
-                    recommendation=f"Выполните PRAGMA journal_mode=WAL для исключения блокировок базы."
+                    recommendation="Выполните PRAGMA journal_mode=WAL для исключения блокировок базы."
                 ))
 
             conn.close()
@@ -534,7 +534,7 @@ def print_cli_report(report: DoctorReport, use_color: bool = True):
             elif c.severity == "WARNING":
                 status_badge = f"{YELLOW}[WARN]{RESET}"
             else:
-                status_badge = f"[INFO]"
+                status_badge = "[INFO]"
 
             print(f"  {status_badge} {c.name}{latency_str}")
             print(f"         {c.detail}")

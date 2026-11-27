@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Цифровая администрация «АИДА» | 3D Презентация</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 0;
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #070b16;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #f1f5f9;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    .presentation-page {
+      width: 1414px;
+      height: 1000px;
+      margin: 0 auto;
+      background: radial-gradient(circle at 10% 20%, rgba(0, 136, 255, 0.12) 0%, transparent 40%),
+                  radial-gradient(circle at 90% 10%, rgba(0, 255, 213, 0.08) 0%, transparent 35%),
+                  radial-gradient(circle at 50% 90%, rgba(121, 40, 202, 0.1) 0%, transparent 50%),
+                  #070b16;
+      padding: 38px 46px 32px 46px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+
+    /* Ambient 3D Glows */
+    .glow-orb-1 {
+      position: absolute;
+      top: -100px;
+      left: 15%;
+      width: 450px;
+      height: 450px;
+      background: radial-gradient(circle, rgba(0, 136, 255, 0.18) 0%, rgba(0, 255, 213, 0.05) 50%, transparent 70%);
+      filter: blur(60px);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .glow-orb-2 {
+      position: absolute;
+      bottom: -100px;
+      right: 15%;
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(121, 40, 202, 0.16) 0%, rgba(255, 0, 128, 0.04) 50%, transparent 70%);
+      filter: blur(70px);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Header */
+    .header {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding-bottom: 18px;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .brand-3d-badge {
+      width: 54px;
+      height: 54px;
+      background: linear-gradient(135deg, #0088ff 0%, #00ffd5 100%);
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 10px 25px rgba(0, 136, 255, 0.4), inset 0 2px 4px rgba(255, 255, 255, 0.6);
+      font-size: 26px;
+      color: #070b16;
+    }
+
+    .brand-titles h1 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      background: linear-gradient(135deg, #ffffff 30%, #94a3b8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      line-height: 1.1;
+    }
+
+    .brand-titles p {
+      font-size: 13.5px;
+      color: #94a3b8;
+      font-weight: 500;
+      margin-top: 3px;
+    }
+
+    .header-pill {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: rgba(20, 28, 52, 0.6);
+      border: 1px solid rgba(0, 168, 255, 0.3);
+      padding: 8px 18px;
+      border-radius: 30px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    }
+    .header-pill-dot {
+      width: 10px;
+      height: 10px;
+      background: #00ffd5;
+      border-radius: 50%;
+      box-shadow: 0 0 10px #00ffd5;
+    }
+    .header-pill-text {
+      font-family: 'Outfit', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      color: #e2e8f0;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    /* Sub-Header / Hero Pitch */
+    .hero-pitch {
+      position: relative;
+      z-index: 2;
+      margin: 16px 0 22px 0;
+      text-align: center;
+    }
+
+    .hero-pitch h2 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 24px;
+      font-weight: 700;
+      color: #ffffff;
+      margin-bottom: 6px;
+    }
+
+    .hero-pitch h2 span {
+      background: linear-gradient(135deg, #0088ff 0%, #00ffd5 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-pitch p {
+      font-size: 14px;
+      color: #94a3b8;
+      max-width: 900px;
+      margin: 0 auto;
+      line-height: 1.45;
+    }
+
+    /* 3-Col Employees Grid */
+    .employees-row {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+      flex: 1;
+      align-items: stretch;
+      margin-bottom: 20px;
+    }
+
+    .employee-card-3d {
+      background: rgba(16, 24, 48, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 24px;
+      padding: 24px 22px 20px 22px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.12);
+      transition: transform 0.3s ease;
+    }
+
+    /* Card Glow Highlights */
+    .card-receptionist {
+      border-top: 3px solid #0088ff;
+    }
+    .card-care {
+      border-top: 3px solid #00ffd5;
+    }
+    .card-secretary {
+      border-top: 3px solid #a855f7;
+    }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 14px;
+    }
+
+    /* Pixar 3D Character Avatar Container */
+    .avatar-3d-box {
+      width: 72px;
+      height: 72px;
+      border-radius: 20px;
+      position: relative;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.15) 0%, rgba(20, 28, 52, 0.9) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 12px 24px rgba(0, 0, 0, 0.35), inset 0 2px 4px rgba(255, 255, 255, 0.25);
+    }
+
+    .avatar-3d-box img {
+      width: 66px;
+      height: 66px;
+      object-fit: contain;
+      filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.4));
+    }
+
+    .card-meta {
+      flex: 1;
+    }
+
+    .card-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      padding: 3px 10px;
+      border-radius: 12px;
+      margin-bottom: 5px;
+    }
+
+    .badge-blue {
+      background: rgba(0, 136, 255, 0.15);
+      color: #38bdf8;
+      border: 1px solid rgba(0, 136, 255, 0.3);
+    }
+    .badge-teal {
+      background: rgba(0, 255, 213, 0.15);
+      color: #2dd4bf;
+      border: 1px solid rgba(0, 255, 213, 0.3);
+    }
+    .badge-purple {
+      background: rgba(168, 85, 247, 0.15);
+      color: #c084fc;
+      border: 1px solid rgba(168, 85, 247, 0.3);
+    }
+
+    .card-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 19px;
+      font-weight: 800;
+      color: #ffffff;
+      line-height: 1.2;
+    }
+
+    .card-tagline {
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-bottom: 12px;
+      line-height: 1.4;
+      background: rgba(255, 255, 255, 0.03);
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+    }
+
+    /* Role Skills Block (No Percentages) */
+    .skills-block {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+
+    .skills-block-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #94a3b8;
+      letter-spacing: 0.7px;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .skills-block-title i {
+      color: #00ffd5;
+    }
+
+    .skills-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .skills-list li {
+      font-size: 11.5px;
+      line-height: 1.35;
+      color: #e2e8f0;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .skills-list li i {
+      color: #00ffd5;
+      font-size: 9px;
+      margin-top: 3px;
+      flex-shrink: 0;
+    }
+
+    .skills-list strong {
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    /* Pros & Cons Columns (Pixar Theme Matching Uploaded Image) */
+    .pros-cons-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: auto;
+    }
+
+    .pros-col h4 {
+      font-size: 11px;
+      font-weight: 800;
+      color: #00e676;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .cons-col h4 {
+      font-size: 11px;
+      font-weight: 800;
+      color: #ff3366;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .pros-list, .cons-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .pros-list li {
+      font-size: 10.5px;
+      line-height: 1.3;
+      color: #cbd5e1;
+      position: relative;
+      padding-left: 14px;
+    }
+    .pros-list li::before {
+      content: "✓";
+      color: #00e676;
+      font-weight: 900;
+      position: absolute;
+      left: 0;
+      top: 0;
+    }
+
+    .cons-list li {
+      font-size: 10.5px;
+      line-height: 1.3;
+      color: #94a3b8;
+      position: relative;
+      padding-left: 14px;
+    }
+    .cons-list li::before {
+      content: "✕";
+      color: #ff3366;
+      font-weight: 900;
+      position: absolute;
+      left: 0;
+      top: 0;
+    }
+
+    /* Bottom Bar / Packages */
+    .footer-bar {
+      position: relative;
+      z-index: 2;
+      background: rgba(16, 24, 48, 0.85);
+      border: 1px solid rgba(0, 168, 255, 0.25);
+      border-radius: 18px;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .footer-offer {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .footer-offer-icon {
+      font-size: 22px;
+      color: #00ffd5;
+    }
+    .footer-offer-text h4 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    .footer-offer-text p {
+      font-size: 11.5px;
+      color: #94a3b8;
+    }
+
+    .tariffs-pills {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .tariff-badge {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 6px 14px;
+      border-radius: 10px;
+      font-size: 11px;
+      color: #e2e8f0;
+    }
+
+    .tariff-badge strong {
+      color: #ffffff;
+    }
+
+    .tariff-badge-full {
+      background: linear-gradient(135deg, rgba(0, 136, 255, 0.25) 0%, rgba(0, 255, 213, 0.2) 100%);
+      border: 1px solid rgba(0, 255, 213, 0.4);
+    }
+
+    .cta-button {
+      background: linear-gradient(135deg, #0088ff 0%, #00ffd5 100%);
+      color: #070b16;
+      font-family: 'Outfit', sans-serif;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 8px 18px;
+      border-radius: 20px;
+      text-decoration: none;
+      box-shadow: 0 4px 14px rgba(0, 136, 255, 0.4);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="presentation-page">
+    <div class="glow-orb-1"></div>
+    <div class="glow-orb-2"></div>
+
+    <!-- Top Header -->
+    <header class="header">
+      <div class="brand-group">
+        <div class="brand-3d-badge">
+          <i class="fa-solid fa-spa"></i>
+        </div>
+        <div class="brand-titles">
+          <h1>AIDA - Цифровая администрация</h1>
+          <p>Виртуальный микро-офис в мессенджере MAX для частных косметологов и бьюти-мастеров</p>
+        </div>
+      </div>
+
+      <div class="header-pill">
+        <div class="header-pill-dot"></div>
+        <div class="header-pill-text">Уровень клиники для частного мастера</div>
+      </div>
+    </header>
+
+    <!-- Hero Pitch -->
+    <section class="hero-pitch">
+      <h2>Штат из <span>3 безупречных цифровых сотрудников</span></h2>
+      <p>Вы занимаетесь лицом пациента у кушетки — виртуальные сотрудники берут на себя 100% входящих заявок, персональную заботу о базе и сводки выручки без риска блокировок.</p>
+    </section>
+
+    <!-- 3 Cards in One Row -->
+    <main class="employees-row">
+
+      <!-- CARD 1: RECEPTIONIST -->
+      <article class="employee-card-3d card-receptionist">
+        <div class="card-top">
+          <div class="avatar-3d-box">
+            <img src="images/robot_crm_admin.png" alt="Ресепшионист">
+          </div>
+          <div class="card-meta">
+            <span class="card-badge badge-blue">Контур 1: Входящие 24/7</span>
+            <h3 class="card-title">Ресепшионист</h3>
+          </div>
+        </div>
+
+        <p class="card-tagline">Перехватывает 100% холодного трафика с рекламы, сайта и соцсетей в официальном Bot API платформы MAX.</p>
+
+        <!-- Qualifications -->
+        <div class="skills-block">
+          <div class="skills-block-title">
+            <i class="fa-solid fa-sparkles"></i> Квалификация и Навыки
+          </div>
+          <ul class="skills-list">
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Встреча трафика 24/7:</strong> мгновенный отклик за < 2 сек, ночные заявки не сгорают</div></li>
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Презентация прайса:</strong> консультация по 18+ процедурам и протоколам мастера</div></li>
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Онлайн-запись:</strong> подбор свободных окон по живой CRM-сетке без накладок</div></li>
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Антиспам-фильтр:</strong> защита мастера от ботов, спама и ночных звонков</div></li>
+          </ul>
+        </div>
+
+        <!-- Pros and Cons -->
+        <div class="pros-cons-grid">
+          <div class="pros-col">
+            <h4>Плюсы</h4>
+            <ul class="pros-list">
+              <li>0% риска бана номера: официальный Bot API</li>
+              <li>Кнопки меню (высокая конверсия с рекламы)</li>
+              <li>Мгновенный ответ 24/7 без сна и выходных</li>
+              <li>Защита от спама и ночных звонков</li>
+            </ul>
+          </div>
+          <div class="cons-col">
+            <h4>Минусы</h4>
+            <ul class="cons-list">
+              <li>Не пишет первым по номеру (только входящие)</li>
+              <li>Статус «Бот» (менее интимно для постоянных)</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- CARD 2: CARE MANAGER -->
+      <article class="employee-card-3d card-care">
+        <div class="card-top">
+          <div class="avatar-3d-box">
+            <img src="images/robot_corporate_bot.png" alt="Менеджер Заботы">
+          </div>
+          <div class="card-meta">
+            <span class="card-badge badge-teal">Контур 2: База и LTV</span>
+            <h3 class="card-title">Менеджер</h3>
+          </div>
+        </div>
+
+        <p class="card-tagline">Ведет персональную переписку с действующей базой в личном чате MAX от вашего лица (по QR-коду со смартфона).</p>
+
+        <!-- Qualifications -->
+        <div class="skills-block">
+          <div class="skills-block-title">
+            <i class="fa-solid fa-sparkles"></i> Квалификация и Навыки
+          </div>
+          <ul class="skills-list">
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Личный контакт в MAX:</strong> доверительное общение от лица мастера (Open Rate 95%+)</div></li>
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Подтверждение (T-24h):</strong> заботливое напоминание за сутки с адресом и парковкой</div></li>
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Пост-уход (T+48h):</strong> контроль реакции кожи после пилингов и памятка по SPF</div></li>
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Реактивация базы:</strong> возврат уснувших пациентов без рекламы (кейс Александры)</div></li>
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Автопауза:</strong> моментальный сон ИИ при ответе мастера со смартфона</div></li>
+          </ul>
+        </div>
+
+        <!-- Pros and Cons -->
+        <div class="pros-cons-grid">
+          <div class="pros-col">
+            <h4>Плюсы</h4>
+            <ul class="pros-list">
+              <li>Пишет первым по номеру из базы CRM</li>
+              <li>VIP-доверие: клиент уверен, что пишет доктор</li>
+              <li>Автопауза при ответе косметолога с телефона</li>
+              <li>Доходимость пациентов до кабинета 95%+</li>
+            </ul>
+          </div>
+          <div class="cons-col">
+            <h4>Минусы</h4>
+            <ul class="cons-list">
+              <li>Риск бана при холодной рассылке незнакомцам</li>
+              <li>Только живой текст (без системных кнопок)</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- CARD 3: SECRETARY -->
+      <article class="employee-card-3d card-secretary">
+        <div class="card-top">
+          <div class="avatar-3d-box">
+            <img src="images/robot_telegram_publisher.png" alt="Личный Секретарь">
+          </div>
+          <div class="card-meta">
+            <span class="card-badge badge-purple">Контур 3: Пульт Мастера</span>
+            <h3 class="card-title">Секретарь</h3>
+          </div>
+        </div>
+
+        <p class="card-tagline">Служебный помощник и личный канал мастера: присылает сводки, пуши о выручке и зовет только при необходимости.</p>
+
+        <!-- Qualifications -->
+        <div class="skills-block">
+          <div class="skills-block-title">
+            <i class="fa-solid fa-sparkles"></i> Квалификация и Навыки
+          </div>
+          <ul class="skills-list">
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Мгновенные пуши:</strong> оповещение в Telegram/MAX о каждой новой брони и чеке</div></li>
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Клиническая эскалация:</strong> перевод сложных вопросов об аллергиях на мастера</div></li>
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Утренний дайджест:</strong> сводка пациентов дня с анамнезом и чувствительностью кожи</div></li>
+            <li><i class="fa-solid fa-circle-check"></i> <div><strong>Управление в 1 клик:</strong> кнопка быстрого снятия ИИ с паузы в мессенджере</div></li>
+          </ul>
+        </div>
+
+        <!-- Pros and Cons -->
+        <div class="pros-cons-grid">
+          <div class="pros-col">
+            <h4>Плюсы</h4>
+            <ul class="pros-list">
+              <li>Полный дзен: не нужно отвлекаться от лица</li>
+              <li>Мгновенная доставка алертов с чеком и услугой</li>
+              <li>Включение/выключение ИИ в один клик</li>
+              <li>Сводка анамнеза пациентов перед приемом</li>
+            </ul>
+          </div>
+          <div class="cons-col">
+            <h4>Минусы</h4>
+            <ul class="cons-list">
+              <li>Служебный контур (не виден клиентам)</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+    </main>
+
+    <!-- Bottom Bar / Packaging -->
+    <footer class="footer-bar">
+      <div class="footer-offer">
+        <div class="footer-offer-icon"><i class="fa-solid fa-shield-heart"></i></div>
+        <div class="footer-offer-text">
+          <h4>Тарифные пакеты под задачи мастера:</h4>
+          <p>Подключение за 60 секунд со смартфона через QR-код • Никаких программистов и сложных настроек</p>
+        </div>
+      </div>
+
+      <div class="tariffs-pills">
+        <div class="tariff-badge">
+          📦 <strong>«Реактивация и Забота»</strong> (Менеджер + Секретарь) — <em>кейс Александры</em>
+        </div>
+        <div class="tariff-badge tariff-badge-full">
+          🚀 <strong>«Автономный Кабинет 360°»</strong> (Ресепшионист + Менеджер + Секретарь) — <em>кейс Татьяны</em>
+        </div>
+      </div>
+
+      <a href="#" class="cta-button">Подключить Аиду</a>
+    </footer>
+
+  </div>
+
+</body>
+</html>

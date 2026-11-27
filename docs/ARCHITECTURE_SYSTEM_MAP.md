@@ -73,6 +73,11 @@ flowchart TB
 
 ### Слой 1. Входные каналы и Адаптеры (Bridges & Gateway)
 * **[`main.py`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/main.py)**: Главный входной узел FastAPI, монтирование статики SPA CRM 2.0, подключение роутеров.
+* **Триада мессенджера MAX (Ролевой микро-офис «Аида»)**:
+  - **Ресепшионист (`MaxBot`, `api/maxbot.py`)**: Встреча холодного трафика 24/7, меню, свободные слоты, первичная запись без риска блокировок.
+  - **Менеджер (`MaxPersonal`, `max_bridge/`, `api/max_personal.py`)**: Персональное сопровождение действующей базы в личном чате от лица косметолога (T-24h, T+48h, T+45d) с автопаузой при ответе человека.
+  - **Секретарь (`MaxNotifier`, `services/maxbot_service.py`)**: Служебный бот косметолога для оперативных сводок, мгновенных оповещений о бронях и эскалации сложных вопросов.
+  - *Полная спецификация*: [`docs/AIDA_TRIAD_WIKI.md`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/docs/AIDA_TRIAD_WIKI.md).
 * **`whatsapp_bridge/`**: Автономный микросервис интеграции с WhatsApp Web (Baileys / Puppeteer). Пересылает текстовые и голосовые сообщения в бэкенд через Webhook.
 * **[`api/telephony.py`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/api/telephony.py)**: Call-to-Chat шлюз. Принимает события звонков от операторов (МТС, Мегафон, Билайн, Mango, Zadarma). Если звонок пропущен — инициирует заботливый контакт в мессенджере за 5 секунд.
 * **[`services/stt_service.py`](file:///c:/Users/vanya/Antigravity%20Projects/Corporate/AI%20Admin/services/stt_service.py)**: Распознавание голосовых сообщений (Whisper Large Turbo) с авто-конвертацией аудио через `ffmpeg`.
