@@ -407,9 +407,11 @@ def test_content_security_policy_headers_allow_frontend_cdns():
 
     # Проверяем, что необходимые фронтенд-зависимости разрешены политикой
     assert "https://cdn.jsdelivr.net" in csp, "flatpickr CDN must be allowed in CSP script-src/style-src"
+    assert "https://cdn.tailwindcss.com" in csp, "Tailwind CDN must be allowed in CSP script-src/style-src"
     assert "https://cdnjs.cloudflare.com" in csp, "FontAwesome CDN must be allowed in CSP"
     assert "https://fonts.googleapis.com" in csp, "Google Fonts CSS must be allowed in CSP style-src"
     assert "https://fonts.gstatic.com" in csp, "Google Fonts webfonts must be allowed in CSP font-src"
+    assert "https://frontend-cdn.perplexity.ai" in csp, "Perplexity fonts must be allowed in CSP font-src"
     assert "frame-ancestors 'none'" in csp, "Clickjacking protection frame-ancestors 'none' must be present"
 
 

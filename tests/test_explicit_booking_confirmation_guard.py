@@ -126,10 +126,12 @@ async def test_multi_turn_booking_with_prior_cancelled_booking_creates_crm_order
             sent_notifications.append((text, business_type))
             return ["mock_admin_123"]
 
+        from datetime import datetime
+        fake_now = datetime(2026, 11, 27, 12, 0)
         # Имитируем ответ LLM, который забыл [ORDER_JSON] (как на скриншоте пользователя)
         with patch("services.dialog._compat.get_call_yandex_gpt") as mock_gpt_getter, patch(
             "services.telegram_service.notify_admins_telegram", side_effect=fake_notify
-        ):
+        ), patch("core.utils.get_msk_now", return_value=fake_now):
             # Первый вызов вернет текст без [ORDER_JSON], рефлексия (если вызовется) может вернуть с [ORDER_JSON]
             mock_llm = MagicMock()
             mock_llm.return_value = SAMPLE_CONFIRMATION_TEXT

@@ -7,7 +7,7 @@ from datetime import datetime
 
 from agent_manager import agent_manager
 from core.config import YANDEX_API_KEY, YANDEX_FOLDER_ID
-from core.phone_utils import is_dummy_phone, is_valid_phone
+from core.phone_utils import is_dummy_phone, is_valid_phone, normalize_phone
 from core.tenant import get_tenant_cabinet_address, get_tenant_specialist_name
 from core.utils import (
     detect_past_or_invalid_date_in_text,
@@ -440,6 +440,17 @@ def _apply_dialog_guardrails(
                 store=active_store,
                 session_id=session_id,
             )
+            if not (found_phone and is_valid_phone(found_phone)):
+                for msg in reversed(session_messages):
+                    if isinstance(msg, dict) and msg.get("role") == "user":
+                        msg_txt = str(msg.get("text") or "")
+                        for cand in re.findall(r"(?:\+7|8|7)[\s\-\(\)]*(?:\d[\s\-\(\)]*){10}", msg_txt):
+                            norm_cand = normalize_phone(cand)
+                            if is_valid_phone(norm_cand):
+                                found_phone = norm_cand
+                                break
+                        if found_phone and is_valid_phone(found_phone):
+                            break
             order_data["phone"] = found_phone if (found_phone and is_valid_phone(found_phone)) else ""
             update_session_state(session_id, order_data, business_type=business_type)
 

@@ -98,6 +98,8 @@ def test_few_shot_curator_deduplication_and_conflicts():
 def test_rsi_optimizer_cycle_and_rollback():
     """Тестирует полный цикл сбора сбоев, генерации мутации и отката."""
     store = get_store("gladkaya")
+    prompt_path = PROJECT_ROOT / "prompts" / "gladkaya.md"
+    orig_prompt = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else None
 
     # 1. Симулируем сохранение фидбека со сбоем
     fb_id = store.feedback.save_feedback(
@@ -111,26 +113,30 @@ def test_rsi_optimizer_cycle_and_rollback():
         business_type="gladkaya"
     )
 
-    optimizer = RSIOptimizer(business_type="gladkaya", threshold=0.90)
+    try:
+        optimizer = RSIOptimizer(business_type="gladkaya", threshold=0.90)
 
-    # 2. Запуск в режиме dry_run
-    dry_res = optimizer.run_cycle(dry_run=True)
-    assert dry_res.status == "dry_run"
-    assert dry_res.baseline_score > 0.0
-    assert "БАРЬЕР КОЖИ И ПИЛИНГИ" in dry_res.mutation_summary or "протокола корнеотерапии" in dry_res.hypothesis
-    assert dry_res.iteration_id > 0
+        # 2. Запуск в режиме dry_run
+        dry_res = optimizer.run_cycle(dry_run=True)
+        assert dry_res.status == "dry_run"
+        assert dry_res.baseline_score > 0.0
+        assert "БАРЬЕР КОЖИ И ПИЛИНГИ" in dry_res.mutation_summary or "протокола корнеотерапии" in dry_res.hypothesis
+        assert dry_res.iteration_id > 0
 
-    # 3. Запуск в режиме auto_apply
-    res = optimizer.run_cycle(auto_apply=True, dry_run=False)
-    assert res.iteration_id > dry_res.iteration_id
-    iter_id = res.iteration_id
+        # 3. Запуск в режиме auto_apply
+        res = optimizer.run_cycle(auto_apply=True, dry_run=False)
+        assert res.iteration_id > dry_res.iteration_id
+        iter_id = res.iteration_id
 
-    # 4. Проверяем 1-Click Rollback
-    if res.status == "promoted":
-        rb_success = optimizer.rollback_iteration(iter_id)
-        assert rb_success is True
-        updated_iter = store.rsi.get_iteration(iter_id)
-        assert updated_iter["status"] == "rolled_back"
+        # 4. Проверяем 1-Click Rollback
+        if res.status == "promoted":
+            rb_success = optimizer.rollback_iteration(iter_id)
+            assert rb_success is True
+            updated_iter = store.rsi.get_iteration(iter_id)
+            assert updated_iter["status"] == "rolled_back"
+    finally:
+        if orig_prompt and prompt_path.exists():
+            prompt_path.write_text(orig_prompt, encoding="utf-8")
 
 
 def test_rsi_api_endpoints(client):

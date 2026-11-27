@@ -160,15 +160,15 @@ async def csrf_middleware(request: Request, call_next):
 
 # ─── Security headers middleware ──────────────────────────────────────────
 # Полноценная Content-Security-Policy: default-src 'self', безопасные доверенные
-# CDN для стилей, скриптов (flatpickr) и шрифтов (Google Fonts, FontAwesome),
+# CDN для стилей, скриптов (flatpickr, Tailwind) и шрифтов (Google Fonts, FontAwesome, Perplexity),
 # запрет встраивания в фреймы (frame-ancestors 'none').
 _CSP_POLICY = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.tailwindcss.com; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://cdn.tailwindcss.com; "
     "img-src 'self' data: https:; "
     "connect-src 'self'; "
-    "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; "
+    "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com https://frontend-cdn.perplexity.ai; "
     "object-src 'none'; "
     "base-uri 'self'; "
     "frame-ancestors 'none';"

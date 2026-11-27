@@ -251,6 +251,8 @@ def clean_response_text(text: str) -> str:
             cleaned = parts[0]
 
     cleaned = cleaned.replace(r"\*\*", "**")
+    # Удаляем пустые markdown code-блоки (например, оставшиеся после вырезания [ORDER_JSON])
+    cleaned = re.sub(r"```(?:json)?\s*```", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
 
     from core.phone_utils import sanitize_masked_phones_in_text
 
