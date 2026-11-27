@@ -1,5 +1,22 @@
 # История изменений (Changelog)
 
+## [4.59.0] — 2026-11-27
+### 🎛️ Live Pilot Cockpit и защита от ложной паузы/дублирования ИИ
+* **Пульт живого пилота Live Pilot Cockpit (`api/crm/cockpit.py`, `tests/test_crm_cockpit.py`, `templates/crm/sections/reactivator.html`, `static/js/crm/reactivator.js`, `cockpit: 816b2f40-707f-4000-b83f-9b929b689a52`)**:
+  - Реализован полнофункциональный пульт «Live Pilot Cockpit» для сквозного контроля диалогов в CRM (задача `816b2f40-707f-4000-b83f-9b929b689a52`).
+  - Классификация 3 цифровых ролей сотрудников: Ресепшионист (`receptionist`, MaxBot), Менеджер Заботы (`care_manager`, MaxPersonal / WhatsApp), Секретарь (`secretary`, Telegram).
+  - Светофор внимания живого оператора: 🔴 `attention` (Handover, ошибки, зависшие диалоги), 🟡 `paused` (ИИ на паузе, мастер ответил с телефона), 🟢 `healthy` (активные диалоги, записанные клиенты).
+  - Интеграция 1-Click Flywheel Correction (`/api/crm/cockpit/correct-turn`): моментальная запись эталонного ответа косметолога в базу Few-Shot эталонов Quality Flywheel.
+  - Управление паузой ИИ напрямую из интерфейса Кокпита (`/api/crm/cockpit/toggle-ai`) с переключением `ai_paused` и сохранением в историю.
+  - Покрыто интеграционными тестами в `tests/test_crm_cockpit.py`.
+* **Устранение каскадного бага паузы ИИ, ложного оператора и дублирования ответов (`core/handover_utils.py`, `core/utils.py`, `services/channel_pause_service.py`, `api/maxbot.py`, `api/max_personal.py`, `api/whatsapp.py`, `api/telegram.py`, `tests/test_unpause_concurrency_and_reminder_safety.py`)**:
+  - Изоляция автонапоминаний о визитах (`is_automated_system_or_reminder_msg`): напоминания за 2h, 24h, noshow больше не воспринимаются как реплики живого мастера. При снятии с паузы бот не пытается навязать повторную запись клиенту, который уже записан на сегодня.
+  - Защита от ложной паузы (`automated_reminder_own_message`): исходящие автонапоминания в MAX Personal и WhatsApp больше не сбрасывают ИИ на паузу (`ai_paused=True`).
+  - Абсолютная идемпотентность `dispatch_channel_unpause`: внедрен асинхронный lock и 5-секундный дедупликационный кулдаун на сессию, полностью исключающий двойную генерацию ответов и дублирование сообщений клиенту при повторных кликах.
+  - Буфер дедупликации входящих callback-событий в `max_notify_webhook` (MAX Bot).
+  - Добавлен TTL (4 часа) для простых приветствий клиента (`is_stale_simple_greeting`), предотвращающий несвоевременные ответы бота утром на вчерашние сообщения.
+  - Создан тестовый сьют `tests/test_unpause_concurrency_and_reminder_safety.py` (5 тестов).
+
 ## [4.58.0] — 2026-11-27
 ### 🤖 Агентная стандартизация (Roadmap Шумейко), тихий режим Pre-Deploy Quality Gate и MAX Notify
 * **Агентная экосистема и роадмап Agentic Development (`AGENTS.md`, `pyproject.toml`, `scripts/verify.py`, `scripts/agent_worktree.py`, `.cursor/mcp.json`, `.agents/skills/`)**:

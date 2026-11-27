@@ -37,8 +37,10 @@ from core.handover_utils import (
     _HUMAN_REQUEST_FALSE_POSITIVE_RE,
     extract_last_operator_message,
     extract_unanswered_user_messages,
+    is_automated_system_or_reminder_msg,
     is_handover_msg,
     is_human_handover_requested,
+    is_stale_simple_greeting,
 )
 from core.pricing_utils import estimate_service_price, is_procedure_or_service
 
@@ -143,6 +145,8 @@ __all__ = [
     "HANDOVER_PHRASES",
     "HANDOVER_REGEX",
     "is_handover_msg",
+    "is_automated_system_or_reminder_msg",
+    "is_stale_simple_greeting",
     "extract_unanswered_user_messages",
     "extract_last_operator_message",
     "estimate_service_price",

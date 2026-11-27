@@ -4,9 +4,10 @@ services/channel_pause_service.py — Единый сервис управлен
 и уведомлениями администраторов для всех каналов (WhatsApp, Telegram, MaxBot, MAX Personal).
 """
 
+import asyncio
 import logging
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from core.db.store import get_store
 from core.tenant import resolve_business_type
@@ -165,12 +166,25 @@ def parse_unpause_callback(callback_data: str, business_type: str = "gladkaya") 
     return None
 
 
+_unpause_in_flight: Set[str] = set()
+_unpause_last_ts: Dict[str, float] = {}
+_unpause_lock: Optional[asyncio.Lock] = None
+
+
+def _get_unpause_lock() -> asyncio.Lock:
+    global _unpause_lock
+    if _unpause_lock is None:
+        _unpause_lock = asyncio.Lock()
+    return _unpause_lock
+
+
 async def dispatch_channel_unpause(
     callback_data: str,
     business_type: str = "gladkaya",
 ) -> Tuple[bool, str]:
     """
     Единая точка снятия паузы и запуска автоответа по callback_data (для Telegram и MAX ботов).
+    Защищена идемпотентным локом от параллельного дублирования (race condition).
     """
     b_type = resolve_business_type(business_type=business_type)
     parsed = parse_unpause_callback(callback_data, business_type=b_type)
@@ -178,30 +192,49 @@ async def dispatch_channel_unpause(
         return False, "Неизвестный канал"
 
     channel_key, channel_label, target_id, session_id = parsed
-    session_state = unpause_session_and_notify(
-        business_type=b_type,
-        session_id=session_id,
-        target_id=target_id,
-    )
-    client_name = session_state.get("client_name") or session_state.get("name")
+    dedup_sid = f"{b_type}:{session_id}"
+    now_ts = time.time()
+    lock = _get_unpause_lock()
 
-    if channel_key == "whatsapp":
-        if not client_name or client_name == "Клиент":
-            tenant_store = get_store(b_type)
-            clean_phone = target_id.split("@")[0]
-            client_info = tenant_store.get_client_by_phone(clean_phone)
-            if client_info and client_info.get("name"):
-                client_name = client_info.get("name")
-        from api.whatsapp import trigger_whatsapp_reply
-        await trigger_whatsapp_reply(target_id, client_name or "Клиент", business_type=b_type)
-    elif channel_key == "max_personal":
-        from api.max_personal import trigger_max_personal_reply
-        await trigger_max_personal_reply(target_id, sender_name=client_name or "Клиент", business_type=b_type)
-    elif channel_key == "maxbot":
-        from api.maxbot import trigger_maxbot_reply
-        await trigger_maxbot_reply(target_id, b_type)
-    elif channel_key == "telegram":
-        from api.telegram import trigger_telegram_reply
-        await trigger_telegram_reply(target_id, b_type)
+    async with lock:
+        if dedup_sid in _unpause_in_flight:
+            logger.info(f"[ChannelPause] Снятие паузы для {dedup_sid} уже выполняется, пропускаем дубликат.")
+            return True, channel_label
+        last_ts = _unpause_last_ts.get(dedup_sid, 0.0)
+        if now_ts - last_ts < 5.0:
+            logger.info(f"[ChannelPause] Снятие паузы для {dedup_sid} уже выполнено {now_ts - last_ts:.2f}с назад, пропускаем дубликат.")
+            return True, channel_label
+        _unpause_in_flight.add(dedup_sid)
+        _unpause_last_ts[dedup_sid] = now_ts
 
-    return True, channel_label
+    try:
+        session_state = unpause_session_and_notify(
+            business_type=b_type,
+            session_id=session_id,
+            target_id=target_id,
+        )
+        client_name = session_state.get("client_name") or session_state.get("name")
+
+        if channel_key == "whatsapp":
+            if not client_name or client_name == "Клиент":
+                tenant_store = get_store(b_type)
+                clean_phone = target_id.split("@")[0]
+                client_info = tenant_store.get_client_by_phone(clean_phone)
+                if client_info and client_info.get("name"):
+                    client_name = client_info.get("name")
+            from api.whatsapp import trigger_whatsapp_reply
+            await trigger_whatsapp_reply(target_id, client_name or "Клиент", business_type=b_type)
+        elif channel_key == "max_personal":
+            from api.max_personal import trigger_max_personal_reply
+            await trigger_max_personal_reply(target_id, sender_name=client_name or "Клиент", business_type=b_type)
+        elif channel_key == "maxbot":
+            from api.maxbot import trigger_maxbot_reply
+            await trigger_maxbot_reply(target_id, b_type)
+        elif channel_key == "telegram":
+            from api.telegram import trigger_telegram_reply
+            await trigger_telegram_reply(target_id, b_type)
+
+        return True, channel_label
+    finally:
+        async with lock:
+            _unpause_in_flight.discard(dedup_sid)

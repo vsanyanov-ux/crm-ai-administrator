@@ -17,7 +17,13 @@ from core.db.store import get_store
 from core.tenant import resolve_business_type, get_tenant_primary_channel, enforce_user_business_type
 from core.security import verify_session_token
 from agent_manager import agent_manager
-from core.utils import is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
+from core.utils import (
+    extract_last_operator_message,
+    extract_unanswered_user_messages,
+    is_automated_system_or_reminder_msg,
+    is_human_handover_requested,
+    is_stale_simple_greeting,
+)
 from services.order_service import format_display_phone, resolve_real_phone, is_valid_phone
 from services.dialog_engine import process_dialog_turn
 from services.campaign_manager import is_client_in_database
@@ -136,6 +142,8 @@ async def whatsapp_webhook_inner(update: dict, background_tasks: BackgroundTasks
                     alt_state = tenant_store.get_session_state(alt_sid) or {}
                     alt_state.update(session_state)
                     tenant_store.save_session_state(alt_sid, alt_state)
+            session_state["last_user_message_time"] = time.time()
+            tenant_store.save_session_state(session_id, session_state)
 
             if sender_name and sender_name.strip().lower() not in ["оператор", "администратор", "клиент"]:
                 session_state["client_name"] = sender_name
@@ -218,6 +226,10 @@ async def trigger_whatsapp_reply(chat_id: str, sender_name: str = None, business
         if unanswered_user_text:
             if is_human_handover_requested(unanswered_user_text):
                 logger.info(f"Сессия WhatsApp {session_id}. Неотвеченное сообщение было запросом человека, автоответ не требуется.")
+                return {"status": "ok", "action": "unpaused_idle"}
+            msg_time = float(session_state.get("last_user_message_time") or 0.0)
+            if is_stale_simple_greeting(unanswered_user_text, msg_time):
+                logger.info(f"Сессия WhatsApp {session_id}. Неотвеченное приветствие '{unanswered_user_text}' устарело, автоответ не требуется.")
                 return {"status": "ok", "action": "unpaused_idle"}
             tenant_store.save_session_messages(session_id, cleaned_messages)
             last_msg_text = unanswered_user_text
@@ -578,6 +590,10 @@ async def _handle_whatsapp_webhook_payload(update: dict, request: Request, backg
         if is_recent_bot_message(chat_id, out_text, id_message):
             logger.info(f"Исходящий вебхук {type_webhook} ({business_type}) для {chat_id} является автоответом бота. Игнорируем.")
             return {"status": "ok", "reason": "bot_own_message"}
+
+        if is_automated_system_or_reminder_msg({"role": "assistant", "text": out_text}):
+            logger.info(f"Исходящий вебхук WhatsApp ({business_type}) для {chat_id} является автонапоминанием. Не ставим на паузу: {out_text[:60]}")
+            return {"status": "ok", "reason": "automated_reminder_own_message"}
 
         # Мгновенный синхронный сброс ИИ в паузу
         session_id = f"whatsapp_{chat_id}"

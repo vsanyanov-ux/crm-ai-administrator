@@ -8,6 +8,7 @@ import logging
 from fastapi import APIRouter, Depends
 
 from api.crm.analytics import get_journey_analytics_endpoint, get_roi_analytics_endpoint, router as analytics_router
+from api.crm.cockpit import router as cockpit_router
 from api.crm.bookings import (
     check_booking_reminders_endpoint,
     create_booking_endpoint,
@@ -71,9 +72,11 @@ router.include_router(clients_router)
 router.include_router(catalog_router)
 router.include_router(bookings_router)
 router.include_router(analytics_router)
+router.include_router(cockpit_router)
 
 __all__ = [
     "router",
+    "cockpit_router",
     "store",
     "get_store",
     "resolve_business_type",

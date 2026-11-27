@@ -1,3 +1,4 @@
+import collections
 import os
 import uuid
 import httpx
@@ -15,7 +16,14 @@ from core.config import (
     YANDEX_API_KEY, YANDEX_FOLDER_ID, APP_PUBLIC_URL, get_maxbot_token, get_maxbot_bot_name
 )
 from core.tenant import resolve_business_type, enforce_user_business_type, is_strictly_isolated_tenant
-from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
+from core.utils import (
+    extract_last_operator_message,
+    extract_unanswered_user_messages,
+    is_human_handover_requested,
+    is_stale_simple_greeting,
+    resolve_date_from_trial_time,
+    sanitize_user_input,
+)
 from database import get_store
 from api.dependencies import verify_crm_auth, verify_maxbot_webhook
 from core.errors import safe_internal_error
@@ -38,6 +46,10 @@ webhook_router = APIRouter(dependencies=[Depends(verify_maxbot_webhook)])
 _processing_updates = set()
 _processed_updates = set()
 _updates_lock = threading.Lock()
+
+_notify_dedup_lock = threading.Lock()
+_processed_notify_events = collections.deque(maxlen=500)
+_processed_notify_events_set = set()
 
 @observe(name="maxbot-webhook")
 async def maxbot_webhook_inner(business_type: str, update: dict, background_tasks: BackgroundTasks = None):
@@ -146,6 +158,10 @@ async def trigger_maxbot_reply(chat_id: str, business_type: str = "gladkaya", ba
             if is_human_handover_requested(unanswered_user_text):
                 logger.info(f"Сессия MAX Bot {session_id}. Неотвеченное сообщение было запросом человека, автоответ не требуется.")
                 return {"status": "ok", "action": "unpaused_idle"}
+            msg_time = float(session_state.get("last_user_message_time") or 0.0)
+            if is_stale_simple_greeting(unanswered_user_text, msg_time):
+                logger.info(f"Сессия MAX Bot {session_id}. Неотвеченное приветствие '{unanswered_user_text}' устарело, автоответ не требуется.")
+                return {"status": "ok", "action": "unpaused_idle"}
 
             tenant_store.save_session_messages(session_id, cleaned_messages)
             logger.info(f"Сессия MAX Bot {session_id}. Найдено неотвеченное сообщение клиента при снятии с паузы: '{unanswered_user_text}'. Передаем в ИИ.")
@@ -251,6 +267,22 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         or update.get("callback_id")
         or update.get("query_id")
     )
+    event_key = (
+        str(update.get("update_id") or "")
+        or str(query_id or "")
+        or str(body_obj.get("id") or "")
+        or str(update.get("id") or "")
+    )
+    if event_key:
+        with _notify_dedup_lock:
+            if event_key in _processed_notify_events_set:
+                logger.info(f"[MaxNotifyWebhook] Дубликат события {event_key}, игнорируем.")
+                return {"status": "ok", "reason": "duplicate_ignored"}
+            if len(_processed_notify_events) == _processed_notify_events.maxlen:
+                oldest = _processed_notify_events.popleft()
+                _processed_notify_events_set.discard(oldest)
+            _processed_notify_events.append(event_key)
+            _processed_notify_events_set.add(event_key)
     if query_id:
         try:
             from core.config import get_max_notify_token

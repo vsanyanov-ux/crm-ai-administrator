@@ -71,6 +71,63 @@ HANDOVER_REGEX = re.compile(
 )
 
 
+AUTOMATED_REMINDER_PATTERNS = [
+    r"жд[её]м\s+вас\s+сегодня",
+    r"напоминаем,\s+что\s+вы\s+записаны",
+    r"напоминаем\s+о\s+вашей\s+записи",
+    r"напоминание\s+о\s+записи",
+    r"мы\s+ждали\s+вас\s+сегодня",
+    r"удалось\s+ли\s+вам\s+дойти",
+    r"через\s+\d+\s+час\w*\s*:",
+    r"до\s+скорой\s+встречи\s*!",
+    r"запись\s+на\s+процедуру\s+подтверждена",
+]
+
+AUTOMATED_REMINDER_REGEX = re.compile(
+    "|".join(AUTOMATED_REMINDER_PATTERNS),
+    re.IGNORECASE,
+)
+
+
+def is_automated_system_or_reminder_msg(msg: dict) -> bool:
+    """
+    Проверяет, является ли сообщение автоматическим напоминанием, системным уведомлением
+    или рассылкой (не живым сообщением мастера/клиента).
+    """
+    if not isinstance(msg, dict):
+        return False
+    if (
+        msg.get("is_reminder")
+        or msg.get("is_automated")
+        or msg.get("tag") in ("reminder", "broadcast", "campaign", "system")
+    ):
+        return True
+    txt = (msg.get("text") or "").strip()
+    if not txt:
+        return False
+    if txt.startswith("<system_feedback>") or txt.startswith("[SYSTEM]") or txt.startswith("[АВТОНАПОМИНАНИЕ]"):
+        return True
+    return bool(AUTOMATED_REMINDER_REGEX.search(txt))
+
+
+def is_stale_simple_greeting(text: str, message_time: float, max_age_seconds: float = 4 * 3600) -> bool:
+    """
+    Проверяет, является ли неотвеченное сообщение простым приветствием старше допустимого времени (TTL).
+    Предотвращает нелепый ответ ассистента утром на вчерашнее вечернее 'Привет'.
+    """
+    if not text or message_time <= 0:
+        return False
+    import time
+    if time.time() - message_time <= max_age_seconds:
+        return False
+    cleaned = text.strip().lower().rstrip("!.,")
+    greetings = {
+        "привет", "здравствуйте", "добрый день", "добрый вечер", "доброе утро",
+        "хай", "приветствую", "салют", "ку", "доброго дня", "здравствуй"
+    }
+    return cleaned in greetings
+
+
 def is_handover_msg(msg: dict) -> bool:
     if not isinstance(msg, dict) or msg.get("role") != "assistant":
         return False
@@ -99,12 +156,15 @@ def extract_unanswered_user_messages(session_messages: list) -> tuple[str | None
 
 
 def extract_last_operator_message(session_messages: list) -> str | None:
-    """Извлекает последнее осмысленное сообщение оператора/мастера из конца истории."""
+    """
+    Извлекает последнее осмысленное сообщение живого оператора/мастера из конца истории.
+    Игнорирует сообщения эскалации и автоматические напоминания/рассылки.
+    """
     if not session_messages:
         return None
     for msg in reversed(session_messages):
         if msg.get("role") == "assistant":
-            if not is_handover_msg(msg):
+            if not is_handover_msg(msg) and not is_automated_system_or_reminder_msg(msg):
                 txt = (msg.get("text") or "").strip()
                 if txt and not txt.startswith("<system_feedback>"):
                     return txt

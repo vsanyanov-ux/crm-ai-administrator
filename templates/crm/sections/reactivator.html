@@ -136,6 +136,30 @@
             <div class="reactivator-workspace">
                 <!-- Left Column: Filterable Clients List -->
                 <div class="reactivator-clients-card">
+                    <!-- Live Pilot Cockpit: Tenant & Digital Employees Filter -->
+                    <div class="cockpit-pilot-card" style="margin-bottom: 0.85rem; padding: 0.65rem 0.85rem; background: linear-gradient(135deg, rgba(30, 27, 75, 0.4), rgba(15, 23, 42, 0.5)); border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 10px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem;">
+                            <span style="font-size: 0.8rem; font-weight: 700; color: #c4b5fd; display: flex; align-items: center; gap: 6px;">
+                                <i class="fas fa-satellite-dish" style="color: #a78bfa;"></i> Live Pilot Cockpit
+                            </span>
+                            <span id="cockpit-pilot-badge" style="font-size: 0.7rem; color: #94a3b8; background: rgba(255,255,255,0.06); padding: 2px 7px; border-radius: 12px;">3 сотрудника</span>
+                        </div>
+                        <!-- Tenant Selector Buttons -->
+                        <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.45rem;">
+                            <span style="font-size: 0.72rem; color: var(--text-muted);">Кабинет:</span>
+                            <button type="button" class="btn-action active-pilot-tenant" id="pilot-t-all" onclick="selectCockpitTenant('all')" style="padding: 2px 7px; font-size: 0.72rem; border-radius: 6px;">🌐 Все</button>
+                            <button type="button" class="btn-action" id="pilot-t-gladkaya" onclick="selectCockpitTenant('gladkaya')" style="padding: 2px 7px; font-size: 0.72rem; border-radius: 6px; border-color: rgba(16, 185, 129, 0.4); color: #34d399;" title="Татьяна Гладкая • Тариф 360°">🟢 Татьяна</button>
+                            <button type="button" class="btn-action" id="pilot-t-test" onclick="selectCockpitTenant('test')" style="padding: 2px 7px; font-size: 0.72rem; border-radius: 6px; border-color: rgba(168, 85, 247, 0.4); color: #c084fc;" title="Александра • Тариф Реактивация">🟣 Александра</button>
+                        </div>
+                        <!-- Employee Role Quick Filter -->
+                        <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
+                            <span style="font-size: 0.72rem; color: var(--text-muted);">Роль:</span>
+                            <button type="button" class="btn-action" id="pilot-role-receptionist" onclick="filterByEmployeeRole('receptionist')" style="padding: 2px 6px; font-size: 0.7rem; border-radius: 5px; background: rgba(16, 185, 129, 0.12); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);" title="Холодный поток с рекламы (MaxBot)">🛎️ Ресепшионист</button>
+                            <button type="button" class="btn-action" id="pilot-role-manager" onclick="filterByEmployeeRole('manager')" style="padding: 2px 6px; font-size: 0.7rem; border-radius: 5px; background: rgba(59, 130, 246, 0.12); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3);" title="База клиентов в личном MAX/WA">💼 Менеджер</button>
+                            <button type="button" class="btn-action" id="pilot-role-attention" onclick="filterByCockpitAttention()" style="padding: 2px 6px; font-size: 0.7rem; border-radius: 5px; background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4);" title="Эскалация Handover / Требует внимания">🔴 SOS</button>
+                        </div>
+                    </div>
+
                     <div class="controls-panel" style="margin-bottom: 0.75rem;">
                         <div class="sub-tabs" style="flex-wrap: wrap;">
                             <button id="chip-all" class="sub-tab active" onclick="filterReactivationByStatus('all')">Все</button>

@@ -33,7 +33,9 @@ from core.tenant import enforce_user_business_type, resolve_business_type, get_a
 from core.utils import (
     extract_last_operator_message,
     extract_unanswered_user_messages,
+    is_automated_system_or_reminder_msg,
     is_human_handover_requested,
+    is_stale_simple_greeting,
 )
 from metrics import observe, propagate_attributes, annotate_current_span
 from services.dialog_engine import process_dialog_turn
@@ -201,6 +203,7 @@ async def max_personal_webhook_inner(
                 session_state["client_phone"] = real_phone
             if sender_name and sender_name.strip().lower() not in ("оператор", "администратор", "клиент"):
                 session_state["client_name"] = sender_name
+            session_state["last_user_message_time"] = time.time()
             tenant_store.save_session_state(session_id, session_state)
 
             if text.lower() == "/start":
@@ -391,6 +394,10 @@ async def trigger_max_personal_reply(
             if is_human_handover_requested(unanswered):
                 logger.info(f"Сессия MAX Personal {target_sid}. Неотвеченное сообщение было запросом человека, автоответ не требуется.")
                 return {"status": "ok", "action": "unpaused_idle"}
+            msg_time = float(session_state.get("last_user_message_time") or 0.0)
+            if is_stale_simple_greeting(unanswered, msg_time):
+                logger.info(f"Сессия MAX Personal {target_sid}. Неотвеченное приветствие '{unanswered}' устарело, автоответ не требуется.")
+                return {"status": "ok", "action": "unpaused_idle"}
             tenant_store.save_session_messages(target_sid, cleaned)
             last_msg_text = unanswered
         else:
@@ -446,6 +453,10 @@ async def max_personal_tenant_webhook(
 
         if is_recent_max_bot_message(raw_chat_id, out_text, id_message, business_type=b_type):
             return {"status": "ok", "reason": "bot_own_message"}
+
+        if is_automated_system_or_reminder_msg({"role": "assistant", "text": out_text}):
+            logger.info(f"[MAX Personal] Исходящее сообщение является автонапоминанием, не ставим на паузу: {out_text[:60]}")
+            return {"status": "ok", "reason": "automated_reminder_own_message"}
 
         if background_tasks:
             background_tasks.add_task(_process_max_outgoing, update, b_type)

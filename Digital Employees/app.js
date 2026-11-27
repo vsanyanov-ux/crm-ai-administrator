@@ -7,7 +7,11 @@ const defaultAgents = [
     {
         id: "builtin-aida-receptionist",
         name: "Ресепшионист",
-        roleTitle: "🛎️ ВХОДЯЩИЙ ПОТОК 24/7 (ХОЛОДНЫЕ КЛИЕНТЫ)",
+        botName: "MaxBot",
+        botColor: "blue",
+        roleTitle: "🛎️ ВХОДЯЩИЙ ПОТОК 24/7",
+        audienceTag: "ХОЛОДНЫЕ КЛИЕНТЫ",
+        audienceType: "cold",
         category: "inbound",
         type: "builtin",
         image: "images/robot_crm_admin.png",
@@ -33,7 +37,11 @@ const defaultAgents = [
     {
         id: "builtin-aida-care-manager",
         name: "Менеджер",
-        roleTitle: "💼 РАБОТА С БАЗОЙ И LTV (ПОСТОЯННЫЕ КЛИЕНТЫ)",
+        botName: "MaxPersonal",
+        botColor: "green",
+        roleTitle: "💼 РАБОТА С БАЗОЙ И LTV",
+        audienceTag: "ПОСТОЯННЫЕ КЛИЕНТЫ",
+        audienceType: "retention",
         category: "retention",
         type: "builtin",
         image: "images/robot_corporate_bot.png",
@@ -60,7 +68,11 @@ const defaultAgents = [
     {
         id: "builtin-aida-secretary",
         name: "Секретарь",
-        roleTitle: "📝 КОМАНДНЫЙ ПУЛЬТ МАСТЕРА (ВНУТРЕННИЙ КОНТУР)",
+        botName: "MaxNotifier",
+        botColor: "purple",
+        roleTitle: "📝 КОМАНДНЫЙ ПУЛЬТ МАСТЕРА",
+        audienceTag: "ВНУТРЕННИЙ КОНТУР",
+        audienceType: "internal",
         category: "internal",
         type: "builtin",
         image: "images/robot_telegram_publisher.png",
@@ -228,6 +240,48 @@ window.deleteAgent = function(id) {
     }
 };
 
+// Helper to parse role title and audience icon (e.g. from parentheses or explicit properties)
+function getAgentBadges(agent) {
+    let audType = agent.audienceType || "default";
+    let audTitle = agent.audienceTag || "";
+    
+    if (!audTitle && agent.roleTitle) {
+        const match = agent.roleTitle.match(/^(.*?)\s*\((.*?)\)$/);
+        if (match) {
+            audTitle = match[2].trim();
+            const inner = audTitle.toLowerCase();
+            if (inner.includes("холодн")) audType = "cold";
+            else if (inner.includes("постоян") || inner.includes("баз") || inner.includes("ltv")) audType = "retention";
+            else if (inner.includes("контур") || inner.includes("пульт") || inner.includes("внутр")) audType = "internal";
+        }
+    }
+    
+    // Choose appropriate icon for audience
+    let iconClass = "fa-star";
+    if (audType === "cold" || audTitle.toLowerCase().includes("холодн")) {
+        iconClass = "fa-snowflake";
+        audType = "cold";
+        if (!audTitle) audTitle = "Холодные клиенты";
+    } else if (audType === "retention" || audTitle.toLowerCase().includes("постоян")) {
+        iconClass = "fa-heart";
+        audType = "retention";
+        if (!audTitle) audTitle = "Постоянные клиенты";
+    } else if (audType === "internal" || audTitle.toLowerCase().includes("контур")) {
+        iconClass = "fa-shield-halved";
+        audType = "internal";
+        if (!audTitle) audTitle = "Внутренний контур";
+    }
+
+    const roleName = agent.roleTitle ? agent.roleTitle.replace(/\s*\(.*?\)$/, "").trim() : "";
+
+    return {
+        role: roleName,
+        audienceTitle: audTitle,
+        audienceType: audType,
+        iconClass: iconClass
+    };
+}
+
 // Render Employees Cards (3 в один ряд, без процентов, с плюсами и минусами, без техстека)
 function renderAgents() {
     if (!employeeGrid) return;
@@ -250,7 +304,8 @@ function renderAgents() {
         list = list.filter(a => {
             const inName = a.name.toLowerCase().includes(searchQuery);
             const inDesc = a.desc.toLowerCase().includes(searchQuery);
-            return inName || inDesc;
+            const inBot = (a.botName || "").toLowerCase().includes(searchQuery);
+            return inName || inDesc || inBot;
         });
     }
 
@@ -268,7 +323,14 @@ function renderAgents() {
         const isCustom = agent.type === "custom";
         const cardClass = isCustom ? "employee-card custom-card" : "employee-card";
         const badgeClass = isCustom ? "badge badge-custom" : "badge badge-builtin";
-        const badgeLabel = agent.roleTitle || (isCustom ? "Пользовательский" : "Сотрудник Аиды");
+        
+        const badges = getAgentBadges(agent);
+        const roleBadgeText = badges.role || (isCustom ? "Пользовательский" : "Сотрудник Аиды");
+        const roleBadgeHtml = `<span class="${badgeClass}">${roleBadgeText}</span>`;
+        const audienceIconHtml = badges.iconClass 
+            ? `<span class="badge-audience-icon badge-audience-${badges.audienceType}" title="${badges.audienceTitle}" data-tooltip="${badges.audienceTitle}"><i class="fa-solid ${badges.iconClass}"></i></span>`
+            : "";
+        const botColorClass = agent.botColor || badges.audienceType || "blue";
         
         const deleteButton = isCustom 
             ? `<button class="btn btn-danger" style="padding: 0.35rem 0.7rem; font-size: 0.75rem;" onclick="deleteAgent('${agent.id}')">
@@ -302,10 +364,14 @@ function renderAgents() {
                         </div>
                         <div class="card-header-main">
                             <div class="card-header-top-row">
-                                <span class="${badgeClass}">${badgeLabel}</span>
+                                <div class="card-badges-wrap">
+                                    ${roleBadgeHtml}
+                                    ${audienceIconHtml}
+                                </div>
                                 ${deleteButton}
                             </div>
                             <h2 class="card-agent-title">${agent.name}</h2>
+                            ${agent.botName ? `<div class="card-agent-bot card-agent-bot-${botColorClass}"><i class="fa-solid fa-robot"></i> ${agent.botName}</div>` : ''}
                         </div>
                     </div>
 

@@ -146,12 +146,27 @@
                     
                     if (m.role === 'user') {
                         lastUserQuery = m.text || '';
+                        const isMaster = Boolean(m.is_operator || m.sender === 'operator' || m.sender === 'master' || (m.text && m.text.startsWith('[Мастер]:')));
+                        const senderHtml = isMaster
+                            ? '<span class="chat-bubble-sender" style="color: #fbbf24; font-weight: 600;"><i class="fas fa-user-md"></i> Косметолог (смартфон)</span>'
+                            : '<span class="chat-bubble-sender"><i class="fas fa-user"></i> Пациент</span>';
                         bubble.innerHTML = `
-                            <span class="chat-bubble-sender">Клиент</span>
+                            ${senderHtml}
                             <div class="chat-bubble-content">${formatChatMessage(m.text)}</div>
                         `;
                     } else {
                         const messageText = m.text || '';
+                        
+                        // Определяем цифрового сотрудника (Ресепшионист / Менеджер / Telegram)
+                        const sidLower = (data.session_id || '').toLowerCase();
+                        let employeeBadge = '<span class="chat-bubble-sender" style="color: #c084fc;"><i class="fas fa-robot"></i> Цифровой сотрудник</span>';
+                        if (sidLower.startsWith('maxbot_') || m.channel === 'maxbot') {
+                            employeeBadge = '<span class="chat-bubble-sender" style="color: #34d399; font-weight: 600;"><i class="fas fa-concierge-bell"></i> Ресепшионист MaxBot</span>';
+                        } else if (sidLower.startsWith('max_personal_') || m.channel === 'max_personal') {
+                            employeeBadge = '<span class="chat-bubble-sender" style="color: #60a5fa; font-weight: 600;"><i class="fas fa-user-tie"></i> Менеджер Заботы (MAX)</span>';
+                        } else if (sidLower.startsWith('whatsapp_') || m.channel === 'whatsapp') {
+                            employeeBadge = '<span class="chat-bubble-sender" style="color: #4ade80; font-weight: 600;"><i class="fab fa-whatsapp"></i> Менеджер Заботы (WA)</span>';
+                        }
                         
                         // Мульти-тёрн сбор контекста: собираем предшествующие реплики (вопрос ассистента или клиента)
                         let contextLines = [];
@@ -169,7 +184,7 @@
                         currentChatData.dialogContexts[idx] = dialogCtx;
 
                         bubble.innerHTML = `
-                            <span class="chat-bubble-sender">Ассистент</span>
+                            ${employeeBadge}
                             <div class="chat-bubble-content">${formatChatMessage(messageText)}</div>
                             <div class="chat-bubble-actions" id="fb-actions-${idx}">
                                 <span style="font-size:0.65rem; color:rgba(255,255,255,0.4); margin-right:auto;">Quality Flywheel:</span>

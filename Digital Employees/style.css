@@ -227,6 +227,44 @@ body {
     box-shadow: var(--shadow-main);
 }
 
+.filter-badge {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--accent-secondary);
+    background: rgba(0, 255, 213, 0.1);
+    border: 1px solid rgba(0, 255, 213, 0.25);
+    padding: 0.15rem 0.5rem;
+    border-radius: 6px;
+    margin-left: 0.4rem;
+    letter-spacing: 0.4px;
+    display: inline-block;
+    vertical-align: middle;
+}
+
+.filter-badge-all {
+    color: #fbbf24;
+    background: rgba(251, 191, 36, 0.15);
+    border-color: rgba(251, 191, 36, 0.35);
+}
+
+.filter-badge-blue {
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.15);
+    border-color: rgba(56, 189, 248, 0.35);
+}
+
+.filter-badge-green {
+    color: #00e676;
+    background: rgba(0, 230, 118, 0.15);
+    border-color: rgba(0, 230, 118, 0.35);
+}
+
+.filter-badge-purple {
+    color: #c084fc;
+    background: rgba(192, 132, 252, 0.15);
+    border-color: rgba(192, 132, 252, 0.35);
+}
+
 /* General Button Styles */
 .btn {
     display: inline-flex;
@@ -391,6 +429,15 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.card-badges-wrap {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
 }
 
 .card-agent-title {
@@ -401,28 +448,155 @@ body {
     line-height: 1.2;
 }
 
+.card-agent-bot {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--font-heading);
+    font-size: 0.85rem;
+    font-weight: 700;
+    padding: 0.2rem 0.65rem;
+    border-radius: 6px;
+    width: fit-content;
+    letter-spacing: 0.5px;
+    margin-top: 0.25rem;
+}
+
+.card-agent-bot-cold,
+.card-agent-bot-blue {
+    color: #00ffd5;
+    background: rgba(0, 255, 213, 0.08);
+    border: 1px solid rgba(0, 255, 213, 0.3);
+    box-shadow: 0 0 10px rgba(0, 255, 213, 0.1);
+}
+.card-agent-bot-cold i,
+.card-agent-bot-blue i {
+    font-size: 0.75rem;
+    color: #0088ff;
+}
+
+.card-agent-bot-retention,
+.card-agent-bot-green {
+    color: #00e676;
+    background: rgba(0, 230, 118, 0.08);
+    border: 1px solid rgba(0, 230, 118, 0.3);
+    box-shadow: 0 0 10px rgba(0, 230, 118, 0.1);
+}
+.card-agent-bot-retention i,
+.card-agent-bot-green i {
+    font-size: 0.75rem;
+    color: #00ffd5;
+}
+
+.card-agent-bot-internal,
+.card-agent-bot-purple {
+    color: #c084fc;
+    background: rgba(168, 85, 247, 0.08);
+    border: 1px solid rgba(168, 85, 247, 0.3);
+    box-shadow: 0 0 10px rgba(168, 85, 247, 0.1);
+}
+.card-agent-bot-internal i,
+.card-agent-bot-purple i {
+    font-size: 0.75rem;
+    color: #a855f7;
+}
+
 .badge {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    font-size: 0.75rem;
+    font-size: 0.72rem;
     font-weight: 600;
-    padding: 0.35rem 0.75rem;
+    padding: 0.32rem 0.65rem;
     border-radius: 20px;
     text-transform: uppercase;
     letter-spacing: 0.5px;
+    white-space: nowrap;
 }
 
 .badge-builtin {
     background: rgba(0, 136, 255, 0.1);
     color: var(--accent-primary);
-    border: 1px solid rgba(0, 136, 255, 0.2);
+    border: 1px solid rgba(0, 136, 255, 0.25);
 }
 
 .badge-custom {
     background: rgba(213, 0, 249, 0.1);
     color: #f500f9;
-    border: 1px solid rgba(213, 0, 249, 0.2);
+    border: 1px solid rgba(213, 0, 249, 0.25);
+}
+
+/* Иконки вместо плашек для категорий аудитории (разными цветами) */
+.badge-audience-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    font-size: 0.8rem;
+    flex-shrink: 0;
+    transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    cursor: pointer;
+    position: relative;
+}
+
+.badge-audience-icon:hover {
+    transform: scale(1.2);
+}
+
+.badge-audience-icon::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%) translateY(4px);
+    background: rgba(10, 14, 26, 0.95);
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 600;
+    font-family: var(--font-body);
+    white-space: nowrap;
+    padding: 0.25rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.2s ease;
+    z-index: 10;
+}
+
+.badge-audience-icon:hover::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+.badge-audience-cold {
+    background: rgba(0, 180, 255, 0.15);
+    color: #38bdf8;
+    border: 1px solid rgba(0, 180, 255, 0.45);
+    box-shadow: 0 0 10px rgba(0, 180, 255, 0.2);
+}
+
+.badge-audience-retention {
+    background: rgba(0, 230, 118, 0.15);
+    color: #00e676;
+    border: 1px solid rgba(0, 230, 118, 0.45);
+    box-shadow: 0 0 10px rgba(0, 230, 118, 0.2);
+}
+
+.badge-audience-internal {
+    background: rgba(168, 85, 247, 0.15);
+    color: #c084fc;
+    border: 1px solid rgba(168, 85, 247, 0.45);
+    box-shadow: 0 0 10px rgba(168, 85, 247, 0.2);
+}
+
+.badge-audience-default {
+    background: rgba(255, 171, 0, 0.15);
+    color: #ffab00;
+    border: 1px solid rgba(255, 171, 0, 0.4);
 }
 
 .card-desc {

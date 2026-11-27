@@ -268,12 +268,66 @@
       border: 1px solid rgba(168, 85, 247, 0.3);
     }
 
+    .badge-audience-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      font-size: 10px;
+      flex-shrink: 0;
+      margin-bottom: 5px;
+    }
+
+    .badge-audience-cold {
+      background: rgba(0, 180, 255, 0.15);
+      color: #38bdf8;
+      border: 1px solid rgba(0, 180, 255, 0.45);
+      box-shadow: 0 0 8px rgba(0, 180, 255, 0.2);
+    }
+
+    .badge-audience-retention {
+      background: rgba(0, 230, 118, 0.15);
+      color: #00e676;
+      border: 1px solid rgba(0, 230, 118, 0.45);
+      box-shadow: 0 0 8px rgba(0, 230, 118, 0.2);
+    }
+
+    .badge-audience-internal {
+      background: rgba(168, 85, 247, 0.15);
+      color: #c084fc;
+      border: 1px solid rgba(168, 85, 247, 0.45);
+      box-shadow: 0 0 8px rgba(168, 85, 247, 0.2);
+    }
+
     .card-title {
       font-family: 'Outfit', sans-serif;
       font-size: 19px;
       font-weight: 800;
       color: #ffffff;
       line-height: 1.2;
+    }
+
+    .card-bot-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: 'Outfit', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      color: #00ffd5;
+      background: rgba(0, 255, 213, 0.08);
+      border: 1px solid rgba(0, 255, 213, 0.25);
+      padding: 2px 7px;
+      border-radius: 6px;
+      margin-top: 4px;
+      letter-spacing: 0.4px;
+    }
+
+    .card-bot-badge i {
+      font-size: 10px;
+      color: #0088ff;
     }
 
     .card-tagline {
@@ -522,8 +576,12 @@
             <img src="images/robot_crm_admin.png" alt="Ресепшионист">
           </div>
           <div class="card-meta">
-            <span class="card-badge badge-blue">Контур 1: Входящие 24/7</span>
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <span class="card-badge badge-blue">Контур 1: Входящие 24/7</span>
+              <span class="badge-audience-icon badge-audience-cold" title="Холодные клиенты"><i class="fa-solid fa-snowflake"></i></span>
+            </div>
             <h3 class="card-title">Ресепшионист</h3>
+            <div class="card-bot-badge"><i class="fa-solid fa-robot"></i> MaxBot</div>
           </div>
         </div>
 
@@ -570,8 +628,12 @@
             <img src="images/robot_corporate_bot.png" alt="Менеджер Заботы">
           </div>
           <div class="card-meta">
-            <span class="card-badge badge-teal">Контур 2: База и LTV</span>
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <span class="card-badge badge-teal">Контур 2: База и LTV</span>
+              <span class="badge-audience-icon badge-audience-retention" title="Постоянные клиенты"><i class="fa-solid fa-heart"></i></span>
+            </div>
             <h3 class="card-title">Менеджер</h3>
+            <div class="card-bot-badge"><i class="fa-solid fa-robot"></i> MaxPersonal</div>
           </div>
         </div>
 
@@ -619,8 +681,12 @@
             <img src="images/robot_telegram_publisher.png" alt="Личный Секретарь">
           </div>
           <div class="card-meta">
-            <span class="card-badge badge-purple">Контур 3: Пульт Мастера</span>
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <span class="card-badge badge-purple">Контур 3: Пульт Мастера</span>
+              <span class="badge-audience-icon badge-audience-internal" title="Внутренний контур"><i class="fa-solid fa-shield-halved"></i></span>
+            </div>
             <h3 class="card-title">Секретарь</h3>
+            <div class="card-bot-badge"><i class="fa-solid fa-robot"></i> MaxNotifier</div>
           </div>
         </div>
 

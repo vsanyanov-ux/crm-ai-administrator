@@ -14,7 +14,14 @@ from core.config import (
     YANDEX_API_KEY, YANDEX_FOLDER_ID, APP_PUBLIC_URL,
     get_telegram_token, get_admin_telegram_chat_ids, get_alert_telegram_chat_ids
 )
-from core.utils import sanitize_user_input, resolve_date_from_trial_time, is_human_handover_requested, extract_unanswered_user_messages, extract_last_operator_message
+from core.utils import (
+    extract_last_operator_message,
+    extract_unanswered_user_messages,
+    is_human_handover_requested,
+    is_stale_simple_greeting,
+    resolve_date_from_trial_time,
+    sanitize_user_input,
+)
 from core.tenant import resolve_business_type, enforce_user_business_type, is_strictly_isolated_tenant
 from database import get_store
 from api.dependencies import verify_crm_auth, verify_telegram_webhook
@@ -221,6 +228,10 @@ async def trigger_telegram_reply(chat_id: str | int, business_type: str = "gladk
         if unanswered_user_text:
             if is_human_handover_requested(unanswered_user_text):
                 logger.info(f"Сессия Telegram {session_id}. Неотвеченное сообщение было запросом человека, автоответ не требуется.")
+                return {"status": "ok", "action": "unpaused_idle"}
+            msg_time = float(session_state.get("last_user_message_time") or 0.0)
+            if is_stale_simple_greeting(unanswered_user_text, msg_time):
+                logger.info(f"Сессия Telegram {session_id}. Неотвеченное приветствие '{unanswered_user_text}' устарело, автоответ не требуется.")
                 return {"status": "ok", "action": "unpaused_idle"}
             tenant_store.save_session_messages(session_id, cleaned_messages)
             logger.info(f"Сессия Telegram {session_id}. Найдено неотвеченное сообщение клиента при снятии с паузы: '{unanswered_user_text}'. Передаем в ИИ.")

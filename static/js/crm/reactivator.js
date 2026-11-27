@@ -50,13 +50,72 @@
             } catch (e) { console.error(e); }
         }
 
+        let currentCockpitTenant = 'all';
+        let currentEmployeeFilter = 'all';
+
         async function fetchReactivationClients() {
             try {
-                const res = await fetch('/api/reactivation/clients');
+                let url = '/api/reactivation/clients';
+                if (currentCockpitTenant && currentCockpitTenant !== 'all') {
+                    url += `?business_type=${encodeURIComponent(currentCockpitTenant)}`;
+                }
+                const res = await fetch(url);
                 if (!res.ok) return;
                 allReactivationClients = await res.json();
                 applyReactivationFilters();
+                updateCockpitPilotBadge();
             } catch (e) { console.error(e); }
+        }
+
+        async function updateCockpitPilotBadge() {
+            try {
+                const res = await fetch('/api/crm/cockpit/summary');
+                if (!res.ok) return;
+                const data = await res.json();
+                const badge = document.getElementById('cockpit-pilot-badge');
+                if (badge && data.total_sessions !== undefined) {
+                    badge.innerHTML = `<i class="fas fa-comments"></i> Сессий: ${data.total_sessions} | 🔴 SOS: ${data.attention_count || 0}`;
+                }
+            } catch (e) { console.debug('Cockpit summary fetch:', e); }
+        }
+
+        function selectCockpitTenant(tenant) {
+            currentCockpitTenant = tenant;
+            document.querySelectorAll('.cockpit-pilot-card .btn-action').forEach(b => {
+                if (b.id && b.id.startsWith('pilot-t-')) {
+                    b.classList.remove('active-pilot-tenant');
+                    b.style.background = '';
+                }
+            });
+            const activeBtn = document.getElementById(`pilot-t-${tenant}`);
+            if (activeBtn) {
+                activeBtn.classList.add('active-pilot-tenant');
+                activeBtn.style.background = 'rgba(255, 255, 255, 0.15)';
+            }
+            fetchReactivationClients();
+            if (typeof fetchReactivationStats === 'function') {
+                fetchReactivationStats();
+            }
+        }
+
+        function filterByEmployeeRole(role) {
+            currentEmployeeFilter = (currentEmployeeFilter === role) ? 'all' : role;
+            ['receptionist', 'manager'].forEach(r => {
+                const btn = document.getElementById(`pilot-role-${r}`);
+                if (btn) {
+                    btn.style.boxShadow = (currentEmployeeFilter === r) ? '0 0 0 2px #fff' : '';
+                }
+            });
+            applyReactivationFilters();
+        }
+
+        function filterByCockpitAttention() {
+            filterReactivationByStatus('paused');
+            const alertBtn = document.getElementById('pilot-role-attention');
+            if (alertBtn) {
+                alertBtn.style.boxShadow = '0 0 0 2px #ef4444';
+                setTimeout(() => { alertBtn.style.boxShadow = ''; }, 1500);
+            }
         }
 
         function filterReactivationByStatus(status) {

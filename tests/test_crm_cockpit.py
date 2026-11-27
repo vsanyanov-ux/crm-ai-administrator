@@ -1,0 +1,128 @@
+# -*- coding: utf-8 -*-
+"""
+Тесты для модуля CRM Live Pilot Cockpit:
+- Сводка сессий (summary)
+- Лента сессий с классификацией сотрудников (feed)
+- 1-Click Flywheel Correction
+- Переключение состояния паузы ИИ
+"""
+
+from pathlib import Path
+import sys
+import pytest
+from fastapi.testclient import TestClient
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from main import app
+from core.db.store import get_store
+from core.security import create_session_token
+
+
+@pytest.fixture
+def client():
+    c = TestClient(app)
+    c.cookies.set(
+        "crm_session",
+        create_session_token(user_id=1, username="gladkaya", role="admin", business_type="gladkaya")
+    )
+    c.cookies.set("csrf_token", "test_csrf_token_cockpit")
+    c.headers["X-CSRF-Token"] = "test_csrf_token_cockpit"
+    return c
+
+
+def test_cockpit_summary(client):
+    """Проверка сводки сессий по тенантам и ролям."""
+    res = client.get("/api/crm/cockpit/summary")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "success"
+    assert "total_sessions" in data
+    assert "attention_count" in data
+    assert "paused_count" in data
+    assert "tenants" in data
+    assert "gladkaya" in data["tenants"]
+    assert "test" in data["tenants"]
+
+
+def test_cockpit_feed(client):
+    """Проверка ленты сессий диалогов."""
+    # 1. Создаем тестовую сессию с MaxBot и флагом Handover (чтобы она была в топе Attention)
+    store = get_store("gladkaya")
+    sid = "maxbot_test_pilot_79998887766"
+    store.save_session_state(sid, {
+        "channel": "maxbot",
+        "client_name": "Екатерина Тест",
+        "phone": "79998887766",
+        "handover_active": True,
+        "ai_paused": False
+    })
+    store.save_session_messages(sid, [
+        {"role": "user", "text": "Здравствуйте, сколько стоит консультация?"},
+        {"role": "assistant", "text": "Здравствуйте! Консультация стоит 1500 руб."}
+    ])
+
+    res = client.get("/api/crm/cockpit/feed?business_type=gladkaya&filter_status=attention")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "success"
+    assert "items" in data
+
+    # Находим созданную сессию
+    found = next((item for item in data["items"] if item["session_id"] == sid), None)
+    assert found is not None
+    assert found["employee_role"] == "receptionist"
+    assert "Ресепшионист" in found["employee_label"]
+    assert found["status"] == "attention"
+
+
+def test_cockpit_flywheel_quick_correction(client):
+    """Проверка 1-Click сохранения исправления в Few-Shot базу."""
+    payload = {
+        "session_id": "max_personal_test_cockpit_123",
+        "business_type": "gladkaya",
+        "user_query": "Можно ли загорать после пилинга?",
+        "bot_response": "Да, можно немного позагорать.",
+        "correction": "Категорически нельзя загорать минимум 14 дней после пилинга, обязательно наносите SPF 50!",
+        "tag": "unit_test_cockpit"
+    }
+
+    res = client.post("/api/crm/cockpit/flywheel-correct", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "success"
+    assert data["example_id"] is not None
+
+    # Проверяем, что пример попал в базу
+    store = get_store("gladkaya")
+    ex = store.few_shot.get_example(data["example_id"])
+    assert ex is not None
+    assert "SPF 50" in ex["ideal_response"]
+
+
+def test_cockpit_toggle_ai(client):
+    """Проверка переключения паузы ИИ через Cockpit."""
+    store = get_store("gladkaya")
+    sid = "test_toggle_sid_4455"
+    store.save_session_state(sid, {"ai_paused": False, "channel": "whatsapp"})
+
+    # Ставим на паузу
+    res = client.post("/api/crm/cockpit/toggle-ai", json={
+        "session_id": sid,
+        "business_type": "gladkaya",
+        "ai_paused": True
+    })
+    assert res.status_code == 200
+    st = store.get_session_state(sid)
+    assert st.get("ai_paused") is True
+
+    # Снимаем с паузы
+    res2 = client.post("/api/crm/cockpit/toggle-ai", json={
+        "session_id": sid,
+        "business_type": "gladkaya",
+        "ai_paused": False
+    })
+    assert res2.status_code == 200
+    st2 = store.get_session_state(sid)
+    assert st2.get("ai_paused") is False
