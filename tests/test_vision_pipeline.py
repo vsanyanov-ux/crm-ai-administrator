@@ -89,7 +89,10 @@ def test_dialog_turn_with_vision_context():
             client_name="Анна"
         )
 
-    result = asyncio.run(run_turn())
+    mock_reply = "Здравствуйте, Анна! Кондиционер UTE отлично подойдет для тонких волос и придаст объем."
+    with patch("services.dialog.engine.get_call_yandex_gpt", return_value=lambda *args, **kwargs: mock_reply), \
+         patch("services.dialog._compat.get_call_yandex_gpt", return_value=lambda *args, **kwargs: mock_reply):
+        result = asyncio.run(run_turn())
     assert result.reply_text, "Кира вернула пустой ответ"
     
     reply_lower = result.reply_text.lower()

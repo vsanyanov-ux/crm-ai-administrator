@@ -1,6 +1,19 @@
 # История изменений (Changelog)
 
-## [4.59.0] — 2026-11-27
+## [4.60.0] — 2026-11-27
+### 🎛️ Интерактивность Live Pilot Cockpit, мульти-тенантная реактивация и фильтры сотрудников
+* **Полнофункциональная интерактивность кнопок Live Pilot Cockpit (`static/js/crm/reactivator.js`, `static/js/crm/reactivator_chat.js`, `static/css/crm_reactivator.css`, `templates/crm/sections/reactivator.html`, `templates/crm/layout.html`)**:
+  - Устранена проблема некликабельности кнопок в карточке Live Pilot Cockpit: добавлены обработчики динамической фильтрации, тактильный отклик (hover, active `transform: translateY`) и неоновое свечение активных кнопок.
+  - Добавлены выделенные CSS-классы `.active-pilot-tenant`, `.active-role-filter`, `.active-sos-filter` с ярким визуальным фидбеком для каждого состояния.
+  - **Кнопка `🔴 SOS`**: переведена в режим устойчивого тумблера (toggle) без сброса по таймеру, мгновенно фильтрующего клиентов, требующих вмешательства человека (`handover_active`, `requires_operator` или пауза ИИ).
+  - **Фильтры ролей (`🛎️ Ресепшионист`, `💼 Менеджер`)**: добавлены в цепочку `applyReactivationFilters`, фильтруя клиентов по сессиям MaxBot (холодный трафик) и WhatsApp/MAX Personal (клиенты заботы).
+  - Обновлен кэш-бастер скриптов и стилей в `templates/crm/layout.html` (`v=4.48.0`).
+* **Мульти-тенантность и классификация ролей в реактивации (`services/reactivation/campaigns.py`, `api/reactivation.py`, `tests/test_crm_cockpit.py`)**:
+  - В `get_reactivation_clients_list` и `calculate_reactivation_stats` реализован режим `business_type="all"` для администратора, объединяющий базы всех активных кабинетов (208 клиентов: Татьяна Гладкая + Александра) со сводной динамической статистикой.
+  - Каждый контакт теперь классифицируется по роли цифрового сотрудника (`employee_role`), каналу (`channel`), метке кабинета (`tenant_label`) и флагу необходимости внимания (`attention`).
+  - Чат клиента открывается в контексте его тенанта (`selectReactivationClient(phone, name, businessType)`).
+  - Добавлены модульные тесты для мульти-тенантного списка клиентов и статистики в `tests/test_crm_cockpit.py`.
+
 ### 🎛️ Live Pilot Cockpit и защита от ложной паузы/дублирования ИИ
 * **Пульт живого пилота Live Pilot Cockpit (`api/crm/cockpit.py`, `tests/test_crm_cockpit.py`, `templates/crm/sections/reactivator.html`, `templates/crm/sections/bookings.html`, `templates/crm/layout.html`, `static/js/crm/reactivator.js`, `cockpit: 816b2f40-707f-4000-b83f-9b929b689a52`)**:
   - Реализован полнофункциональный пульт «Live Pilot Cockpit» для сквозного контроля диалогов в CRM (задача `816b2f40-707f-4000-b83f-9b929b689a52`).
