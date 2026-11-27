@@ -51,7 +51,7 @@ def test_proactive_schedule_prompt_no_hardcoded_busy_slots():
         user_message=user_msg_wed
     )
     assert "среда" in ctx_wed.lower(), f"Среда должна присутствовать в расписании, got: {ctx_wed}"
-    assert "14:00" in ctx_wed, f"Слот 14:00 должен быть доступен в расписании"
+    assert "14:00" in ctx_wed, "Слот 14:00 должен быть доступен в расписании"
 
     # 2. Проверяем, что в промпте нет захардкоженного примера про занятый вторник 18:00
     assert "во вторник 18:00 занято" not in ctx_wed

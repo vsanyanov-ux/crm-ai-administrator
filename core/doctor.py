@@ -1,7 +1,7 @@
 """
 System Doctor: Pre-Flight & Runtime System Diagnostics.
-Проверяет целостность SQLite баз данных, состояние WhatsApp Bridge,
-доступность внешних AI/Telegram API, lock-файлы и окружение.
+Проверяет целостность SQLite баз данных, состояние экосистемы MAX (bot, personal, notifier),
+доступность AI-провайдеров, настройки безопасности и окружение.
 
 Запуск через CLI:
     python -m core.doctor
@@ -17,6 +17,7 @@ import socket
 import sqlite3
 import urllib.request
 import urllib.error
+import urllib.parse
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field, asdict
 from dotenv import load_dotenv
@@ -157,146 +158,421 @@ def check_sqlite_databases(project_root: str) -> List[CheckResult]:
     return results
 
 
-# ── ПРОВЕРКИ WHATSAPP МОСТА & CHROMIUM ───────────────────────────────────────
+# ── ПРОВЕРКИ ЭКОСИСТЕМЫ MAX (BOT, PERSONAL, NOTIFIER) ───────────────────────
 
-def _check_auth_lockfiles(project_root: str) -> CheckResult:
-    auth_dir = os.path.join(project_root, "whatsapp_bridge", ".wwebjs_auth")
-    if not os.path.exists(auth_dir):
-        auth_dir = os.path.join(project_root, ".wwebjs_auth")
-
-    found_stale_locks = []
-    if os.path.exists(auth_dir):
-        for root, _, files in os.walk(auth_dir):
-            for file in files:
-                if file.startswith("Singleton") or file == "lockfile" or file == "DevToolsActivePort":
-                    found_stale_locks.append(os.path.join(root, file))
-
-    if found_stale_locks:
-        return CheckResult(
-            category="WhatsApp", name="Stale Lockfiles Check", passed=False, severity="WARNING",
-            detail=f"Обнаружено {len(found_stale_locks)} lock-файлов в папке сессии",
-            recommendation="При зависании сессии очистите lock-файлы или вызовите reset-session."
-        )
-    return CheckResult(
-        category="WhatsApp", name="Stale Lockfiles Check", passed=True, severity="INFO",
-        detail="Папка сессии свободна от висячих lock-файлов"
-    )
-
-
-def _check_chromium_fingerprint(project_root: str) -> List[CheckResult]:
-    index_path = os.path.join(project_root, "whatsapp_bridge", "index.js")
-    if not os.path.exists(index_path):
-        return []
-    try:
-        with open(index_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        if "Windows NT 10.0" in content and "Win32" in content:
-            return [CheckResult(
-                category="WhatsApp", name="Chromium Fingerprint & Anti-Bot", passed=True, severity="CRITICAL",
-                detail="User-Agent настроен под Windows 10 Chrome, platform spoofed (Win32)"
-            )]
-        elif "Linux x86_64" in content:
-            return [CheckResult(
-                category="WhatsApp", name="Chromium Fingerprint & Anti-Bot", passed=False, severity="CRITICAL",
-                detail="Внимание! Обнаружен Linux User-Agent. Meta блокирует привязку Linux клиентов!",
-                recommendation="Замените User-Agent на Windows 10 Chrome для предотвращения блокировок."
-            )]
-        else:
-            return [CheckResult(
-                category="WhatsApp", name="Chromium Fingerprint & Anti-Bot", passed=True, severity="INFO",
-                detail="Пользовательский User-Agent активен"
-            )]
-    except Exception as e:
-        return [CheckResult(
-            category="WhatsApp", name="Chromium Config Check", passed=False, severity="WARNING",
-            detail=f"Не удалось прочитать whatsapp_bridge/index.js: {e}"
-        )]
-
-
-def _check_bridge_http_gateway() -> CheckResult:
-    bridge_urls = [
-        os.getenv("WHATSAPP_BRIDGE_URL", "").rstrip("/"),
-        "http://localhost:3001",
-        "http://localhost:3002",
-        "http://156-67-63-13.nip.io:3002"
-    ]
-    bridge_urls = [u for u in dict.fromkeys(bridge_urls) if u]
-
-    for b_url in bridge_urls:
-        status_url = f"{b_url}/status"
-        start_t = time.perf_counter()
-        try:
-            req = urllib.request.Request(status_url, headers={"User-Agent": "AIDoctor/1.0"})
-            with urllib.request.urlopen(req, timeout=2.0) as resp:
-                if resp.status == 200:
-                    data = json.loads(resp.read().decode())
-                    latency = (time.perf_counter() - start_t) * 1000
-                    st = data.get("status", "UNKNOWN")
-                    phone = data.get("phone") or "Не авторизован"
-                    resp_ok = data.get("is_responsive", True)
-                    return CheckResult(
-                        category="WhatsApp", name="WhatsApp Bridge Gateway Health", passed=True, severity="CRITICAL",
-                        detail=f"Bridge доступен на {b_url} [Статус: {st}, Тел: {phone}, Responsive: {resp_ok}]",
-                        latency_ms=round(latency, 2)
-                    )
-        except Exception:
-            continue
-
-    return CheckResult(
-        category="WhatsApp", name="WhatsApp Bridge Gateway Health", passed=False, severity="WARNING",
-        detail="Локальный мост WhatsApp Bridge недоступен по портам 3001/3002",
-        recommendation="Запустите мост через docker-compose up -d whatsapp-bridge или node index.js"
-    )
-
-
-def _check_meta_endpoint() -> CheckResult:
+def _check_max_endpoint_connectivity() -> CheckResult:
+    """Проверяет прямую сетевую доступность облачного шлюза platform-api.max.ru:443."""
     start_t = time.perf_counter()
     try:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(3.0)
-        sock.connect(("web.whatsapp.com", 443))
+        sock.connect(("platform-api.max.ru", 443))
         sock.close()
         latency = (time.perf_counter() - start_t) * 1000
         return CheckResult(
-            category="WhatsApp", name="Meta WhatsApp WebSocket Endpoint", passed=True, severity="CRITICAL",
-            detail="web.whatsapp.com:443 доступен напрямую", latency_ms=round(latency, 2)
+            category="MAX Platform",
+            name="MAX Cloud API Endpoint Connectivity",
+            passed=True,
+            severity="CRITICAL",
+            detail="platform-api.max.ru:443 доступен напрямую",
+            latency_ms=round(latency, 2),
         )
-    except Exception as direct_err:
-        proxy = os.getenv("WHATSAPP_PROXY") or os.getenv("TELEGRAM_PROXY") or "http://172.17.0.1:10809"
-        if proxy:
-            try:
-                req = urllib.request.Request("https://web.whatsapp.com", headers={"User-Agent": "AIDoctor/1.0"})
-                proxy_handler = urllib.request.ProxyHandler({'https': proxy, 'http': proxy})
-                opener = urllib.request.build_opener(proxy_handler)
-                with opener.open(req, timeout=5.0) as resp:
-                    latency = (time.perf_counter() - start_t) * 1000
-                    return CheckResult(
-                        category="WhatsApp", name="Meta WhatsApp WebSocket Endpoint", passed=True, severity="CRITICAL",
-                        detail=f"web.whatsapp.com:443 доступен через прокси {proxy} (HTTP {resp.status})", latency_ms=round(latency, 2)
-                    )
-            except Exception:
-                pass
+    except Exception as e:
         return CheckResult(
-            category="WhatsApp", name="Meta WhatsApp WebSocket Endpoint", passed=False, severity="CRITICAL",
-            detail=f"Не удается подключиться к web.whatsapp.com:443: {direct_err}",
-            recommendation="Провайдер или файрвол блокирует доступ к Meta/WhatsApp! Включите WHATSAPP_PROXY на сервере."
+            category="MAX Platform",
+            name="MAX Cloud API Endpoint Connectivity",
+            passed=False,
+            severity="CRITICAL",
+            detail=f"Не удается подключиться к platform-api.max.ru:443: {e}",
+            recommendation="Проверьте сетевой доступ и файрвол хоста к platform-api.max.ru.",
         )
 
 
-def check_whatsapp_bridge(project_root: str) -> List[CheckResult]:
-    results = [_check_auth_lockfiles(project_root)]
-    results.extend(_check_chromium_fingerprint(project_root))
-    results.append(_check_bridge_http_gateway())
-    results.append(_check_meta_endpoint())
+def _check_max_bot() -> List[CheckResult]:
+    """Проверяет настройки и доступность входящего бота MAX (клиентские диалоги)."""
+    results = []
+
+    # Поиск токена: глобальный или тенантные (TEST, GLADKAYA и др.)
+    token = (
+        os.getenv("MAXBOT_TOKEN")
+        or os.getenv("MAXBOT_API_TOKEN")
+        or os.getenv("MAXBOT_TOKEN_TEST")
+        or os.getenv("MAXBOT_TOKEN_GLADKAYA")
+        or ""
+    ).strip()
+
+    bot_name = (
+        os.getenv("MAXBOT_BOT_NAME")
+        or os.getenv("MAXBOT_BOT_NAME_TEST")
+        or "id614312877742_bot"
+    ).strip()
+
+    if not token or "your_maxbot" in token:
+        results.append(
+            CheckResult(
+                category="MAX Bot",
+                name="MAX Bot API Token",
+                passed=False,
+                severity="WARNING",
+                detail="MAXBOT_TOKEN / MAXBOT_API_TOKEN не задан в .env",
+                recommendation="Установите токен бота из dev.max.ru для входящих клиентских диалогов.",
+            )
+        )
+        return results
+
+    start_t = time.perf_counter()
+    try:
+        req = urllib.request.Request(
+            "https://platform-api.max.ru/me",
+            headers={"Authorization": token, "User-Agent": "AIDoctor/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=3.5) as resp:
+            latency = (time.perf_counter() - start_t) * 1000
+            if resp.status == 200:
+                data = json.loads(resp.read().decode())
+                username = data.get("username") or bot_name
+                first_name = data.get("first_name", "MAX Bot").strip()
+                uid = data.get("user_id", "N/A")
+                results.append(
+                    CheckResult(
+                        category="MAX Bot",
+                        name="MAX Bot API Token & Connectivity",
+                        passed=True,
+                        severity="CRITICAL",
+                        detail=f"Бот @{username} ({first_name}, ID: {uid}) активен и отвечает",
+                        latency_ms=round(latency, 2),
+                    )
+                )
+            else:
+                results.append(
+                    CheckResult(
+                        category="MAX Bot",
+                        name="MAX Bot API Token & Connectivity",
+                        passed=False,
+                        severity="CRITICAL",
+                        detail=f"MAX Bot API ответил кодом {resp.status}",
+                        recommendation="Проверьте валидность MAXBOT_TOKEN в dev.max.ru.",
+                    )
+                )
+    except urllib.error.HTTPError as he:
+        latency = (time.perf_counter() - start_t) * 1000
+        if he.code in (401, 403):
+            results.append(
+                CheckResult(
+                    category="MAX Bot",
+                    name="MAX Bot API Token & Connectivity",
+                    passed=False,
+                    severity="CRITICAL",
+                    detail=f"Ошибка авторизации токена MAX Bot: HTTP {he.code}",
+                    latency_ms=round(latency, 2),
+                    recommendation="Проверьте правильность MAXBOT_TOKEN в dev.max.ru.",
+                )
+            )
+        else:
+            results.append(
+                CheckResult(
+                    category="MAX Bot",
+                    name="MAX Bot API Token & Connectivity",
+                    passed=False,
+                    severity="WARNING",
+                    detail=f"MAX API вернул ошибку HTTP {he.code}",
+                    latency_ms=round(latency, 2),
+                )
+            )
+    except Exception as e:
+        results.append(
+            CheckResult(
+                category="MAX Bot",
+                name="MAX Bot API Token & Connectivity",
+                passed=False,
+                severity="WARNING",
+                detail=f"Сетевая ошибка обращения к MAX Bot API: {e}",
+                recommendation="Проверьте интернет-соединение и доступ к platform-api.max.ru.",
+            )
+        )
+
     return results
 
 
-# ── ПРОВЕРКИ ВНЕШНИХ AI & TELEGRAM ПРОВАЙДЕРОВ ───────────────────────────────
-
-def check_external_providers() -> List[CheckResult]:
+def _check_max_personal(project_root: str) -> List[CheckResult]:
+    """Проверяет состояние self-hosted моста личного MAX (PyMax) и хранилища сессий."""
     results = []
 
-    # 1. DeepSeek / AITunnel
+    # 1. Проверка доступности шлюза max_bridge
+    candidate_urls = [
+        os.getenv("MAX_PERSONAL_BRIDGE_URL_TEST", "").rstrip("/"),
+        os.getenv("MAX_PERSONAL_BRIDGE_URL", "").rstrip("/"),
+        os.getenv("MAX_BRIDGE_URL", "").rstrip("/"),
+        "http://localhost:3005",
+        "http://127.0.0.1:3005",
+        "http://max-bridge-test:3005",
+        "http://localhost:8004",
+    ]
+    candidate_urls = [u for u in dict.fromkeys(candidate_urls) if u]
+
+    bridge_found = False
+    for b_url in candidate_urls:
+        # Быстрый socket pre-check для хоста и порта
+        try:
+            parsed = urllib.parse.urlparse(b_url)
+            host = parsed.hostname or "127.0.0.1"
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(0.3)
+            sock.connect((host, port))
+            sock.close()
+        except Exception:
+            continue
+
+        start_t = time.perf_counter()
+        try:
+            health_url = f"{b_url}/health"
+            req = urllib.request.Request(health_url, headers={"User-Agent": "AIDoctor/1.0"})
+            with urllib.request.urlopen(req, timeout=1.5) as resp:
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode())
+                    latency = (time.perf_counter() - start_t) * 1000
+                    bridge_type = data.get("bridge", "max-personal")
+                    connected = data.get("connected", False)
+                    tenants = data.get("tenants", {})
+                    ready_tenants = [k for k, v in tenants.items() if v]
+
+                    status_str = "READY" if connected or ready_tenants else "INITIALIZING / STANDBY"
+                    results.append(
+                        CheckResult(
+                            category="MAX Personal",
+                            name="MAX Personal Bridge Health",
+                            passed=True,
+                            severity="CRITICAL",
+                            detail=f"Bridge ({bridge_type}) доступен на {b_url} [Статус: {status_str}, Тенантов: {len(tenants)}]",
+                            latency_ms=round(latency, 2),
+                        )
+                    )
+                    bridge_found = True
+                    break
+        except Exception:
+            pass
+
+    if not bridge_found:
+        results.append(
+            CheckResult(
+                category="MAX Personal",
+                name="MAX Personal Bridge Health",
+                passed=False,
+                severity="WARNING",
+                detail="Локальный мост MAX Personal Bridge недоступен по портам 3005/8004",
+                recommendation="Запустите мост через docker-compose up -d max-bridge или python max_bridge/server.py",
+            )
+        )
+
+    # 2. Проверка директории сессий max_sessions
+    sessions_dir = os.path.join(project_root, "max_sessions")
+    if os.path.isdir(sessions_dir):
+        active_session_dbs = []
+        for root, _, files in os.walk(sessions_dir):
+            for f in files:
+                if f == "session.db":
+                    active_session_dbs.append(os.path.relpath(os.path.join(root, f), project_root))
+        if active_session_dbs:
+            results.append(
+                CheckResult(
+                    category="MAX Personal",
+                    name="MAX Personal Sessions Storage",
+                    passed=True,
+                    severity="INFO",
+                    detail=f"Папка max_sessions активна ({len(active_session_dbs)} сохраненных session.db)",
+                )
+            )
+        else:
+            results.append(
+                CheckResult(
+                    category="MAX Personal",
+                    name="MAX Personal Sessions Storage",
+                    passed=True,
+                    severity="INFO",
+                    detail="Папка max_sessions готова к авторизации тенантов",
+                )
+            )
+    else:
+        results.append(
+            CheckResult(
+                category="MAX Personal",
+                name="MAX Personal Sessions Storage",
+                passed=True,
+                severity="INFO",
+                detail="Папка max_sessions будет создана при первом запуске моста",
+            )
+        )
+
+    return results
+
+
+def _check_max_notifier() -> List[CheckResult]:
+    """Проверяет настройки и доступность общего бота операционных оповещений MAX (se15084870_1_bot)."""
+    results = []
+
+    notify_token = (os.getenv("MAX_NOTIFY_BOT_TOKEN") or "").strip()
+    bot_name = (os.getenv("MAX_NOTIFY_BOT_NAME") or "se15084870_1_bot").strip()
+
+    if not notify_token or "your_max" in notify_token:
+        results.append(
+            CheckResult(
+                category="MAX Notifier",
+                name="MAX Notifier Bot Token",
+                passed=False,
+                severity="WARNING",
+                detail="MAX_NOTIFY_BOT_TOKEN не задан в .env",
+                recommendation="Установите токен бота оповещений se15084870_1_bot для доставки алертов мастера.",
+            )
+        )
+    else:
+        start_t = time.perf_counter()
+        try:
+            req = urllib.request.Request(
+                "https://platform-api.max.ru/me",
+                headers={"Authorization": notify_token, "User-Agent": "AIDoctor/1.0"},
+            )
+            with urllib.request.urlopen(req, timeout=3.5) as resp:
+                latency = (time.perf_counter() - start_t) * 1000
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode())
+                    username = data.get("username") or bot_name
+                    first_name = data.get("first_name", "MAX Notifier").strip()
+                    uid = data.get("user_id", "N/A")
+                    results.append(
+                        CheckResult(
+                            category="MAX Notifier",
+                            name="MAX Notifier Bot Token & Connectivity",
+                            passed=True,
+                            severity="CRITICAL",
+                            detail=f"Бот оповещений @{username} ({first_name}, ID: {uid}) активен",
+                            latency_ms=round(latency, 2),
+                        )
+                    )
+                else:
+                    results.append(
+                        CheckResult(
+                            category="MAX Notifier",
+                            name="MAX Notifier Bot Token & Connectivity",
+                            passed=False,
+                            severity="CRITICAL",
+                            detail=f"MAX Notifier API ответил кодом {resp.status}",
+                            recommendation="Проверьте валидность MAX_NOTIFY_BOT_TOKEN в dev.max.ru.",
+                        )
+                    )
+        except urllib.error.HTTPError as he:
+            latency = (time.perf_counter() - start_t) * 1000
+            if he.code in (401, 403):
+                results.append(
+                    CheckResult(
+                        category="MAX Notifier",
+                        name="MAX Notifier Bot Token & Connectivity",
+                        passed=False,
+                        severity="CRITICAL",
+                        detail=f"Ошибка авторизации токена MAX Notifier: HTTP {he.code}",
+                        latency_ms=round(latency, 2),
+                        recommendation="Проверьте правильность MAX_NOTIFY_BOT_TOKEN в dev.max.ru.",
+                    )
+                )
+            else:
+                results.append(
+                    CheckResult(
+                        category="MAX Notifier",
+                        name="MAX Notifier Bot Token & Connectivity",
+                        passed=False,
+                        severity="WARNING",
+                        detail=f"MAX API вернул ошибку HTTP {he.code}",
+                        latency_ms=round(latency, 2),
+                    )
+                )
+        except Exception as e:
+            results.append(
+                CheckResult(
+                    category="MAX Notifier",
+                    name="MAX Notifier Bot Token & Connectivity",
+                    passed=False,
+                    severity="WARNING",
+                    detail=f"Сетевая ошибка обращения к MAX Notifier API: {e}",
+                    recommendation="Проверьте доступность platform-api.max.ru с хоста.",
+                )
+            )
+
+    # Проверка получателей операционных уведомлений мастера (user_id в MAX)
+    recipients = []
+    try:
+        from core.config import get_admin_max_chat_ids
+        for b_t in ("test", "gladkaya"):
+            for r in get_admin_max_chat_ids(business_type=b_t):
+                if str(r) not in recipients:
+                    recipients.append(str(r))
+    except Exception:
+        pass
+
+    for env_k in (
+        "MAX_ADMIN_USER_IDS_TEST",
+        "MAX_ADMIN_USER_IDS_GLADKAYA",
+        "MAX_ADMIN_CHAT_IDS",
+        "MAX_ADMIN_CHAT_ID",
+        "MAX_ADMIN_USER_IDS",
+        "MAX_ADMIN_USER_ID",
+    ):
+        val = os.getenv(env_k, "").strip()
+        if val:
+            for p in val.replace(";", ",").split(","):
+                p_clean = p.strip()
+                if p_clean and p_clean not in recipients:
+                    recipients.append(p_clean)
+
+    if recipients:
+        results.append(
+            CheckResult(
+                category="MAX Notifier",
+                name="MAX Admin Alert Recipients",
+                passed=True,
+                severity="INFO",
+                detail=f"Настроены получатели алертов MAX (user_id): {', '.join(recipients)}",
+            )
+        )
+    else:
+        results.append(
+            CheckResult(
+                category="MAX Notifier",
+                name="MAX Admin Alert Recipients",
+                passed=False,
+                severity="WARNING",
+                detail="Получатели алертов MAX не настроены (max_admin_chat_ids пуст). При сбоях оповещения не придут!",
+                recommendation="Укажите user_id администраторов в настройках тенанта или переменной MAX_ADMIN_CHAT_IDS.",
+            )
+        )
+
+    return results
+
+
+def check_max_platform(project_root: Optional[str] = None) -> List[CheckResult]:
+    """
+    Комплексная диагностика экосистемы MAX:
+    1. Сетевая доступность облачного шлюза platform-api.max.ru
+    2. Входящий бот MAX (bot)
+    3. Self-hosted мост личного MAX (personal)
+    4. Бот операционных уведомлений и алертов мастера (notifier)
+    """
+    if not project_root:
+        project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    results = []
+    results.append(_check_max_endpoint_connectivity())
+    results.extend(_check_max_bot())
+    results.extend(_check_max_personal(project_root))
+    results.extend(_check_max_notifier())
+    return results
+
+
+# ── ПРОВЕРКИ AI ПРОВАЙДЕРОВ ─────────────────────────────────────────────────
+
+def check_ai_providers() -> List[CheckResult]:
+    """Проверяет настройки внешних AI провайдеров (DeepSeek / AITunnel)."""
+    results = []
+
     api_key = os.getenv("AITUNNEL_API_KEY") or os.getenv("DEEPSEEK_API_KEY", "")
     if not api_key:
         results.append(CheckResult(
@@ -316,115 +592,14 @@ def check_external_providers() -> List[CheckResult]:
             detail=f"Ключ обнаружен ({api_key[:6]}...{api_key[-4:]})"
         ))
 
-    # 2. Telegram Bot API
-    tg_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    if not tg_token:
-        results.append(CheckResult(
-            category="Telegram",
-            name="Telegram Bot Token",
-            passed=False,
-            severity="WARNING",
-            detail="TELEGRAM_BOT_TOKEN не задан в .env",
-            recommendation="Установите токен бота для получения алертов и работы Telegram-канала."
-        ))
-    else:
-        start_t = time.perf_counter()
-        try:
-            tg_proxy = os.getenv("TELEGRAM_PROXY")
-            if tg_proxy:
-                proxy_handler = urllib.request.ProxyHandler({"https": tg_proxy, "http": tg_proxy})
-                opener = urllib.request.build_opener(proxy_handler)
-            else:
-                opener = urllib.request.build_opener()
-            req = urllib.request.Request(f"https://api.telegram.org/bot{tg_token}/getMe")
-            with opener.open(req, timeout=3.0) as resp:
-                if resp.status == 200:
-                    data = json.loads(resp.read().decode())
-                    username = data.get("result", {}).get("username", "Unknown")
-                    latency = (time.perf_counter() - start_t) * 1000
-                    results.append(CheckResult(
-                        category="Telegram",
-                        name="Telegram Bot Token & Connectivity",
-                        passed=True,
-                        severity="CRITICAL",
-                        detail=f"Бот @{username} активен и отвечает",
-                        latency_ms=round(latency, 2)
-                    ))
-                else:
-                    results.append(CheckResult(
-                        category="Telegram",
-                        name="Telegram Bot Token & Connectivity",
-                        passed=False,
-                        severity="CRITICAL",
-                        detail=f"Telegram API ответил кодом {resp.status}",
-                        recommendation="Проверьте правильность TELEGRAM_BOT_TOKEN в BotFather."
-                    ))
-        except Exception as e:
-            results.append(CheckResult(
-                category="Telegram",
-                name="Telegram Bot Token & Connectivity",
-                passed=False,
-                severity="WARNING",
-                detail=f"Сетевая ошибка проверки Telegram: {e}",
-                recommendation="Проверьте доступность api.telegram.org с хоста."
-            ))
-
-    # 3. Наличие получателей системных алертов
-    admin_chats = os.getenv("TELEGRAM_ADMIN_CHAT_ID", "") or os.getenv("TELEGRAM_ALERT_CHAT_IDS", "")
-    if admin_chats:
-        results.append(CheckResult(
-            category="Alerting",
-            name="Admin Alert Channels",
-            passed=True,
-            severity="INFO",
-            detail=f"Настроены чаты оповещений: {admin_chats}"
-        ))
-    else:
-        results.append(CheckResult(
-            category="Alerting",
-            name="Admin Alert Channels",
-            passed=False,
-            severity="WARNING",
-            detail="TELEGRAM_ADMIN_CHAT_ID не задан. При отвале WhatsApp уведомления не придут!",
-            recommendation="Укажите TELEGRAM_ADMIN_CHAT_ID для мгновенных уведомлений о сбоях."
-        ))
-
     return results
 
 
-# ── ПРОВЕРКИ МЕССЕНДЖЕРА MAX И БЕЗОПАСНОСТИ ─────────────────────────────────
+# Обратная совместимость для внешних вызовов check_external_providers
+check_external_providers = check_ai_providers
 
-def check_max_platform() -> List[CheckResult]:
-    results = []
-    # 1. MAX Bot API
-    maxbot_token = os.getenv("MAXBOT_API_TOKEN") or os.getenv("MAX_BOT_TOKEN")
-    if maxbot_token:
-        results.append(CheckResult(
-            category="MAX Platform",
-            name="MAX Bot API Token",
-            passed=True,
-            severity="INFO",
-            detail=f"Токен MAX Bot настроен ({maxbot_token[:6]}...)"
-        ))
 
-    # 2. MAX Personal Bridge (порт 8004 или контейнер max-bridge-test)
-    max_bridge_url = os.getenv("MAX_BRIDGE_URL", "http://localhost:8004").rstrip("/")
-    try:
-        req = urllib.request.Request(f"{max_bridge_url}/health", headers={"User-Agent": "AIDoctor/1.0"})
-        with urllib.request.urlopen(req, timeout=1.5) as resp:
-            if resp.status == 200:
-                results.append(CheckResult(
-                    category="MAX Platform",
-                    name="MAX Personal Bridge Health",
-                    passed=True,
-                    severity="INFO",
-                    detail=f"Bridge доступен на {max_bridge_url}"
-                ))
-    except Exception:
-        pass
-
-    return results
-
+# ── ПРОВЕРКИ БЕЗОПАСНОСТИ И КОМПЛАЕНСА ────────────────────────────────────────
 
 def check_security_and_compliance() -> List[CheckResult]:
     results = []
@@ -475,9 +650,8 @@ def diagnose_system(project_root: Optional[str] = None) -> DoctorReport:
     # Сбор результатов по всем категориям
     all_checks: List[CheckResult] = []
     all_checks.extend(check_sqlite_databases(project_root))
-    all_checks.extend(check_whatsapp_bridge(project_root))
-    all_checks.extend(check_max_platform())
-    all_checks.extend(check_external_providers())
+    all_checks.extend(check_max_platform(project_root))
+    all_checks.extend(check_ai_providers())
     all_checks.extend(check_security_and_compliance())
 
     report.checks = all_checks

@@ -476,8 +476,8 @@ def main():
     passed_count = sum(1 for r in RESULTS if r["status"] == "PASSED")
     total_count = len(RESULTS)
     
-    print(f"| № | Бизнес-процесс | Тестовый сценарий | Статус | Время |")
-    print(f"|---|----------------|-------------------|--------|-------|")
+    print("| № | Бизнес-процесс | Тестовый сценарий | Статус | Время |")
+    print("|---|----------------|-------------------|--------|-------|")
     for r in RESULTS:
         status_sym = "✅ PASS" if r["status"] == "PASSED" else "❌ FAIL"
         print(f"| {r['process_num']} | {r['process_name']} | {r['test_name']} | {status_sym} | {r['time_ms']} ms |")

@@ -19,7 +19,7 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
     
     <link rel="stylesheet" href="/static/css/crm_base.css?v=4.47.0">
-    <link rel="stylesheet" href="/static/css/crm_reactivator.css?v=4.35.4">
+    <link rel="stylesheet" href="/static/css/crm_reactivator.css?v=4.48.0">
     <link rel="stylesheet" href="/static/css/crm_kb.css?v=4.35.4">
 
     <style>
@@ -112,10 +112,20 @@
                 <button id="nav-models" class="main-nav-tab" onclick="switchMainTab('models')">
                     <i class="fas fa-microchip"></i> <span>AI Модели &amp; Роутер</span>
                 </button>
+
+                <div class="nav-section-title">СИСТЕМА &amp; СВЯЗЬ</div>
+                <button id="nav-channels-settings" class="main-nav-tab" onclick="openTenantChannelsSettingsModal()">
+                    <i class="fas fa-sliders-h"></i> <span>Настройки каналов</span>
+                </button>
             </nav>
 
             <!-- Sidebar Footer Controls -->
             <div class="sidebar-footer">
+                <button class="btn-sidebar-secondary" onclick="openTenantChannelsSettingsModal()" title="Настройки каналов связи и оповещений">
+                    <i class="fas fa-sliders-h"></i>
+                    <span>Настройки</span>
+                </button>
+
                 <button class="btn-sidebar-secondary" onclick="openOnboardingModal()" title="Методология онбординга и запуска стажёра Киры">
                     <i class="fas fa-graduation-cap"></i>
                     <span>Онбординг Киры</span>
@@ -146,41 +156,28 @@
                 </div>
 
                 <div class="top-bar-actions">
-                    <!-- WhatsApp Web Status Indicator -->
-                    <div id="wa-status-pill" class="wa-status-pill wa-status-disconnected" onclick="showQrModal()">
+                    <!-- WhatsApp Web Status Indicator (Динамический: виден только если настроен в кабинете) -->
+                    <div id="wa-status-pill" class="wa-status-pill wa-status-disconnected" onclick="showQrModal()" style="display: none;" title="Статус подключения WhatsApp">
                         <i class="fab fa-whatsapp"></i>
                         <span id="wa-status-text">WA: Проверка...</span>
                     </div>
 
-                    <!-- WhatsApp Disconnect Alerts Toggle Button -->
-                    <button type="button" id="wa-alerts-pill" class="wa-status-pill" onclick="handleToggleWhatsAppAlerts(event)" title="Отключить или включить оповещения в Telegram о неподключенном WhatsApp" style="background: rgba(34, 197, 94, 0.14); color: #4ade80; border-color: rgba(34, 197, 94, 0.35);">
-                        <i id="wa-alerts-icon" class="fas fa-bell"></i>
-                        <span id="wa-alerts-text">Оповещения WA: Вкл</span>
-                    </button>
-
-                    <!-- Personal MAX Bridge Status Indicator -->
-                    <div id="max-status-pill" class="wa-status-pill wa-status-disconnected" onclick="showMaxPersonalModal()" style="display: none;">
+                    <!-- Personal MAX Bridge Status Indicator (Единый стандарт: личный аккаунт MAX) -->
+                    <div id="max-status-pill" class="wa-status-pill wa-status-disconnected" onclick="showMaxPersonalModal()" style="display: inline-flex;" title="Личный аккаунт MAX (мост для переписки с клиентами)">
                         <i class="fas fa-comment-dots"></i>
                         <span id="max-status-text">MAX: Проверка...</span>
                     </div>
 
-                    <!-- Official MAX Bot API Pill -->
-                    <div id="maxbot-pill" class="wa-status-pill wa-status-disconnected" onclick="showTenantMaxBotModal()" style="display: none;" title="Настроить MAX-бота для этого кабинета">
+                    <!-- Official MAX Bot API Pill (Единый стандарт: официальный бот MAX) -->
+                    <div id="maxbot-pill" class="wa-status-pill wa-status-disconnected" onclick="showTenantMaxBotModal()" style="display: inline-flex;" title="Официальный MAX-бот этого кабинета">
                         <i class="fas fa-robot"></i>
                         <span id="maxbot-pill-text">MAX-бот: Проверка...</span>
                     </div>
 
-                    <!-- Official MAX Bot Disconnect & Unconfigured Alerts Toggle Button -->
-                    <button type="button" id="maxbot-alerts-pill" class="wa-status-pill" onclick="handleToggleMaxBotAlerts(event)" title="Отключить или включить оповещения о том, что MAX-бот не настроен" style="display: none; background: rgba(168, 85, 247, 0.14); color: #c084fc; border-color: rgba(168, 85, 247, 0.35);">
-                        <i id="maxbot-alerts-icon" class="fas fa-bell"></i>
-                        <span id="maxbot-alerts-text">Оповещения MAX: Вкл</span>
-                    </button>
-
-                    <!-- Dedicated Tenant Telegram Bot Settings Button -->
-                    <button type="button" id="tg-bot-pill" class="wa-status-pill" onclick="showTenantTelegramModal()" title="Настроить отдельный Telegram-бот и chat_id этого кабинета" style="display: none; background: rgba(56, 189, 248, 0.14); color: #38bdf8; border-color: rgba(56, 189, 248, 0.35);">
-                        <i class="fab fa-telegram-plane"></i>
-                        <span id="tg-bot-pill-text">TG-бот: Проверка...</span>
-                    </button>
+                    <!-- Скрытые маркеры совместимости со старыми скриптами/тестами (алерты перенесены в Настройки) -->
+                    <span id="maxbot-alerts-pill" style="display: none !important;"></span>
+                    <span id="tg-bot-pill" style="display: none !important;"></span>
+                    <span id="wa-alerts-pill" style="display: none !important;"></span>
 
                     <button id="btn-top-new-booking" class="btn-primary" onclick="openBookingModal()">
                         <i class="fas fa-plus"></i> <span>Новая запись</span>
@@ -217,8 +214,8 @@
     <script src="/static/js/crm/core.js?v=4.46.0"></script>
     <script src="/static/js/crm/bookings.js?v=4.47.0"></script>
     <script src="/static/js/crm/calendar.js?v=4.47.0"></script>
-    <script src="/static/js/crm/reactivator.js?v=4.46.0"></script>
-    <script src="/static/js/crm/reactivator_chat.js?v=4.46.0"></script>
+    <script src="/static/js/crm/reactivator.js?v=4.48.0"></script>
+    <script src="/static/js/crm/reactivator_chat.js?v=4.48.0"></script>
     <script src="/static/js/crm/whatsapp_modal.js?v=4.46.0"></script>
     <script src="/static/js/crm/max_personal_modal.js?v=4.47.1"></script>
     <script src="/static/js/crm/clients.js?v=4.38.0"></script>

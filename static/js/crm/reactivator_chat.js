@@ -3,9 +3,17 @@
  * Chat workspace, manual messaging, AI draft handling and feedback
  */
 
-        async function selectReactivationClient(phone, name) {
+        async function selectReactivationClient(phone, name, businessType = null) {
             selectedClientPhone = phone;
             selectedClientName = name;
+            if (businessType) {
+                currentChatData.businessType = businessType;
+            } else {
+                const targetClient = (allReactivationClients || []).find(c => c.phone === phone);
+                if (targetClient && targetClient.business_type) {
+                    currentChatData.businessType = targetClient.business_type;
+                }
+            }
 
             applyReactivationFilters();
 
@@ -41,7 +49,11 @@
 
         async function loadChat(phone, silent = false) {
             try {
-                const res = await fetch(`/api/reactivation/chat/${phone}`);
+                let chatUrl = `/api/reactivation/chat/${phone}`;
+                if (currentChatData && currentChatData.businessType) {
+                    chatUrl += `?business_type=${encodeURIComponent(currentChatData.businessType)}`;
+                }
+                const res = await fetch(chatUrl);
                 if (!res.ok) return;
                 const data = await res.json();
 

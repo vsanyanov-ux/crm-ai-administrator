@@ -750,14 +750,15 @@ def _resolve_whatsapp_route_tenant(
 ) -> tuple[str, Optional[dict]]:
     """
     Изолирует маршруты управления WhatsApp по авторизованному пользователю:
-    не-админы всегда привязываются к своему тенанту и при channel != 'whatsapp'
+    не-админы всегда привязываются к своему тенанту и при отключенном WhatsApp
     получают DISABLED без обращения к чужим шлюзам.
     """
     if not isinstance(raw_btype, str):
         raw_btype = "gladkaya"
     user_biz = enforce_user_business_type(current_user, raw_btype)
-    channel = get_tenant_primary_channel(user_biz)
-    if channel != "whatsapp":
+    from core.tenant import is_tenant_whatsapp_enabled
+    if not is_tenant_whatsapp_enabled(user_biz):
+        channel = get_tenant_primary_channel(user_biz)
         return user_biz, {
             "status": "DISABLED",
             "authenticated": False,
@@ -766,7 +767,8 @@ def _resolve_whatsapp_route_tenant(
             "business_type": user_biz,
             "channel": channel,
             "alerts_enabled": False,
-            "message": f"Для данного кабинета используется канал {channel}, а не WhatsApp.",
+            "whatsapp_enabled": False,
+            "message": f"Для кабинета {user_biz} канал WhatsApp отключен в настройках.",
         }
     return user_biz, None
 
@@ -880,16 +882,19 @@ async def get_whatsapp_alerts_settings_route(
     """Возвращает статус Telegram-оповещений о неподключенном WhatsApp для указанного бизнеса."""
     raw_btype = business_type or tenant or "gladkaya"
     b_type, disabled_payload = _resolve_whatsapp_route_tenant(current_user, raw_btype)
+    from core.tenant import is_tenant_whatsapp_enabled
     if disabled_payload is not None:
         return {
             "status": "disabled",
             "business_type": b_type,
             "alerts_enabled": False,
+            "whatsapp_enabled": is_tenant_whatsapp_enabled(b_type),
         }
     return {
         "status": "ok",
         "business_type": b_type,
         "alerts_enabled": is_whatsapp_disconnect_alerts_enabled(b_type),
+        "whatsapp_enabled": is_tenant_whatsapp_enabled(b_type),
     }
 
 
@@ -900,6 +905,7 @@ async def set_whatsapp_alerts_settings_route(
     current_user: dict = Depends(verify_crm_auth),
 ):
     """Включает или отключает Telegram-оповещения о неподключенном WhatsApp."""
+    from core.tenant import is_tenant_whatsapp_enabled
     payload = {}
     try:
         payload = await request.json()
@@ -918,6 +924,7 @@ async def set_whatsapp_alerts_settings_route(
             "status": "disabled",
             "business_type": b_type,
             "alerts_enabled": False,
+            "whatsapp_enabled": is_tenant_whatsapp_enabled(b_type),
         }
 
     raw_enabled = payload.get("alerts_enabled")
@@ -938,4 +945,34 @@ async def set_whatsapp_alerts_settings_route(
         "status": "ok",
         "business_type": b_type,
         "alerts_enabled": saved_enabled,
+        "whatsapp_enabled": is_tenant_whatsapp_enabled(b_type),
+    }
+
+
+@router.post("/whatsapp/toggle-enabled")
+@router.post("/api/whatsapp/toggle-enabled")
+async def toggle_whatsapp_enabled_route(
+    request: Request,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Динамически включает или отключает использование WhatsApp в данном кабинете."""
+    from core.tenant import is_tenant_whatsapp_enabled
+    payload = {}
+    try:
+        payload = await request.json()
+    except Exception:
+        pass
+    raw_btype = payload.get("business_type") or request.query_params.get("business_type") or "gladkaya"
+    b_type = enforce_user_business_type(current_user, raw_btype)
+    tenant_store = get_store(b_type)
+    current_val = is_tenant_whatsapp_enabled(b_type)
+    if "enabled" in payload and payload["enabled"] is not None:
+        next_val = bool(payload["enabled"])
+    else:
+        next_val = not current_val
+    tenant_store.set_setting("whatsapp_enabled", "1" if next_val else "0")
+    return {
+        "status": "ok",
+        "business_type": b_type,
+        "whatsapp_enabled": next_val,
     }

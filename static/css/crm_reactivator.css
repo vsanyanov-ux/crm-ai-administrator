@@ -159,6 +159,39 @@
             padding: 1.25rem;
         }
 
+        /* Live Pilot Cockpit Button Styles & Interactive Feedback */
+        .cockpit-pilot-card .btn-action {
+            cursor: pointer !important;
+            user-select: none;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            outline: none;
+            position: relative;
+        }
+        .cockpit-pilot-card .btn-action:hover {
+            filter: brightness(1.25);
+            transform: translateY(-1px);
+        }
+        .cockpit-pilot-card .btn-action:active {
+            transform: translateY(1px);
+            filter: brightness(0.95);
+        }
+        .cockpit-pilot-card .btn-action.active-pilot-tenant {
+            background: rgba(139, 92, 246, 0.35) !important;
+            border-color: #a78bfa !important;
+            box-shadow: 0 0 10px rgba(139, 92, 246, 0.4) !important;
+            font-weight: 700 !important;
+        }
+        .cockpit-pilot-card .btn-action.active-role-filter {
+            font-weight: 700 !important;
+            filter: brightness(1.2);
+        }
+        .cockpit-pilot-card .btn-action.active-sos-filter {
+            background: rgba(239, 68, 68, 0.35) !important;
+            border-color: #ef4444 !important;
+            box-shadow: 0 0 12px rgba(239, 68, 68, 0.6) !important;
+            font-weight: 700 !important;
+        }
+
         .table-responsive {
             overflow-x: auto;
         }

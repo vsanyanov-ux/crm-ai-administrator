@@ -24,7 +24,9 @@ tenants:
     default_tab: "bookings"
     clients_label: "База клиентов 360°"
     show_telegram_settings: false
+    show_maxbot_settings: true
     show_max_personal_settings: true
+    show_whatsapp: true
     aliases:
       - "cosmetology"
       - "salon"
@@ -52,6 +54,8 @@ tenants:
     clients_label: "База клиентов"
     show_telegram_settings: false
     show_maxbot_settings: true
+    show_max_personal_settings: true
+    show_whatsapp: false
     aliases:
       - "test_max"
       - "alexandra_rehearsal"

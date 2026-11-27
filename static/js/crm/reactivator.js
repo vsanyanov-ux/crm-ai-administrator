@@ -27,36 +27,48 @@
         // ====================================================================
         // REACTIVATOR & CAMPAIGN LOGIC
         // ====================================================================
-        async function fetchReactivationStats() {
+        let currentCockpitTenant = 'all';
+        let currentEmployeeFilter = 'all';
+        let cockpitAttentionOnly = false;
+
+        async function fetchReactivationStats(tenant = currentCockpitTenant) {
             try {
-                const res = await fetch('/api/reactivation/stats');
+                let url = '/api/reactivation/stats';
+                if (tenant) {
+                    url += `?business_type=${encodeURIComponent(tenant)}`;
+                }
+                const res = await fetch(url);
                 if (!res.ok) return;
                 const stats = await res.json();
 
-                document.getElementById('react-stat-sleeping').textContent = stats.sleeping;
-                document.getElementById('react-stat-active').textContent = stats.active;
-                document.getElementById('react-stat-paused').textContent = stats.paused;
-                document.getElementById('react-stat-reactivated').textContent = stats.reactivated;
-                document.getElementById('react-stat-roi').textContent = `${stats.roi ? stats.roi.toLocaleString() : 0} ₽`;
+                const sleepEl = document.getElementById('react-stat-sleeping');
+                if (sleepEl) sleepEl.textContent = stats.sleeping;
+                const actEl = document.getElementById('react-stat-active');
+                if (actEl) actEl.textContent = stats.active;
+                const pauEl = document.getElementById('react-stat-paused');
+                if (pauEl) pauEl.textContent = stats.paused;
+                const recEl = document.getElementById('react-stat-reactivated');
+                if (recEl) recEl.textContent = stats.reactivated;
+                const roiEl = document.getElementById('react-stat-roi');
+                if (roiEl) roiEl.textContent = `${stats.roi ? stats.roi.toLocaleString() : 0} ₽`;
 
                 const banner = document.getElementById('paused-alert-banner');
                 const bannerText = document.getElementById('paused-alert-text');
-                if (stats.paused > 0) {
-                    banner.style.display = 'flex';
-                    bannerText.textContent = `⚠️ Внимание: ${stats.paused} клиент(ов) на паузе ожидают ответа человека! Нажмите для фильтрации.`;
-                } else {
-                    banner.style.display = 'none';
+                if (banner && bannerText) {
+                    if (stats.paused > 0) {
+                        banner.style.display = 'flex';
+                        bannerText.textContent = `⚠️ Внимание: ${stats.paused} клиент(ов) на паузе ожидают ответа человека! Нажмите для фильтрации.`;
+                    } else {
+                        banner.style.display = 'none';
+                    }
                 }
-            } catch (e) { console.error(e); }
+            } catch (e) { console.error('fetchReactivationStats error:', e); }
         }
-
-        let currentCockpitTenant = 'all';
-        let currentEmployeeFilter = 'all';
 
         async function fetchReactivationClients() {
             try {
                 let url = '/api/reactivation/clients';
-                if (currentCockpitTenant && currentCockpitTenant !== 'all') {
+                if (currentCockpitTenant) {
                     url += `?business_type=${encodeURIComponent(currentCockpitTenant)}`;
                 }
                 const res = await fetch(url);
@@ -64,14 +76,18 @@
                 allReactivationClients = await res.json();
                 applyReactivationFilters();
                 updateCockpitPilotBadge();
-            } catch (e) { console.error(e); }
+            } catch (e) { console.error('fetchReactivationClients error:', e); }
         }
 
         async function updateCockpitPilotBadge() {
             try {
                 const isAdmin = window.currentUser && (((window.currentUser.role || '').toLowerCase() === 'admin') || ((window.currentUser.username || '').toLowerCase() === 'admin'));
                 if (!isAdmin) return;
-                const res = await fetch('/api/crm/cockpit/summary');
+                let url = '/api/crm/cockpit/summary';
+                if (currentCockpitTenant) {
+                    url += `?business_type=${encodeURIComponent(currentCockpitTenant)}`;
+                }
+                const res = await fetch(url);
                 if (!res.ok) return;
                 const data = await res.json();
                 const badge = document.getElementById('cockpit-pilot-badge');
@@ -83,41 +99,92 @@
 
         function selectCockpitTenant(tenant) {
             currentCockpitTenant = tenant;
-            document.querySelectorAll('.cockpit-pilot-card .btn-action').forEach(b => {
-                if (b.id && b.id.startsWith('pilot-t-')) {
-                    b.classList.remove('active-pilot-tenant');
-                    b.style.background = '';
+            ['all', 'gladkaya', 'test'].forEach(t => {
+                const btn = document.getElementById(`pilot-t-${t}`);
+                if (!btn) return;
+                if (t === tenant) {
+                    btn.classList.add('active-pilot-tenant');
+                    if (t === 'all') {
+                        btn.style.background = 'rgba(139, 92, 246, 0.35)';
+                        btn.style.borderColor = '#a78bfa';
+                        btn.style.boxShadow = '0 0 10px rgba(139, 92, 246, 0.4)';
+                    } else if (t === 'gladkaya') {
+                        btn.style.background = 'rgba(16, 185, 129, 0.25)';
+                        btn.style.borderColor = '#34d399';
+                        btn.style.boxShadow = '0 0 10px rgba(16, 185, 129, 0.4)';
+                    } else if (t === 'test') {
+                        btn.style.background = 'rgba(168, 85, 247, 0.25)';
+                        btn.style.borderColor = '#c084fc';
+                        btn.style.boxShadow = '0 0 10px rgba(168, 85, 247, 0.4)';
+                    }
+                    btn.style.fontWeight = '700';
+                } else {
+                    btn.classList.remove('active-pilot-tenant');
+                    btn.style.background = '';
+                    btn.style.boxShadow = '';
+                    btn.style.fontWeight = '';
+                    if (t === 'gladkaya') btn.style.borderColor = 'rgba(16, 185, 129, 0.4)';
+                    else if (t === 'test') btn.style.borderColor = 'rgba(168, 85, 247, 0.4)';
+                    else btn.style.borderColor = '';
                 }
             });
-            const activeBtn = document.getElementById(`pilot-t-${tenant}`);
-            if (activeBtn) {
-                activeBtn.classList.add('active-pilot-tenant');
-                activeBtn.style.background = 'rgba(255, 255, 255, 0.15)';
-            }
+
             fetchReactivationClients();
-            if (typeof fetchReactivationStats === 'function') {
-                fetchReactivationStats();
-            }
+            fetchReactivationStats(tenant);
         }
 
         function filterByEmployeeRole(role) {
             currentEmployeeFilter = (currentEmployeeFilter === role) ? 'all' : role;
             ['receptionist', 'manager'].forEach(r => {
                 const btn = document.getElementById(`pilot-role-${r}`);
-                if (btn) {
-                    btn.style.boxShadow = (currentEmployeeFilter === r) ? '0 0 0 2px #fff' : '';
+                if (!btn) return;
+                if (currentEmployeeFilter === r) {
+                    btn.classList.add('active-role-filter');
+                    if (r === 'receptionist') {
+                        btn.style.background = 'rgba(16, 185, 129, 0.3)';
+                        btn.style.borderColor = '#34d399';
+                        btn.style.boxShadow = '0 0 10px rgba(16, 185, 129, 0.5)';
+                    } else {
+                        btn.style.background = 'rgba(59, 130, 246, 0.3)';
+                        btn.style.borderColor = '#60a5fa';
+                        btn.style.boxShadow = '0 0 10px rgba(59, 130, 246, 0.5)';
+                    }
+                    btn.style.fontWeight = '700';
+                } else {
+                    btn.classList.remove('active-role-filter');
+                    btn.style.boxShadow = '';
+                    btn.style.fontWeight = '';
+                    if (r === 'receptionist') {
+                        btn.style.background = 'rgba(16, 185, 129, 0.12)';
+                        btn.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+                    } else {
+                        btn.style.background = 'rgba(59, 130, 246, 0.12)';
+                        btn.style.borderColor = 'rgba(59, 130, 246, 0.3)';
+                    }
                 }
             });
             applyReactivationFilters();
         }
 
         function filterByCockpitAttention() {
-            filterReactivationByStatus('paused');
+            cockpitAttentionOnly = !cockpitAttentionOnly;
             const alertBtn = document.getElementById('pilot-role-attention');
             if (alertBtn) {
-                alertBtn.style.boxShadow = '0 0 0 2px #ef4444';
-                setTimeout(() => { alertBtn.style.boxShadow = ''; }, 1500);
+                if (cockpitAttentionOnly) {
+                    alertBtn.classList.add('active-sos-filter');
+                    alertBtn.style.background = 'rgba(239, 68, 68, 0.35)';
+                    alertBtn.style.borderColor = '#ef4444';
+                    alertBtn.style.boxShadow = '0 0 12px rgba(239, 68, 68, 0.6)';
+                    alertBtn.style.fontWeight = '700';
+                } else {
+                    alertBtn.classList.remove('active-sos-filter');
+                    alertBtn.style.background = 'rgba(239, 68, 68, 0.15)';
+                    alertBtn.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+                    alertBtn.style.boxShadow = '';
+                    alertBtn.style.fontWeight = '';
+                }
             }
+            applyReactivationFilters();
         }
 
         function filterReactivationByStatus(status) {
@@ -135,10 +202,33 @@
             const query = (document.getElementById('reactSearchInput')?.value || '').toLowerCase().trim();
             filteredReactivationClients = allReactivationClients || [];
 
+            // 1. Фильтр по статусу (Все, Спят, ИИ, Пауза, Записаны)
             if (activeReactivationFilter !== 'all') {
                 filteredReactivationClients = filteredReactivationClients.filter(c => c.status === activeReactivationFilter);
             }
 
+            // 2. Фильтр Cockpit: Роль сотрудника (Ресепшионист vs Менеджер)
+            if (currentEmployeeFilter && currentEmployeeFilter !== 'all') {
+                filteredReactivationClients = filteredReactivationClients.filter(c => {
+                    const r = c.employee_role || '';
+                    if (currentEmployeeFilter === 'receptionist') {
+                        return r === 'receptionist';
+                    }
+                    if (currentEmployeeFilter === 'manager') {
+                        return r === 'manager' || r === 'manager_wa' || !r;
+                    }
+                    return true;
+                });
+            }
+
+            // 3. Фильтр Cockpit: SOS / Внимание оператора
+            if (cockpitAttentionOnly) {
+                filteredReactivationClients = filteredReactivationClients.filter(c => {
+                    return Boolean(c.has_handover || c.is_paused || c.attention || c.status === 'paused');
+                });
+            }
+
+            // 4. Поиск по имени и телефону
             if (query) {
                 filteredReactivationClients = filteredReactivationClients.filter(c => {
                     const name = (c.name || '').toLowerCase();
@@ -162,8 +252,9 @@
                 return;
             }
 
-            // Проверка сигнатуры списка: если состав, статусы и балансы не изменились, не сбрасываем DOM
-            const signature = list.map(c => `${c.phone}_${c.status}_${c.balance || ''}`).join('|');
+            // Проверка сигнатуры списка: состав, статус, баланс, роль, тенант и состояние фильтров
+            const signature = `${currentCockpitTenant}_${currentEmployeeFilter}_${cockpitAttentionOnly}_` + 
+                list.map(c => `${c.phone}_${c.status}_${c.balance || ''}_${c.employee_role || ''}_${c.business_type || ''}`).join('|');
             const isChatSelectedSame = tbody.dataset.selectedPhone === String(selectedClientPhone || '');
             if (tbody.dataset.renderedSignature === signature && isChatSelectedSame) {
                 updateReactTableRowsCheckedState();
@@ -183,7 +274,7 @@
                 if (isChatSelected) tr.classList.add('selected');
                 if (isBroadcastChecked) tr.classList.add('broadcast-selected');
 
-                tr.onclick = () => selectReactivationClient(c.phone, c.name);
+                tr.onclick = () => selectReactivationClient(c.phone, c.name, c.business_type);
 
                 let badge = '';
                 if (c.status === 'reactivated') badge = '<span class="badge-chip badge-reactivated">Записан</span>';
@@ -191,11 +282,31 @@
                 else if (c.status === 'paused') badge = '<span class="badge-chip badge-paused">Пауза ИИ</span>';
                 else badge = '<span class="badge-chip badge-sleeping">Спит</span>';
 
+                // Метка кабинета (если выбран режим "Все")
+                let tenantBadge = '';
+                if (c.tenant_label) {
+                    const tColor = c.business_type === 'gladkaya' ? '#34d399' : '#c084fc';
+                    const tBg = c.business_type === 'gladkaya' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(168, 85, 247, 0.15)';
+                    tenantBadge = `<span style="font-size: 0.68rem; padding: 1px 5px; border-radius: 4px; background: ${tBg}; color: ${tColor}; margin-left: 6px;">${escapeHtml(c.tenant_label)}</span>`;
+                }
+
+                // Метка роли сотрудника
+                let roleBadge = '';
+                if (c.employee_role === 'receptionist') {
+                    roleBadge = `<span style="font-size: 0.68rem; padding: 1px 5px; border-radius: 4px; background: rgba(16, 185, 129, 0.15); color: #34d399; margin-left: 4px;" title="Холодный поток с рекламы (MaxBot)">🛎️ MaxBot</span>`;
+                }
+
+                // Индикатор SOS
+                let sosBadge = '';
+                if (c.has_handover) {
+                    sosBadge = `<span style="font-size: 0.68rem; padding: 1px 5px; border-radius: 4px; background: rgba(239, 68, 68, 0.25); color: #f87171; margin-left: 4px;" title="Требует внимания оператора">🔴 SOS</span>`;
+                }
+
                 tr.innerHTML = `
                     <td style="text-align: center; width: 40px;" onclick="event.stopPropagation()">
                         <input type="checkbox" class="react-client-cb" ${isBroadcastChecked ? 'checked' : ''} onchange="toggleReactClientSelection('${escapeHtml(c.phone)}', this.checked)">
                     </td>
-                    <td><strong>${escapeHtml(c.name)}</strong></td>
+                    <td><strong>${escapeHtml(c.name)}</strong>${tenantBadge}${roleBadge}${sosBadge}</td>
                     <td><code>${escapeHtml(c.phone)}</code></td>
                     <td>${escapeHtml(c.balance || '0 ₽')}</td>
                     <td>${badge}</td>

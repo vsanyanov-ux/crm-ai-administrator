@@ -22,7 +22,7 @@ from api.dependencies import verify_crm_auth
 from core.audit import record_audit_event
 from core.errors import safe_internal_error
 from core.phone_utils import normalize_phone
-from core.tenant import resolve_business_type, resolve_target_store, enforce_user_business_type
+from core.tenant import resolve_business_type, resolve_target_store, enforce_user_business_type, is_admin_user
 
 # Импорт сервисного слоя реактивации
 from services.reactivation_service import (
@@ -133,6 +133,8 @@ async def get_reactivation_clients(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Возвращает список клиентов для текущего мастера (тенанта) с наложением статусов из изолированной БД с учетом срока давности."""
+    if is_admin_user(current_user) and (business_type == "all" or not business_type):
+        return get_reactivation_clients_list("all", retention_days=retention_days)
     b_type = enforce_user_business_type(current_user, business_type)
     return get_reactivation_clients_list(b_type, retention_days=retention_days)
 
@@ -144,6 +146,8 @@ async def get_reactivation_stats(
     current_user: dict = Depends(verify_crm_auth)
 ):
     """Вычисляет динамическую статистику для активного мастера (тенанта) с учетом срока давности записей."""
+    if is_admin_user(current_user) and (business_type == "all" or not business_type):
+        return calculate_reactivation_stats("all", retention_days=retention_days)
     b_type = enforce_user_business_type(current_user, business_type)
     return calculate_reactivation_stats(b_type, retention_days=retention_days)
 

@@ -21,6 +21,14 @@ logger = logging.getLogger("ai_admin")
 
 def get_reactivation_clients_list(b_type: str, retention_days: int = DEFAULT_RETENTION_DAYS) -> List[Dict[str, Any]]:
     """Возвращает список клиентов с рассчитанными статусами для тенанта."""
+    if b_type == "all":
+        all_tenants = ["gladkaya", "test"]
+        combined_clients = []
+        for t_slug in all_tenants:
+            t_clients = get_reactivation_clients_list(t_slug, retention_days=retention_days)
+            combined_clients.extend(t_clients)
+        return combined_clients
+
     target_store = get_store(b_type)
     clients = load_salon_clients(business_type=b_type)
     reactivated_phones = get_reactivated_phones(target_store, retention_days=retention_days)
@@ -32,6 +40,8 @@ def get_reactivation_clients_list(b_type: str, retention_days: int = DEFAULT_RET
         logger.error(f"Error fetching sessions for {b_type}: {e}")
         all_sessions = {}
         states_cache = {}
+
+    tenant_name = "Татьяна" if b_type == "gladkaya" else ("Александра" if b_type == "test" else b_type)
 
     for client in clients:
         phone = (client.get("phone") or "").strip()
@@ -49,12 +59,88 @@ def get_reactivation_clients_list(b_type: str, retention_days: int = DEFAULT_RET
             states_cache=states_cache,
             business_type=b_type,
         )
+        client["business_type"] = b_type
+        client["tenant_label"] = tenant_name
+
+        # Классификация роли цифрового сотрудника и статуса внимания
+        matching = find_matching_sessions(
+            phone,
+            normalized_phone=normalized_phone,
+            all_sessions=all_sessions,
+            target_store=target_store,
+            states_cache=states_cache,
+        )
+        emp_role = "manager"
+        channel = "whatsapp"
+        has_handover = False
+        is_paused = False
+
+        if matching:
+            for sid in matching:
+                st = states_cache.get(sid, {}) if states_cache else {}
+                ch = str(st.get("channel") or "").lower()
+                s_lower = sid.lower()
+                if s_lower.startswith("maxbot_") or ch == "maxbot":
+                    emp_role = "receptionist"
+                    channel = "maxbot"
+                elif s_lower.startswith("max_personal_") or ch == "max_personal":
+                    emp_role = "manager"
+                    channel = "max_personal"
+                elif s_lower.startswith("whatsapp_") or ch == "whatsapp":
+                    emp_role = "manager"
+                    channel = "whatsapp"
+
+                if st.get("handover_active") or st.get("requires_operator"):
+                    has_handover = True
+                if st.get("ai_paused"):
+                    is_paused = True
+
+        client["employee_role"] = emp_role
+        client["channel"] = channel
+        client["has_handover"] = has_handover
+        client["is_paused"] = is_paused
+        client["attention"] = bool(has_handover or is_paused or client["status"] == "paused")
 
     return clients
 
 
 def calculate_reactivation_stats(b_type: str, retention_days: int = DEFAULT_RETENTION_DAYS) -> Dict[str, Any]:
     """Рассчитывает статистику реактивации, балансов и прогнозируемый ROI."""
+    if b_type == "all":
+        all_tenants = ["gladkaya", "test"]
+        tot_clients = 0
+        tot_with_dep = 0
+        tot_without_dep = 0
+        tot_sleep = 0
+        tot_active = 0
+        tot_paused = 0
+        tot_reactivated = 0
+        tot_roi = 0
+
+        for t_slug in all_tenants:
+            st = calculate_reactivation_stats(t_slug, retention_days=retention_days)
+            tot_clients += st.get("total_clients", 0)
+            tot_with_dep += st.get("clients_with_deposit", 0)
+            tot_without_dep += st.get("clients_without_deposit", 0)
+            tot_sleep += st.get("sleeping", 0)
+            tot_active += st.get("active", 0)
+            tot_paused += st.get("paused", 0)
+            tot_reactivated += st.get("reactivated", 0)
+            tot_roi += st.get("roi", 0)
+
+        return {
+            "total_clients": tot_clients,
+            "clients_with_deposit": tot_with_dep,
+            "clients_without_deposit": tot_without_dep,
+            "sleeping": tot_sleep,
+            "active": tot_active,
+            "paused": tot_paused,
+            "reactivated": tot_reactivated,
+            "roi": tot_roi,
+            "retention_days": retention_days,
+            "business_type": "all",
+        }
+
     target_store = get_store(b_type)
     clients = load_salon_clients(business_type=b_type)
     total_clients = len(clients)

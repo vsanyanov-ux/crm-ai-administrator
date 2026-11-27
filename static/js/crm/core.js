@@ -124,8 +124,9 @@
                     defaultTab: cfg.default_tab || cfg.allowed_tabs[0] || 'bookings',
                     clientsLabel: cfg.clients_label || 'База клиентов',
                     showTelegramSettings: Boolean(cfg.show_telegram_settings),
-                    showMaxBotSettings: Boolean(cfg.show_maxbot_settings),
-                    showMaxPersonalSettings: Boolean(cfg.show_max_personal_settings || String(cfg.primary_channel || '').toLowerCase() === 'max_personal'),
+                    showMaxBotSettings: true,
+                    showMaxPersonalSettings: true,
+                    showWhatsapp: Boolean(cfg.show_whatsapp !== undefined ? cfg.show_whatsapp : (cfg.primary_channel === 'whatsapp')),
                 };
             }
             const fullName = (user?.full_name || '').toLowerCase();
@@ -147,6 +148,7 @@
                     showTelegramSettings: false,
                     showMaxBotSettings: true,
                     showMaxPersonalSettings: true,
+                    showWhatsapp: false,
                 };
             }
             const isForma = bType === 'forma' ||
@@ -166,6 +168,9 @@
                     defaultTab: 'reactivator',
                     clientsLabel: 'База клиентов 360°',
                     showTelegramSettings: false,
+                    showMaxBotSettings: true,
+                    showMaxPersonalSettings: true,
+                    showWhatsapp: true,
                 };
             }
             return {
@@ -177,6 +182,9 @@
                 defaultTab: 'bookings',
                 clientsLabel: 'База клиентов 360°',
                 showTelegramSettings: false,
+                showMaxBotSettings: true,
+                showMaxPersonalSettings: true,
+                showWhatsapp: true,
             };
         }
 
@@ -264,36 +272,28 @@
             const maxBotAlertsPill = document.getElementById('maxbot-alerts-pill');
             const tgBotPill = document.getElementById('tg-bot-pill');
 
-            const isWhatsapp = ui.primaryChannel === 'whatsapp';
-            const isMaxPersonal = ui.primaryChannel === 'max_personal';
-            const isMaxBot = ui.primaryChannel === 'maxbot';
-            const showMaxBot = isMaxBot || Boolean(ui.showMaxBotSettings);
-            const showMaxPersonal = isMaxPersonal || Boolean(ui.showMaxPersonalSettings);
-
-            if (waStatusPill) {
-                if (isWhatsapp) waStatusPill.style.display = '';
-                else waStatusPill.style.setProperty('display', 'none', 'important');
-            }
-            if (waAlertsPill) {
-                if (isWhatsapp) waAlertsPill.style.display = '';
-                else waAlertsPill.style.setProperty('display', 'none', 'important');
-            }
+            // ЕДИНЫЙ СТАНДАРТ: Две основные плашки MAX отображаются во ВСЕХ кабинетах
             if (maxStatusPill) {
-                if (showMaxPersonal) maxStatusPill.style.setProperty('display', 'inline-flex', 'important');
-                else maxStatusPill.style.setProperty('display', 'none', 'important');
+                maxStatusPill.style.setProperty('display', 'inline-flex', 'important');
             }
             if (maxBotPill) {
-                if (showMaxBot) maxBotPill.style.setProperty('display', 'inline-flex', 'important');
-                else maxBotPill.style.setProperty('display', 'none', 'important');
+                maxBotPill.style.setProperty('display', 'inline-flex', 'important');
             }
-            if (maxBotAlertsPill) {
-                if (showMaxBot) maxBotAlertsPill.style.setProperty('display', 'inline-flex', 'important');
-                else maxBotAlertsPill.style.setProperty('display', 'none', 'important');
+
+            // WhatsApp отображается ДИНАМИЧЕСКИ: только если он включен/настроен для кабинета
+            const showWhatsapp = Boolean(ui.showWhatsapp);
+            if (waStatusPill) {
+                if (showWhatsapp) {
+                    waStatusPill.style.display = '';
+                } else {
+                    waStatusPill.style.setProperty('display', 'none', 'important');
+                }
             }
-            if (tgBotPill) {
-                if (ui.showTelegramSettings) tgBotPill.style.setProperty('display', 'inline-flex', 'important');
-                else tgBotPill.style.setProperty('display', 'none', 'important');
-            }
+
+            // Устаревшие кнопки алертов удалены из шапки (перенесены в Настройки сайдбара)
+            if (waAlertsPill) waAlertsPill.style.setProperty('display', 'none', 'important');
+            if (maxBotAlertsPill) maxBotAlertsPill.style.setProperty('display', 'none', 'important');
+            if (tgBotPill) tgBotPill.style.setProperty('display', 'none', 'important');
 
             const titleEl = document.querySelector('.logo-text h1');
             if (titleEl) titleEl.textContent = ui.displayName;

@@ -60,6 +60,9 @@ _BUILTIN_FALLBACK_TENANTS: Dict[str, Dict[str, Any]] = {
         "default_tab": "bookings",
         "clients_label": "База клиентов 360°",
         "show_telegram_settings": False,
+        "show_maxbot_settings": True,
+        "show_max_personal_settings": True,
+        "show_whatsapp": True,
         "aliases": ["cosmetology", "salon", "default"],
         "usernames": ["gladkaya"],
     },
@@ -75,6 +78,9 @@ _BUILTIN_FALLBACK_TENANTS: Dict[str, Dict[str, Any]] = {
         "default_tab": "bookings",
         "clients_label": "База клиентов",
         "show_telegram_settings": True,
+        "show_maxbot_settings": True,
+        "show_max_personal_settings": True,
+        "show_whatsapp": False,
         "aliases": ["test_max", "alexandra_rehearsal"],
         "usernames": ["test"],
     },
@@ -127,10 +133,11 @@ def _normalize_tenant_entry(slug: str, raw: Dict[str, Any]) -> Dict[str, Any]:
     entry["default_tab"] = default_tab
     entry.setdefault("clients_label", "База клиентов" if entry["ui_profile"] == "compact" else "База клиентов 360°")
     entry["show_telegram_settings"] = bool(entry.get("show_telegram_settings", entry["strict_telegram_isolation"]))
-    entry["show_maxbot_settings"] = bool(entry.get("show_maxbot_settings", False))
+    entry["show_maxbot_settings"] = bool(entry.get("show_maxbot_settings", True))
     entry["show_max_personal_settings"] = bool(
-        entry.get("show_max_personal_settings", entry["primary_channel"] == "max_personal")
+        entry.get("show_max_personal_settings", True)
     )
+    entry["show_whatsapp"] = bool(entry.get("show_whatsapp", entry["primary_channel"] == "whatsapp"))
     entry.setdefault(
         "specialist_name",
         "Татьяна" if clean_slug == "gladkaya" else ("Александра" if clean_slug == "test" else ""),
@@ -265,6 +272,23 @@ def get_tenant_config(business_type: Optional[str] = None) -> Dict[str, Any]:
     return _normalize_tenant_entry(b_type, {})
 
 
+def is_tenant_whatsapp_enabled(business_type: Optional[str] = None) -> bool:
+    """Проверяет, включен ли WhatsApp для указанного тенанта (БД setting 'whatsapp_enabled' -> config 'show_whatsapp' -> primary_channel == 'whatsapp')."""
+    b_slug = resolve_business_type(business_type=business_type)
+    try:
+        from core.db.store import get_store
+        store = get_store(b_slug)
+        db_val = store.get_setting("whatsapp_enabled")
+        if db_val is not None:
+            return str(db_val).strip().lower() not in ("0", "false", "no", "off")
+    except Exception:
+        pass
+    cfg = get_tenant_config(b_slug)
+    if "show_whatsapp" in cfg:
+        return bool(cfg["show_whatsapp"])
+    return cfg.get("primary_channel") == "whatsapp"
+
+
 def get_tenant_ui_config(business_type: Optional[str] = None) -> Dict[str, Any]:
     cfg = get_tenant_config(business_type)
     return {
@@ -278,8 +302,9 @@ def get_tenant_ui_config(business_type: Optional[str] = None) -> Dict[str, Any]:
         "default_tab": cfg["default_tab"],
         "clients_label": cfg["clients_label"],
         "show_telegram_settings": cfg["show_telegram_settings"],
-        "show_maxbot_settings": bool(cfg.get("show_maxbot_settings", False)),
-        "show_max_personal_settings": bool(cfg.get("show_max_personal_settings", False)),
+        "show_maxbot_settings": bool(cfg.get("show_maxbot_settings", True)),
+        "show_max_personal_settings": bool(cfg.get("show_max_personal_settings", True)),
+        "show_whatsapp": is_tenant_whatsapp_enabled(cfg["slug"]),
         "specialist_name": str(cfg.get("specialist_name") or ""),
     }
 

@@ -39,25 +39,24 @@ function getOwnCabinetTitle() {
 }
 
 async function checkWhatsAppStatus(isManualOpen = false) {
-    if (detectPrimaryChannel() !== 'whatsapp') {
-        return;
-    }
     try {
         const modal = document.getElementById('qrModal');
         const isModalActive = modal && modal.classList.contains('active');
         const tenant = detectUserTenant();
+        const pill = document.getElementById('wa-status-pill');
 
         const res = await fetch(`/api/whatsapp/status?business_type=${encodeURIComponent(tenant)}`);
         if (!res.ok) return;
         const data = await res.json();
 
-        if (data.status === 'DISABLED') {
+        if (data.status === 'DISABLED' || data.whatsapp_enabled === false) {
+            if (pill) pill.style.setProperty('display', 'none', 'important');
             return;
         }
 
+        if (pill) pill.style.display = '';
         updateWhatsAppAlertsUI(data.alerts_enabled !== false);
 
-        const pill = document.getElementById('wa-status-pill');
         const text = document.getElementById('wa-status-text');
 
         if (data.authenticated || data.status === 'READY') {

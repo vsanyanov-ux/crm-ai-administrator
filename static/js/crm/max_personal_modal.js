@@ -752,3 +752,188 @@ async function handleSetTenantMaxBotWebhook() {
         if (btn) btn.disabled = false;
     }
 }
+
+// ── ЕДИНЫЙ ЦЕНТР УПРАВЛЕНИЯ КАНАЛАМИ И ОПОВЕЩЕНИЯМИ (САЙДБАР) ───────────────────
+
+let currentChannelsSettingsState = {
+    maxbotAlerts: true,
+    maxpersonalAlerts: true,
+    whatsappEnabled: true,
+    whatsappAlerts: true,
+};
+
+async function openTenantChannelsSettingsModal() {
+    const modal = document.getElementById('tenantChannelsSettingsModal');
+    if (modal) modal.classList.add('active');
+
+    const tenant = (typeof detectUserTenant === 'function' ? detectUserTenant() : '') || 'gladkaya';
+    const startCmdEl = document.getElementById('settings-notify-start-cmd');
+    if (startCmdEl) {
+        startCmdEl.textContent = `/start ${tenant}`;
+    }
+
+    await refreshChannelsSettingsModalUI();
+}
+
+function closeTenantChannelsSettingsModal() {
+    const modal = document.getElementById('tenantChannelsSettingsModal');
+    if (modal) modal.classList.remove('active');
+}
+
+async function refreshChannelsSettingsModalUI() {
+    const tenant = (typeof detectUserTenant === 'function' ? detectUserTenant() : '') || 'gladkaya';
+
+    // 1. MAX-бот
+    try {
+        const botData = await checkTenantMaxBotConfig();
+        const descEl = document.getElementById('settings-maxbot-status-desc');
+        const alertBtn = document.getElementById('settingsMaxBotAlertBtn');
+        if (descEl) {
+            if (botData?.configured) {
+                descEl.innerHTML = `<span style="color: #4ade80;">● Настроен:</span> <b>@${botData.bot_name || 'bot'}</b>`;
+            } else {
+                descEl.innerHTML = `<span style="color: #f87171;">● Не настроен</span> (токен отсутствует)`;
+            }
+        }
+        if (alertBtn && botData) {
+            const isEnabled = botData.alerts_enabled !== false;
+            currentChannelsSettingsState.maxbotAlerts = isEnabled;
+            alertBtn.innerHTML = isEnabled ? '<i class="fas fa-bell"></i> Вкл' : '<i class="fas fa-bell-slash"></i> Выкл';
+            alertBtn.style.color = isEnabled ? '#4ade80' : '#94a3b8';
+            alertBtn.style.borderColor = isEnabled ? 'rgba(34, 197, 94, 0.4)' : 'rgba(255,255,255,0.15)';
+        }
+    } catch (e) {
+        console.warn('[Settings Modal] Ошибка загрузки MAX-бота:', e);
+    }
+
+    // 2. Личный MAX
+    try {
+        const resAlerts = await fetch(`/api/max-personal/alerts-settings?business_type=${encodeURIComponent(tenant)}`);
+        if (resAlerts.ok) {
+            const alertData = await resAlerts.json();
+            const isEnabled = alertData.alerts_enabled !== false;
+            currentChannelsSettingsState.maxpersonalAlerts = isEnabled;
+            const alertBtn = document.getElementById('settingsMaxPersonalAlertBtn');
+            if (alertBtn) {
+                alertBtn.innerHTML = isEnabled ? '<i class="fas fa-bell"></i> Вкл' : '<i class="fas fa-bell-slash"></i> Выкл';
+                alertBtn.style.color = isEnabled ? '#4ade80' : '#94a3b8';
+                alertBtn.style.borderColor = isEnabled ? 'rgba(34, 197, 94, 0.4)' : 'rgba(255,255,255,0.15)';
+            }
+        }
+        const descEl = document.getElementById('settings-maxpersonal-status-desc');
+        if (descEl && currentBridgeState) {
+            if (currentBridgeState.authenticated) {
+                descEl.innerHTML = `<span style="color: #4ade80;">● Подключен:</span> ${currentBridgeState.user?.name || currentBridgeState.phone || 'Аккаунт мастера'}`;
+            } else {
+                descEl.innerHTML = `<span style="color: #f87171;">● Отключен</span> (требуется QR-авторизация)`;
+            }
+        }
+    } catch (e) {
+        console.warn('[Settings Modal] Ошибка загрузки личного MAX:', e);
+    }
+
+    // 3. WhatsApp
+    try {
+        const resWa = await fetch(`/api/whatsapp/alerts-settings?business_type=${encodeURIComponent(tenant)}`);
+        if (resWa.ok) {
+            const waData = await resWa.json();
+            const isWaEnabled = waData.whatsapp_enabled !== false && waData.status !== 'disabled';
+            currentChannelsSettingsState.whatsappEnabled = isWaEnabled;
+            currentChannelsSettingsState.whatsappAlerts = waData.alerts_enabled !== false;
+
+            const enabledBtn = document.getElementById('settingsWaEnabledBtn');
+            const alertBtn = document.getElementById('settingsWaAlertBtn');
+            const alertRow = document.getElementById('settingsWaAlertsRow');
+            const qrBtn = document.getElementById('settingsWaQrBtn');
+
+            if (enabledBtn) {
+                enabledBtn.innerHTML = isWaEnabled ? '<i class="fas fa-check-circle" style="color:#4ade80;"></i> Включен' : '<i class="fas fa-times-circle" style="color:#f87171;"></i> Отключен';
+                enabledBtn.style.color = isWaEnabled ? '#4ade80' : '#f87171';
+                enabledBtn.style.borderColor = isWaEnabled ? 'rgba(34, 197, 94, 0.4)' : 'rgba(239, 68, 68, 0.4)';
+            }
+            if (alertRow) {
+                alertRow.style.display = isWaEnabled ? 'flex' : 'none';
+            }
+            if (qrBtn) {
+                qrBtn.style.display = isWaEnabled ? '' : 'none';
+            }
+            if (alertBtn) {
+                const isAlertOn = waData.alerts_enabled !== false;
+                alertBtn.innerHTML = isAlertOn ? '<i class="fas fa-bell"></i> Вкл' : '<i class="fas fa-bell-slash"></i> Выкл';
+                alertBtn.style.color = isAlertOn ? '#4ade80' : '#94a3b8';
+                alertBtn.style.borderColor = isAlertOn ? 'rgba(34, 197, 94, 0.4)' : 'rgba(255,255,255,0.15)';
+            }
+        }
+    } catch (e) {
+        console.warn('[Settings Modal] Ошибка загрузки WhatsApp:', e);
+    }
+}
+
+async function toggleSettingsMaxBotAlerts(e) {
+    if (e) e.stopPropagation();
+    await handleToggleMaxBotAlerts(e);
+    await refreshChannelsSettingsModalUI();
+}
+
+async function toggleSettingsMaxPersonalAlerts(e) {
+    if (e) e.stopPropagation();
+    const tenant = (typeof detectUserTenant === 'function' ? detectUserTenant() : '') || 'gladkaya';
+    const nextVal = !currentChannelsSettingsState.maxpersonalAlerts;
+    try {
+        const res = await fetch('/api/max-personal/alerts-settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ business_type: tenant, alerts_enabled: nextVal }),
+        });
+        if (!res.ok) throw new Error('Ошибка обновления настроек');
+        const data = await res.json();
+        currentChannelsSettingsState.maxpersonalAlerts = data.alerts_enabled;
+        if (typeof showToast === 'function') {
+            showToast(`Оповещения личного MAX ${data.alerts_enabled ? 'включены' : 'отключены'}`, 'info');
+        }
+        await refreshChannelsSettingsModalUI();
+    } catch (err) {
+        if (typeof showToast === 'function') showToast(err.message, 'error');
+    }
+}
+
+async function toggleSettingsWhatsAppUsage(e) {
+    if (e) e.stopPropagation();
+    const tenant = (typeof detectUserTenant === 'function' ? detectUserTenant() : '') || 'gladkaya';
+    const nextVal = !currentChannelsSettingsState.whatsappEnabled;
+    try {
+        const res = await fetch('/api/whatsapp/toggle-enabled', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ business_type: tenant, enabled: nextVal }),
+        });
+        if (!res.ok) throw new Error('Ошибка переключения WhatsApp');
+        const data = await res.json();
+        currentChannelsSettingsState.whatsappEnabled = data.whatsapp_enabled;
+
+        const pill = document.getElementById('wa-status-pill');
+        if (pill) {
+            if (data.whatsapp_enabled) {
+                pill.style.display = '';
+                if (typeof checkWhatsAppStatus === 'function') checkWhatsAppStatus(false);
+            } else {
+                pill.style.setProperty('display', 'none', 'important');
+            }
+        }
+
+        if (typeof showToast === 'function') {
+            showToast(data.whatsapp_enabled ? 'Канал WhatsApp включен' : 'Канал WhatsApp скрыт из кабинета', 'info');
+        }
+        await refreshChannelsSettingsModalUI();
+    } catch (err) {
+        if (typeof showToast === 'function') showToast(err.message, 'error');
+    }
+}
+
+async function toggleSettingsWhatsAppAlerts(e) {
+    if (e) e.stopPropagation();
+    if (typeof handleToggleWhatsAppAlerts === 'function') {
+        await handleToggleWhatsAppAlerts(e);
+    }
+    await refreshChannelsSettingsModalUI();
+}

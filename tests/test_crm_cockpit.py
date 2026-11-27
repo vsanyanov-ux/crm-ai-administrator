@@ -163,3 +163,37 @@ def test_admin_login_and_cockpit_access():
     assert res.status_code == 200
     assert res.json()["status"] == "success"
 
+
+def test_reactivation_clients_and_stats_multitenant_for_admin(client):
+    """Проверка мульти-тенантного списка клиентов и статистики для Cockpit."""
+    # 1. Запрос клиентов для всех кабинетов (all)
+    res_all = client.get("/api/reactivation/clients?business_type=all")
+    assert res_all.status_code == 200
+    clients_all = res_all.json()
+    assert len(clients_all) >= 200
+    # Проверяем наличие меток тенантов и ролей
+    has_gladkaya = any(c.get("business_type") == "gladkaya" for c in clients_all)
+    has_test = any(c.get("business_type") == "test" for c in clients_all)
+    assert has_gladkaya and has_test
+    assert all("employee_role" in c for c in clients_all)
+
+    # 2. Запрос только для Татьяны (gladkaya)
+    res_glad = client.get("/api/reactivation/clients?business_type=gladkaya")
+    assert res_glad.status_code == 200
+    clients_glad = res_glad.json()
+    assert len(clients_glad) > 0
+    assert all(c.get("business_type") == "gladkaya" for c in clients_glad)
+
+    # 3. Запрос только для Александры (test)
+    res_test = client.get("/api/reactivation/clients?business_type=test")
+    assert res_test.status_code == 200
+    clients_test = res_test.json()
+    assert len(clients_test) > 0
+    assert all(c.get("business_type") == "test" for c in clients_test)
+
+    # 4. Проверка сводной статистики (all vs gladkaya)
+    stats_all = client.get("/api/reactivation/stats?business_type=all").json()
+    stats_glad = client.get("/api/reactivation/stats?business_type=gladkaya").json()
+    assert stats_all["total_clients"] >= stats_glad["total_clients"]
+
+
