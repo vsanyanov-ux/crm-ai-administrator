@@ -2,12 +2,14 @@
 
 ## [4.59.0] — 2026-11-27
 ### 🎛️ Live Pilot Cockpit и защита от ложной паузы/дублирования ИИ
-* **Пульт живого пилота Live Pilot Cockpit (`api/crm/cockpit.py`, `tests/test_crm_cockpit.py`, `templates/crm/sections/reactivator.html`, `static/js/crm/reactivator.js`, `cockpit: 816b2f40-707f-4000-b83f-9b929b689a52`)**:
+* **Пульт живого пилота Live Pilot Cockpit (`api/crm/cockpit.py`, `tests/test_crm_cockpit.py`, `templates/crm/sections/reactivator.html`, `templates/crm/sections/bookings.html`, `templates/crm/layout.html`, `static/js/crm/reactivator.js`, `cockpit: 816b2f40-707f-4000-b83f-9b929b689a52`)**:
   - Реализован полнофункциональный пульт «Live Pilot Cockpit» для сквозного контроля диалогов в CRM (задача `816b2f40-707f-4000-b83f-9b929b689a52`).
   - Классификация 3 цифровых ролей сотрудников: Ресепшионист (`receptionist`, MaxBot), Менеджер Заботы (`care_manager`, MaxPersonal / WhatsApp), Секретарь (`secretary`, Telegram).
   - Светофор внимания живого оператора: 🔴 `attention` (Handover, ошибки, зависшие диалоги), 🟡 `paused` (ИИ на паузе, мастер ответил с телефона), 🟢 `healthy` (активные диалоги, записанные клиенты).
   - Интеграция 1-Click Flywheel Correction (`/api/crm/cockpit/correct-turn`): моментальная запись эталонного ответа косметолога в базу Few-Shot эталонов Quality Flywheel.
   - Управление паузой ИИ напрямую из интерфейса Кокпита (`/api/crm/cockpit/toggle-ai`) с переключением `ai_paused` и сохранением в историю.
+  - Интерактивный баннер быстрого перехода в Кокпит прямо из раздела «Заявки» (`cockpit-quick-banner`) и обновление вкладки на «Диалоги & Cockpit».
+  - Предотвращение блокировок event loop: в `services/telegram_service.py` внедрен 2-секундный таймаут и немедленный `break` при `ConnectTimeout` (защита от сетевых сбоев).
   - Покрыто интеграционными тестами в `tests/test_crm_cockpit.py`.
 * **Устранение каскадного бага паузы ИИ, ложного оператора и дублирования ответов (`core/handover_utils.py`, `core/utils.py`, `services/channel_pause_service.py`, `api/maxbot.py`, `api/max_personal.py`, `api/whatsapp.py`, `api/telegram.py`, `tests/test_unpause_concurrency_and_reminder_safety.py`)**:
   - Изоляция автонапоминаний о визитах (`is_automated_system_or_reminder_msg`): напоминания за 2h, 24h, noshow больше не воспринимаются как реплики живого мастера. При снятии с паузы бот не пытается навязать повторную запись клиенту, который уже записан на сегодня.
