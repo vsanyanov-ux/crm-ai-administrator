@@ -21,6 +21,14 @@
     <link rel="stylesheet" href="/static/css/crm_base.css?v=4.47.0">
     <link rel="stylesheet" href="/static/css/crm_reactivator.css?v=4.35.4">
     <link rel="stylesheet" href="/static/css/crm_kb.css?v=4.35.4">
+
+    <style>
+        /* Live Pilot Cockpit строго для администратора */
+        body:not(.is-admin) .cockpit-quick-banner,
+        body:not(.is-admin) .cockpit-pilot-card {
+            display: none !important;
+        }
+    </style>
 </head>
 <body>
     <!-- Login Modal Overlay -->
@@ -85,7 +93,7 @@
                     <i class="fas fa-address-book"></i> <span>База клиентов 360°</span>
                 </button>
                 <button id="nav-reactivator" class="main-nav-tab" onclick="switchMainTab('reactivator')">
-                    <i class="fas fa-comments" style="color: #a78bfa;"></i> <span>Диалоги &amp; Cockpit</span>
+                    <i id="nav-reactivator-icon" class="fas fa-rocket"></i> <span id="nav-reactivator-label">Рассылки</span>
                 </button>
                 <button id="nav-telephony" class="main-nav-tab" onclick="switchMainTab('telephony')">
                     <i class="fas fa-phone-alt"></i> <span>Мост Звонки ➡️ Чат</span>

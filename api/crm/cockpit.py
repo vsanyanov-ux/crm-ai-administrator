@@ -13,7 +13,7 @@ from datetime import datetime
 import json
 import logging
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from api.dependencies import verify_crm_auth
@@ -22,7 +22,24 @@ from database import get_store
 
 logger = logging.getLogger("ai_admin.api.crm.cockpit")
 
-router = APIRouter(prefix="/crm/cockpit", tags=["CRM Live Pilot Cockpit"])
+
+def verify_cockpit_admin(current_user: dict = Depends(verify_crm_auth)) -> dict:
+    """Ограничивает доступ к Live Pilot Cockpit только главному администратору."""
+    role = (current_user.get("role") or "").lower()
+    username = (current_user.get("username") or "").lower()
+    if role != "admin" and username != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Доступ к Live Pilot Cockpit разрешен только администраторам.",
+        )
+    return current_user
+
+
+router = APIRouter(
+    prefix="/crm/cockpit",
+    tags=["CRM Live Pilot Cockpit"],
+    dependencies=[Depends(verify_cockpit_admin)],
+)
 
 
 class FlywheelQuickCorrectionRequest(BaseModel):

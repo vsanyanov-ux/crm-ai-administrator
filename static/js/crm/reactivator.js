@@ -69,6 +69,8 @@
 
         async function updateCockpitPilotBadge() {
             try {
+                const isAdmin = window.currentUser && (((window.currentUser.role || '').toLowerCase() === 'admin') || ((window.currentUser.username || '').toLowerCase() === 'admin'));
+                if (!isAdmin) return;
                 const res = await fetch('/api/crm/cockpit/summary');
                 if (!res.ok) return;
                 const data = await res.json();

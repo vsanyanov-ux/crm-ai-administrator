@@ -153,6 +153,7 @@ docker compose up -d --remove-orphans
 sleep 3
 docker compose exec -T web python scripts/import_cosmetics_from_excel.py || true
 docker compose exec -T web python scripts/init_test_tenant.py
+docker compose exec -T web python scripts/seed_admin_user.py
 "@
 
 ssh -o StrictHostKeyChecking=no "${SshUser}@${SshHost}" $remoteCommands

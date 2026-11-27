@@ -206,6 +206,28 @@
                 document.body.classList.add('has-max-personal');
             }
 
+            // Управление правами администратора и видимостью Live Pilot Cockpit
+            const isAdmin = user && (((user.role || '').toLowerCase() === 'admin') || ((user.username || '').toLowerCase() === 'admin'));
+            const reactivatorLabel = document.getElementById('nav-reactivator-label');
+            const reactivatorIcon = document.getElementById('nav-reactivator-icon') || document.querySelector('#nav-reactivator i');
+            if (isAdmin) {
+                document.body.classList.add('is-admin');
+                document.body.classList.remove('is-non-admin');
+                if (reactivatorLabel) reactivatorLabel.textContent = 'Диалоги & Cockpit';
+                if (reactivatorIcon) {
+                    reactivatorIcon.className = 'fas fa-comments';
+                    reactivatorIcon.style.color = '#a78bfa';
+                }
+            } else {
+                document.body.classList.add('is-non-admin');
+                document.body.classList.remove('is-admin');
+                if (reactivatorLabel) reactivatorLabel.textContent = 'Рассылки';
+                if (reactivatorIcon) {
+                    reactivatorIcon.className = 'fas fa-rocket';
+                    reactivatorIcon.style.color = '';
+                }
+            }
+
             const allTabIds = ['bookings', 'catalog', 'services', 'cosmetics', 'clients', 'reactivator', 'telephony', 'kb', 'analytics', 'quality', 'models'];
             allTabIds.forEach(tab => {
                 const navEl = document.getElementById(`nav-${tab}`);

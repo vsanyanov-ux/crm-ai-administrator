@@ -54,6 +54,20 @@ def find_user_by_username(username: str):
     
     clean_u = username.strip()
     u_lower = clean_u.lower()
+
+    # Встроенный аккаунт администратора с паролем из .env (по умолчанию 'admin')
+    if u_lower == "admin":
+        admin_pwd = os.getenv("ADMIN_CRM_PASSWORD") or os.getenv("ADMIN_PASSWORD") or "admin"
+        return {
+            "id": 99999,
+            "username": "admin",
+            "full_name": "Главный Администратор",
+            "role": "admin",
+            "phone": "",
+            "salon_address": "",
+            "_tenant_slug": "gladkaya",
+            "password_hash": hash_password(admin_pwd),
+        }
     
     candidates = [clean_u]
     if u_lower in ALIAS_MAP and ALIAS_MAP[u_lower] not in candidates:
@@ -91,6 +105,8 @@ def find_user_by_username(username: str):
 
 def find_user_by_id(user_id: int, username: str = None):
     """Ищет пользователя по ID или имени во всех базах данных."""
+    if (username and username.strip().lower() == "admin") or user_id == 99999:
+        return find_user_by_username("admin")
     if username:
         user = find_user_by_username(username)
         if user:
@@ -138,7 +154,22 @@ async def login(req: LoginRequest, request: Request, response: Response):
 
     # Поиск пользователя в БД по всем изолированным тенантам
     user = find_user_by_username(req.username)
-    if not user or not verify_hashed_password(req.password, user.get("password_hash", "")):
+    clean_u = req.username.strip().lower()
+    is_admin = clean_u == "admin"
+    admin_env_pass = os.getenv("ADMIN_CRM_PASSWORD") or os.getenv("ADMIN_PASSWORD") or "admin"
+
+    password_ok = False
+    if is_admin:
+        import hmac
+        if hmac.compare_digest(req.password, admin_env_pass):
+            password_ok = True
+        elif user and user.get("password_hash") and verify_hashed_password(req.password, user.get("password_hash", "")):
+            password_ok = True
+    else:
+        if user and user.get("password_hash"):
+            password_ok = verify_hashed_password(req.password, user.get("password_hash", ""))
+
+    if not user or not password_ok:
         record_failed_attempt(client_ip)
         record_audit_event(
             business_type=user.get("_tenant_slug") if user else None,

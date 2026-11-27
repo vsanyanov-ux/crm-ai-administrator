@@ -4,6 +4,9 @@
 ### 🎛️ Live Pilot Cockpit и защита от ложной паузы/дублирования ИИ
 * **Пульт живого пилота Live Pilot Cockpit (`api/crm/cockpit.py`, `tests/test_crm_cockpit.py`, `templates/crm/sections/reactivator.html`, `templates/crm/sections/bookings.html`, `templates/crm/layout.html`, `static/js/crm/reactivator.js`, `cockpit: 816b2f40-707f-4000-b83f-9b929b689a52`)**:
   - Реализован полнофункциональный пульт «Live Pilot Cockpit» для сквозного контроля диалогов в CRM (задача `816b2f40-707f-4000-b83f-9b929b689a52`).
+  - **Разграничение прав и защита доступа к Кокпиту**: Кокпит виден строго администратору (`role="admin"`). Введена выделенная учетная запись администратора `admin` с паролем по умолчанию `admin`, изменяемым через переменную окружения `ADMIN_CRM_PASSWORD` в `.env`.
+  - Защита на уровне бэкенда (`verify_cockpit_admin`): все эндпоинты `/api/crm/cockpit/*` возвращают `403 Forbidden` для обычных косметологов (`role="master"`).
+  - На уровне интерфейса: плашка быстрого доступа `cockpit-quick-banner`, карточка контроля `cockpit-pilot-card` и вкладка `Диалоги & Cockpit` отображаются исключительно для администратора. Для косметологов отображается стандартный раздел «Рассылки».
   - Классификация 3 цифровых ролей сотрудников: Ресепшионист (`receptionist`, MaxBot), Менеджер Заботы (`care_manager`, MaxPersonal / WhatsApp), Секретарь (`secretary`, Telegram).
   - Светофор внимания живого оператора: 🔴 `attention` (Handover, ошибки, зависшие диалоги), 🟡 `paused` (ИИ на паузе, мастер ответил с телефона), 🟢 `healthy` (активные диалоги, записанные клиенты).
   - Интеграция 1-Click Flywheel Correction (`/api/crm/cockpit/correct-turn`): моментальная запись эталонного ответа косметолога в базу Few-Shot эталонов Quality Flywheel.

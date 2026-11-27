@@ -126,3 +126,40 @@ def test_cockpit_toggle_ai(client):
     assert res2.status_code == 200
     st2 = store.get_session_state(sid)
     assert st2.get("ai_paused") is False
+
+
+def test_cockpit_forbidden_for_master():
+    """Проверка запрета доступа к Cockpit для обычных мастеров (role=master)."""
+    c = TestClient(app)
+    c.cookies.set(
+        "crm_session",
+        create_session_token(user_id=2, username="alexandra", role="master", business_type="test")
+    )
+    c.cookies.set("csrf_token", "test_csrf_token_cockpit")
+    c.headers["X-CSRF-Token"] = "test_csrf_token_cockpit"
+
+    res = c.get("/api/crm/cockpit/summary")
+    assert res.status_code == 403
+    assert "только администраторам" in res.json().get("detail", "")
+
+
+def test_admin_login_and_cockpit_access():
+    """Проверка входа под учеткой admin:admin и доступа к Cockpit."""
+    c = TestClient(app)
+    login_res = c.post("/api/auth/login", json={"username": "admin", "password": "admin"})
+    assert login_res.status_code == 200
+    login_data = login_res.json()
+    assert login_data["status"] == "success"
+    assert login_data["user"]["role"] == "admin"
+    assert login_data["user"]["username"] == "admin"
+
+    # Проверяем, что полученная кука сессии дает доступ к Cockpit
+    session_token = login_data["token"]
+    c.cookies.set("crm_session", session_token)
+    c.cookies.set("csrf_token", "test_csrf_token")
+    c.headers["X-CSRF-Token"] = "test_csrf_token"
+
+    res = c.get("/api/crm/cockpit/summary")
+    assert res.status_code == 200
+    assert res.json()["status"] == "success"
+
