@@ -4,7 +4,7 @@ Unit-тесты для модуля core.tenant (мультитенантнос�
 """
 
 import unittest
-from core.tenant import resolve_business_type, resolve_target_store, DEFAULT_TENANT, SUPPORTED_TENANTS
+from core.tenant import resolve_business_type, resolve_target_store, DEFAULT_TENANT, SUPPORTED_TENANTS, get_tenant_positions, is_position_enabled
 
 
 class TestTenantResolution(unittest.TestCase):
@@ -42,6 +42,20 @@ class TestTenantResolution(unittest.TestCase):
 
         self.assertIn("gladkaya", store_g.db.db_path)
         self.assertIn("test", store_t.db.db_path)
+
+    def test_tenant_positions(self):
+        positions_g = get_tenant_positions("gladkaya")
+        self.assertIn("receptionist", positions_g)
+        self.assertIn("care_manager", positions_g)
+        self.assertIn("secretary", positions_g)
+        self.assertTrue(is_position_enabled("receptionist", "gladkaya"))
+        self.assertTrue(is_position_enabled("care_manager", "gladkaya"))
+        self.assertFalse(is_position_enabled("protocolist", "gladkaya"))
+
+        positions_t = get_tenant_positions("test")
+        self.assertIn("receptionist", positions_t)
+        self.assertTrue(is_position_enabled("secretary", "test"))
+
 
 
 if __name__ == "__main__":

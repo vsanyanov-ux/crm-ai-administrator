@@ -131,7 +131,11 @@ async def test_multi_turn_booking_with_prior_cancelled_booking_creates_crm_order
         # Имитируем ответ LLM, который забыл [ORDER_JSON] (как на скриншоте пользователя)
         with patch("services.dialog._compat.get_call_yandex_gpt") as mock_gpt_getter, patch(
             "services.telegram_service.notify_admins_telegram", side_effect=fake_notify
-        ), patch("core.utils.get_msk_now", return_value=fake_now):
+        ), patch("core.utils.get_msk_now", return_value=fake_now), patch(
+            "services.dialog.guardrails.get_msk_now", return_value=fake_now
+        ), patch(
+            "services.dialog.context_builder.get_msk_now", return_value=fake_now
+        ):
             # Первый вызов вернет текст без [ORDER_JSON], рефлексия (если вызовется) может вернуть с [ORDER_JSON]
             mock_llm = MagicMock()
             mock_llm.return_value = SAMPLE_CONFIRMATION_TEXT

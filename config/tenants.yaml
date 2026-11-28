@@ -27,6 +27,10 @@ tenants:
     show_maxbot_settings: true
     show_max_personal_settings: true
     show_whatsapp: true
+    positions:
+      - "receptionist"
+      - "care_manager"
+      - "secretary"
     aliases:
       - "cosmetology"
       - "salon"
@@ -56,6 +60,10 @@ tenants:
     show_maxbot_settings: true
     show_max_personal_settings: true
     show_whatsapp: false
+    positions:
+      - "receptionist"
+      - "care_manager"
+      - "secretary"
     aliases:
       - "test_max"
       - "alexandra_rehearsal"

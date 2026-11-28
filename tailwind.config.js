@@ -3,6 +3,7 @@ module.exports = {
   darkMode: 'class',
   content: [
     "./static/aida.html",
+    "./static/aida_client_management.html",
     "./static/bot_capabilities_map.html"
   ],
   theme: {

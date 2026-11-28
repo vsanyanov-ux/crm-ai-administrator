@@ -138,6 +138,11 @@ def _normalize_tenant_entry(slug: str, raw: Dict[str, Any]) -> Dict[str, Any]:
         entry.get("show_max_personal_settings", True)
     )
     entry["show_whatsapp"] = bool(entry.get("show_whatsapp", entry["primary_channel"] == "whatsapp"))
+    raw_positions = entry.get("positions")
+    if raw_positions and isinstance(raw_positions, list):
+        entry["positions"] = [str(p).lower().strip() for p in raw_positions if str(p).strip()]
+    else:
+        entry["positions"] = ["receptionist", "care_manager", "secretary"]
     entry.setdefault(
         "specialist_name",
         "Татьяна" if clean_slug == "gladkaya" else ("Александра" if clean_slug == "test" else ""),
@@ -270,6 +275,18 @@ def get_tenant_config(business_type: Optional[str] = None) -> Dict[str, Any]:
     if b_type in tenants:
         return dict(tenants[b_type])
     return _normalize_tenant_entry(b_type, {})
+
+
+def get_tenant_positions(business_type: Optional[str] = None) -> list:
+    """Возвращает список активных должностей Аиды для данного тенанта."""
+    cfg = get_tenant_config(business_type)
+    return list(cfg.get("positions") or ["receptionist", "care_manager", "secretary"])
+
+
+def is_position_enabled(position: str, business_type: Optional[str] = None) -> bool:
+    """Проверяет, включена ли конкретная должность для данного тенанта."""
+    active_positions = get_tenant_positions(business_type)
+    return str(position).lower().strip() in active_positions
 
 
 def is_tenant_whatsapp_enabled(business_type: Optional[str] = None) -> bool:
