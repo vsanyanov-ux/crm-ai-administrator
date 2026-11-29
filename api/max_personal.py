@@ -80,14 +80,15 @@ def _mark_processed(msg_id: str) -> None:
 
 def is_max_service_or_security_message(raw_chat_id: str, text: str = "", sender_name: str = "") -> bool:
     """
-    Определяет системные сервисные чаты и уведомления безопасности MAX
-    (например, чат безопасности 609960315 / 14158716, 'Новый вход', 'Sign-in detected'),
-    на которые бот категорически не должен отвечать, чтобы избежать ошибки chat.control и сброса сессии.
+    Определяет системные сервисные чаты, ботов поддержки и уведомления безопасности MAX
+    (например, чат безопасности 609960315 / 14158716, Поддержка MAX для бизнеса 888611697, 'Новый вход', 'Sign-in detected'),
+    на которые бот категорически не должен отвечать, чтобы избежать бесконечного пинг-понга и сбоев.
     """
     cid = str(raw_chat_id or "").strip()
-    if cid in ("609960315", "14158716"):
+    if cid in ("609960315", "14158716", "888611697"):
         return True
-    if sender_name and sender_name.strip().lower() in ("безопасность", "security"):
+    s_name = (sender_name or "").strip().lower()
+    if any(k in s_name for k in ("безопасность", "security", "поддержка max", "max support", "поддержка макс")):
         return True
     lower = (text or "").lower()
     security_patterns = (
@@ -99,6 +100,10 @@ def is_max_service_or_security_message(raw_chat_id: str, text: str = "", sender_
         "settings → devices",
         "выйти на всех устройствах",
         "sign out on all devices",
+        "вы написали в поддержку max",
+        "поддержка max для бизнеса",
+        "поддержка макс для бизнеса",
+        "переключаю на агента поддержки",
     )
     return any(p in lower for p in security_patterns)
 

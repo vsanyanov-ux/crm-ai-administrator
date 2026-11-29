@@ -327,11 +327,11 @@
                     if (showConfirm || showComplete || showCancel || showNoShow || showReschedule) {
                         actionsHtml = `
                         <div class="card-actions">
-                            ${showConfirm ? `<button class="btn-action confirm" onclick="updateBookingStatus(${b.id}, 'confirmed')">Подтвердить</button>` : ''}
-                            ${showComplete ? `<button class="btn-action complete" onclick="updateBookingStatus(${b.id}, 'completed')">Проведено</button>` : ''}
-                            ${showNoShow ? `<button class="btn-action noshow" onclick="markBookingNoShow(${b.id})" title="Отметить неявку">Не пришел</button>` : ''}
-                            ${showReschedule ? `<button class="btn-action reschedule" onclick="rescheduleBooking(${b.id})" title="Подобрать новое время"><i class="fas fa-calendar-plus"></i> Перезаписать</button>` : ''}
-                            ${showCancel ? `<button class="btn-action cancel" onclick="openConfirmModal(${b.id})">Отменить</button>` : ''}
+                            ${showConfirm ? `<button class="btn-action confirm" onclick="event.stopPropagation(); updateBookingStatus(${b.id}, 'confirmed')" title="Подтвердить" aria-label="Подтвердить"><i class="fas fa-check"></i></button>` : ''}
+                            ${showComplete ? `<button class="btn-action complete" onclick="event.stopPropagation(); updateBookingStatus(${b.id}, 'completed')" title="Проведено" aria-label="Проведено"><i class="fas fa-check-double"></i></button>` : ''}
+                            ${showNoShow ? `<button class="btn-action noshow" onclick="event.stopPropagation(); markBookingNoShow(${b.id})" title="Не пришел" aria-label="Не пришел"><i class="fas fa-user-slash"></i></button>` : ''}
+                            ${showReschedule ? `<button class="btn-action reschedule" onclick="event.stopPropagation(); rescheduleBooking(${b.id})" title="Перезаписать" aria-label="Перезаписать"><i class="fas fa-calendar-plus"></i></button>` : ''}
+                            ${showCancel ? `<button class="btn-action cancel" onclick="event.stopPropagation(); openConfirmModal(${b.id})" title="Отменить" aria-label="Отменить"><i class="fas fa-times"></i></button>` : ''}
                         </div>`;
                     }
 

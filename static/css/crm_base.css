@@ -1048,13 +1048,17 @@
             display: flex;
             gap: 0.5rem;
             margin-top: 0.25rem;
+            width: 100%;
+            box-sizing: border-box;
+            flex-wrap: nowrap;
         }
 
         .btn-action {
             flex: 1;
-            padding: 0.5rem;
+            min-width: 0;
+            padding: 0.55rem 0.35rem;
             border-radius: 8px;
-            font-size: 0.85rem;
+            font-size: 0.95rem;
             font-weight: 600;
             border: 1px solid var(--border-color);
             background: var(--bg-card-hover);
@@ -1062,6 +1066,9 @@
             cursor: pointer;
             transition: all 0.2s;
             text-align: center;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
         }
 
         .btn-action.confirm {

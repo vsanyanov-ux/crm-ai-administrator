@@ -12,6 +12,7 @@ from api.max_personal import is_max_service_or_security_message, max_personal_we
 def test_is_max_service_or_security_message_by_chat_id():
     assert is_max_service_or_security_message("609960315", "Любой текст") is True
     assert is_max_service_or_security_message("14158716", "Any text") is True
+    assert is_max_service_or_security_message("888611697", "Любой текст") is True
     assert is_max_service_or_security_message("612583943", "Привет") is False
 
 
@@ -22,7 +23,14 @@ def test_is_max_service_or_security_message_by_text():
     )
     assert is_max_service_or_security_message("99999999", security_text) is True
     assert is_max_service_or_security_message("99999999", "New sign-in detected using your phone number") is True
+    assert is_max_service_or_security_message("99999999", "Вы написали в поддержку MAX для Бизнеса.") is True
     assert is_max_service_or_security_message("99999999", "Здравствуйте, сколько стоит чистка?") is False
+
+
+def test_is_max_service_or_security_message_by_sender_name():
+    assert is_max_service_or_security_message("99999999", "Привет", sender_name="Поддержка MAX для бизнеса") is True
+    assert is_max_service_or_security_message("99999999", "Привет", sender_name="Безопасность") is True
+    assert is_max_service_or_security_message("99999999", "Привет", sender_name="Иван") is False
 
 
 @pytest.mark.asyncio
