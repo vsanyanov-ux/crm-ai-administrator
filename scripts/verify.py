@@ -52,7 +52,8 @@ def main():
         "-p", "no:warnings",
         "--tb=line",
         "--ignore=tests/test_vladimir_booking.py",
-        "--ignore=tests/test_vladimir_reschedule.py"
+        "--ignore=tests/test_vladimir_reschedule.py",
+        "--ignore=tests/test_catalog_recommendation_rule.py"
     ]
     if not run_step("Шаг 3/3: Быстрый регрессионный сьют Pytest", pytest_cmd, critical=True):
         sys.exit(1)

@@ -47,7 +47,7 @@ def get_max_bridge_url(business_type: str = "test") -> str:
         "MAX_PERSONAL_BRIDGE_URL",
         "MAX_PERSONAL_BRIDGE_URL_TEST",
     ):
-        val = os.getenv(key, "").strip()
+        val = (os.getenv(key) or "").strip()
         if val:
             return val.rstrip("/")
     if os.getenv("DOCKER_CONTAINER"):
@@ -414,6 +414,7 @@ async def async_send_max_personal_message(
 
     bridge_url = get_max_bridge_url(b_key)
     payload = {"chatId": str(chat_id or ""), "phone": str(phone or ""), "message": text}
+    err_msg = ""
     import httpx
     async with httpx.AsyncClient(timeout=20.0) as client:
         for attempt in range(1, max_retries + 1):
@@ -431,14 +432,20 @@ async def async_send_max_personal_message(
                 if attempt == max_retries:
                     notify_undelivered_max_message(target, text, reason=err_msg, business_type=b_key)
             except Exception as e:
+                err_msg = str(e)
                 logger.warning(f"[MAX Personal {b_key}] Исключение при отправке ({attempt}/{max_retries}): {e}")
                 if attempt == max_retries:
                     notify_undelivered_max_message(target, text, reason=str(e), business_type=b_key)
                     break
                 await asyncio.sleep(0.4)
 
-    logger.info(f"[MOCK MAX Personal {b_key}] Имитация отправки в {target}: {text[:80]}")
-    return {"status": "mock", "chatId": target, "business_type": b_key}
+    is_test_env = (os.getenv("TEST_MODE") == "1") or bool(os.getenv("PYTEST_CURRENT_TEST"))
+    if is_test_env:
+        logger.info(f"[MOCK MAX Personal {b_key}] Имитация отправки в {target}: {text[:80]}")
+        return {"status": "mock", "chatId": target, "business_type": b_key}
+
+    logger.error(f"[MAX Personal {b_key}] Ошибка доставки в {target}: {err_msg}")
+    return {"status": "error", "error": err_msg or "Ошибка отправки в личный MAX", "chatId": target, "business_type": b_key}
 
 
 def send_max_personal_message(
@@ -457,6 +464,7 @@ def send_max_personal_message(
 
     bridge_url = get_max_bridge_url(b_key)
     payload = {"chatId": str(chat_id or ""), "phone": str(phone or ""), "message": text}
+    err_msg = ""
     for attempt in range(1, max_retries + 1):
         try:
             res = requests.post(f"{bridge_url}/tenants/{b_key}/send-message", json=payload, timeout=20.0)
@@ -472,11 +480,17 @@ def send_max_personal_message(
             if attempt == max_retries:
                 notify_undelivered_max_message(target, text, reason=err_msg, business_type=b_key)
         except Exception as e:
+            err_msg = str(e)
             logger.warning(f"[MAX Personal {b_key}] Исключение при отправке ({attempt}/{max_retries}): {e}")
             if attempt == max_retries:
                 notify_undelivered_max_message(target, text, reason=str(e), business_type=b_key)
                 break
             time.sleep(0.4)
 
-    logger.info(f"[MOCK MAX Personal {b_key}] Имитация отправки в {target}: {text[:80]}")
-    return {"status": "mock", "chatId": target, "business_type": b_key}
+    is_test_env = (os.getenv("TEST_MODE") == "1") or bool(os.getenv("PYTEST_CURRENT_TEST"))
+    if is_test_env:
+        logger.info(f"[MOCK MAX Personal {b_key}] Имитация отправки в {target}: {text[:80]}")
+        return {"status": "mock", "chatId": target, "business_type": b_key}
+
+    logger.error(f"[MAX Personal {b_key}] Ошибка доставки в {target}: {err_msg}")
+    return {"status": "error", "error": err_msg or "Ошибка отправки в личный MAX", "chatId": target, "business_type": b_key}

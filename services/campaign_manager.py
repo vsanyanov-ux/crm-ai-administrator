@@ -509,6 +509,13 @@ def _run_campaign_thread(
 
     business_type = resolve_business_type(business_type=business_type)
     primary_channel = resolve_campaign_channel(business_type=business_type, requested_channel=channel)
+    wa_connected = False
+    try:
+        from services.whatsapp_service import get_whatsapp_bridge_status
+        wa_st = get_whatsapp_bridge_status(business_type)
+        wa_connected = bool(wa_st.get("authenticated") or str(wa_st.get("status", "")).upper() in ("READY", "CONNECTED", "AUTHENTICATED"))
+    except Exception:
+        pass
     target_store = get_store(business_type)
     clients = load_salon_clients(business_type=business_type)
     if target_phones:
@@ -632,14 +639,27 @@ def _run_campaign_thread(
             if primary_channel == "max_personal":
                 target_max_chat = str(state.get("max_chat_id") or norm_phone)
                 res = send_max_personal_message(target_max_chat, message, phone=norm_phone, business_type=business_type)
+                if isinstance(res, dict) and res.get("status") == "error":
+                    if wa_connected:
+                        logger.warning(f"[Campaign {business_type}] MAX недоступен для +{norm_phone} ({res.get('error')}). Fallback на WhatsApp...")
+                        res_wa = send_whatsapp_message(f"{norm_phone}@c.us", message, business_type=business_type)
+                        if isinstance(res_wa, dict) and res_wa.get("status") == "error":
+                            raise RuntimeError(f"MAX: {res.get('error')}; WhatsApp: {res_wa.get('error')}")
+                        res = res_wa
+                    else:
+                        raise RuntimeError(res.get("error") or "Пользователь не найден в личном MAX")
                 if isinstance(res, dict) and res.get("chatId"):
                     state["max_chat_id"] = str(res["chatId"])
                     state["chat_id"] = str(res["chatId"])
             elif primary_channel == "maxbot":
                 target_maxbot_chat = str(state.get("maxbot_chat_id") or state.get("chat_id") or norm_phone)
                 res = send_maxbot_message(target_maxbot_chat, message, business_type=business_type)
+                if isinstance(res, dict) and res.get("status") == "error":
+                    raise RuntimeError(res.get("error") or "Ошибка отправки в MAX-бот")
             else:
                 res = send_whatsapp_message(chat_id, message, business_type=business_type)
+                if isinstance(res, dict) and res.get("status") == "error":
+                    raise RuntimeError(res.get("error") or "Ошибка отправки в WhatsApp")
             
             # Обновляем сессию клиента и сбрасываем устаревшие черновики прошлых записей
             for stale_key in ("checked_date", "checked_time", "booking_time", "crm_order_id", "last_notified_service"):

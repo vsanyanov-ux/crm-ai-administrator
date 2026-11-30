@@ -417,6 +417,7 @@ class TenantMaxSession:
             session.save_auth_meta(mode, session.phone or phone or "")
             logger.info(f"[MAX Bridge:{session.tenant}] Подключен (mode={mode}, user_id={my_id}, phone={session.phone})")
             asyncio.create_task(session.emit_session_status("READY", {"phone": session.phone, "name": session.name}))
+            asyncio.create_task(session.sync_existing_chats(started_client))
 
         @client.on_message()
         async def on_message(message: Any, active_client: Any) -> None:
@@ -565,6 +566,44 @@ class TenantMaxSession:
             self.client = client
             self.runner_task = asyncio.create_task(self._run_client_loop(client, mode="sms"))
 
+    async def sync_existing_chats(self, active_client: Any) -> None:
+        """Синхронизирует телефонные номера из существующих личных диалогов в phone_to_chat."""
+        try:
+            me_contact = getattr(getattr(active_client, "me", None), "contact", None)
+            my_id = getattr(me_contact, "id", None)
+            if my_id is None:
+                return
+            chats = getattr(active_client, "chats", None) or []
+            target_uids = []
+            chat_map: Dict[int, int] = {}
+            for c in chats:
+                cid = getattr(c, "id", None)
+                if cid is None:
+                    continue
+                try:
+                    c_int = int(cid)
+                    if c_int > 0 and getattr(c, "is_dialog", True):
+                        uid = c_int ^ int(my_id)
+                        target_uids.append(uid)
+                        chat_map[uid] = c_int
+                except Exception:
+                    continue
+
+            if target_uids:
+                users = await active_client.get_users(target_uids)
+                synced_count = 0
+                for u in users:
+                    u_phone = getattr(u, "phone", None)
+                    uid = getattr(u, "id", None)
+                    if u_phone and uid in chat_map:
+                        clean_p = normalize_phone_digits(str(u_phone))
+                        if clean_p:
+                            self.save_mapping(clean_p, chat_map[uid])
+                            synced_count += 1
+                logger.info(f"[MAX Bridge:{self.tenant}] Синхронизировано {synced_count} контактов из открытых диалогов")
+        except Exception as e:
+            logger.debug(f"[MAX Bridge:{self.tenant}] sync_existing_chats: {e}")
+
     async def resolve_target_chat_id(self, chat_id_raw: str, phone_raw: str) -> tuple[int, str]:
         client = self.client
         if client is None or not client.is_connected:
@@ -587,6 +626,8 @@ class TenantMaxSession:
 
         user_obj = None
         last_err = None
+
+        # 1. Попытка глобального поиска по номеру
         for cand in (f"+{phone_cand}", phone_cand):
             try:
                 user_obj = await client.search_by_phone(cand)
@@ -594,6 +635,28 @@ class TenantMaxSession:
                     break
             except Exception as e:
                 last_err = e
+
+        # 2. Fallback: импорт контакта в телефонную книгу (Opcode.SYNC)
+        if user_obj is None:
+            try:
+                from pymax.types.domain import ContactInfo
+                imported = await client.import_contacts([
+                    ContactInfo(phone=f"+{phone_cand}", first_name="Клиент")
+                ])
+                if imported:
+                    user_obj = imported[0]
+                    logger.info(f"[MAX Bridge:{self.tenant}] Получатель +{phone_cand} найден через import_contacts: user_id={getattr(user_obj, 'id', None)}")
+            except Exception as e_imp:
+                logger.debug(f"[MAX Bridge:{self.tenant}] import_contacts fallback: {e_imp}")
+
+        # 3. Fallback: сканирование существующих диалогов
+        if user_obj is None:
+            try:
+                await self.sync_existing_chats(client)
+                if phone_cand in self.phone_to_chat:
+                    return self.phone_to_chat[phone_cand], phone_cand
+            except Exception as e_sync:
+                logger.debug(f"[MAX Bridge:{self.tenant}] sync_existing_chats fallback: {e_sync}")
 
         if user_obj is None:
             raise HTTPException(

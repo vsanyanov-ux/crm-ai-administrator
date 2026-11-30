@@ -1,6 +1,17 @@
 # История изменений (Changelog)
 
-## [4.64.0] — 2026-11-30
+## [4.65.0] — 2026-11-30
+### 🛡️ Устранение ложного успеха рассылок в личном MAX, глубокий поиск контакта (import_contacts) и каскадный fallback
+* **Устранение маскировки ошибок доставки (`services/max_personal_service.py`, `services/campaign_manager.py`)**:
+  - `send_max_personal_message` и `async_send_max_personal_message` в боевом режиме больше не переключаются в `mock` при HTTP 404/ошибке шлюза; возвращается честный `{"status": "error", "error": ...}`.
+  - Менеджер рассылок `campaign_manager.py` фиксирует реальные ошибки доставки (`failed += 1`) и не добавляет фиктивное исходящее сообщение в историю чата клиента в CRM.
+  - При ошибке доставки в личный MAX и активном подключении WhatsApp выполняется автоматический каскадный fallback доставки через WhatsApp (`wa_connected`).
+* **Глубокий поиск и синхронизация контактов в шлюзе личного MAX (`max_bridge/server.py`)**:
+  - Если сервер МАКС отклоняет глобальный `search_by_phone` по настройкам приватности (`not.found`), мост выполняет фоновую синхронизацию через `import_contacts` (`Opcode.SYNC`), добавляя контакт в адресную книгу аккаунта.
+  - Добавлен метод `sync_existing_chats`: при запуске и в качестве fallback мост сканирует существующие открытые личные диалоги аккаунта в МАКСе и автоматически сопоставляет телефонные номера с `chat_id`.
+* **Тесты и чеклист**:
+  - Добавлен регрессионный тест `tests/test_max_personal_campaign_fix.py` (3 проверки: отказ от ложного mock, фиксация failed в рассылке, каскадный fallback на WhatsApp).
+  - В `REAL_SITUATIONS_CHECKLIST.md` добавлена проверка № 3.39.
 ### 🔀 Канало-независимые рассылки реактивации, primary_channel из БД тенанта и устойчивый Phoenix-клиент
 * **Маршрутизация рассылок в подключённый мессенджер (`api/reactivation.py`, `services/campaign_manager.py`, `static/js/crm/reactivator.js`)**:
   - Эндпоинт `/api/reactivation/launch` принимает необязательный `channel` и передаёт его в `launch_campaign_async`.

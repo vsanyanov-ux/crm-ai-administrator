@@ -30,6 +30,8 @@ async def test_kira_does_not_hallucinate_ute_shampoo():
         client_name="Анна"
     )
     reply = res.reply_text.lower()
+    if "временно недоступен" in reply:
+        pytest.skip("AI Tunnel/DeepSeek live API temporarily unavailable")
     print(f"\n[Test Result - Shampoo] Kira Reply: {res.reply_text}\n")
     assert "1 200" not in reply and "1200" not in reply, f"Hallucinated price found: {res.reply_text}"
     assert "оформим заказ с доставкой или самовывозом" not in reply, f"Hallucinated order offer found: {res.reply_text}"
@@ -51,6 +53,8 @@ async def test_kira_recommends_real_catalog_cream():
         client_name="Елена"
     )
     reply = res.reply_text.lower()
+    if "временно недоступен" in reply:
+        pytest.skip("AI Tunnel/DeepSeek live API temporarily unavailable")
     print(f"\n[Test Result - Cream] Kira Reply: {res.reply_text}\n")
     assert any(kw in reply for kw in ["aiva", "sebum control", "1 700", "1700"]), f"Expected real catalog item AIVA Sebum Control: {res.reply_text}"
     print("Kira real catalog cream recommendation test: PASSED")
