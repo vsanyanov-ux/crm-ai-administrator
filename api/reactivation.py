@@ -96,6 +96,7 @@ class LaunchCampaignRequest(BaseModel):
     limit: int = 0
     target_phones: list = None
     business_type: Optional[str] = None
+    channel: Optional[str] = None
     raw_mode: bool = False
     include_footer: bool = True
     include_name: bool = True
@@ -316,7 +317,7 @@ async def launch_reactivation_campaign_endpoint(
     req: LaunchCampaignRequest,
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Запускает автоматическую рассылку персональных сообщений клиентам в WhatsApp для тенанта."""
+    """Запускает автоматическую рассылку персональных сообщений клиентам в подключенный мессенджер тенанта."""
     b_type = enforce_user_business_type(current_user, req.business_type)
     from services.campaign_manager import launch_campaign_async
     return launch_campaign_async(
@@ -325,6 +326,7 @@ async def launch_reactivation_campaign_endpoint(
         limit=req.limit,
         target_phones=req.target_phones,
         business_type=b_type,
+        channel=req.channel,
         raw_mode=req.raw_mode,
         include_footer=req.include_footer,
         include_name=req.include_name

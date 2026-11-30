@@ -8,6 +8,7 @@ import logging
 import time
 import random
 import threading
+from typing import Optional
 
 from core.phone_utils import normalize_phone, clean_phones_from_text as clean_phone, is_valid_phone
 from core.fio_utils import is_male, MALE_NAMES, MALE_KEYWORDS, extract_first_name
@@ -450,6 +451,45 @@ def is_client_in_database(phone: str, business_type: str = None) -> bool:
                 return True
     return False
 
+def resolve_campaign_channel(business_type: str = "gladkaya", requested_channel: Optional[str] = None) -> str:
+    """
+    Определяет целевой мессенджер для рассылки с учетом фактического подключения в личном кабинете:
+    Если подключен Макс -> в Макс. Если подключен WhatsApp -> в WhatsApp.
+    """
+    from core.tenant import get_tenant_primary_channel, is_tenant_whatsapp_enabled, resolve_business_type
+    business_type = resolve_business_type(business_type=business_type)
+
+    req_clean = (requested_channel or "").strip().lower()
+    if req_clean in ("max", "max_personal"):
+        req_clean = "max_personal"
+
+    base_channel = req_clean if req_clean in ("max_personal", "maxbot", "whatsapp") else get_tenant_primary_channel(business_type)
+
+    max_connected = False
+    try:
+        from services.max_personal_service import get_max_bridge_status
+        max_st = get_max_bridge_status(business_type)
+        max_connected = bool(max_st.get("authenticated") or str(max_st.get("status", "")).upper() in ("READY", "CONNECTED", "AUTHENTICATED"))
+    except Exception:
+        pass
+
+    wa_connected = False
+    try:
+        from services.whatsapp_service import get_whatsapp_bridge_status
+        wa_st = get_whatsapp_bridge_status(business_type)
+        wa_connected = bool(wa_st.get("authenticated") or str(wa_st.get("status", "")).upper() in ("READY", "CONNECTED", "AUTHENTICATED"))
+    except Exception:
+        pass
+
+    # Если в личном кабинете подключен конкретный мессенджер:
+    if max_connected and not wa_connected:
+        return "max_personal"
+    if wa_connected and not max_connected:
+        return "whatsapp"
+
+    return base_channel
+
+
 def _run_campaign_thread(
     prompt: str,
     delay_sec: float,
@@ -458,16 +498,17 @@ def _run_campaign_thread(
     business_type: str = "gladkaya",
     raw_mode: bool = False,
     include_footer: bool = True,
-    include_name: bool = True
+    include_name: bool = True,
+    channel: Optional[str] = None,
 ):
     from services.whatsapp_service import send_whatsapp_message
     from services.max_personal_service import send_max_personal_message
     from services.maxbot_service import send_maxbot_message
-    from core.tenant import get_tenant_primary_channel, resolve_business_type
+    from core.tenant import resolve_business_type
     from database import get_store
 
     business_type = resolve_business_type(business_type=business_type)
-    primary_channel = get_tenant_primary_channel(business_type)
+    primary_channel = resolve_campaign_channel(business_type=business_type, requested_channel=channel)
     target_store = get_store(business_type)
     clients = load_salon_clients(business_type=business_type)
     if target_phones:
@@ -681,6 +722,7 @@ def launch_campaign_async(
     limit: int = 0,
     target_phones: list = None,
     business_type: str = "gladkaya",
+    channel: Optional[str] = None,
     raw_mode: bool = False,
     include_footer: bool = True,
     include_name: bool = True
@@ -716,7 +758,7 @@ def launch_campaign_async(
 
     t = threading.Thread(
         target=_run_campaign_thread,
-        args=(prompt, delay_sec, limit, target_phones, biz, raw_mode, include_footer, include_name),
+        args=(prompt, delay_sec, limit, target_phones, biz, raw_mode, include_footer, include_name, channel),
         daemon=True
     )
     t.start()

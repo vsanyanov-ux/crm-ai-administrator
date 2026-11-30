@@ -313,20 +313,15 @@
             const isMax = typeof channelOrFlag === 'string'
                 ? (channelOrFlag === 'max_personal' || channelOrFlag === 'maxbot')
                 : Boolean(channelOrFlag);
-            const chLabel = channelOrFlag === 'maxbot' ? 'MAX-бота' : 'MAX';
             const headerEl = document.querySelector('.campaign-panel-header h2');
             if (headerEl) {
-                headerEl.innerHTML = isMax
-                    ? `<i class="fas fa-paper-plane" style="color: var(--accent-purple-light);"></i> Пульт ${chLabel} Рассылки & Реактивации`
-                    : '<i class="fas fa-paper-plane" style="color: var(--accent-purple-light);"></i> Пульт WhatsApp Рассылки & Реактивации';
+                headerEl.innerHTML = '<i class="fas fa-paper-plane" style="color: var(--accent-purple-light);"></i> Пульт рассылки и реактивации';
             }
             const launchBtn = document.getElementById('btn-launch-campaign');
             if (launchBtn) {
                 const badgeEl = document.getElementById('launchBtnCountBadge');
                 const badgeOuter = badgeEl ? badgeEl.outerHTML : '<span id="launchBtnCountBadge" style="display: none; margin-left: 6px; background: rgba(255,255,255,0.25); padding: 2px 7px; border-radius: 10px; font-size: 0.8em; font-weight: 700;">0</span>';
-                launchBtn.innerHTML = isMax
-                    ? `<i class="fas fa-paper-plane"></i> Запустить в MAX ${badgeOuter}`
-                    : `<i class="fas fa-paper-plane"></i> Запустить в WA ${badgeOuter}`;
+                launchBtn.innerHTML = `<i class="fas fa-paper-plane"></i> Запустить рассылку ${badgeOuter}`;
             }
             const placeholderP = document.querySelector('#chat-placeholder p');
             if (placeholderP) {

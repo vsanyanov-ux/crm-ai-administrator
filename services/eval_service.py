@@ -252,7 +252,7 @@ def log_evaluations_to_phoenix(span_id: str, evaluations: Dict[str, Dict[str, An
 
     client = get_phoenix_client()
     if not client:
-        logger.debug("Phoenix Client недоступен, пропуск отправки аннотаций.")
+        logger.warning("Phoenix Client недоступен — аннотации эвалов не отправлены (span=%s)", span_id)
         return
 
     for eval_name, res in evaluations.items():
@@ -291,6 +291,14 @@ def run_online_evals_sync(
         eval_qa = evaluate_qa_correctness(query, response, context, dialog_history=dialog_history)
         eval_style = evaluate_style_and_brevity(query, response, dialog_history=dialog_history)
 
+        logger.info(
+            "[EvalService] Judge verdicts for span=%s: hallucination=%s (%s), qa_correctness=%s (%s), style_and_brevity=%s (%s)",
+            span_id,
+            eval_hallucination.get("score"), eval_hallucination.get("label"),
+            eval_qa.get("score"), eval_qa.get("label"),
+            eval_style.get("score"), eval_style.get("label"),
+        )
+
         evals_map = {
             "hallucination": eval_hallucination,
             "qa_correctness": eval_qa,
@@ -299,4 +307,4 @@ def run_online_evals_sync(
 
         log_evaluations_to_phoenix(span_id, evals_map)
     except Exception as e:
-        logger.error(f"Ошибка в run_online_evals_sync: {e}")
+        logger.error(f"Ошибка в run_online_evals_sync: {e}", exc_info=True)

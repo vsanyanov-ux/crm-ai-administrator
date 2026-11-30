@@ -536,10 +536,9 @@
                 const previewMsg = buildPersonalizedMessageForClient(selectedClients[0], promptVal) || '(Стандартная акция салона)';
                 const ch = (window.currentUser?.ui_config?.primary_channel || '').toLowerCase();
                 const isMaxCabinet = ch === 'max_personal' || ch === 'maxbot' || (window.currentUser?.business_type || '').toLowerCase() === 'test';
+                const channelTitle = isMaxCabinet ? 'MAX' : 'WhatsApp';
 
-                titleEl.innerHTML = isMaxCabinet
-                    ? `<i class="fas fa-comment-dots" style="color: #8b5cf6;"></i> Подтверждение рассылки в MAX`
-                    : `<i class="fab fa-whatsapp" style="color: #25D366;"></i> Подтверждение рассылки`;
+                titleEl.innerHTML = `<i class="fas fa-paper-plane" style="color: var(--accent-purple-light, #a855f7);"></i> Подтверждение рассылки`;
                 bodyEl.innerHTML = `
                     <div style="background: rgba(37, 211, 102, 0.1); border: 1px solid rgba(37, 211, 102, 0.3); border-radius: 10px; padding: 1rem; margin-bottom: 0.85rem; text-align: left;">
                         <div style="font-weight: 700; color: #4ade80; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.4rem;">
@@ -558,11 +557,11 @@
                         </div>
                     </div>
                     <p style="color: var(--text-muted); font-size: 0.92rem; margin-bottom: 0.5rem;">
-                        Рассылка будет отправлена <strong>по этим ${count} выбранным контактам</strong>.
+                        Рассылка будет отправлена <strong>по этим ${count} выбранным контактам</strong> через подключенный мессенджер (<strong>${channelTitle}</strong>).
                     </p>
                 `;
                 confirmBtn.style.display = 'inline-flex';
-                confirmBtn.innerHTML = `<i class="fas fa-paper-plane"></i> Отправить (${count})`;
+                confirmBtn.innerHTML = `<i class="fas fa-paper-plane"></i> Запустить рассылку (${count})`;
             } else {
                 titleEl.innerHTML = `<i class="fas fa-exclamation-triangle" style="color: #f59e0b;"></i> Контакты не выбраны`;
                 bodyEl.innerHTML = `
@@ -611,19 +610,29 @@
             document.getElementById('terminal-section').style.display = 'block';
             addLog(`Инициализация целевой рассылки по ${target_phones.length} контактам (пауза ${delay}с)...`, 'system');
 
+            const payload = {
+                prompt,
+                delay_sec: delay,
+                limit,
+                target_phones,
+                raw_mode: isRaw,
+                include_footer: inclFooter,
+                include_name: inclName
+            };
+            if (currentCockpitTenant && currentCockpitTenant !== 'all') {
+                payload.business_type = currentCockpitTenant;
+            } else if (window.currentUser?.business_type) {
+                payload.business_type = window.currentUser.business_type;
+            }
+            if (window.currentUser?.ui_config?.primary_channel) {
+                payload.channel = window.currentUser.ui_config.primary_channel;
+            }
+
             try {
                 const res = await fetch('/api/reactivation/launch', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        prompt,
-                        delay_sec: delay,
-                        limit,
-                        target_phones,
-                        raw_mode: isRaw,
-                        include_footer: inclFooter,
-                        include_name: inclName
-                    })
+                    body: JSON.stringify(payload)
                 });
                 if (res.ok) {
                     const data = await res.json();

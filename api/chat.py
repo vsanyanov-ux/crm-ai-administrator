@@ -124,7 +124,7 @@ async def chat_endpoint(
                         dialog_history=session_messages
                     )
         except Exception as _span_err:
-            logger.debug(f"[Chat] Tracing / Evals error on root span: {_span_err}")
+            logger.warning(f"[Chat] Tracing / Evals error on root span: {_span_err}", exc_info=True)
 
         return result
 

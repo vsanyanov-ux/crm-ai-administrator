@@ -380,7 +380,18 @@ def is_strictly_isolated_tenant(business_type: Optional[str] = None) -> bool:
 
 def get_tenant_primary_channel(business_type: Optional[str] = None) -> str:
     """Возвращает основной канал коммуникации тенанта ('whatsapp', 'max_personal' или 'maxbot')."""
-    cfg = get_tenant_config(business_type)
+    b_slug = resolve_business_type(business_type=business_type)
+    try:
+        from core.db.store import get_store
+        store = get_store(b_slug)
+        db_val = store.get_setting("primary_channel") or store.get_setting("active_channel")
+        if db_val:
+            val_clean = str(db_val).strip().lower()
+            if val_clean in ("whatsapp", "max_personal", "maxbot", "max"):
+                return "max_personal" if val_clean == "max" else val_clean
+    except Exception:
+        pass
+    cfg = get_tenant_config(b_slug)
     return str(cfg.get("primary_channel") or "whatsapp").lower().strip()
 
 

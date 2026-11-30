@@ -168,27 +168,47 @@ def get_tracer():
     return _tracer
 
 
-def get_phoenix_client():
-    """Return the Phoenix Client for Prompts / other REST operations (lazy init)."""
-    global _phoenix_client
-    if _phoenix_client is None:
-        if not is_phoenix_tracing_allowed():
-            return None
-        base_url = os.getenv("PHOENIX_BASE_URL", PHOENIX_BASE_URL)
-        if not PHOENIX_API_KEY and is_cloud_phoenix_url(base_url):
-            return None
-        _setup_phoenix_network_proxy()
-        try:
-            from phoenix.client import Client
+_phoenix_client_last_error: float = 0.0
+_PHOENIX_CLIENT_RETRY_SEC = 30.0  # не пытаться инициализировать чаще раза в 30 сек
 
-            _phoenix_client = Client(
-                base_url=base_url,
-                api_key=PHOENIX_API_KEY or None,
-            )
-            logger.info("Phoenix Client (Prompts) успешно инициализирован.")
-        except Exception as e:
-            logger.error(f"Не удалось инициализировать Phoenix Client: {e}")
-    return _phoenix_client
+
+def get_phoenix_client():
+    """Return the Phoenix Client for Prompts / other REST operations (lazy init with retry).
+
+    Если инициализация падала — не кэшируем None навсегда, а повторяем попытку
+    не чаще одного раза в _PHOENIX_CLIENT_RETRY_SEC секунд.
+    """
+    global _phoenix_client, _phoenix_client_last_error
+    if _phoenix_client is not None:
+        return _phoenix_client
+
+    now = time.time()
+    if now - _phoenix_client_last_error < _PHOENIX_CLIENT_RETRY_SEC:
+        return None
+
+    if not is_phoenix_tracing_allowed():
+        return None
+
+    base_url = os.getenv("PHOENIX_BASE_URL", PHOENIX_BASE_URL)
+    if not PHOENIX_API_KEY and is_cloud_phoenix_url(base_url):
+        return None
+
+    _setup_phoenix_network_proxy()
+    try:
+        from phoenix.client import Client
+
+        _phoenix_client = Client(
+            base_url=base_url,
+            api_key=PHOENIX_API_KEY or None,
+        )
+        _phoenix_client_last_error = 0.0
+        logger.info("Phoenix Client (Prompts) успешно инициализирован.")
+        return _phoenix_client
+    except Exception as e:
+        _phoenix_client = None
+        _phoenix_client_last_error = now
+        logger.error(f"Не удалось инициализировать Phoenix Client: {e}")
+        return None
 
 
 _UNSET = object()
