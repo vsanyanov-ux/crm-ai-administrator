@@ -182,8 +182,9 @@ class BridgePasswordProvider:
 # ---------------------------------------------------------------------------
 
 class TenantMaxSession:
-    def __init__(self, tenant: str, base_sessions_dir: Path) -> None:
+    def __init__(self, tenant: str, base_sessions_dir: Path, manager: Optional["TenantBridgeManager"] = None) -> None:
         self.tenant = tenant
+        self.manager = manager
         self.session_dir = base_sessions_dir / tenant
         self.session_dir.mkdir(parents=True, exist_ok=True)
         self.auth_meta_file = self.session_dir / "auth_meta.json"
@@ -226,12 +227,23 @@ class TenantMaxSession:
             except Exception as e:
                 logger.warning(f"[MAX Bridge:{self.tenant}] Failed to load phone_chat_map.json: {e}")
 
-    def save_mapping(self, phone: str, chat_id: int) -> None:
+    def save_mapping(self, phone: str, chat_id: int, target_user_id: Optional[int] = None) -> None:
         clean = normalize_phone_digits(phone)
         if not clean or chat_id is None:
             return
         self.phone_to_chat[clean] = int(chat_id)
         self.chat_to_phone[str(chat_id)] = clean
+        if target_user_id is None and self.user_id is not None:
+            try:
+                cand_uid = int(chat_id) ^ int(self.user_id)
+                if 1000 <= cand_uid < 2_000_000_000:
+                    target_user_id = cand_uid
+            except Exception:
+                target_user_id = None
+        if target_user_id and target_user_id > 0:
+            self.chat_to_phone[str(target_user_id)] = clean
+            if self.manager is not None:
+                self.manager.save_global_user(clean, target_user_id)
         try:
             self.phone_chat_map_file.write_text(
                 json.dumps(
@@ -619,6 +631,21 @@ class TenantMaxSession:
         if phone_cand and phone_cand in self.phone_to_chat:
             return self.phone_to_chat[phone_cand], phone_cand
 
+        me_contact = getattr(getattr(client, "me", None), "contact", None)
+        my_id = getattr(me_contact, "id", None) or self.user_id
+
+        # 0. Поиск через кросс-тенантный пул пользователей (если другой тенант уже находил номер)
+        if phone_cand and self.manager is not None and my_id is not None:
+            global_uid = self.manager.get_global_user_id(phone_cand)
+            if global_uid is not None:
+                calc_chat_id = int(global_uid ^ int(my_id))
+                self.save_mapping(phone_cand, calc_chat_id, target_user_id=global_uid)
+                logger.info(
+                    f"[MAX Bridge:{self.tenant}] Резолв через кросс-тенантный кэш: "
+                    f"+{phone_cand} -> user_id={global_uid}, chat_id={calc_chat_id}"
+                )
+                return calc_chat_id, phone_cand
+
         if not phone_cand:
             if raw_id.lstrip("-").isdigit():
                 return int(raw_id), ""
@@ -680,7 +707,7 @@ class TenantMaxSession:
         if resolved_chat_id is None:
             raise HTTPException(status_code=500, detail="Не удалось вычислить chat_id для пользователя MAX")
 
-        self.save_mapping(phone_cand, resolved_chat_id)
+        self.save_mapping(phone_cand, resolved_chat_id, target_user_id=getattr(user_obj, "id", None))
         return resolved_chat_id, phone_cand
 
 
@@ -692,6 +719,56 @@ class TenantBridgeManager:
     def __init__(self, base_dir: Path) -> None:
         self.base_dir = base_dir
         self.sessions: Dict[str, TenantMaxSession] = {}
+        self.global_user_map_file = self.base_dir / "global_phone_user_map.json"
+        self.phone_to_user_id: Dict[str, int] = {}
+        self._load_global_users()
+
+    def _load_global_users(self) -> None:
+        if self.global_user_map_file.exists():
+            try:
+                data = json.loads(self.global_user_map_file.read_text(encoding="utf-8"))
+                self.phone_to_user_id = {str(k): int(v) for k, v in data.items() if k and v}
+            except Exception as e:
+                logger.warning(f"[MAX Bridge] Failed to load global_phone_user_map.json: {e}")
+
+        # Наполнение из существующих сессий всех тенантов
+        if self.base_dir.exists():
+            for entry in self.base_dir.iterdir():
+                if entry.is_dir():
+                    map_f = entry / "phone_chat_map.json"
+                    if map_f.exists():
+                        try:
+                            d = json.loads(map_f.read_text(encoding="utf-8"))
+                            c2p = d.get("chat_to_phone", {})
+                            for cid_str, ph in c2p.items():
+                                clean_ph = normalize_phone_digits(ph)
+                                if cid_str.isdigit() and clean_ph:
+                                    uid = int(cid_str)
+                                    if 1000 <= uid < 2_000_000_000 and clean_ph not in self.phone_to_user_id:
+                                        self.phone_to_user_id[clean_ph] = uid
+                        except Exception:
+                            pass
+        self._save_global_users()
+
+    def _save_global_users(self) -> None:
+        try:
+            self.global_user_map_file.write_text(
+                json.dumps(self.phone_to_user_id, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception as e:
+            logger.warning(f"[MAX Bridge] Failed to persist global_phone_user_map.json: {e}")
+
+    def get_global_user_id(self, phone: str) -> Optional[int]:
+        clean = normalize_phone_digits(phone)
+        return self.phone_to_user_id.get(clean)
+
+    def save_global_user(self, phone: str, user_id: int) -> None:
+        clean = normalize_phone_digits(phone)
+        if clean and user_id and user_id > 0:
+            if self.phone_to_user_id.get(clean) != int(user_id):
+                self.phone_to_user_id[clean] = int(user_id)
+                self._save_global_users()
 
     @staticmethod
     def normalize_tenant(tenant: str) -> str:
@@ -703,7 +780,7 @@ class TenantBridgeManager:
     def get(self, tenant: str) -> TenantMaxSession:
         slug = self.normalize_tenant(tenant)
         if slug not in self.sessions:
-            self.sessions[slug] = TenantMaxSession(slug, self.base_dir)
+            self.sessions[slug] = TenantMaxSession(slug, self.base_dir, manager=self)
         return self.sessions[slug]
 
     def migrate_legacy_root_session(self) -> None:
