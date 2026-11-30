@@ -1,5 +1,22 @@
 # История изменений (Changelog)
 
+## [4.64.0] — 2026-11-30
+### 🔀 Канало-независимые рассылки реактивации, primary_channel из БД тенанта и устойчивый Phoenix-клиент
+* **Маршрутизация рассылок в подключённый мессенджер (`api/reactivation.py`, `services/campaign_manager.py`, `static/js/crm/reactivator.js`)**:
+  - Эндпоинт `/api/reactivation/launch` принимает необязательный `channel` и передаёт его в `launch_campaign_async`.
+  - Фронтенд реактиватора отправляет `business_type` и `channel` из `ui_config.primary_channel` текущего пользователя, а при работе в Cockpit — `business_type` выбранного тенанта.
+  - Убраны захардкоженные формулировки «Запустить в WA/MAX»: кнопки и модалка подтверждения теперь нейтральны («Запустить рассылку») и показывают фактический канал доставки.
+* **Приоритет канала из настроек тенанта (`core/tenant.py`)**:
+  - `get_tenant_primary_channel()` сначала читает `primary_channel` / `active_channel` из БД тенанта (`StoreFactory`), и только при отсутствии значения падает на `config/tenants.yaml`. Поддержан алиас `max` → `max_personal`.
+* **Устойчивая инициализация Phoenix-клиента (`metrics.py`)**:
+  - Вместо кэширования `None` при ошибке инициализации клиент повторяет попытку не чаще раза в 30 секунд (`_PHOENIX_CLIENT_RETRY_SEC`), что исключает «залипание» трейсинга после кратковременного сбоя.
+  - Ошибка обёртки трейсинга/эвалов в корневом span чата (`api/chat.py`) теперь логируется с `exc_info=True` на уровне `WARNING` вместо `DEBUG`.
+* **Прод-инфраструктура**:
+  - В боевой `/app/crm-backend/.env` добавлены отсутствовавшие `PHOENIX_SECRET` и `PHOENIX_ADMIN_SECRET` (требуются `docker-compose.yml` при `PHOENIX_ENABLE_AUTH=true`); ранее из-за их отсутствия падала интерполяция compose и контейнер `phoenix` находился в crash-loop.
+* **Тесты и документация**:
+  - Добавлен Golden-тест `tests/test_reactivator_channel_routing.py` (8 проверок маршрутизации канала, приоритета БД над конфигом и нормализации значений).
+  - Каталог `docs/` консолидирован в `docs & pics/docs/`.
+
 ## [4.63.0] — 2026-11-27
 ### ⚡ Оптимизация системного промпта Киры (−56%), CSP Tailwind Bundle и Synthetic User Simulator
 * **Глубокая оптимизация системного промпта (`prompts/gladkaya.md`)**:
