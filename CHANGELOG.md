@@ -1,5 +1,13 @@
 # История изменений (Changelog)
 
+## [4.67.1] — 2026-12-01
+### 🛠️ Исправление искажения метрик Phoenix при `judge_error`
+* **Чистые метрики в Arize Phoenix (`services/eval_service.py`)**:
+  - В `log_evaluations_to_phoenix` при статусах `judge_error` и `skipped` в Phoenix теперь отправляется `score=None` (вместо `0.5` / `1.0`), чтобы сбои парсинга или сети LLM-судьи не искажали среднюю оценку (`μ`), сохраняя при этом `label` и `explanation` для диагностики.
+  - В `_request_llm_judge_text` увеличен лимит `max_tokens` с `1500` до `2500`, чтобы thinking-модель успевала завершить рассуждения и вернуть итоговый JSON.
+* **Тесты (`tests/test_eval_service.py`)**:
+  - Добавлен тест `test_log_evaluations_to_phoenix_omits_score_on_judge_error` и проверка `max_tokens == 2500`.
+
 ## [4.67.0] — 2026-12-01
 ### 📊 Онлайн-оценка качества ответов в MAX за 1 запрос к LLM-судье (3x экономия)
 * **Оптимизация LLM-судьи в `services/eval_service.py`**:
