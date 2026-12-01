@@ -89,7 +89,7 @@ def _setup_phoenix_network_proxy() -> None:
         os.environ.setdefault("HTTPS_PROXY", proxy_url)
         os.environ.setdefault("HTTP_PROXY", proxy_url)
         os.environ.setdefault("ALL_PROXY", "socks5://127.0.0.1:1080" if "127.0.0.1:1080" in proxy_url else proxy_url)
-        os.environ.setdefault("NO_PROXY", "localhost,127.0.0.1,yandex.net,yandexcloud.net,api.aitunnel.ru,aitunnel.ru")
+        os.environ.setdefault("NO_PROXY", "localhost,127.0.0.1,yandex.net,yandexcloud.net,api.aitunnel.ru,aitunnel.ru,routerai.ru")
 
 
 def _init_phoenix() -> None:

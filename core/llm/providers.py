@@ -263,6 +263,80 @@ def call_deepseek(
         return LLMResponse(f"Ошибка при подключении к DeepSeek: {str(e)}", 0, 0, constructed_prompt=prompt)
 
 
+def _call_fallback_provider(
+    api_key: str,
+    base_url: str,
+    model_name: str,
+    provider_label: str,
+    history: list,
+    business_type: str,
+    session_id: str,
+    additional_context: str,
+    apply_guardrail: bool = True,
+    timeout_sec: float = 12.0,
+):
+    """Универсальный вызов OpenAI-совместимого fallback-шлюза с PII-маскированием и guardrail."""
+    from core.llm_router import execute_model_request
+    from core.pii_guard import PIIMaskingContext
+
+    fb_pii_ctx = PIIMaskingContext.from_session(
+        business_type=business_type,
+        session_id=session_id,
+        provider=provider_label,
+    )
+    prompt = construct_effective_system_prompt(business_type, session_id, additional_context)
+
+    messages = [{"role": "system", "content": prompt}]
+    for msg in history:
+        messages.append({"role": msg["role"], "content": msg.get("text", "").strip() or "..."})
+
+    fb_res = execute_model_request(
+        api_key,
+        base_url.rstrip("/"),
+        model_name,
+        fb_pii_ctx.append_phone_masking_guidance(fb_pii_ctx.mask_messages(messages)),
+        timeout_sec=timeout_sec,
+    )
+    if fb_res.get("success") and fb_res.get("text"):
+        fb_unmasked = fb_pii_ctx.unmask_text(fb_res["text"])
+        if apply_guardrail:
+            logger.info(
+                f"✅ Успешный перехват Fallback ({provider_label})! Модель: {model_name}, "
+                f"Latency: {fb_res['elapsed_sec']}s, Cost: {fb_res['cost_rub']} RUB"
+            )
+            from core.adk_callbacks import apply_response_guardrail
+
+            fb_unmasked = apply_response_guardrail(fb_unmasked, history, business_type)
+        return LLMResponse(fb_unmasked, fb_res["input_tokens"], fb_res["output_tokens"], constructed_prompt=prompt)
+    return None
+
+
+def _fallback_via_routerai(
+    history: list,
+    business_type: str,
+    session_id: str,
+    additional_context: str,
+    apply_guardrail: bool = True,
+):
+    """Резервный вызов DeepSeek V4 Flash через шлюз RouterAI."""
+    routerai_key = os.getenv("ROUTERAI_API_KEY", "").strip()
+    if not routerai_key:
+        return None
+    routerai_url = os.getenv("ROUTERAI_API_URL", "https://routerai.ru/api/v1").strip().replace("/chat/completions", "")
+    routerai_model = os.getenv("ROUTERAI_MODEL", "deepseek/deepseek-v4-flash").strip()
+    return _call_fallback_provider(
+        api_key=routerai_key,
+        base_url=routerai_url,
+        model_name=routerai_model,
+        provider_label="routerai",
+        history=history,
+        business_type=business_type,
+        session_id=session_id,
+        additional_context=additional_context,
+        apply_guardrail=apply_guardrail,
+    )
+
+
 def _fallback_via_qwen(
     effective_key: str,
     history: list,
@@ -271,11 +345,7 @@ def _fallback_via_qwen(
     additional_context: str,
     apply_guardrail: bool = True,
 ):
-    from core.llm_router import classify_message_complexity, execute_model_request, get_router_config
-    from core.pii_guard import PIIMaskingContext
-
-    fb_pii_ctx = PIIMaskingContext.from_session(business_type=business_type, session_id=session_id, provider="qwen")
-    prompt = construct_effective_system_prompt(business_type, session_id, additional_context)
+    from core.llm_router import classify_message_complexity, get_router_config
 
     fallback_model = "qwen-2.5-32b-instruct"
     if apply_guardrail:
@@ -283,29 +353,39 @@ def _fallback_via_qwen(
         tier = classify_message_complexity(last_user_msg, len(history))
         fallback_model = get_router_config().get(tier, {}).get("fallback", "qwen-2.5-32b-instruct")
 
-    messages = [{"role": "system", "content": prompt}]
-    for msg in history:
-        messages.append({"role": msg["role"], "content": msg.get("text", "").strip() or "..."})
-
     base_url = os.getenv("DEEPSEEK_API_URL", "https://api.aitunnel.ru/v1").replace("/chat/completions", "")
-    fb_res = execute_model_request(
-        effective_key,
-        base_url,
-        fallback_model,
-        fb_pii_ctx.append_phone_masking_guidance(fb_pii_ctx.mask_messages(messages)),
-        timeout_sec=12.0,
+    return _call_fallback_provider(
+        api_key=effective_key,
+        base_url=base_url,
+        model_name=fallback_model,
+        provider_label="qwen",
+        history=history,
+        business_type=business_type,
+        session_id=session_id,
+        additional_context=additional_context,
+        apply_guardrail=apply_guardrail,
     )
-    if fb_res.get("success") and fb_res.get("text"):
-        fb_unmasked = fb_pii_ctx.unmask_text(fb_res["text"])
-        if apply_guardrail:
-            logger.info(
-                f"✅ Успешный перехват Fallback! Модель: {fallback_model}, "
-                f"Latency: {fb_res['elapsed_sec']}s, Cost: {fb_res['cost_rub']} RUB"
-            )
-            from core.adk_callbacks import apply_response_guardrail
 
-            fb_unmasked = apply_response_guardrail(fb_unmasked, history, business_type)
-        return LLMResponse(fb_unmasked, fb_res["input_tokens"], fb_res["output_tokens"], constructed_prompt=prompt)
+
+def _run_deepseek_fallback_chain(
+    effective_key: str,
+    history: list,
+    business_type: str,
+    session_id: str,
+    additional_context: str,
+    apply_guardrail: bool = True,
+):
+    """Последовательно пробует RouterAI (DeepSeek V4 Flash), затем Qwen через AI-Tunnel."""
+    for label, fn in (
+        ("RouterAI", lambda: _fallback_via_routerai(history, business_type, session_id, additional_context, apply_guardrail)),
+        ("AI-Tunnel Qwen", lambda: _fallback_via_qwen(effective_key, history, business_type, session_id, additional_context, apply_guardrail)),
+    ):
+        try:
+            fb = fn()
+            if fb is not None:
+                return fb
+        except Exception as fb_err:
+            logger.error(f"Ошибка каскадного Fallback ({label}): {fb_err}", exc_info=not apply_guardrail)
     return None
 
 
@@ -346,25 +426,23 @@ def call_llm(
                 return guarded
 
             logger.warning(
-                f"Основная модель DeepSeek вернула ошибку или пустой ответ: '{raw_res}'. Активируем Smart Fallback (Qwen) через AI-Tunnel..."
+                f"Основная модель DeepSeek вернула ошибку или пустой ответ: '{raw_res}'. Активируем Smart Fallback (RouterAI -> AI-Tunnel)..."
             )
-            try:
-                fb = _fallback_via_qwen(effective_key, history, business_type, session_id, additional_context, apply_guardrail=True)
-                if fb is not None:
-                    return fb
-            except Exception as fb_err:
-                logger.error(f"Ошибка каскадного Fallback: {fb_err}")
+            fb = _run_deepseek_fallback_chain(
+                effective_key, history, business_type, session_id, additional_context, apply_guardrail=True
+            )
+            if fb is not None:
+                return fb
 
             logger.warning("Все уровни Fallback исчерпаны. Сервис временно недоступен.")
             return LLMResponse("Ошибка: Сервис временно недоступен. Попробуйте позже.", 0, 0)
         except Exception as ds_err:
             logger.error(f"Исключение при вызове DeepSeek: {ds_err}. Пробуем экстренный Fallback...")
-            try:
-                fb = _fallback_via_qwen(effective_key, history, business_type, session_id, additional_context, apply_guardrail=False)
-                if fb is not None:
-                    return fb
-            except Exception as fb_err:
-                logger.error(f"[LLM Fallback] Ошибка вызова аварийной модели: {fb_err}", exc_info=True)
+            fb = _run_deepseek_fallback_chain(
+                effective_key, history, business_type, session_id, additional_context, apply_guardrail=False
+            )
+            if fb is not None:
+                return fb
             return LLMResponse("Ошибка: Сервис временно недоступен. Попробуйте позже.", 0, 0)
 
     raw_res = call_yandex_provider(
