@@ -80,6 +80,11 @@ $excludePatterns = @(
     "artifacts",
     "backups",
     "Tatyana",
+    "^exports[\\/]",
+    "^promo video[\\/]",
+    "^docs & pics[\\/]",
+    "^Роскомнадзор",
+    "\.vcf$",
     "\.xls$",
     "\.xlsx$",
     "^\.env$"
