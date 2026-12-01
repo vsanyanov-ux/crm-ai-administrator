@@ -52,6 +52,7 @@ def test_evaluate_all_metrics_single_llm_call_and_pii_masking(monkeypatch):
         )
 
     assert mock_post.call_count == 1
+    assert mock_post.call_args.kwargs["json"]["max_tokens"] == 2500
     sent_prompt = mock_post.call_args.kwargs["json"]["messages"][0]["content"]
     assert "79991234567" not in sent_prompt
     assert "79990001122" not in sent_prompt
@@ -101,3 +102,26 @@ def test_run_online_evals_sync_logs_all_three_annotations():
     assert mock_client.spans.add_span_annotation.call_count == 3
     names = [c.kwargs["annotation_name"] for c in mock_client.spans.add_span_annotation.call_args_list]
     assert names == ["grounding", "qa_correctness", "style_and_brevity"]
+
+
+def test_log_evaluations_to_phoenix_omits_score_on_judge_error():
+    """При judge_error и skipped в Phoenix должен уходить score=None, чтобы 0.5 не искажал среднее."""
+    mock_client = MagicMock()
+    evals = {
+        "grounding": {"score": 0.5, "label": "judge_error", "explanation": "Не удалось распарсить ответ судьи"},
+        "qa_correctness": {"score": 1.0, "label": "skipped", "explanation": "API key not configured"},
+        "style_and_brevity": {"score": 1.0, "label": "compliant", "explanation": "ok"},
+    }
+
+    with patch("services.eval_service.get_phoenix_client", return_value=mock_client):
+        eval_service.log_evaluations_to_phoenix("span-123", evals)
+
+    assert mock_client.spans.add_span_annotation.call_count == 3
+    calls_by_name = {
+        c.kwargs["annotation_name"]: c.kwargs for c in mock_client.spans.add_span_annotation.call_args_list
+    }
+    assert calls_by_name["grounding"]["score"] is None
+    assert calls_by_name["grounding"]["label"] == "judge_error"
+    assert calls_by_name["qa_correctness"]["score"] is None
+    assert calls_by_name["qa_correctness"]["label"] == "skipped"
+    assert calls_by_name["style_and_brevity"]["score"] == 1.0

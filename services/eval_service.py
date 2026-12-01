@@ -251,7 +251,7 @@ def _request_llm_judge_text(prompt: str) -> Optional[str]:
         "model": DEEPSEEK_MODEL,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.0,
-        "max_tokens": 1500
+        "max_tokens": 2500
     }
 
     # Повторные попытки при таймаутах или временных перегрузках api.aitunnel.ru
@@ -374,9 +374,13 @@ def log_evaluations_to_phoenix(span_id: str, evaluations: Dict[str, Dict[str, An
 
     for eval_name, res in evaluations.items():
         try:
-            score = float(res.get("score", 0.0))
             label = str(res.get("label", ""))
             explanation = str(res.get("explanation", ""))
+            raw_score = res.get("score")
+            # Не отправляем числовой score при сбое судьи или пропуске, чтобы 0.5 не искажал среднее (μ) в Phoenix
+            score: Optional[float] = (
+                None if label in ("judge_error", "skipped") or raw_score is None else float(raw_score)
+            )
 
             client.spans.add_span_annotation(
                 span_id=span_id,
