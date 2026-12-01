@@ -273,6 +273,29 @@ async def max_personal_webhook_inner(
                     business_type=b_type,
                 )
 
+                try:
+                    from opentelemetry import trace as otel_trace
+
+                    root_span = otel_trace.get_current_span()
+                    span_ctx = root_span.get_span_context() if root_span else None
+                    if span_ctx and span_ctx.is_valid and root_span.is_recording():
+                        span_id_hex = format(span_ctx.span_id, "016x")
+                        dialog_history = tenant_store.get_session_messages(session_id) or []
+                        from services.eval_service import run_online_evals_sync
+
+                        asyncio.create_task(
+                            asyncio.to_thread(
+                                run_online_evals_sync,
+                                span_id=span_id_hex,
+                                query=text,
+                                response=dialog_res.reply_text,
+                                context=None,
+                                dialog_history=dialog_history,
+                            )
+                        )
+                except Exception as eval_err:
+                    logger.debug(f"[MAX Personal] Online eval scheduling skipped: {eval_err}")
+
             return {"status": "ok"}
     except Exception as e:
         logger.error(f"[MAX Personal] Error processing incoming message for {raw_chat_id} ({b_type}): {e}")
