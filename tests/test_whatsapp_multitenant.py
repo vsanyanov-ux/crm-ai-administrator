@@ -88,3 +88,46 @@ def test_qr_page_tenant_switch():
     res_forma = client.get("/whatsapp/qr?tenant=forma")
     assert res_forma.status_code == 200
     assert "tenant-switcher" in res_forma.text
+
+
+def test_dynamic_tenant_whatsapp_bridge_isolation(monkeypatch):
+    """Новый динамический тенант получает собственный URL моста и НЕ падает на мост gladkaya."""
+    import core.tenant as ct
+
+    orig = ct.get_all_tenants
+
+    def _mock_tenants_with_elena():
+        data = dict(orig())
+        data["elena"] = ct._normalize_tenant_entry(
+            "elena",
+            {
+                "db_file": "tenants/elena.db",
+                "primary_channel": "whatsapp",
+                "whatsapp_bridge_url": "http://wa-elena-cfg:3009/",
+            },
+        )
+        data["olga"] = ct._normalize_tenant_entry(
+            "olga",
+            {
+                "db_file": "tenants/olga.db",
+                "primary_channel": "whatsapp",
+            },
+        )
+        return data
+
+    monkeypatch.setattr(ct, "get_all_tenants", _mock_tenants_with_elena)
+    monkeypatch.setenv("WHATSAPP_BRIDGE_URL_GLADKAYA", "http://whatsapp-bridge-gladkaya:3001")
+    monkeypatch.delenv("WHATSAPP_BRIDGE_URL_ELENA", raising=False)
+    monkeypatch.delenv("WHATSAPP_BRIDGE_URL_OLGA", raising=False)
+
+    # 1. URL из конфига тенанта (tenants/registry.yaml)
+    assert get_bridge_url("elena") == "http://wa-elena-cfg:3009"
+
+    # 2. Явный env WHATSAPP_BRIDGE_URL_<SLUG> имеет высший приоритет
+    monkeypatch.setenv("WHATSAPP_BRIDGE_URL_ELENA", "http://wa-elena-env:3010/")
+    assert get_bridge_url("elena") == "http://wa-elena-env:3010"
+
+    # 3. В Docker без env и без cfg_url НЕ падаем на мост gladkaya
+    monkeypatch.setenv("DOCKER_CONTAINER", "true")
+    assert get_bridge_url("olga") == "http://whatsapp-bridge-olga:3001"
+    assert get_bridge_url("olga") != get_bridge_url("gladkaya")

@@ -178,11 +178,22 @@ def test_docker_compose_hardened():
     for p in phoenix_ports:
         assert str(p).startswith("127.0.0.1:"), f"phoenix port '{p}' must be bound to 127.0.0.1"
 
-    # Uptime Kuma порт 3001 опубликован для дашборда администратора
+    # Uptime Kuma порт 3001 привязан строго к 127.0.0.1 (доступ через SSH-туннель или Nginx SSL)
     uptime_ports = services["uptime-kuma"].get("ports", [])
     assert any("3001:3001" in str(p) for p in uptime_ports), "uptime-kuma UI port 3001 must be accessible"
+    for p in uptime_ports:
+        assert str(p).startswith("127.0.0.1:"), f"uptime-kuma port '{p}' must be bound to 127.0.0.1"
 
     # В Phoenix включена аутентификация
     phoenix_env = services["phoenix"]["environment"]
     assert "PHOENIX_ENABLE_AUTH=true" in phoenix_env
     assert any(str(e).startswith("PHOENIX_SECRET=") for e in phoenix_env)
+
+
+def test_no_public_pii_exports_in_static():
+    """152-ФЗ: в публичной папке static/ не должно быть выгрузок контактов и БД (*.vcf, *.csv, *.xlsx, *.xls, *.db)."""
+    static_dir = PROJECT_ROOT / "static"
+    forbidden = []
+    for pattern in ("*.vcf", "*.csv", "*.xlsx", "*.xls", "*.db"):
+        forbidden.extend(str(p.relative_to(PROJECT_ROOT)) for p in static_dir.rglob(pattern))
+    assert not forbidden, f"Found public client exports/DB files in static/: {forbidden}"

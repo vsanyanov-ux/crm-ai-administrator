@@ -47,6 +47,8 @@ def provision_tenant(
     chat_id: str = "",
     profile: str = "compact",
     specialist_name: str = "",
+    address: str = "",
+    whatsapp_bridge_url: str = "",
     registry_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     clean_slug = (slug or "").strip().lower()
@@ -90,12 +92,15 @@ def provision_tenant(
     allowed_tabs = list(FULL_TABS if profile == "full" else COMPACT_TABS)
     clients_label = "База клиентов 360°" if profile == "full" else "База клиентов"
     sub_text = (subtitle or "").strip() or f"Личный кабинет ({name})"
+    clean_address = (address or "").strip()
+    clean_wa_url = (whatsapp_bridge_url or "").strip().rstrip("/")
 
-    reg_data["tenants"][clean_slug] = {
+    tenant_entry: Dict[str, Any] = {
         "display_name": name,
         "subtitle": sub_text,
         "db_file": db_rel_path,
         "specialist_name": (specialist_name or "").strip(),
+        "cabinet_address": clean_address,
         "primary_channel": channel,
         "strict_telegram_isolation": True,
         "ui_profile": profile,
@@ -106,6 +111,10 @@ def provision_tenant(
         "aliases": [],
         "usernames": [clean_user.lower()],
     }
+    if clean_wa_url:
+        tenant_entry["whatsapp_bridge_url"] = clean_wa_url
+
+    reg_data["tenants"][clean_slug] = tenant_entry
 
     target_registry.write_text(
         yaml.safe_dump(reg_data, allow_unicode=True, sort_keys=False),
@@ -129,7 +138,7 @@ def provision_tenant(
             password_hash=hash_password(password),
             full_name=name,
             phone="",
-            salon_address=sub_text,
+            salon_address=clean_address or sub_text,
             role="master",
         )
 
@@ -179,7 +188,9 @@ def provision_tenant(
         "username": clean_user,
         "user_id": user_id,
         "name": name,
+        "address": clean_address,
         "channel": channel,
+        "whatsapp_bridge_url": clean_wa_url,
         "db_file": db_rel_path,
         "telegram_chat_id": clean_chat_id,
         "prompt_file": str(prompt_path),
@@ -195,7 +206,9 @@ def main() -> None:
     parser.add_argument("--password", required=True, help="Пароль мастера")
     parser.add_argument("--name", required=True, help="Отображаемое название кабинета")
     parser.add_argument("--subtitle", default="", help="Подзаголовок кабинета в шапке")
+    parser.add_argument("--address", default="", help="Физический адрес кабинета/салона (для напоминаний и рассылок)")
     parser.add_argument("--channel", default="max_personal", choices=["max_personal", "maxbot", "whatsapp"], help="Основной мессенджер")
+    parser.add_argument("--whatsapp-bridge-url", default="", help="URL выделенного WhatsApp Bridge (если channel=whatsapp)")
     parser.add_argument("--chat-id", default="", help="Отдельный Telegram chat_id мастера для уведомлений")
     parser.add_argument("--profile", default="compact", choices=["compact", "full"], help="Набор вкладок меню")
     parser.add_argument("--specialist", default="", help="Имя мастера/специалиста (для хэндовера)")
@@ -211,6 +224,8 @@ def main() -> None:
         chat_id=args.chat_id,
         profile=args.profile,
         specialist_name=args.specialist,
+        address=args.address,
+        whatsapp_bridge_url=args.whatsapp_bridge_url,
     )
     print(
         f"[create_tenant] Создан кабинет '{res['slug']}' (user='{res['username']}', id={res['user_id']}, "

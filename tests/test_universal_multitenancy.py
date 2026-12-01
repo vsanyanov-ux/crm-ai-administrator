@@ -231,3 +231,71 @@ def test_future_maxbot_upgrade_isolation(monkeypatch):
     finally:
         t_store.set_setting("maxbot_token", prev_mb_token or "")
         t_store.set_setting("maxbot_bot_name", prev_mb_name or "")
+
+
+def test_provision_tenant_persists_address_and_whatsapp_bridge(monkeypatch):
+    """provision_tenant с --address и --whatsapp-bridge-url прокидывает данные в реестр, профиль, рассылки и WhatsApp-мост."""
+    from core.tenant import get_tenant_cabinet_address, get_tenant_config
+    from services.reactivation.templates import _get_tenant_footer_parts
+    from services.whatsapp_service import get_bridge_url
+
+    slug = "elena_addr_tmp"
+    had_registry = RUNTIME_TENANTS_PATH.exists()
+    prev_registry = RUNTIME_TENANTS_PATH.read_text(encoding="utf-8") if had_registry else None
+    info = None
+
+    monkeypatch.delenv("WHATSAPP_BRIDGE_URL_ELENA_ADDR_TMP", raising=False)
+
+    try:
+        info = provision_tenant(
+            slug=slug,
+            username="elena_addr_tmp",
+            password="elena_pass_2026",
+            name="Студия Елены",
+            subtitle="Эстетическая косметология",
+            address="г. Ростов-на-Дону, ул. Пушкинская, 15",
+            channel="whatsapp",
+            whatsapp_bridge_url="http://wa-elena:3015/",
+            profile="compact",
+        )
+        assert info["address"] == "г. Ростов-на-Дону, ул. Пушкинская, 15"
+        assert info["whatsapp_bridge_url"] == "http://wa-elena:3015"
+
+        cfg = get_tenant_config(slug)
+        assert cfg["cabinet_address"] == "г. Ростов-на-Дону, ул. Пушкинская, 15"
+        assert cfg["whatsapp_bridge_url"] == "http://wa-elena:3015"
+        assert get_tenant_cabinet_address(slug) == "г. Ростов-на-Дону, ул. Пушкинская, 15"
+
+        t_store = get_store(slug)
+        user = t_store.get_user_by_username("elena_addr_tmp")
+        assert user is not None
+        assert user["salon_address"] == "г. Ростов-на-Дону, ул. Пушкинская, 15"
+
+        _, contact_line, _ = _get_tenant_footer_parts(slug)
+        assert "Студия Елены" in contact_line
+        assert "ул. Пушкинская, 15" in contact_line
+
+        assert get_bridge_url(slug) == "http://wa-elena:3015"
+    finally:
+        if had_registry and prev_registry is not None:
+            RUNTIME_TENANTS_PATH.write_text(prev_registry, encoding="utf-8")
+        elif RUNTIME_TENANTS_PATH.exists():
+            RUNTIME_TENANTS_PATH.unlink()
+
+        invalidate_tenant_cache()
+        if info:
+            db_rel = info["db_file"]
+            _STORES_CACHE.pop(os.path.normpath(db_rel), None)
+            for suffix in ("", "-wal", "-shm"):
+                p = PROJECT_ROOT / f"{db_rel}{suffix}"
+                if p.exists():
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+            prompt_file = Path(info["prompt_file"])
+            if prompt_file.exists():
+                prompt_file.unlink()
+            kb_dir = Path(info["kb_dir"])
+            if kb_dir.exists():
+                shutil.rmtree(kb_dir, ignore_errors=True)

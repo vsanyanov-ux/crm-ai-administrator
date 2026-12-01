@@ -17,19 +17,51 @@ BRIDGE_URL = os.getenv("WHATSAPP_BRIDGE_URL", "http://localhost:3001").rstrip("/
 def get_bridge_url(business_type: str = "gladkaya") -> str:
     """
     Возвращает URL WhatsApp Bridge для указанного бизнеса:
-    - gladkaya: основной мост (порт 3001 / container whatsapp-bridge-gladkaya)
-    - forma: салон красоты и подологии «Форма» Ольги Потаповой (порт 3003 / container whatsapp-bridge-forma)
+    1. Переменная окружения `WHATSAPP_BRIDGE_URL_<SLUG>` (например, `WHATSAPP_BRIDGE_URL_ELENA`)
+    2. Поле `whatsapp_bridge_url` из конфига тенанта (`config/tenants.yaml` / `tenants/registry.yaml`)
+    3. Обратная совместимость для `forma` / `potapova` и `gladkaya`
+    4. В Docker для новых динамических тенантов — изолированный `http://whatsapp-bridge-<slug>:3001`
+       (исключает случайную отправку сообщений нового клиента через чужой мост Гладкой).
     """
-    b_type = (business_type or "gladkaya").lower().strip()
-    if b_type in ("forma", "potapova", "forma_potapova"):
+    raw = (business_type or "gladkaya").lower().strip()
+    if raw in ("forma", "potapova", "forma_potapova"):
         return os.getenv(
             "WHATSAPP_BRIDGE_URL_FORMA",
-            "http://whatsapp-bridge-forma:3001" if os.getenv("DOCKER_CONTAINER") else "http://localhost:3003"
+            "http://whatsapp-bridge-forma:3001" if os.getenv("DOCKER_CONTAINER") else "http://localhost:3003",
         ).rstrip("/")
-    return os.getenv(
-        "WHATSAPP_BRIDGE_URL_GLADKAYA",
-        os.getenv("WHATSAPP_BRIDGE_URL", "http://whatsapp-bridge-gladkaya:3001" if os.getenv("DOCKER_CONTAINER") else BRIDGE_URL)
-    ).rstrip("/")
+
+    slug = raw or "gladkaya"
+    tenant_cfg = {}
+    try:
+        from core.tenant import get_tenant_config, resolve_business_type
+
+        slug = resolve_business_type(business_type=raw)
+        tenant_cfg = get_tenant_config(slug) or {}
+    except Exception:
+        slug = raw or "gladkaya"
+
+    env_slug = re.sub(r"[^a-z0-9]+", "_", slug).strip("_").upper()
+    if env_slug:
+        explicit_env = (os.getenv(f"WHATSAPP_BRIDGE_URL_{env_slug}") or "").strip()
+        if explicit_env:
+            return explicit_env.rstrip("/")
+
+    cfg_url = str(tenant_cfg.get("whatsapp_bridge_url") or "").strip()
+    if cfg_url:
+        return cfg_url.rstrip("/")
+
+    if slug in ("gladkaya", "cosmetology", "salon", "default", ""):
+        return os.getenv(
+            "WHATSAPP_BRIDGE_URL_GLADKAYA",
+            os.getenv(
+                "WHATSAPP_BRIDGE_URL",
+                "http://whatsapp-bridge-gladkaya:3001" if os.getenv("DOCKER_CONTAINER") else BRIDGE_URL,
+            ),
+        ).rstrip("/")
+
+    if os.getenv("DOCKER_CONTAINER"):
+        return f"http://whatsapp-bridge-{slug}:3001"
+    return os.getenv("WHATSAPP_BRIDGE_URL", BRIDGE_URL).rstrip("/")
 
 def _normalize_text_for_comparison(text: str) -> str:
     if not text:

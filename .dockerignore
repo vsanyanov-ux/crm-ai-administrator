@@ -32,3 +32,8 @@ deploy_staging/
 deploy_temp*.zip
 docs/
 docs & pics/
+exports/
+static/exports/
+*.vcf
+promo video/
+Роскомнадзор*/

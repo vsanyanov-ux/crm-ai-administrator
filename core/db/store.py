@@ -349,7 +349,9 @@ def ensure_test_tenant_user() -> int:
     try:
         with t_store.db.connect() as conn:
             conn.execute("DELETE FROM users WHERE username = 'gladkaya'")
-            conn.execute("DELETE FROM bookings WHERE client_name IN ('Любовь Денисова', 'Яна Колдомасова') OR client_phone IN ('79518288197', '89508402038')")
+            conn.execute(
+                "DELETE FROM bookings WHERE service_name IN (SELECT name FROM services WHERE business_type = 'gladkaya')"
+            )
             conn.execute("DELETE FROM services WHERE business_type = 'gladkaya'")
             conn.execute("DELETE FROM cosmetics_catalog WHERE business_type = 'gladkaya'")
             conn.commit()

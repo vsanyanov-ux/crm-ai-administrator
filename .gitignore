@@ -74,8 +74,11 @@ scratch/
 # Node.js
 node_modules/
 
-# Экспортные файлы
+# Экспортные файлы и контакты (152-ФЗ)
 exports/
 static/exports/
+*.vcf
+static/*.vcf
 promo video/
+Роскомнадзор*/
 
