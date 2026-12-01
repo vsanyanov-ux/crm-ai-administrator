@@ -1,5 +1,19 @@
 # История изменений (Changelog)
 
+## [4.66.0] — 2026-12-01
+### 🔒 Харденинг 152-ФЗ, изоляция Docker-портов и коробочный онбординг новых тенантов
+* **Защита персональных данных (152-ФЗ) в `static/` и архивах деплоя**:
+  - Удалены публично доступные выгрузки контактов клиентов (`static/exports/*` и `static/tatiana_gladkaya_clients.vcf`) локально и на боевом VPS; генератор `scripts/export_vcf.py` перенаправлен строго в `exports/`.
+  - В `.gitignore`, `.dockerignore` и `deploy/deploy_ru_vps.ps1` добавлены исключения для `exports/`, `*.vcf`, `promo video/`, `docs & pics/` и документов РКН.
+  - В `tests/test_phase0_security.py` добавлен постоянный Golden-тест `test_no_public_pii_exports_in_static`, блокирующий наличие `*.vcf`, `*.csv`, `*.xlsx`, `*.xls`, `*.db` внутри `static/`.
+  - В `docker-compose.yml` порт `uptime-kuma` переведён на `127.0.0.1:3001:3001` (исключён прямой внешний доступ в обход SSH-туннеля/Nginx) и закреплён тестом `test_docker_compose_hardened`.
+* **Коробочный онбординг клиентов #3–#5 без правки кода**:
+  - В `scripts/create_tenant.py` добавлены параметры `--address` (`cabinet_address` в `tenants/registry.yaml` и `salon_address` в профиле мастера для напоминаний и рассылок) и `--whatsapp-bridge-url`.
+  - В `services/whatsapp_service.py` функция `get_bridge_url()` переведена на динамическое разрешение URL по приоритету `WHATSAPP_BRIDGE_URL_<SLUG>` → `whatsapp_bridge_url` из реестра → изолированный контейнер `http://whatsapp-bridge-<slug>:3001` в Docker (без случайного фолбека на мост `gladkaya`).
+* **Чистота ядра и изоляция тестов**:
+  - Убраны захардкоженные ФИО и телефоны клиенток из `core/db/store.py`, `scripts/init_test_tenant.py`, `tests/test_bookings_source.py` и `tests/test_max_admin_notify.py` (добавлена корректная `finally`-очистка тестовых записей).
+  - Добавлены Golden-тесты `test_dynamic_tenant_whatsapp_bridge_isolation` и `test_provision_tenant_persists_address_and_whatsapp_bridge`.
+
 ## [4.65.0] — 2026-11-30
 ### 🛡️ Устранение ложного успеха рассылок в личном MAX, глубокий поиск контакта (import_contacts) и каскадный fallback
 * **Устранение маскировки ошибок доставки (`services/max_personal_service.py`, `services/campaign_manager.py`)**:
