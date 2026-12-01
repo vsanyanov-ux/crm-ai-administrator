@@ -99,7 +99,7 @@ COMBINED_JUDGE_PROMPT = """
 Вы — беспристрастный эксперт-аудитор качества ИИ-ассистентов в мессенджерах (стиль Т-Банка).
 Оцените ответ ассистента ОДНОВРЕМЕННО по 3 независимым критериям:
 
-1. hallucination (отсутствие галлюцинаций):
+1. grounding (отсутствие галлюцинаций):
    - 1.0 (label: "grounded"): ответ основан на фактах из контекста/истории либо вежливо сообщает об отсутствии информации / отказывает в нерелевантной услуге.
    - 0.0 (label: "hallucinated"): выдуманные факты, цены, бренды или ложные обещания.
 
@@ -127,7 +127,7 @@ COMBINED_JUDGE_PROMPT = """
 
 Верните СТРОГО один JSON-объект без markdown и лишнего текста:
 {{
-  "hallucination": {{"score": 1.0, "label": "grounded", "explanation": "Краткое обоснование"}},
+  "grounding": {{"score": 1.0, "label": "grounded", "explanation": "Краткое обоснование"}},
   "qa_correctness": {{"score": 1.0, "label": "correct", "explanation": "Краткое обоснование"}},
   "style_and_brevity": {{"score": 1.0, "label": "compliant", "explanation": "Краткое обоснование"}}
 }}
@@ -206,7 +206,7 @@ def _parse_judge_response(text: str) -> Dict[str, Any]:
 
 def _parse_combined_judge_response(text: str) -> Dict[str, Dict[str, Any]]:
     """Парсит единый JSON-ответ судьи по трём метрикам."""
-    metrics = ("hallucination", "qa_correctness", "style_and_brevity")
+    metrics = ("grounding", "qa_correctness", "style_and_brevity")
     data = _extract_json_dict(text) if text else None
     if not data:
         fallback = _parse_judge_response(text)
@@ -215,6 +215,8 @@ def _parse_combined_judge_response(text: str) -> Dict[str, Dict[str, Any]]:
     result: Dict[str, Dict[str, Any]] = {}
     for m in metrics:
         item = data.get(m)
+        if item is None and m == "grounding":
+            item = data.get("hallucination")
         if isinstance(item, dict) and "score" in item:
             result[m] = {
                 "score": float(item.get("score", 0.5)),
@@ -344,14 +346,14 @@ def evaluate_all_metrics(
     if text is None:
         skipped = {"score": 1.0, "label": "skipped", "explanation": "API key not configured"}
         return {
-            "hallucination": dict(skipped),
+            "grounding": dict(skipped),
             "qa_correctness": dict(skipped),
             "style_and_brevity": dict(skipped),
         }
     if not text:
         err = {"score": 0.5, "label": "judge_error", "explanation": "Ошибка сетевого запроса к LLM Judge после 3 попыток"}
         return {
-            "hallucination": dict(err),
+            "grounding": dict(err),
             "qa_correctness": dict(err),
             "style_and_brevity": dict(err),
         }
@@ -414,14 +416,14 @@ def run_online_evals_sync(
                 dialog_history=dialog_history,
             )
 
-        eval_hallucination = evals_map["hallucination"]
+        eval_grounding = evals_map["grounding"]
         eval_qa = evals_map["qa_correctness"]
         eval_style = evals_map["style_and_brevity"]
 
         logger.info(
-            "[EvalService] Judge verdicts for span=%s: hallucination=%s (%s), qa_correctness=%s (%s), style_and_brevity=%s (%s)",
+            "[EvalService] Judge verdicts for span=%s: grounding=%s (%s), qa_correctness=%s (%s), style_and_brevity=%s (%s)",
             span_id,
-            eval_hallucination.get("score"), eval_hallucination.get("label"),
+            eval_grounding.get("score"), eval_grounding.get("label"),
             eval_qa.get("score"), eval_qa.get("label"),
             eval_style.get("score"), eval_style.get("label"),
         )

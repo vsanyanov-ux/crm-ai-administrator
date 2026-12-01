@@ -19,7 +19,7 @@ def test_evaluate_all_metrics_single_llm_call_and_pii_masking(monkeypatch):
                 "message": {
                     "content": json.dumps(
                         {
-                            "hallucination": {
+                            "grounding": {
                                 "score": 1.0,
                                 "label": "grounded",
                                 "explanation": "Факты корректны.",
@@ -57,8 +57,8 @@ def test_evaluate_all_metrics_single_llm_call_and_pii_masking(monkeypatch):
     assert "79990001122" not in sent_prompt
     assert "89997654321" not in sent_prompt
 
-    assert res["hallucination"]["score"] == 1.0
-    assert res["hallucination"]["label"] == "grounded"
+    assert res["grounding"]["score"] == 1.0
+    assert res["grounding"]["label"] == "grounded"
     assert res["qa_correctness"]["score"] == 1.0
     assert res["style_and_brevity"]["score"] == 1.0
 
@@ -81,7 +81,7 @@ def test_run_online_evals_sync_skips_empty_response():
 def test_run_online_evals_sync_logs_all_three_annotations():
     """run_online_evals_sync должен отправлять в Phoenix все 3 аннотации на span_id."""
     fake_evals = {
-        "hallucination": {"score": 1.0, "label": "grounded", "explanation": "ok"},
+        "grounding": {"score": 1.0, "label": "grounded", "explanation": "ok"},
         "qa_correctness": {"score": 0.5, "label": "partially_correct", "explanation": "partial"},
         "style_and_brevity": {"score": 1.0, "label": "compliant", "explanation": "short"},
     }
@@ -100,4 +100,4 @@ def test_run_online_evals_sync_logs_all_three_annotations():
     mock_eval.assert_called_once()
     assert mock_client.spans.add_span_annotation.call_count == 3
     names = [c.kwargs["annotation_name"] for c in mock_client.spans.add_span_annotation.call_args_list]
-    assert names == ["hallucination", "qa_correctness", "style_and_brevity"]
+    assert names == ["grounding", "qa_correctness", "style_and_brevity"]
