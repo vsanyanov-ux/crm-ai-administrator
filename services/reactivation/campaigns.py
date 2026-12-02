@@ -9,6 +9,7 @@ from core.phone_utils import normalize_phone
 from database import get_store
 from services.reactivation.sessions import (
     DEFAULT_RETENTION_DAYS,
+    build_session_match_index,
     determine_client_status,
     find_matching_sessions,
     get_normalized_session,
@@ -41,6 +42,13 @@ def get_reactivation_clients_list(b_type: str, retention_days: int = DEFAULT_RET
         all_sessions = {}
         states_cache = {}
 
+    session_index = build_session_match_index(all_sessions, states_cache)
+    try:
+        from core.tenant import get_tenant_primary_channel
+
+        prefer_channel = get_tenant_primary_channel(b_type)
+    except Exception:
+        prefer_channel = "whatsapp"
     tenant_name = "Татьяна" if b_type == "gladkaya" else ("Александра" if b_type == "test" else b_type)
 
     for client in clients:
@@ -50,6 +58,14 @@ def get_reactivation_clients_list(b_type: str, retention_days: int = DEFAULT_RET
         normalized_phone = normalize_phone(phone)
         if not client.get("first_name"):
             client["first_name"] = extract_first_name(client.get("name", ""))
+        matching = find_matching_sessions(
+            phone,
+            normalized_phone=normalized_phone,
+            all_sessions=all_sessions,
+            target_store=target_store,
+            states_cache=states_cache,
+            session_index=session_index,
+        )
         client["status"] = determine_client_status(
             phone,
             normalized_phone,
@@ -58,18 +74,14 @@ def get_reactivation_clients_list(b_type: str, retention_days: int = DEFAULT_RET
             target_store=target_store,
             states_cache=states_cache,
             business_type=b_type,
+            prefer_channel=prefer_channel,
+            session_index=session_index,
+            matching_sessions=matching,
         )
         client["business_type"] = b_type
         client["tenant_label"] = tenant_name
 
         # Классификация роли цифрового сотрудника и статуса внимания
-        matching = find_matching_sessions(
-            phone,
-            normalized_phone=normalized_phone,
-            all_sessions=all_sessions,
-            target_store=target_store,
-            states_cache=states_cache,
-        )
         emp_role = "manager"
         channel = "whatsapp"
         has_handover = False
@@ -155,6 +167,13 @@ def calculate_reactivation_stats(b_type: str, retention_days: int = DEFAULT_RETE
         all_sessions = {}
         states_cache = {}
 
+    session_index = build_session_match_index(all_sessions, states_cache)
+    try:
+        from core.tenant import get_tenant_primary_channel
+
+        prefer_channel = get_tenant_primary_channel(b_type)
+    except Exception:
+        prefer_channel = "whatsapp"
     sleeping_count = active_count = paused_count = reactivated_count = 0
 
     for c in clients:
@@ -168,6 +187,8 @@ def calculate_reactivation_stats(b_type: str, retention_days: int = DEFAULT_RETE
             target_store=target_store,
             states_cache=states_cache,
             business_type=b_type,
+            prefer_channel=prefer_channel,
+            session_index=session_index,
         )
         if status == "reactivated":
             reactivated_count += 1

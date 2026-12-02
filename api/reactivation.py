@@ -128,7 +128,7 @@ class SetClientStatusRequest(BaseModel):
 # --------------------------------------------------------------------------
 
 @router.get("/reactivation/clients")
-async def get_reactivation_clients(
+def get_reactivation_clients(
     business_type: Optional[str] = None,
     retention_days: int = Query(DEFAULT_RETENTION_DAYS, ge=1, le=365, description="Период актуальности записи в днях"),
     current_user: dict = Depends(verify_crm_auth)
@@ -141,7 +141,7 @@ async def get_reactivation_clients(
 
 
 @router.get("/reactivation/stats")
-async def get_reactivation_stats(
+def get_reactivation_stats(
     business_type: Optional[str] = None,
     retention_days: int = Query(DEFAULT_RETENTION_DAYS, ge=1, le=365, description="Период актуальности записи в днях"),
     current_user: dict = Depends(verify_crm_auth)
@@ -334,7 +334,7 @@ async def launch_reactivation_campaign_endpoint(
 
 
 @router.get("/reactivation/campaign_status")
-async def get_campaign_status_endpoint(
+def get_campaign_status_endpoint(
     business_type: Optional[str] = None,
     current_user: dict = Depends(verify_crm_auth)
 ):

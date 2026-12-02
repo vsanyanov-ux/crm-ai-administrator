@@ -14,12 +14,109 @@ DEFAULT_RETENTION_DAYS = 45
 DEFAULT_ACTIVE_WINDOW_DAYS = 30
 
 
+_DIGITS_SEQ_RE = re.compile(r"\d{7,}")
+
+
+def build_session_match_index(all_sessions: dict, states_cache: dict = None) -> dict:
+    """
+    Предварительно индексирует сессии по 10-значным хвостам номеров и предвычисляет
+    нормализованные телефоны из состояний, чтобы избежать O(N * M) перебора при построении списков.
+    """
+    entries = {}
+    digit10_buckets = {}
+    fallback_sids = []
+
+    for s_id in (all_sessions or {}):
+        state = states_cache.get(s_id) if states_cache is not None else None
+        st_phones = []
+        st_chat = ""
+        st_max_chat = ""
+        has_short_or_unindexed = False
+
+        if state:
+            seen_phones = set()
+            for k in ("phone", "client_phone", "real_phone", "sender_phone", "order_phone"):
+                val = state.get(k)
+                if val:
+                    val_str = str(val).strip()
+                    if val_str and val_str not in seen_phones:
+                        seen_phones.add(val_str)
+                        st_phones.append(val_str)
+                    norm_val = normalize_phone(val_str)
+                    if norm_val and norm_val not in seen_phones:
+                        seen_phones.add(norm_val)
+                        st_phones.append(norm_val)
+            st_chat = str(state.get("chat_id") or "")
+            st_max_chat = str(state.get("max_chat_id") or "")
+
+        entries[s_id] = (tuple(st_phones), st_chat, st_max_chat)
+
+        indexed_10 = set()
+        for source in (s_id, st_chat, st_max_chat, *st_phones):
+            if not source:
+                continue
+            for seq in _DIGITS_SEQ_RE.findall(source):
+                if len(seq) >= 10:
+                    indexed_10.add(seq[-10:])
+                else:
+                    has_short_or_unindexed = True
+
+        for d10 in indexed_10:
+            bucket = digit10_buckets.get(d10)
+            if bucket is None:
+                digit10_buckets[d10] = [s_id]
+            else:
+                bucket.append(s_id)
+
+        if has_short_or_unindexed or not indexed_10:
+            fallback_sids.append(s_id)
+
+    return {
+        "entries": entries,
+        "digit10_buckets": digit10_buckets,
+        "fallback_sids": fallback_sids,
+    }
+
+
+def _match_session_entry(
+    s_id: str,
+    st_phones: tuple,
+    st_chat: str,
+    st_max_chat: str,
+    phone_str: str,
+    norm_phone: str,
+    core_digits: str,
+    raw_digits: str,
+) -> bool:
+    if phone_str and (s_id == phone_str or phone_str in s_id):
+        return True
+    if norm_phone and len(norm_phone) >= 7 and norm_phone in s_id:
+        return True
+    if core_digits and len(core_digits) >= 7 and core_digits in s_id:
+        return True
+    if raw_digits and len(raw_digits) >= 7 and raw_digits in s_id:
+        return True
+
+    if st_phones or st_chat or st_max_chat:
+        if norm_phone and (norm_phone in st_phones or any(norm_phone in p for p in st_phones)):
+            return True
+        if phone_str and (phone_str in st_phones or phone_str == st_chat or phone_str == st_max_chat):
+            return True
+        if raw_digits and len(raw_digits) >= 7 and (
+            any(raw_digits in p for p in st_phones) or raw_digits in st_chat or raw_digits in st_max_chat
+        ):
+            return True
+
+    return False
+
+
 def find_matching_sessions(
     phone: str,
     normalized_phone: str = "",
     all_sessions: dict = None,
     target_store=None,
     states_cache: dict = None,
+    session_index: dict = None,
 ) -> List[str]:
     """Находит все идентификаторы сессий (WhatsApp, MAX Personal, Telegram и др.), принадлежащие клиенту."""
     if not phone and not normalized_phone:
@@ -46,6 +143,38 @@ def find_matching_sessions(
     norm_phone = normalized_phone or normalize_phone(phone_str)
     core_digits = norm_phone[1:] if norm_phone and len(norm_phone) == 11 else (norm_phone if norm_phone else phone_str)
     raw_digits = re.sub(r"\D", "", phone_str) if phone_str else ""
+
+    if session_index is not None:
+        entries = session_index["entries"]
+        digit10_buckets = session_index["digit10_buckets"]
+        fallback_sids = session_index["fallback_sids"]
+
+        # Если у запроса есть 10-значный ключ, проверяем только соответствующий бакет и короткие/нестандартные сессии
+        lookup_10 = ""
+        if core_digits and len(core_digits) >= 10 and core_digits.isdigit():
+            lookup_10 = core_digits[-10:]
+        elif raw_digits and len(raw_digits) >= 10:
+            lookup_10 = raw_digits[-10:]
+
+        if lookup_10:
+            candidates = list(digit10_buckets.get(lookup_10, ()))
+            if fallback_sids:
+                candidates.extend(fallback_sids)
+        else:
+            candidates = list(entries.keys())
+
+        matching = []
+        seen = set()
+        for s_id in candidates:
+            if s_id in seen:
+                continue
+            st_phones, st_chat, st_max_chat = entries[s_id]
+            if _match_session_entry(
+                s_id, st_phones, st_chat, st_max_chat, phone_str, norm_phone, core_digits, raw_digits
+            ):
+                seen.add(s_id)
+                matching.append(s_id)
+        return matching
 
     matching = []
     for s_id in all_sessions:
@@ -100,6 +229,8 @@ def find_target_session(
     states_cache: dict = None,
     prefer_whatsapp: bool = True,
     prefer_channel: str = "whatsapp",
+    session_index: dict = None,
+    matching_sessions: list = None,
 ) -> Optional[str]:
     """Находит наиболее приоритетную сессию для общения с клиентом."""
     if target_store is None:
@@ -119,8 +250,17 @@ def find_target_session(
         except Exception:
             states_cache = {}
 
-    matching = find_matching_sessions(
-        phone, normalized_phone, all_sessions, target_store=target_store, states_cache=states_cache
+    matching = (
+        list(matching_sessions)
+        if matching_sessions is not None
+        else find_matching_sessions(
+            phone,
+            normalized_phone,
+            all_sessions,
+            target_store=target_store,
+            states_cache=states_cache,
+            session_index=session_index,
+        )
     )
     if not matching:
         return None
@@ -247,6 +387,8 @@ def determine_client_status(
     active_window_days: int = DEFAULT_ACTIVE_WINDOW_DAYS,
     business_type: str = "gladkaya",
     prefer_channel: str = None,
+    session_index: dict = None,
+    matching_sessions: list = None,
 ) -> str:
     """Вычисляет статус клиента: paused / reactivated / active / sleeping."""
     if target_store is None:
@@ -263,11 +405,24 @@ def determine_client_status(
             prefer_channel = "whatsapp"
 
     norm_phone = normalized_phone or normalize_phone(phone)
-    matching_sessions = find_matching_sessions(
-        phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache
-    )
+    if matching_sessions is None:
+        matching_sessions = find_matching_sessions(
+            phone,
+            norm_phone,
+            all_sessions,
+            target_store=target_store,
+            states_cache=states_cache,
+            session_index=session_index,
+        )
     target_session = find_target_session(
-        phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache, prefer_channel=prefer_channel
+        phone,
+        norm_phone,
+        all_sessions,
+        target_store=target_store,
+        states_cache=states_cache,
+        prefer_channel=prefer_channel,
+        session_index=session_index,
+        matching_sessions=matching_sessions,
     )
 
     if target_session:
@@ -296,7 +451,13 @@ def determine_client_status(
         return "sleeping"
 
     target_session = find_target_session(
-        phone, norm_phone, all_sessions, target_store=target_store, states_cache=states_cache
+        phone,
+        norm_phone,
+        all_sessions,
+        target_store=target_store,
+        states_cache=states_cache,
+        session_index=session_index,
+        matching_sessions=matching_sessions,
     )
     if target_session:
         state = states_cache.get(target_session) if states_cache is not None else target_store.get_session_state(target_session)
