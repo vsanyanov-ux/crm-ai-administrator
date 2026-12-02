@@ -79,8 +79,8 @@ def test_run_online_evals_sync_skips_empty_response():
     mock_log.assert_not_called()
 
 
-def test_run_online_evals_sync_logs_all_three_annotations():
-    """run_online_evals_sync должен отправлять в Phoenix все 3 аннотации на span_id."""
+def test_run_online_evals_sync_logs_all_four_annotations():
+    """run_online_evals_sync должен отправлять в Phoenix 4 аннотации (включая composite_score) на span_id."""
     fake_evals = {
         "grounding": {"score": 1.0, "label": "grounded", "explanation": "ok"},
         "qa_correctness": {"score": 0.5, "label": "partially_correct", "explanation": "partial"},
@@ -99,9 +99,12 @@ def test_run_online_evals_sync_logs_all_three_annotations():
         )
 
     mock_eval.assert_called_once()
-    assert mock_client.spans.add_span_annotation.call_count == 3
-    names = [c.kwargs["annotation_name"] for c in mock_client.spans.add_span_annotation.call_args_list]
-    assert names == ["grounding", "qa_correctness", "style_and_brevity"]
+    assert mock_client.spans.add_span_annotation.call_count == 4
+    calls = {c.kwargs["annotation_name"]: c.kwargs for c in mock_client.spans.add_span_annotation.call_args_list}
+    assert list(calls.keys()) == ["grounding", "qa_correctness", "style_and_brevity", "composite_score"]
+    # 0.55*0.5 + 0.30*1.0 + 0.15*1.0 = 0.725
+    assert calls["composite_score"]["score"] == 0.725
+    assert calls["composite_score"]["label"] == "below_gate"
 
 
 def test_log_evaluations_to_phoenix_omits_score_on_judge_error():

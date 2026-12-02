@@ -533,12 +533,39 @@ def run_online_evals_sync(
         eval_qa = evals_map["qa_correctness"]
         eval_style = evals_map["style_and_brevity"]
 
+        statuses = {
+            eval_grounding.get("label"),
+            eval_qa.get("label"),
+            eval_style.get("label"),
+        }
+        if "judge_error" in statuses:
+            evals_map["composite_score"] = {
+                "score": None,
+                "label": "judge_error",
+                "explanation": "Пропущено из-за сбоя LLM-судьи",
+            }
+        elif "skipped" in statuses:
+            evals_map["composite_score"] = {
+                "score": None,
+                "label": "skipped",
+                "explanation": "Пропущено (API key not configured)",
+            }
+        else:
+            composite = compute_composite_score(eval_grounding, eval_qa, eval_style)
+            pct = composite["composite_score_pct"]
+            evals_map["composite_score"] = {
+                "score": round(pct / 100.0, 4),
+                "label": "pass" if pct >= 85.0 else "below_gate",
+                "explanation": f"Composite={pct}% (GroundingGate={'OK' if composite['grounding_gate_passed'] else 'FAIL'})",
+            }
+
         logger.info(
-            "[EvalService] Judge verdicts for span=%s: grounding=%s (%s), qa_correctness=%s (%s), style_and_brevity=%s (%s)",
+            "[EvalService] Judge verdicts for span=%s: grounding=%s (%s), qa_correctness=%s (%s), style_and_brevity=%s (%s), composite=%s (%s)",
             span_id,
             eval_grounding.get("score"), eval_grounding.get("label"),
             eval_qa.get("score"), eval_qa.get("label"),
             eval_style.get("score"), eval_style.get("label"),
+            evals_map["composite_score"].get("score"), evals_map["composite_score"].get("label"),
         )
 
         log_evaluations_to_phoenix(span_id, evals_map)
