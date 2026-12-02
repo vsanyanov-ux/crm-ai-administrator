@@ -356,9 +356,9 @@ def observe(name: str, span_kind: str = "CHAIN"):
 import contextlib
 
 @contextlib.contextmanager
-def propagate_attributes(session_id: str, metadata: dict = None):
+def propagate_attributes(session_id: str, metadata: dict = None, user_id: str = None):
     """
-    Context manager to propagate session_id and metadata to all spans
+    Context manager to propagate session_id, user_id and metadata to all spans
     created within the block, and set them on the current active span.
     """
     from opentelemetry import trace
@@ -367,16 +367,20 @@ def propagate_attributes(session_id: str, metadata: dict = None):
 
     safe_session_id = redact_pii(session_id) if session_id else session_id
     safe_metadata = redact_dict_pii(metadata) if metadata else metadata
+    resolved_user_id = user_id or (safe_metadata.get("business_type") if isinstance(safe_metadata, dict) else None)
+    safe_user_id = redact_pii(str(resolved_user_id)) if resolved_user_id else ""
 
     span = trace.get_current_span()
     if span and span.is_recording():
         if safe_session_id:
             span.set_attribute(SpanAttributes.SESSION_ID, safe_session_id)
+        if safe_user_id:
+            span.set_attribute(SpanAttributes.USER_ID, safe_user_id)
         if safe_metadata:
             for k, v in safe_metadata.items():
                 span.set_attribute(f"metadata.{k}", v)
 
-    with using_attributes(session_id=safe_session_id, metadata=safe_metadata):
+    with using_attributes(session_id=safe_session_id, user_id=safe_user_id, metadata=safe_metadata):
         yield
 
 

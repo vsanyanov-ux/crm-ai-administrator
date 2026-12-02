@@ -199,6 +199,26 @@ class TestCustomBroadcast(unittest.TestCase):
         )
         self.assertEqual(msg.count("Если вы отказываетесь получать сообщения"), 1)
 
+    def test_custom_text_does_not_inject_unwanted_cta_line(self):
+        """Свой текст рассылки с include_footer=True не должен получать лишнюю приписку 'Записаться или задать вопрос...'."""
+        user_prompt = (
+            "Здравствуйте, {имя}! 🌸\n\n"
+            "В кабинет Гладкой Татьяны поступили сыворотки с ретинолом.\n\n"
+            "📩 Хотите узнать подробнее или подобрать уход? Просто ответьте на это сообщение! ☝️"
+        )
+        msg = generate_personalized_message_salon(
+            self.client_elena,
+            prompt=user_prompt,
+            business_type="gladkaya",
+            raw_mode=False,
+            include_footer=True,
+            include_name=True,
+        )
+        self.assertNotIn("Записаться или задать вопрос можно прямо в ответном сообщении", msg)
+        self.assertIn("Просто ответьте на это сообщение!", msg)
+        self.assertIn("📍 ИП Гладкая", msg)
+        self.assertIn("Если вы отказываетесь получать сообщения, напишите СТОП", msg)
+
     def test_empty_and_legacy_prompts_respect_include_footer_false(self):
         """Пустой промпт и legacy-код 'promo' уважают include_footer=False."""
         msg_empty = generate_personalized_message_salon(self.client_elena, prompt="", include_footer=False)

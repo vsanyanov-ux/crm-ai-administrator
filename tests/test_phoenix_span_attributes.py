@@ -106,3 +106,23 @@ def test_pii_processor_preserves_default_phoenix_exporter():
 
     assert provider._default_processor == "mock_default_exporter", "Phoenix exporter must NOT be removed!"
 
+
+def test_propagate_attributes_sets_user_id_from_business_type(span_exporter):
+    """propagate_attributes должен проставлять user.id из business_type для колонки user в Phoenix."""
+    from openinference.instrumentation import get_attributes_from_context
+
+    tracer = metrics.get_tracer()
+
+    with tracer.start_as_current_span("max-personal-webhook"):
+        with metrics.propagate_attributes(
+            session_id="max_42",
+            metadata={"business_type": "gladkaya"},
+        ):
+            ctx_attrs = dict(get_attributes_from_context())
+            assert ctx_attrs.get(SpanAttributes.USER_ID) == "gladkaya"
+            assert ctx_attrs.get(SpanAttributes.SESSION_ID) == "max_42"
+
+    root_attrs = _attrs(span_exporter, "max-personal-webhook")
+    assert root_attrs.get(SpanAttributes.USER_ID) == "gladkaya"
+    assert root_attrs.get("metadata.business_type") == "gladkaya"
+

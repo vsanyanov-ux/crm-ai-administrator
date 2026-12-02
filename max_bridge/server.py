@@ -272,9 +272,19 @@ class TenantMaxSession:
         return {}
 
     def to_status_dict(self) -> Dict[str, Any]:
+        effective_status = self.status
+        effective_auth = self.authenticated
+        effective_message = self.message
+        if effective_status == "READY" and (
+            (self.runner_task is not None and self.runner_task.done())
+            or (self.client is not None and not getattr(self.client, "is_connected", True))
+        ):
+            effective_status = "DISCONNECTED"
+            effective_auth = False
+            effective_message = "Соединение с MAX потеряно, выполняется переподключение..."
         return {
-            "status": self.status,
-            "authenticated": self.authenticated,
+            "status": effective_status,
+            "authenticated": effective_auth,
             "auth_mode": self.auth_mode,
             "phone": self.phone,
             "user_id": self.user_id,
@@ -282,7 +292,7 @@ class TenantMaxSession:
             "qr": self.qr_data_url,
             "password_hint": self.password_hint,
             "tenant": self.tenant,
-            "message": self.message,
+            "message": effective_message,
         }
 
     async def forward_webhook(self, payload: Dict[str, Any]) -> None:
@@ -511,30 +521,22 @@ class TenantMaxSession:
             except Exception as e:
                 logger.error(f"[MAX Bridge:{session.tenant}] Error handling MAX message: {e}", exc_info=True)
 
-    async def _run_client_loop(self, client: Any, mode: str) -> None:
-        try:
-            await client.start()
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            if self.is_closing:
-                return
-            logger.error(f"[MAX Bridge:{self.tenant}] Client loop ({mode}) stopped with error: {e}")
-            self.authenticated = False
-            self.status = "AUTH_FAILURE" if not (self.session_dir / SESSION_DB_NAME).exists() else "DISCONNECTED"
-            self.message = f"Ошибка MAX ({mode}): {e}"
-            await self.emit_session_status(self.status, {"message": self.message})
+    def _build_client(self, mode: str, phone: str = "") -> Any:
+        from pymax import Client, ExtraConfig, QrAuthFlow, SmsAuthFlow, WebClient
 
-    async def start_qr_flow(self, wipe_old: bool = False) -> None:
-        from pymax import ExtraConfig, QrAuthFlow, WebClient
-
-        async with self.auth_lock:
-            await self.shutdown_client(wipe_session=wipe_old)
-            self.auth_mode = "qr"
-            self.status = "INITIALIZING"
-            self.qr_data_url = None
-            self.message = "Генерация QR-кода web.max.ru..."
-
+        if mode == "sms":
+            auth_flow = SmsAuthFlow(
+                code_provider=BridgeSmsCodeProvider(self),
+                password_provider=BridgePasswordProvider(self),
+            )
+            client = Client(
+                phone=phone,
+                session_name=SESSION_DB_NAME,
+                work_dir=str(self.session_dir),
+                extra_config=ExtraConfig(reconnect=True, reconnect_delay=5.0),
+                auth_flow=auth_flow,
+            )
+        else:
             auth_flow = QrAuthFlow(
                 qr_provider=BridgeQrHandler(self),
                 password_provider=BridgePasswordProvider(self),
@@ -545,13 +547,79 @@ class TenantMaxSession:
                 extra_config=ExtraConfig(reconnect=True, reconnect_delay=5.0),
                 auth_flow=auth_flow,
             )
-            self._attach_handlers(client, mode="qr")
+        self._attach_handlers(client, mode=mode, phone=phone)
+        return client
+
+    async def _run_client_loop(self, client: Any, mode: str, phone: str = "") -> None:
+        active_client = client
+        reconnect_delay = 10.0
+        disconnect_notified = False
+
+        while not self.is_closing:
+            err_msg: Optional[str] = None
+            try:
+                await active_client.start()
+                if self.is_closing:
+                    return
+                err_msg = "Соединение с MAX закрылось без ошибки (возможен service.unavailable)"
+                logger.warning(f"[MAX Bridge:{self.tenant}] Client loop ({mode}) exited unexpectedly: {err_msg}")
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                if self.is_closing:
+                    return
+                err_msg = f"Ошибка MAX ({mode}): {e}"
+                logger.error(f"[MAX Bridge:{self.tenant}] Client loop ({mode}) stopped with error: {e}")
+
+            if self.is_closing:
+                return
+
+            try:
+                await asyncio.wait_for(active_client.close(), timeout=4.0)
+            except Exception:
+                pass
+
+            has_session = (self.session_dir / SESSION_DB_NAME).exists()
+            was_ready = self.status == "READY" or self.authenticated
+            if was_ready:
+                reconnect_delay = 10.0
+                disconnect_notified = False
+
+            self.authenticated = False
+            if not has_session:
+                self.status = "AUTH_FAILURE"
+                self.message = err_msg or f"Ошибка авторизации MAX ({mode})"
+                await self.emit_session_status(self.status, {"message": self.message})
+                return
+
+            self.status = "DISCONNECTED"
+            self.message = f"{err_msg}. Переподключение через {int(reconnect_delay)}с..."
+            if was_ready or not disconnect_notified:
+                await self.emit_session_status("DISCONNECTED", {"message": self.message})
+                disconnect_notified = True
+
+            await asyncio.sleep(reconnect_delay)
+            if self.is_closing:
+                return
+
+            reconnect_delay = min(reconnect_delay * 2, 60.0)
+            logger.info(f"[MAX Bridge:{self.tenant}] Попытка автопереподключения ({mode})...")
+            active_client = self._build_client(mode=mode, phone=phone)
+            self.client = active_client
+
+    async def start_qr_flow(self, wipe_old: bool = False) -> None:
+        async with self.auth_lock:
+            await self.shutdown_client(wipe_session=wipe_old)
+            self.auth_mode = "qr"
+            self.status = "INITIALIZING"
+            self.qr_data_url = None
+            self.message = "Генерация QR-кода web.max.ru..."
+
+            client = self._build_client(mode="qr")
             self.client = client
             self.runner_task = asyncio.create_task(self._run_client_loop(client, mode="qr"))
 
     async def start_sms_flow(self, phone: str, wipe_old: bool = False) -> None:
-        from pymax import Client, ExtraConfig, SmsAuthFlow
-
         formatted_phone = format_plus_phone(phone)
         async with self.auth_lock:
             await self.shutdown_client(wipe_session=wipe_old)
@@ -561,20 +629,9 @@ class TenantMaxSession:
             self.qr_data_url = None
             self.message = f"Запрос SMS-кода для {formatted_phone}..."
 
-            auth_flow = SmsAuthFlow(
-                code_provider=BridgeSmsCodeProvider(self),
-                password_provider=BridgePasswordProvider(self),
-            )
-            client = Client(
-                phone=formatted_phone,
-                session_name=SESSION_DB_NAME,
-                work_dir=str(self.session_dir),
-                extra_config=ExtraConfig(reconnect=True, reconnect_delay=5.0),
-                auth_flow=auth_flow,
-            )
-            self._attach_handlers(client, mode="sms", phone=formatted_phone)
+            client = self._build_client(mode="sms", phone=formatted_phone)
             self.client = client
-            self.runner_task = asyncio.create_task(self._run_client_loop(client, mode="sms"))
+            self.runner_task = asyncio.create_task(self._run_client_loop(client, mode="sms", phone=formatted_phone))
 
     async def sync_existing_chats(self, active_client: Any) -> None:
         """Синхронизирует телефонные номера из существующих личных диалогов в phone_to_chat."""

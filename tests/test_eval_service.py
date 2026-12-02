@@ -125,3 +125,77 @@ def test_log_evaluations_to_phoenix_omits_score_on_judge_error():
     assert calls_by_name["qa_correctness"]["score"] is None
     assert calls_by_name["qa_correctness"]["label"] == "skipped"
     assert calls_by_name["style_and_brevity"]["score"] == 1.0
+
+
+def test_compute_deterministic_brevity():
+    """Детерминированная проверка длины и количества вопросов по шкале 1-5."""
+    short_ok = eval_service.compute_deterministic_brevity("Крем в наличии за 2 970 ₽. Оформить заказ?")
+    assert short_ok["rating"] == 5.0
+    assert short_ok["score"] == 1.0
+    assert short_ok["question_count"] == 1
+
+    too_many_questions = eval_service.compute_deterministic_brevity(
+        "Какой у вас тип кожи? Есть ли аллергия? Когда вам удобно прийти?"
+    )
+    assert too_many_questions["question_count"] == 3
+    assert too_many_questions["question_rating"] == 1.0
+    assert too_many_questions["rating"] == 3.0
+
+
+def test_evaluate_all_metrics_rating_1_5_and_blend(monkeypatch):
+    """Шкала rating 1-5 корректно нормализуется в score [0, 1] и смешивается с детерминированным стилем."""
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "grounding": {"score": 1.0, "label": "grounded", "explanation": "OK"},
+                            "qa_correctness": {"rating": 4, "label": "mostly_correct", "explanation": "Хорошо"},
+                            "style_and_brevity": {"rating": 5, "label": "compliant", "explanation": "Кратко"},
+                        }
+                    )
+                }
+            }
+        ]
+    }
+
+    with patch("services.eval_service.requests.post", return_value=mock_response), patch(
+        "services.eval_service.time.sleep"
+    ):
+        res = eval_service.evaluate_all_metrics(
+            query="Сколько стоит крем?",
+            response="Крем стоит 2 970 ₽. Хотите забрать самовывозом? Или оформить доставку? Какой адрес?",
+        )
+
+    assert res["qa_correctness"]["rating"] == 4.0
+    assert res["qa_correctness"]["score"] == 0.75
+    # Детерминированная проверка: 3 вопроса -> rating=3.0, с LLM rating=5.0 -> среднее 4.0 (score=0.75)
+    assert res["style_and_brevity"]["deterministic_checks"]["question_count"] == 3
+    assert res["style_and_brevity"]["llm_rating"] == 5.0
+    assert res["style_and_brevity"]["rating"] == 4.0
+    assert res["style_and_brevity"]["score"] == 0.75
+
+
+def test_compute_composite_score_hard_gate():
+    """Grounding=0 должен обнулять Composite Score (Hard Gate), а Grounding=1 считать взвешенный индекс."""
+    failed = eval_service.compute_composite_score(
+        {"score": 0.0},
+        {"score": 1.0},
+        {"score": 1.0},
+    )
+    assert failed["grounding_gate_passed"] is False
+    assert failed["composite_score_pct"] == 0.0
+
+    passed = eval_service.compute_composite_score(
+        {"score": 1.0},
+        {"score": 0.75},
+        {"score": 1.0},
+    )
+    assert passed["grounding_gate_passed"] is True
+    # 0.55*0.75 + 0.30*1.0 + 0.15*1.0 = 0.8625 -> 86.25%
+    assert passed["composite_score_pct"] == 86.25

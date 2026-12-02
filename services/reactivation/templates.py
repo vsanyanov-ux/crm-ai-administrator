@@ -136,16 +136,10 @@ def _get_tenant_contact_footer(b_type: str) -> str:
 
 
 def _append_missing_footer_parts(text: str, b_type: str) -> str:
-    """Дописывает недостающие части подвала (призыв к записи, контакты, СТОП)."""
-    cta_line, contact_line, stop_line = _get_tenant_footer_parts(b_type)
-    lower_res = text.lower()
-    has_cta = ("записаться" in lower_res) or ("ответном сообщении" in lower_res)
+    """Дописывает недостающие части подвала (контакты и СТОП) без навязывания чужого CTA."""
+    _, contact_line, stop_line = _get_tenant_footer_parts(b_type)
     has_contact = "📍" in text
     has_stop = _has_opt_out_footer(text)
-
-    footer_blocks = []
-    if not has_cta:
-        footer_blocks.append(cta_line)
 
     bottom_lines = []
     if not has_contact:
@@ -154,10 +148,7 @@ def _append_missing_footer_parts(text: str, b_type: str) -> str:
         bottom_lines.append(stop_line)
 
     if bottom_lines:
-        footer_blocks.append("\n".join(bottom_lines))
-
-    if footer_blocks:
-        return text.rstrip() + "\n\n" + "\n\n".join(footer_blocks)
+        return text.rstrip() + "\n\n" + "\n".join(bottom_lines)
     return text
 
 
