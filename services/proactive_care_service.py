@@ -208,6 +208,116 @@ def sync_clients_to_cosmetic_purchases(store, business_type: str = "gladkaya") -
     return added
 
 
+def _extract_visit_entries(skin_profile: str, home_care: str) -> List[Tuple[str, str]]:
+    """
+    Извлекает пары (service_name, YYYY-MM-DD) из текстовых полей карточки клиента.
+    Ищет фрагменты вида '...процедура... (DD.MM.YY, DD.MM.YY)'.
+    """
+    entries: List[Tuple[str, str]] = []
+    seen = set()
+    blob = f"{skin_profile or ''}. {home_care or ''}"
+
+    # Разбиваем на предложения/фрагменты, но не рвем скобки с датами
+    chunks = re.split(r"\.(?!\d)\s+|\n+", blob)
+    for chunk in chunks:
+        chunk = chunk.strip(" .;")
+        if not chunk:
+            continue
+        dates = _extract_dates_from_text(chunk)
+        if not dates:
+            continue
+
+        # Выделяем название процедуры до первой скобки или двоеточия с датами
+        clean_srv = re.sub(r"\([^)]*\d{2}\.\d{2}\.\d{2,4}[^)]*\)", "", chunk)
+        clean_srv = re.sub(r"\b\d{2}\.\d{2}\.\d{2,4}\b", "", clean_srv)
+        clean_srv = re.sub(r"^(?:Курс пилингов|Курс|Домашний уход|Дома|Визиты\s*\d{4})\s*:\s*", "", clean_srv, flags=re.I)
+        clean_srv = clean_srv.strip(" :-,;—")
+        if not clean_srv or len(clean_srv) < 3:
+            clean_srv = "Косметологический визит"
+        if len(clean_srv) > 100:
+            clean_srv = clean_srv[:97].rstrip() + "..."
+
+        for dt in dates:
+            d_str = dt.strftime("%Y-%m-%d")
+            key = (clean_srv.lower(), d_str)
+            if key not in seen:
+                seen.add(key)
+                entries.append((clean_srv, d_str))
+
+    return entries
+
+
+def sync_clients_to_visit_history(store, business_type: str = "gladkaya") -> int:
+    """
+    Переносит исторические визиты и процедуры из текстовых карточек clients (max_cards и др.)
+    в таблицу bookings со статусом 'completed' и погашенными флагами напоминаний.
+    Идемпотентно: не создает дубликаты при повторном запуске.
+    """
+    added = 0
+    with store._get_conn() as conn:
+        clients = conn.execute(
+            """
+            SELECT id, name, phone, skin_profile, home_care
+            FROM clients
+            WHERE source IN ('max_cards', 'gladkaya_csv', 'manual_import', 'direct')
+              AND ((home_care IS NOT NULL AND TRIM(home_care) != '')
+                   OR (skin_profile IS NOT NULL AND TRIM(skin_profile) != ''))
+            """
+        ).fetchall()
+
+        for c in clients:
+            c_dict = dict(c)
+            entries = _extract_visit_entries(
+                c_dict.get("skin_profile") or "",
+                c_dict.get("home_care") or "",
+            )
+            if not entries:
+                continue
+
+            raw_phone = c_dict.get("phone") or ""
+            norm_phone = normalize_phone(raw_phone) if raw_phone else ""
+            phone_val = norm_phone or raw_phone
+            p_core = norm_phone[-10:] if len(norm_phone) >= 10 else phone_val
+
+            for srv_name, b_date in entries:
+                if p_core:
+                    exists = conn.execute(
+                        """
+                        SELECT id FROM bookings
+                        WHERE client_phone LIKE ? AND booking_date = ? AND LOWER(TRIM(service_name)) = ?
+                        LIMIT 1
+                        """,
+                        (f"%{p_core}%", b_date, srv_name.lower())
+                    ).fetchone()
+                else:
+                    exists = conn.execute(
+                        """
+                        SELECT id FROM bookings
+                        WHERE client_id = ? AND booking_date = ? AND LOWER(TRIM(service_name)) = ?
+                        LIMIT 1
+                        """,
+                        (c_dict["id"], b_date, srv_name.lower())
+                    ).fetchone()
+
+                if exists:
+                    continue
+
+                conn.execute(
+                    """
+                    INSERT INTO bookings
+                    (client_id, client_name, client_phone, service_name, booking_date, booking_time,
+                     status, notes, reminder_sent_24h, reminder_sent_2h, reminder_sent_noshow,
+                     tenant_id, source)
+                    VALUES (?, ?, ?, ?, ?, '12:00', 'completed', 'Импорт из карточки клиента', 1, 1, 1, 1, 'max_cards_import')
+                    """,
+                    (c_dict["id"], c_dict.get("name") or "Клиент", phone_val, srv_name, b_date)
+                )
+                added += 1
+
+        conn.commit()
+    return added
+
+
 def _has_recent_draft(store, client_phone: str, reminder_kind: Optional[str] = None, days: int = 30) -> bool:
     ensure_proactive_drafts_table(store)
     norm = normalize_phone(client_phone)

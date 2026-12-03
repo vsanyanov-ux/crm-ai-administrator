@@ -13,6 +13,7 @@ from services.proactive_care_service import (
     handle_proactive_draft_callback,
     parse_proactive_callback_data,
     sync_clients_to_cosmetic_purchases,
+    sync_clients_to_visit_history,
 )
 
 
@@ -93,3 +94,37 @@ def test_sync_clients_and_approval_flow_to_max(tmp_path):
     # Повторное нажатие на ту же кнопку не отправляет дубль
     ok_again, _ = handle_proactive_draft_callback(test_store, draft_id=first_draft_id, action="send", business_type="gladkaya")
     assert ok_again is False
+
+
+def test_sync_clients_to_visit_history(tmp_path):
+    test_db = str(tmp_path / "test_visits.db")
+    test_store = SQLiteStore(test_db)
+
+    with test_store._get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO clients (name, phone, source, skin_profile, home_care)
+            VALUES (?, ?, 'max_cards', ?, ?)
+            """,
+            (
+                "Кирилихина Анна",
+                "79888946661",
+                "Кожа тонкая, не загорает.",
+                "РФ-лифтинг лица и шеи (23.05.26, 08.07.26). Азелаиновый пилинг (08.01.23).",
+            ),
+        )
+        conn.commit()
+
+    added = sync_clients_to_visit_history(test_store, business_type="gladkaya")
+    assert added == 3
+    # Повторный запуск не создает дубликаты
+    assert sync_clients_to_visit_history(test_store, business_type="gladkaya") == 0
+
+    with test_store._get_conn() as conn:
+        rows = conn.execute(
+            "SELECT service_name, booking_date, status, reminder_sent_24h, reminder_sent_noshow FROM bookings ORDER BY booking_date ASC"
+        ).fetchall()
+    assert len(rows) == 3
+    assert rows[0]["booking_date"] == "2023-01-08"
+    assert rows[-1]["booking_date"] == "2026-07-08"
+    assert all(r["status"] == "completed" and r["reminder_sent_24h"] == 1 and r["reminder_sent_noshow"] == 1 for r in rows)
