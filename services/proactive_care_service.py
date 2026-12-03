@@ -130,8 +130,14 @@ def _extract_cosmetic_items_from_home_care(home_care: str) -> List[str]:
         p_low = part.lower()
         if len(part) < 3 or len(part) > 90:
             continue
-        # Отсекаем явные процедуры
-        if any(proc in p_low for proc in ("пилинг", "чистка", "плазмолифтинг", "биоревитализац", "биорепарац", "рф-лифтинг", "релатокс", "диспорт", "plinest", "карбокси", "липолитик", "ботокс")):
+        # Отсекаем явные процедуры и этапы кабинетной чистки (например, "20 мин", "холодного гидрирования")
+        if re.search(r"\b\d+\s*(?:мин|сл\.|сло[яе]|ед\b)", p_low):
+            continue
+        if any(proc in p_low for proc in (
+            "пилинг", "чистка", "плазмолифтинг", "биоревитализац", "биорепарац",
+            "рф-лифтинг", "релатокс", "диспорт", "plinest", "карбокси", "липолитик",
+            "ботокс", "холодного гидрирования", "экстракция", "механическая", "поросуживающ"
+        )):
             continue
         if any(kw in p_low for kw in COSMETIC_BRAND_OR_ITEM_KW):
             items.append(part)

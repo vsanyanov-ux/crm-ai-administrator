@@ -38,7 +38,12 @@ def _is_pure_service(product_name: str) -> bool:
     return is_service and not has_cosmetic
 
 
-def get_personalized_cosmetic_reminder_text(client_name: str, product_names: list[str] | str, product_type: str = "cream") -> str:
+def get_personalized_cosmetic_reminder_text(
+    client_name: str,
+    product_names: list[str] | str,
+    product_type: str = "cream",
+    days_passed: int | None = None,
+) -> str:
     """
     Генерирует бережное, заботливое сообщение с напоминанием о том,
     что средства домашнего ухода подходят к концу. Поддерживает как единичные товары,
@@ -70,6 +75,13 @@ def get_personalized_cosmetic_reminder_text(client_name: str, product_names: lis
 
     is_hair = product_type == "hair" or any(any(w in p.lower() for w in ("шампун", "бальзам", "волос", "ute", "myrica")) for p in clean_products)
     is_serum = product_type == "serum" or any(any(w in p.lower() for w in ("сыворотк", "serum", "флюид", "fluid", "эссенц", "концентрат")) for p in clean_products)
+
+    if days_passed is not None and days_passed > 180:
+        return (
+            f"Здравствуйте, {name}! 🌸\n\n"
+            f"Ранее мы подбирали вам {product_str}. "
+            f"Подскажите, как сейчас чувствует себя кожа и актуально ли обновить домашний уход или скорректировать средства под текущий сезон? 🌿"
+        )
 
     if is_hair:
         item_word = "Флакончик" if len(clean_products) == 1 else "Средства"
@@ -156,16 +168,24 @@ def prepare_daily_proactive_drafts(
         target_date = now_msk.strftime("%Y-%m-%d")
 
     created_count = 0
+    seen_phones = set()
+    now_date_dt = datetime.strptime(target_date, "%Y-%m-%d")
+
     for b_slug, t_store in _get_target_stores(business_type):
         if created_count >= max_drafts:
             break
 
-        # 1. Кандидаты по косметике (крем 3-4 мес., сыворотка 2.5-3 мес.)
+        # 1. Кандидаты по косметике (сортируем от самых свежих покупок к более старым)
         try:
             due_purchases = t_store.get_due_cosmetic_purchases(target_date=target_date)
         except Exception as e:
             logger.error(f"[CosmeticReminder] Ошибка чтения покупок ({b_slug}): {e}")
             due_purchases = []
+
+        due_purchases.sort(
+            key=lambda p: (p.get("purchase_date") or "", p.get("reminder_date") or "", p.get("id") or 0),
+            reverse=True,
+        )
 
         purchases_by_client = {}
         for purchase in due_purchases:
@@ -175,9 +195,13 @@ def prepare_daily_proactive_drafts(
             norm_phone = normalize_phone(raw_phone) or str(raw_phone)
             purchases_by_client.setdefault(norm_phone, []).append(purchase)
 
+        # Сначала берем до (max_drafts - 1) косметики, чтобы минимум 1 слот гарантированно остался под процедуры
+        cosmetic_quota = max(1, max_drafts - 1) if max_drafts > 1 else max_drafts
+        overflow_cosmetic_candidates = []
+
         for client_key, client_purchases in purchases_by_client.items():
-            if created_count >= max_drafts:
-                break
+            if client_key in seen_phones:
+                continue
             if t_store.has_recent_cosmetic_reminder(client_key, days=30) or _has_recent_draft(t_store, client_key, days=30):
                 continue
 
@@ -191,6 +215,14 @@ def prepare_daily_proactive_drafts(
             if is_client_opted_out(store=t_store, phone=raw_phone):
                 continue
 
+            p_date = first_item.get("purchase_date") or ""
+            days_passed = None
+            try:
+                if p_date:
+                    days_passed = (now_date_dt - datetime.strptime(p_date[:10], "%Y-%m-%d")).days
+            except ValueError:
+                days_passed = None
+
             product_names = [p.get("product_name") for p in valid_items if p.get("product_name")]
             product_types = [p.get("product_type", "cream") for p in valid_items]
             main_type = "hair" if "hair" in product_types else ("serum" if all(t == "serum" for t in product_types) else "cream")
@@ -198,8 +230,8 @@ def prepare_daily_proactive_drafts(
                 client_name=first_item.get("client_name") or "",
                 product_names=product_names,
                 product_type=main_type,
+                days_passed=days_passed,
             )
-            p_date = first_item.get("purchase_date") or ""
             candidate = {
                 "client_id": first_item.get("client_id"),
                 "client_name": first_item.get("client_name") or "Клиент",
@@ -210,22 +242,39 @@ def prepare_daily_proactive_drafts(
                 "context_note": f"Подбор/покупка: {p_date}. {first_item.get('notes') or ''}".strip(),
                 "purchase_ids": [p["id"] for p in valid_items if p.get("id")],
             }
-            if create_and_notify_draft(t_store, candidate, business_type=b_slug, channel="max_personal"):
-                created_count += 1
+            if created_count < cosmetic_quota:
+                if create_and_notify_draft(t_store, candidate, business_type=b_slug, channel="max_personal"):
+                    created_count += 1
+                    seen_phones.add(client_key)
+            else:
+                overflow_cosmetic_candidates.append(candidate)
 
-        # 2. Если остались слоты — кандидаты по процедурам
+        # 2. Кандидаты по процедурам (гарантированный слот в дневном пакете)
         if created_count < max_drafts:
             proc_candidates = collect_procedure_candidates(
                 t_store,
                 target_date=target_date,
                 min_days_since_visit=90,
-                limit=max_drafts - created_count,
+                limit=(max_drafts - created_count) + 3,
             )
             for cand in proc_candidates:
                 if created_count >= max_drafts:
                     break
+                if cand["client_phone"] in seen_phones:
+                    continue
                 if create_and_notify_draft(t_store, cand, business_type=b_slug, channel="max_personal"):
                     created_count += 1
+                    seen_phones.add(cand["client_phone"])
+
+        # 3. Если процедур не хватило, добираем оставшимися косметическими кандидатами
+        for cand in overflow_cosmetic_candidates:
+            if created_count >= max_drafts:
+                break
+            if cand["client_phone"] in seen_phones:
+                continue
+            if create_and_notify_draft(t_store, cand, business_type=b_slug, channel="max_personal"):
+                created_count += 1
+                seen_phones.add(cand["client_phone"])
 
     return created_count
 

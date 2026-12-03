@@ -128,3 +128,16 @@ def test_sync_clients_to_visit_history(tmp_path):
     assert rows[0]["booking_date"] == "2023-01-08"
     assert rows[-1]["booking_date"] == "2026-07-08"
     assert all(r["status"] == "completed" and r["reminder_sent_24h"] == 1 and r["reminder_sent_noshow"] == 1 for r in rows)
+
+
+def test_filter_clinic_steps_and_old_purchase_text():
+    from services.proactive_care_service import _extract_cosmetic_items_from_home_care
+
+    items = _extract_cosmetic_items_from_home_care(
+        "липосомальный гель холодного гидрирования 20 мин, маска Aknon 20 мин, крем Азелик"
+    )
+    assert items == ["крем Азелик"]
+
+    old_text = get_personalized_cosmetic_reminder_text("Ирина", "крем Азелик", "cream", days_passed=700)
+    assert "Ранее мы подбирали вам крем Азелик" in old_text
+    assert "3–4 месяца назад" not in old_text
