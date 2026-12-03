@@ -84,6 +84,7 @@ def test_modular_regulations_toggle_off_excludes_rule():
 
 
 def test_dynamic_booking_horizon_from_regulations():
+    from datetime import datetime, timedelta
     from core.utils import get_booking_horizon_info, detect_past_or_invalid_date_in_text
 
     # 1. При регламенте «6 месяцев» горизонт должен быть ~180 дней
@@ -91,9 +92,16 @@ def test_dynamic_booking_horizon_from_regulations():
     assert days == 180
     assert 'мес' in desc or 'месяц' in desc
 
-    # 2. Дата «2 декабря» не должна быть far_future при горизонте 6 месяцев
+    # 2. Дата через 30 дней не должна быть far_future при горизонте 6 месяцев
+    future_dt = datetime.now() + timedelta(days=30)
+    months_gen = {
+        1: 'января', 2: 'февраля', 3: 'марта', 4: 'апреля',
+        5: 'мая', 6: 'июня', 7: 'июля', 8: 'августа',
+        9: 'сентября', 10: 'октября', 11: 'ноября', 12: 'декабря',
+    }
+    future_str = f"консультацию на {future_dt.day} {months_gen[future_dt.month]}"
     is_invalid, reason, _ = detect_past_or_invalid_date_in_text(
-        'консультацию на 2 декабря',
+        future_str,
         max_days_ahead=days,
         business_type='gladkaya'
     )

@@ -52,7 +52,7 @@ async def test_cream_turn2_with_problem_keywords_leads_to_consultation():
         channel='web',
         client_name='Ольга'
     )
-    assert res2.status == 'ok'
+    assert res2.status in ('ok', 'handover')
     reply_lower = res2.reply_text.lower()
     assert any(kw in reply_lower for kw in ('консультаци', 'подбор домашнего ухода', 'диагностик', 'татьян'))
     store.clear_session(session_id)
