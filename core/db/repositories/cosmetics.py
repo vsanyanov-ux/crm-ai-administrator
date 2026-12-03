@@ -207,7 +207,7 @@ class CosmeticsRepository:
         product_name: str,
         product_type: str = "cream",
         purchase_date: Optional[str] = None,
-        lifecycle_days: int = 45,
+        lifecycle_days: Optional[int] = None,
         client_id: Optional[int] = None,
         notes: str = "",
         price: float = 0.0,
@@ -215,6 +215,13 @@ class CosmeticsRepository:
     ) -> int:
         """Регистрирует покупку косметического средства и рассчитывает дату напоминания."""
         from core.utils import get_msk_now
+        from services.proactive_care_service import get_cosmetic_lifecycle_days, infer_cosmetic_product_type
+
+        if not product_type or product_type == "cream":
+            product_type = infer_cosmetic_product_type(product_name, default_type=product_type or "cream")
+        if lifecycle_days is None:
+            lifecycle_days = get_cosmetic_lifecycle_days(product_name, product_type)
+
         if not purchase_date:
             purchase_date = get_msk_now().strftime("%Y-%m-%d")
 

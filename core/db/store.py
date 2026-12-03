@@ -230,8 +230,8 @@ class SQLiteStore:
 
 
     # --- Делегирование методов Cosmetics ---
-    def add_cosmetic_purchase(self, client_name: str, client_phone: str, product_name: str, product_type: str = "cream", purchase_date: str = None, lifecycle_days: int = 45, client_id: int = None, notes: str = "", tenant_id: int = 1) -> int:
-        return self.cosmetics.add_cosmetic_purchase(client_name, client_phone, product_name, product_type, purchase_date, lifecycle_days, client_id, notes, tenant_id)
+    def add_cosmetic_purchase(self, client_name: str, client_phone: str, product_name: str, product_type: str = "cream", purchase_date: str = None, lifecycle_days: int = None, client_id: int = None, notes: str = "", tenant_id: int = 1) -> int:
+        return self.cosmetics.add_cosmetic_purchase(client_name, client_phone, product_name, product_type, purchase_date, lifecycle_days, client_id, notes, tenant_id=tenant_id)
 
     def get_due_cosmetic_purchases(self, target_date: str = None, tenant_id: int = None) -> list:
         return self.cosmetics.get_due_cosmetic_purchases(target_date, tenant_id)

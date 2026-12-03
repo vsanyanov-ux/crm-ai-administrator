@@ -316,6 +316,26 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
             logger.error(f"Ошибка при запуске фонового автоответа ({alert_title}): {e}")
         return
 
+    if data.startswith("proactive_send_") or data.startswith("proactive_skip_"):
+        from services.proactive_care_service import handle_proactive_draft_callback, parse_proactive_callback_data
+        parsed_proactive = parse_proactive_callback_data(data, default_business_type=business_type)
+        if not parsed_proactive:
+            answer_callback_query(token, query_id, text="Некорректный ID черновика", show_alert=True)
+            return
+        action, target_tenant, draft_id = parsed_proactive
+        target_store = get_store(target_tenant)
+        is_send = action == "send"
+
+        ok, status_msg = handle_proactive_draft_callback(
+            target_store, draft_id=draft_id, action=action, business_type=target_tenant
+        )
+        answer_callback_query(token, query_id, text=status_msg, show_alert=not ok)
+        if ok:
+            badge = "\n\n✅ <b>Отправлено в MAX</b>" if is_send else "\n\n⏭️ <b>Пропущено</b>"
+            new_text = orig_text + badge if badge.strip() not in orig_text else orig_text
+            edit_telegram_message_text(token, chat_id, message_id, new_text, reply_markup={"inline_keyboard": []})
+        return
+
     if data == "maxp_check_status" or data.startswith("maxp_check_status_"):
         from services.max_personal_service import get_max_bridge_status
         b_key = data.replace("maxp_check_status_", "") if data.startswith("maxp_check_status_") else business_type

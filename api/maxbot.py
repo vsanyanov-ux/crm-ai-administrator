@@ -296,6 +296,10 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
                 ack_text = "❌ Неявка зафиксирована"
             elif "unpause" in clean_cmd or cb_payload.startswith("unpause"):
                 ack_text = "🟢 ИИ включен обратно!"
+            elif cb_payload.startswith("proactive_send"):
+                ack_text = "✅ Отправляем в MAX!"
+            elif cb_payload.startswith("proactive_skip"):
+                ack_text = "⏭️ Пропущено"
 
             # В MAX Bot API ответ на callback отправляется через POST /answers?callback_id=...
             # Передаем {"text": ack_text}, а НЕ {"message": ...}, чтобы не плодить лишний пузырь-дубликат в чате уведомлений
@@ -343,6 +347,18 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         )
         send_max_notify_message(user_id, welcome_text, is_user=True)
         return {"status": "ok", "action": "bound_tenant", "tenant": target_tenant, "user_id": user_id}
+
+    # 1.5 Одобрение проактивных напоминаний мастером (proactive_send_* / proactive_skip_*)
+    from services.proactive_care_service import handle_proactive_draft_callback, parse_proactive_callback_data
+    parsed_proactive = parse_proactive_callback_data(cb_payload or raw_text)
+    if parsed_proactive:
+        action, target_tenant, draft_id = parsed_proactive
+        tenant_store = get_store(target_tenant)
+        ok, status_msg = handle_proactive_draft_callback(
+            tenant_store, draft_id=draft_id, action=action, business_type=target_tenant
+        )
+        send_max_notify_message(user_id, status_msg, is_user=True)
+        return {"status": "ok" if ok else "error", "action": f"proactive_{action}", "draft_id": draft_id}
 
     # 2. Подтверждение статуса визита мастером (Мастер-гейт): booking_done_{id} или booking_noshow_{id}
     if (
@@ -419,10 +435,15 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
                     return {"status": "ok", "action": "conflict_already_completed", "booking_id": b_id}
 
                 tenant_store.update_booking_status(b_id, "no_show")
-                tenant_store.mark_booking_reminder_sent(b_id, reminder_type="noshow")
                 from services.reminder_service import send_noshow_client_message
                 sent_client = send_noshow_client_message(booking, business_type=target_tenant, target_store=tenant_store)
-                status_text = "Клиенту отправлено мягкое заботливое сообщение с предложением перенести визит." if sent_client else "Клиент отмечен в базе как не явившийся."
+                if sent_client:
+                    tenant_store.mark_booking_reminder_sent(b_id, reminder_type="noshow")
+                status_text = (
+                    "Клиенту отправлено мягкое заботливое сообщение с предложением перенести визит."
+                    if sent_client
+                    else "⚠️ Клиент отмечен в базе как не явившийся, но <b>сообщение клиенту не доставлено</b> (канал связи недоступен). Пожалуйста, свяжитесь с клиентом вручную."
+                )
                 confirm_msg = (
                     f"❌ <b>Неявка зафиксирована</b>\n\n"
                     f"Запись №{b_id} (<b>{c_name}</b>, {srv_name}) отмечена как <b>«Неявка»</b>.\n\n"

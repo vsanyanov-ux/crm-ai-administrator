@@ -69,23 +69,25 @@ def get_personalized_cosmetic_reminder_text(client_name: str, product_names: lis
         product_str += f" и ещё {len(clean_products) - 2} средства"
 
     is_hair = product_type == "hair" or any(any(w in p.lower() for w in ("шампун", "бальзам", "волос", "ute", "myrica")) for p in clean_products)
+    is_serum = product_type == "serum" or any(any(w in p.lower() for w in ("сыворотк", "serum", "флюид", "fluid", "эссенц", "концентрат")) for p in clean_products)
 
     if is_hair:
         item_word = "Флакончик" if len(clean_products) == 1 else "Средства"
         verb_word = "подходит" if len(clean_products) == 1 else "подходят"
         return (
             f"Здравствуйте, {name}! 🌸\n\n"
-            f"Примерно полтора месяца назад мы подбирали вам {product_str}. "
+            f"Примерно три месяца назад мы подбирали вам {product_str}. "
             f"Подскажите, как ощущения волос и кожи головы? {item_word}, скорее всего, уже {verb_word} к концу — "
             f"подсказать, повторяем уход или скорректируем средства под текущее состояние? 🌿"
         )
     else:
+        period_phrase = "Примерно 2,5–3 месяца назад" if is_serum and len(clean_products) == 1 else "Примерно 3–4 месяца назад"
         item_word = "Баночка" if len(clean_products) == 1 else "Средства"
         verb_word = "подходит" if len(clean_products) == 1 else "подходят"
         pronoun = "его" if len(clean_products) == 1 else "их"
         return (
             f"Здравствуйте, {name}! 🌸\n\n"
-            f"Примерно полтора месяца назад мы подбирали вам {product_str}. "
+            f"{period_phrase} мы подбирали вам {product_str}. "
             f"Подскажите, как ощущения вашей кожи? {item_word}, скорее всего, уже {verb_word} к концу — "
             f"подсказать, повторяем {pronoun} или скорректируем уход под новый сезон? 🌿"
         )
@@ -107,7 +109,7 @@ def _get_target_stores(business_type: str = None) -> list:
     В рабочем режиме возвращает все зарегистрированные тенанты или один указанный.
     """
     from core.db.store import gladkaya_store
-    if _is_store_mocked() or (not business_type and store is not gladkaya_store):
+    if _is_store_mocked() or store is not gladkaya_store:
         return [(business_type or "gladkaya", store)]
 
     from core.tenant import get_all_tenants, resolve_business_type
@@ -129,7 +131,106 @@ def _get_target_stores(business_type: str = None) -> list:
     return res
 
 
-def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool = False, business_type: str = None) -> int:
+def prepare_daily_proactive_drafts(
+    target_date: str = None,
+    force_send: bool = False,
+    business_type: str = None,
+    max_drafts: int = 3,
+) -> int:
+    """
+    Собирает до `max_drafts` персональных черновиков напоминаний (кремы/сыворотки + процедуры)
+    и отправляет их мастеру в Telegram на одобрение перед отправкой в MAX.
+    """
+    from services.proactive_care_service import (
+        _has_recent_draft,
+        collect_procedure_candidates,
+        create_and_notify_draft,
+    )
+
+    now_msk = get_msk_now()
+    if not force_send and not (10 <= now_msk.hour < 19):
+        logger.debug(f"[CosmeticReminder] Пропуск подготовки черновиков: {now_msk.strftime('%H:%M')} МСК вне окна 10:00-19:00")
+        return 0
+
+    if not target_date:
+        target_date = now_msk.strftime("%Y-%m-%d")
+
+    created_count = 0
+    for b_slug, t_store in _get_target_stores(business_type):
+        if created_count >= max_drafts:
+            break
+
+        # 1. Кандидаты по косметике (крем 3-4 мес., сыворотка 2.5-3 мес.)
+        try:
+            due_purchases = t_store.get_due_cosmetic_purchases(target_date=target_date)
+        except Exception as e:
+            logger.error(f"[CosmeticReminder] Ошибка чтения покупок ({b_slug}): {e}")
+            due_purchases = []
+
+        purchases_by_client = {}
+        for purchase in due_purchases:
+            raw_phone = purchase.get("client_phone") or ""
+            if not raw_phone:
+                continue
+            norm_phone = normalize_phone(raw_phone) or str(raw_phone)
+            purchases_by_client.setdefault(norm_phone, []).append(purchase)
+
+        for client_key, client_purchases in purchases_by_client.items():
+            if created_count >= max_drafts:
+                break
+            if t_store.has_recent_cosmetic_reminder(client_key, days=30) or _has_recent_draft(t_store, client_key, days=30):
+                continue
+
+            valid_items = [p for p in client_purchases if not _is_pure_service(p.get("product_name") or "")]
+            if not valid_items:
+                continue
+
+            first_item = valid_items[0]
+            raw_phone = first_item.get("client_phone") or client_key
+            from services.campaign_manager import is_client_opted_out
+            if is_client_opted_out(store=t_store, phone=raw_phone):
+                continue
+
+            product_names = [p.get("product_name") for p in valid_items if p.get("product_name")]
+            product_types = [p.get("product_type", "cream") for p in valid_items]
+            main_type = "hair" if "hair" in product_types else ("serum" if all(t == "serum" for t in product_types) else "cream")
+            msg_text = get_personalized_cosmetic_reminder_text(
+                client_name=first_item.get("client_name") or "",
+                product_names=product_names,
+                product_type=main_type,
+            )
+            p_date = first_item.get("purchase_date") or ""
+            candidate = {
+                "client_id": first_item.get("client_id"),
+                "client_name": first_item.get("client_name") or "Клиент",
+                "client_phone": client_key,
+                "reminder_kind": "cosmetic",
+                "product_or_service": ", ".join(product_names[:3]),
+                "message_text": msg_text,
+                "context_note": f"Подбор/покупка: {p_date}. {first_item.get('notes') or ''}".strip(),
+                "purchase_ids": [p["id"] for p in valid_items if p.get("id")],
+            }
+            if create_and_notify_draft(t_store, candidate, business_type=b_slug, channel="max_personal"):
+                created_count += 1
+
+        # 2. Если остались слоты — кандидаты по процедурам
+        if created_count < max_drafts:
+            proc_candidates = collect_procedure_candidates(
+                t_store,
+                target_date=target_date,
+                min_days_since_visit=90,
+                limit=max_drafts - created_count,
+            )
+            for cand in proc_candidates:
+                if created_count >= max_drafts:
+                    break
+                if create_and_notify_draft(t_store, cand, business_type=b_slug, channel="max_personal"):
+                    created_count += 1
+
+    return created_count
+
+
+def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool = False, business_type: str = None, force_auto: bool = False) -> int:
     """
     Проверяет все покупки косметики в БД всех активных тенантов, по которым наступил срок напоминания (через 45-60 дней),
     и отправляет персональное заботливое сообщение клиенту в WhatsApp / Telegram.
@@ -153,6 +254,19 @@ def check_and_send_cosmetic_reminders(target_date: str = None, force_send: bool 
     sent_count = 0
 
     for b_slug, t_store in _get_target_stores(business_type):
+        # Если включен режим одобрения мастером (Второй пилот), отправляем черновики в Telegram вместо автоспама
+        if not force_auto and not _is_store_mocked():
+            try:
+                if str(t_store.get_setting("proactive_approval_mode", "0")) == "1":
+                    sent_count += prepare_daily_proactive_drafts(
+                        target_date=target_date,
+                        force_send=force_send,
+                        business_type=b_slug,
+                    )
+                    continue
+            except Exception as mode_err:
+                logger.warning(f"[CosmeticReminder] Ошибка проверки proactive_approval_mode ({b_slug}): {mode_err}")
+
         try:
             due_purchases = t_store.get_due_cosmetic_purchases(target_date=target_date)
         except Exception as e:
