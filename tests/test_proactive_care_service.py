@@ -91,9 +91,10 @@ def test_sync_clients_and_approval_flow_to_max(tmp_path):
         assert "MAX" in msg
         assert mock_max.call_count == 1
 
-    # Повторное нажатие на ту же кнопку не отправляет дубль
-    ok_again, _ = handle_proactive_draft_callback(test_store, draft_id=first_draft_id, action="send", business_type="gladkaya")
+    # Повторное нажатие на ту же кнопку не отправляет дубль и не шлет лишнее сообщение
+    ok_again, msg_again = handle_proactive_draft_callback(test_store, draft_id=first_draft_id, action="send", business_type="gladkaya")
     assert ok_again is False
+    assert msg_again == ""
 
 
 def test_sync_clients_to_visit_history(tmp_path):

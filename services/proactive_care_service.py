@@ -561,11 +561,7 @@ def handle_proactive_draft_callback(
         draft = dict(row)
 
     if draft["status"] != "pending":
-        status_map = {
-            "approved_sent": "Уже отправлено ранее ✅",
-            "skipped": "Уже пропущено ранее ⏭️",
-        }
-        return False, status_map.get(draft["status"], f"Статус уже изменён: {draft['status']}")
+        return False, ""
 
     now_ts = get_msk_now().strftime("%Y-%m-%d %H:%M:%S")
     if action == "skip":
@@ -575,7 +571,7 @@ def handle_proactive_draft_callback(
                 (now_ts, draft_id)
             )
             conn.commit()
-        return True, "⏭️ Черновик пропущен."
+        return True, f"⏭️ #{draft_id} - Черновик пропущен."
 
     if action != "send":
         return False, "Неизвестное действие."
@@ -638,4 +634,4 @@ def handle_proactive_draft_callback(
         )
         conn.commit()
 
-    return True, "✅ Сообщение отправлено в MAX! Кира продолжит диалог при ответе клиентки."
+    return True, f"✅ #{draft_id} - Сообщение отправлено в MAX! Кира продолжит диалог при ответе клиентки."

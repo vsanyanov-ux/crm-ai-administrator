@@ -353,12 +353,14 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
     parsed_proactive = parse_proactive_callback_data(cb_payload or raw_text)
     if parsed_proactive:
         action, target_tenant, draft_id = parsed_proactive
-        tenant_store = get_store(target_tenant)
-        ok, status_msg = handle_proactive_draft_callback(
-            tenant_store, draft_id=draft_id, action=action, business_type=target_tenant
-        )
-        send_max_notify_message(user_id, status_msg, is_user=True)
-        return {"status": "ok" if ok else "error", "action": f"proactive_{action}", "draft_id": draft_id}
+        with _booking_action_lock:
+            tenant_store = get_store(target_tenant)
+            ok, status_msg = handle_proactive_draft_callback(
+                tenant_store, draft_id=draft_id, action=action, business_type=target_tenant
+            )
+            if status_msg:
+                send_max_notify_message(user_id, status_msg, is_user=True)
+        return {"status": "ok" if ok else "ignored", "action": f"proactive_{action}", "draft_id": draft_id}
 
     # 2. Подтверждение статуса визита мастером (Мастер-гейт): booking_done_{id} или booking_noshow_{id}
     if (
