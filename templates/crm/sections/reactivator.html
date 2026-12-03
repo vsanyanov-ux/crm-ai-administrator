@@ -99,12 +99,13 @@
                     <div class="campaign-inputs-group">
                         <div class="campaign-input-item">
                             <label>Пауза (сек):</label>
-                            <input type="number" id="campaign-delay" value="6.0" step="1.0" min="1.0">
+                            <input type="number" id="campaign-delay" value="45" step="1.0" min="45" onchange="if (parseFloat(this.value) < 45 || isNaN(parseFloat(this.value))) this.value = 45;" onblur="if (parseFloat(this.value) < 45 || isNaN(parseFloat(this.value))) this.value = 45;">
                         </div>
                         <div class="campaign-input-item">
-                            <label>Лимит (0 = безлим):</label>
+                            <label>За раз (0 = макс):</label>
                             <input type="number" id="campaign-limit" value="15" min="0">
                         </div>
+                        <span id="campaign-daily-quota-badge" class="badge-chip" style="font-size: 0.78rem; padding: 0.35rem 0.65rem; border-radius: 8px; background: rgba(16, 185, 129, 0.12); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.28); white-space: nowrap; align-self: center;" title="Суточный антибан-лимит исходящих рассылок">Сегодня: —</span>
                     </div>
 
                     <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">

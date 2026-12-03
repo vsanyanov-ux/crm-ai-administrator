@@ -18,6 +18,7 @@ from typing import Any, Dict, Optional
 
 import requests
 
+from core.circuit_breaker import CircuitBreaker, CircuitState
 from core.config import APP_PUBLIC_URL
 from core.tenant import resolve_business_type
 
@@ -33,6 +34,60 @@ _max_alerts_enabled_cache: Dict[str, bool] = {}
 _tenant_max_session_states: Dict[str, Dict[str, Any]] = {}
 _max_alert_lock = threading.Lock()
 _COOLDOWN_ALERT_SECONDS = 3600.0
+
+_max_bridge_breakers: Dict[str, CircuitBreaker] = {}
+_max_bridge_breakers_lock = threading.Lock()
+
+_max_send_next_ts: Dict[str, float] = {}
+_max_send_rate_lock = threading.Lock()
+
+
+def _is_test_runtime() -> bool:
+    return (os.getenv("TEST_MODE") == "1") or bool(os.getenv("PYTEST_CURRENT_TEST"))
+
+
+def _get_max_bridge_breaker(business_type: str) -> CircuitBreaker:
+    b_key = _canon_max_tenant(business_type)
+    with _max_bridge_breakers_lock:
+        breaker = _max_bridge_breakers.get(b_key)
+        if breaker is None:
+            breaker = CircuitBreaker(
+                name=f"max_bridge_{b_key}",
+                failure_threshold=3,
+                recovery_timeout=30.0,
+            )
+            _max_bridge_breakers[b_key] = breaker
+        return breaker
+
+
+def _reserve_max_send_delay(business_type: str) -> float:
+    """Резервирует следующий слот отправки для тенанта, предотвращая всплески запросов."""
+    raw_interval = os.getenv("MAX_PERSONAL_MIN_SEND_INTERVAL_SEC")
+    if raw_interval is not None and raw_interval.strip() != "":
+        try:
+            min_interval = max(0.0, float(raw_interval))
+        except ValueError:
+            min_interval = 0.0 if _is_test_runtime() else 5.0
+    else:
+        min_interval = 0.0 if _is_test_runtime() else 5.0
+
+    if min_interval <= 0.0:
+        return 0.0
+
+    b_key = _canon_max_tenant(business_type)
+    now = time.monotonic()
+    with _max_send_rate_lock:
+        next_allowed = _max_send_next_ts.get(b_key, 0.0)
+        scheduled = max(now, next_allowed)
+        _max_send_next_ts[b_key] = scheduled + min_interval
+    return max(0.0, scheduled - now)
+
+
+def _is_bridge_transport_failure(status_code: int, body_text: str) -> bool:
+    """Определяет сбой самого моста/соединения (503, 5xx без бизнес-ошибок пользователя)."""
+    if _is_non_retryable_max_error(status_code, body_text):
+        return False
+    return status_code >= 500
 
 
 def _canon_max_tenant(business_type: Optional[str]) -> str:
@@ -398,6 +453,67 @@ def notify_undelivered_max_message(chat_id: str, text: str, reason: str = "", bu
         logger.error(f"[MAX Personal] Ошибка отправки алерта в Telegram ({b_key}): {tg_err}")
 
 
+def _is_non_retryable_max_error(status_code: int, body_text: str) -> bool:
+    """Возвращает True для постоянных ошибок MAX, при которых повторная попытка бессмысленна или вредна."""
+    if status_code in (400, 403, 404, 429):
+        return True
+    low = (body_text or "").lower()
+    return any(
+        marker in low
+        for marker in (
+            "error.user.blocked.send",
+            "user is restricted",
+            "возможности профиля ограничены",
+            "начать диалог не получится",
+            "not.found",
+            "cannot found contact",
+        )
+    )
+
+
+def _prepare_max_send(
+    chat_id: str,
+    text: str,
+    phone: str,
+    business_type: str,
+) -> tuple[str, str, str, dict, CircuitBreaker, Optional[dict]]:
+    """Регистрирует сообщение бота и проверяет Circuit Breaker перед отправкой."""
+    b_key = _canon_max_tenant(business_type)
+    target = str(chat_id or phone or "").strip()
+    register_recent_max_bot_message(target, text, business_type=b_key)
+    if phone:
+        register_recent_max_bot_message(phone, text, business_type=b_key)
+
+    breaker = _get_max_bridge_breaker(b_key)
+    if breaker.state == CircuitState.OPEN:
+        err_msg = f"Мост личного MAX ({b_key}) временно изолирован (Circuit OPEN)"
+        logger.warning(f"[MAX Personal {b_key}] {err_msg} для {target}")
+        if _is_test_runtime():
+            return b_key, target, get_max_bridge_url(b_key), {}, breaker, {
+                "status": "mock",
+                "chatId": target,
+                "business_type": b_key,
+            }
+        return b_key, target, get_max_bridge_url(b_key), {}, breaker, {
+            "status": "error",
+            "error": err_msg,
+            "chatId": target,
+            "business_type": b_key,
+        }
+
+    bridge_url = get_max_bridge_url(b_key)
+    payload = {"chatId": str(chat_id or ""), "phone": str(phone or ""), "message": text}
+    return b_key, target, bridge_url, payload, breaker, None
+
+
+def _finalize_max_send_failure(b_key: str, target: str, text: str, err_msg: str) -> dict:
+    if _is_test_runtime():
+        logger.info(f"[MOCK MAX Personal {b_key}] Имитация отправки в {target}: {text[:80]}")
+        return {"status": "mock", "chatId": target, "business_type": b_key}
+    logger.error(f"[MAX Personal {b_key}] Ошибка доставки в {target}: {err_msg}")
+    return {"status": "error", "error": err_msg or "Ошибка отправки в личный MAX", "chatId": target, "business_type": b_key}
+
+
 async def async_send_max_personal_message(
     chat_id: str,
     text: str,
@@ -405,15 +521,17 @@ async def async_send_max_personal_message(
     max_retries: int = 2,
     business_type: str = "test",
 ) -> dict:
-    """Асинхронно отправляет сообщение через мост личного MAX."""
-    b_key = _canon_max_tenant(business_type)
-    target = str(chat_id or phone or "").strip()
-    register_recent_max_bot_message(target, text, business_type=b_key)
-    if phone:
-        register_recent_max_bot_message(phone, text, business_type=b_key)
+    """Асинхронно отправляет сообщение через мост личного MAX с rate-limit и Circuit Breaker."""
+    b_key, target, bridge_url, payload, breaker, short_circuit = _prepare_max_send(
+        chat_id, text, phone, business_type
+    )
+    if short_circuit is not None:
+        return short_circuit
 
-    bridge_url = get_max_bridge_url(b_key)
-    payload = {"chatId": str(chat_id or ""), "phone": str(phone or ""), "message": text}
+    wait_sec = _reserve_max_send_delay(b_key)
+    if wait_sec > 0.0:
+        await asyncio.sleep(wait_sec)
+
     err_msg = ""
     import httpx
     async with httpx.AsyncClient(timeout=20.0) as client:
@@ -421,6 +539,7 @@ async def async_send_max_personal_message(
             try:
                 res = await client.post(f"{bridge_url}/tenants/{b_key}/send-message", json=payload)
                 if res.status_code == 200:
+                    breaker.record_success()
                     data = res.json()
                     sent_id = data.get("idMessage")
                     if sent_id:
@@ -429,23 +548,22 @@ async def async_send_max_personal_message(
                     return data
                 err_msg = f"Код {res.status_code}: {res.text[:150]}"
                 logger.error(f"[MAX Personal {b_key}] Ошибка отправки ({attempt}/{max_retries}): {err_msg}")
-                if attempt == max_retries:
+                if _is_bridge_transport_failure(res.status_code, res.text):
+                    breaker.record_failure(RuntimeError(err_msg))
+                if _is_non_retryable_max_error(res.status_code, res.text) or attempt == max_retries:
                     notify_undelivered_max_message(target, text, reason=err_msg, business_type=b_key)
+                    break
+                await asyncio.sleep(0.4)
             except Exception as e:
                 err_msg = str(e)
+                breaker.record_failure(e)
                 logger.warning(f"[MAX Personal {b_key}] Исключение при отправке ({attempt}/{max_retries}): {e}")
                 if attempt == max_retries:
-                    notify_undelivered_max_message(target, text, reason=str(e), business_type=b_key)
+                    notify_undelivered_max_message(target, text, reason=err_msg, business_type=b_key)
                     break
                 await asyncio.sleep(0.4)
 
-    is_test_env = (os.getenv("TEST_MODE") == "1") or bool(os.getenv("PYTEST_CURRENT_TEST"))
-    if is_test_env:
-        logger.info(f"[MOCK MAX Personal {b_key}] Имитация отправки в {target}: {text[:80]}")
-        return {"status": "mock", "chatId": target, "business_type": b_key}
-
-    logger.error(f"[MAX Personal {b_key}] Ошибка доставки в {target}: {err_msg}")
-    return {"status": "error", "error": err_msg or "Ошибка отправки в личный MAX", "chatId": target, "business_type": b_key}
+    return _finalize_max_send_failure(b_key, target, text, err_msg)
 
 
 def send_max_personal_message(
@@ -455,20 +573,23 @@ def send_max_personal_message(
     max_retries: int = 2,
     business_type: str = "test",
 ) -> dict:
-    """Синхронно отправляет сообщение через мост личного MAX."""
-    b_key = _canon_max_tenant(business_type)
-    target = str(chat_id or phone or "").strip()
-    register_recent_max_bot_message(target, text, business_type=b_key)
-    if phone:
-        register_recent_max_bot_message(phone, text, business_type=b_key)
+    """Синхронно отправляет сообщение через мост личного MAX с rate-limit и Circuit Breaker."""
+    b_key, target, bridge_url, payload, breaker, short_circuit = _prepare_max_send(
+        chat_id, text, phone, business_type
+    )
+    if short_circuit is not None:
+        return short_circuit
 
-    bridge_url = get_max_bridge_url(b_key)
-    payload = {"chatId": str(chat_id or ""), "phone": str(phone or ""), "message": text}
+    wait_sec = _reserve_max_send_delay(b_key)
+    if wait_sec > 0.0:
+        time.sleep(wait_sec)
+
     err_msg = ""
     for attempt in range(1, max_retries + 1):
         try:
             res = requests.post(f"{bridge_url}/tenants/{b_key}/send-message", json=payload, timeout=20.0)
             if res.status_code == 200:
+                breaker.record_success()
                 data = res.json()
                 sent_id = data.get("idMessage")
                 if sent_id:
@@ -477,20 +598,19 @@ def send_max_personal_message(
                 return data
             err_msg = f"Код {res.status_code}: {res.text[:150]}"
             logger.error(f"[MAX Personal {b_key}] Ошибка отправки ({attempt}/{max_retries}): {err_msg}")
-            if attempt == max_retries:
+            if _is_bridge_transport_failure(res.status_code, res.text):
+                breaker.record_failure(RuntimeError(err_msg))
+            if _is_non_retryable_max_error(res.status_code, res.text) or attempt == max_retries:
                 notify_undelivered_max_message(target, text, reason=err_msg, business_type=b_key)
+                break
+            time.sleep(0.4)
         except Exception as e:
             err_msg = str(e)
+            breaker.record_failure(e)
             logger.warning(f"[MAX Personal {b_key}] Исключение при отправке ({attempt}/{max_retries}): {e}")
             if attempt == max_retries:
-                notify_undelivered_max_message(target, text, reason=str(e), business_type=b_key)
+                notify_undelivered_max_message(target, text, reason=err_msg, business_type=b_key)
                 break
             time.sleep(0.4)
 
-    is_test_env = (os.getenv("TEST_MODE") == "1") or bool(os.getenv("PYTEST_CURRENT_TEST"))
-    if is_test_env:
-        logger.info(f"[MOCK MAX Personal {b_key}] Имитация отправки в {target}: {text[:80]}")
-        return {"status": "mock", "chatId": target, "business_type": b_key}
-
-    logger.error(f"[MAX Personal {b_key}] Ошибка доставки в {target}: {err_msg}")
-    return {"status": "error", "error": err_msg or "Ошибка отправки в личный MAX", "chatId": target, "business_type": b_key}
+    return _finalize_max_send_failure(b_key, target, text, err_msg)

@@ -30,8 +30,48 @@
         let currentCockpitTenant = 'all';
         let currentEmployeeFilter = 'all';
         let cockpitAttentionOnly = false;
+        let currentCampaignQuota = null;
+
+        function updateCampaignQuotaBadge(data) {
+            if (!data || typeof data.remaining_today !== 'number' || typeof data.daily_limit !== 'number') return;
+            currentCampaignQuota = {
+                remaining_today: data.remaining_today,
+                daily_limit: data.daily_limit
+            };
+            const badge = document.getElementById('campaign-daily-quota-badge');
+            if (!badge) return;
+            badge.textContent = `Сегодня: ${data.remaining_today} / ${data.daily_limit}`;
+            if (data.remaining_today <= 0) {
+                badge.style.background = 'rgba(239, 68, 68, 0.14)';
+                badge.style.color = '#f87171';
+                badge.style.borderColor = 'rgba(239, 68, 68, 0.35)';
+            } else if (data.remaining_today <= 5) {
+                badge.style.background = 'rgba(245, 158, 11, 0.14)';
+                badge.style.color = '#fbbf24';
+                badge.style.borderColor = 'rgba(245, 158, 11, 0.35)';
+            } else {
+                badge.style.background = 'rgba(16, 185, 129, 0.12)';
+                badge.style.color = '#34d399';
+                badge.style.borderColor = 'rgba(16, 185, 129, 0.28)';
+            }
+        }
+
+        async function fetchCampaignQuota(tenant = currentCockpitTenant) {
+            try {
+                let url = '/api/reactivation/campaign_status';
+                const biz = (tenant && tenant !== 'all') ? tenant : (window.currentUser?.business_type || '');
+                if (biz) {
+                    url += `?business_type=${encodeURIComponent(biz)}`;
+                }
+                const res = await fetch(url);
+                if (!res.ok) return;
+                const data = await res.json();
+                updateCampaignQuotaBadge(data);
+            } catch (e) { console.error('fetchCampaignQuota error:', e); }
+        }
 
         async function fetchReactivationStats(tenant = currentCockpitTenant) {
+            fetchCampaignQuota(tenant);
             try {
                 let url = '/api/reactivation/stats';
                 if (tenant) {
@@ -537,6 +577,21 @@
                 const ch = (window.currentUser?.ui_config?.primary_channel || '').toLowerCase();
                 const isMaxCabinet = ch === 'max_personal' || ch === 'maxbot' || (window.currentUser?.business_type || '').toLowerCase() === 'test';
                 const channelTitle = isMaxCabinet ? 'MAX' : 'WhatsApp';
+                const waveLimit = parseInt(document.getElementById('campaign-limit')?.value) || 0;
+                const remainingToday = currentCampaignQuota ? currentCampaignQuota.remaining_today : null;
+                const dailyLimit = currentCampaignQuota ? currentCampaignQuota.daily_limit : null;
+                let effectiveCount = waveLimit > 0 ? Math.min(count, waveLimit) : count;
+                if (remainingToday !== null) {
+                    effectiveCount = Math.min(effectiveCount, remainingToday);
+                }
+                const quotaNote = (remainingToday !== null && dailyLimit !== null)
+                    ? ` (остаток на сегодня: <strong>${remainingToday}/${dailyLimit}</strong>)`
+                    : '';
+                const summaryLine = (remainingToday !== null && remainingToday <= 0)
+                    ? `<p style="color: #f87171; font-size: 0.92rem; margin-bottom: 0.5rem;"><strong>Суточный лимит исчерпан (${remainingToday}/${dailyLimit}).</strong> Отправка возобновится завтра.</p>`
+                    : (effectiveCount < count)
+                        ? `<p style="color: var(--text-muted); font-size: 0.92rem; margin-bottom: 0.5rem;">Будет отправлено <strong>${effectiveCount} из ${count} выбранных</strong> контактов через <strong>${channelTitle}</strong>${quotaNote}.</p>`
+                        : `<p style="color: var(--text-muted); font-size: 0.92rem; margin-bottom: 0.5rem;">Рассылка будет отправлена <strong>по этим ${count} выбранным контактам</strong> через подключенный мессенджер (<strong>${channelTitle}</strong>)${quotaNote}.</p>`;
 
                 titleEl.innerHTML = `<i class="fas fa-paper-plane" style="color: var(--accent-purple-light, #a855f7);"></i> Подтверждение рассылки`;
                 bodyEl.innerHTML = `
@@ -556,12 +611,14 @@
                             ${escapeHtml(previewMsg)}
                         </div>
                     </div>
-                    <p style="color: var(--text-muted); font-size: 0.92rem; margin-bottom: 0.5rem;">
-                        Рассылка будет отправлена <strong>по этим ${count} выбранным контактам</strong> через подключенный мессенджер (<strong>${channelTitle}</strong>).
-                    </p>
+                    ${summaryLine}
                 `;
-                confirmBtn.style.display = 'inline-flex';
-                confirmBtn.innerHTML = `<i class="fas fa-paper-plane"></i> Запустить рассылку (${count})`;
+                if (remainingToday !== null && remainingToday <= 0) {
+                    confirmBtn.style.display = 'none';
+                } else {
+                    confirmBtn.style.display = 'inline-flex';
+                    confirmBtn.innerHTML = `<i class="fas fa-paper-plane"></i> Запустить рассылку (${effectiveCount})`;
+                }
             } else {
                 titleEl.innerHTML = `<i class="fas fa-exclamation-triangle" style="color: #f59e0b;"></i> Контакты не выбраны`;
                 bodyEl.innerHTML = `
@@ -598,7 +655,7 @@
             const isRaw = document.getElementById('broadcast-opt-raw')?.checked || false;
             const inclFooter = document.getElementById('broadcast-opt-footer')?.checked !== false;
             const inclName = document.getElementById('broadcast-opt-name')?.checked !== false;
-            const delay = parseFloat(document.getElementById('campaign-delay').value) || 6.0;
+            const delay = Math.max(45.0, parseFloat(document.getElementById('campaign-delay').value) || 45.0);
             const limit = parseInt(document.getElementById('campaign-limit').value) || 0;
             const target_phones = Array.from(selectedBroadcastPhones);
 
@@ -652,6 +709,7 @@
                 const res = await fetch('/api/reactivation/campaign_status');
                 if (!res.ok) return;
                 const data = await res.json();
+                updateCampaignQuotaBadge(data);
 
                 if (data.logs && data.logs.length > lastLogCount) {
                     for (let i = lastLogCount; i < data.logs.length; i++) {

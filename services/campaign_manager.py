@@ -114,6 +114,35 @@ def get_campaign_status(business_type: str = "gladkaya") -> dict:
 
     return state
 
+_OFFICIAL_BOT_CHANNELS = frozenset({"maxbot", "telegram_bot", "vk_bot"})
+
+_ACCOUNT_RESTRICTION_MARKERS = (
+    "error.user.blocked.send",
+    "user is restricted",
+    "возможности профиля ограничены",
+    "начать диалог не получится",
+    "peerflood",
+    "peer_flood",
+    "floodwait",
+    "account restricted",
+)
+
+
+def _is_account_restriction_error(err_text: str) -> bool:
+    """Возвращает True, если ошибка указывает на антиспам-ограничение аккаунта отправителя."""
+    low = (err_text or "").lower()
+    return any(marker in low for marker in _ACCOUNT_RESTRICTION_MARKERS)
+
+
+def _compute_campaign_delay(primary_channel: str, delay_sec: float, is_test: bool) -> float:
+    """Вычисляет безопасную задержку между отправками рассылки с учётом антиспам-лимитов канала."""
+    if is_test:
+        return max(0.01, float(delay_sec or 60.0))
+    min_safe_delay = 5.0 if primary_channel in _OFFICIAL_BOT_CHANNELS else 45.0
+    base_delay = max(min_safe_delay, float(delay_sec or 60.0))
+    return base_delay + random.uniform(2.0, 18.0)
+
+
 def is_out_of_town(row_text: str) -> bool:
     if not row_text:
         return False
@@ -640,14 +669,17 @@ def _run_campaign_thread(
                 target_max_chat = str(state.get("max_chat_id") or norm_phone)
                 res = send_max_personal_message(target_max_chat, message, phone=norm_phone, business_type=business_type)
                 if isinstance(res, dict) and res.get("status") == "error":
+                    err_text = str(res.get("error") or "Пользователь не найден в личном MAX")
+                    if _is_account_restriction_error(err_text):
+                        raise RuntimeError(err_text)
                     if wa_connected:
-                        logger.warning(f"[Campaign {business_type}] MAX недоступен для +{norm_phone} ({res.get('error')}). Fallback на WhatsApp...")
+                        logger.warning(f"[Campaign {business_type}] MAX недоступен для +{norm_phone} ({err_text}). Fallback на WhatsApp...")
                         res_wa = send_whatsapp_message(f"{norm_phone}@c.us", message, business_type=business_type)
                         if isinstance(res_wa, dict) and res_wa.get("status") == "error":
-                            raise RuntimeError(f"MAX: {res.get('error')}; WhatsApp: {res_wa.get('error')}")
+                            raise RuntimeError(f"MAX: {err_text}; WhatsApp: {res_wa.get('error')}")
                         res = res_wa
                     else:
-                        raise RuntimeError(res.get("error") or "Пользователь не найден в личном MAX")
+                        raise RuntimeError(err_text)
                 if isinstance(res, dict) and res.get("chatId"):
                     state["max_chat_id"] = str(res["chatId"])
                     state["chat_id"] = str(res["chatId"])
@@ -704,13 +736,57 @@ def _run_campaign_thread(
                     _campaign_state.update(t_state)
 
         except Exception as e:
-            logger.error(f"Ошибка отправки рассылки клиенту {name} (+{norm_phone}): {e}")
+            err_str = str(e)
+            logger.error(f"Ошибка отправки рассылки клиенту {name} (+{norm_phone}): {err_str}")
+            is_restricted = _is_account_restriction_error(err_str)
             with _campaign_lock:
                 t_state = _get_campaign_state_for_tenant(business_type)
                 t_state["failed"] += 1
-                t_state["logs"].append(f"Ошибка +{norm_phone}: {e}")
+                t_state["logs"].append(f"Ошибка +{norm_phone}: {err_str}")
+                if is_restricted:
+                    t_state["logs"].append(
+                        "⛔ Рассылка остановлена: ограничение аккаунта со стороны мессенджера (антиспам)."
+                    )
                 if business_type == "gladkaya":
                     _campaign_state.update(t_state)
+
+            if is_restricted:
+                logger.error(
+                    f"[Campaign {business_type}] Стоп-кран: антиспам-ограничение канала ({primary_channel}). "
+                    "Прерываем рассылку."
+                )
+                try:
+                    from services.telegram_service import broadcast_telegram_alert
+                    broadcast_telegram_alert(
+                        f"⛔ <b>Рассылка остановлена (антиспам-ограничение)</b>\n"
+                        f"Тенант: <code>{business_type}</code>\n"
+                        f"Канал: <code>{primary_channel}</code>\n"
+                        f"Причина: {err_str[:250]}",
+                        business_type=business_type,
+                    )
+                except Exception as tg_err:
+                    logger.warning(f"[Campaign {business_type}] Не удалось отправить TG-алерт о стоп-кране: {tg_err}")
+
+                if primary_channel == "max_personal":
+                    try:
+                        from services.maxbot_service import notify_admins_max
+                        notify_admins_max(
+                            f"⛔ Рассылка остановлена (антиспам-ограничение)\n"
+                            f"Тенант: {business_type}\n"
+                            f"Канал: {primary_channel}\n"
+                            f"Причина: {err_str[:250]}",
+                            business_type=business_type,
+                        )
+                    except Exception as max_err:
+                        logger.warning(f"[Campaign {business_type}] Не удалось отправить MAX-алерт о стоп-кране: {max_err}")
+
+                with _campaign_lock:
+                    t_state = _get_campaign_state_for_tenant(business_type)
+                    t_state["processed"] = idx
+                    t_state["last_updated"] = time.time()
+                    if business_type == "gladkaya":
+                        _campaign_state.update(t_state)
+                break
 
         with _campaign_lock:
             t_state = _get_campaign_state_for_tenant(business_type)
@@ -719,13 +795,10 @@ def _run_campaign_thread(
             if business_type == "gladkaya":
                 _campaign_state.update(t_state)
 
-        # Задержка с рандомизацией (Human-like cadence для защиты от обнаружения ботов Meta)
+        # Задержка с рандомизацией (Human-like cadence для защиты от обнаружения ботов Meta / MAX)
         if idx < len(clients):
             is_test = os.environ.get("ENV") == "test" or os.environ.get("TESTING") == "1" or "pytest" in sys.modules
-            min_safe_delay = 0.01 if is_test else (45.0 if primary_channel not in ("max_personal", "maxbot") else 5.0)
-            base_delay = max(min_safe_delay, float(delay_sec or 60.0))
-            jitter = 0.0 if is_test else random.uniform(2.0, 18.0)
-            actual_delay = base_delay + jitter
+            actual_delay = _compute_campaign_delay(primary_channel, delay_sec, is_test)
             time.sleep(actual_delay)
 
     with _campaign_lock:
