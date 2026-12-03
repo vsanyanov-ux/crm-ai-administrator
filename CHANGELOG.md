@@ -1,5 +1,18 @@
 # История изменений (Changelog)
 
+## [4.68.1] — 2026-12-03
+### 🛡️ Укрепление моста личного MAX и суточная квота рассылок в CRM
+* **Устойчивость `Max Bridge` (`max_bridge/requirements.txt`, `services/max_personal_service.py`)**:
+  - Зафиксирована версия `maxapi-python==2.5.0` для предсказуемых сборок Docker.
+  - Добавлен per-tenant rate-limiter (`_reserve_max_send_delay`, по умолчанию `5.0` сек в проде) для всех исходящих вызовов `send_max_personal_message` / `async_send_max_personal_message`.
+  - Добавлен per-tenant `CircuitBreaker` (`failure_threshold=3`, `recovery_timeout=30.0` сек) на транспортные/5xx сбои моста.
+* **Стоп-кран рассылок (`services/campaign_manager.py`)**:
+  - Ошибки ограничения профиля (`error.user.blocked.send` и др.) теперь останавливают рассылку **до** fallback на WhatsApp.
+* **UI квоты рассылок в Реактиваторе (`static/js/crm/reactivator.js`, `templates/crm/sections/reactivator.html`)**:
+  - Добавлен бейдж остатка суточного лимита `Сегодня: X / Y`, учёт квоты и лимита волны в окне подтверждения, минимальная пауза в форме повышена до `45` сек.
+* **Тесты (`tests/test_max_personal_campaign_fix.py`)**:
+  - Добавлены юнит-тесты на стоп-кран при подключённом WhatsApp, размыкание Circuit Breaker и rate-limiter.
+
 ## [4.68.0] — 2026-12-02
 ### 📊 Цифровая шкала эвалов 1–5, Composite Score и настройка промпта Киры
 * **Шкала 1–5 и гибридная оценка стиля (`services/eval_service.py`)**:
