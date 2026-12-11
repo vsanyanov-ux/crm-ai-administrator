@@ -698,6 +698,7 @@ def _run_campaign_thread(
                 state.pop(stale_key, None)
             state["session_active"] = True
             state["ai_paused"] = False # Бот ответит если клиент напишет
+            state["is_reactivation_target"] = True
             state["last_campaign_send"] = time.time()
             state["reactivation_message"] = message
             state["real_phone"] = norm_phone
@@ -720,9 +721,15 @@ def _run_campaign_thread(
                 for alt_sid in matching_sids:
                     if alt_sid != session_id:
                         alt_st = target_store.get_session_state(alt_sid) or {}
+                        alt_changed = False
+                        if not alt_st.get("is_reactivation_target"):
+                            alt_st["is_reactivation_target"] = True
+                            alt_changed = True
                         if alt_st.get("ai_paused"):
                             alt_st["ai_paused"] = False
                             alt_st["session_active"] = True
+                            alt_changed = True
+                        if alt_changed:
                             target_store.save_session_state(alt_sid, alt_st)
             except Exception as e_unpause:
                 logger.debug(f"[Campaign] Could not sync unpause to matching sessions: {e_unpause}")

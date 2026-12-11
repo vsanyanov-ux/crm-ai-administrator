@@ -131,6 +131,18 @@ def is_max_group_or_channel_chat(raw_chat_id: str, update: dict = None) -> bool:
     return False
 
 
+def _is_reactivation_only_blocked(tenant_store, session_state: dict) -> bool:
+    """Возвращает True, если включён режим 'только реактивация' и клиент не из рассылки."""
+    mode_raw = str(tenant_store.get_setting("reactivation_only_mode", "0") or "").strip().lower()
+    if mode_raw not in ("1", "true", "yes", "on"):
+        return False
+    return not bool(
+        session_state.get("is_reactivation_target")
+        or session_state.get("last_campaign_send")
+        or session_state.get("reactivation_message")
+    )
+
+
 def _resolve_max_session_id(tenant_store, raw_chat_id: str, real_phone: str) -> tuple[str, str]:
     """
     Возвращает канонический session_id ('max_personal_<phone>' если телефон известен, иначе 'max_personal_<chat_id>')
@@ -199,6 +211,12 @@ async def max_personal_webhook_inner(
     try:
         with propagate_attributes(session_id=session_id, metadata={"business_type": b_type}):
             session_state = tenant_store.get_session_state(session_id) or {}
+            if _is_reactivation_only_blocked(tenant_store, session_state):
+                logger.info(
+                    f"[MAX Personal] Сессия {session_id} ({b_type}) не из рассылки реактивации "
+                    "(reactivation_only_mode=1). Игнорируем."
+                )
+                return {"status": "ignored", "reason": "reactivation_only_mode"}
             if raw_chat_id:
                 session_state["max_chat_id"] = raw_chat_id
                 session_state["chat_id"] = raw_chat_id
@@ -318,6 +336,12 @@ async def _process_max_outgoing(update: dict, business_type: str) -> None:
 
     session_id, _ = _resolve_max_session_id(tenant_store, raw_chat_id, real_phone or "")
     session_state = tenant_store.get_session_state(session_id) or {}
+    if _is_reactivation_only_blocked(tenant_store, session_state):
+        logger.debug(
+            f"[MAX Personal] Исходящее в {session_id} ({b_type}) проигнорировано "
+            "(reactivation_only_mode=1, клиент не из рассылки)."
+        )
+        return
     now_ts = time.time()
     last_notify_time = float(session_state.get("last_paused_notify_time", 0.0) or 0.0)
 
