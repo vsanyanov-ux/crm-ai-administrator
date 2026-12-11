@@ -80,3 +80,53 @@ async def test_run_client_loop_reconnects_on_silent_exit_with_existing_session(t
     mock_sleep.assert_awaited_once()
     sess._build_client.assert_called_once_with(mode="qr", phone="")
     assert second_client.start.await_count == 1
+
+
+def test_patch_pymax_models_allows_callback_button_without_intent():
+    """Регрессия: LoginResponse не должен падать, если у CALLBACK-кнопки отсутствует intent."""
+    pytest.importorskip("pymax")
+    bridge_mod = _load_max_bridge_module()
+    bridge_mod._patch_pymax_models()
+
+    from pymax.types.domain.login import LoginResponse
+
+    payload = {
+        "chats": [
+            {
+                "id": 12345,
+                "type": "DIALOG",
+                "status": "ACTIVE",
+                "owner": 12345,
+                "lastMessage": {
+                    "id": "999",
+                    "type": "USER",
+                    "sender": 12345,
+                    "time": 1700000000,
+                    "text": "Меню",
+                    "attaches": [
+                        {
+                            "_type": "INLINE_KEYBOARD",
+                            "callbackId": "cb-1",
+                            "keyboard": {
+                                "buttons": [
+                                    [
+                                        {
+                                            "type": "CALLBACK",
+                                            "text": "В меню",
+                                            "payload": "main_menu",
+                                        }
+                                    ]
+                                ]
+                            },
+                        }
+                    ],
+                },
+            }
+        ]
+    }
+    parsed = LoginResponse.model_validate(payload)
+    btn = parsed.chats[0].last_message.attaches[0].keyboard.buttons[0][0]
+    assert btn.text == "В меню"
+    assert btn.payload == "main_menu"
+    assert btn.intent is None
+

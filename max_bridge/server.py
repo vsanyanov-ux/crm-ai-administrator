@@ -181,6 +181,49 @@ class BridgePasswordProvider:
 # Изолированная сессия одного тенанта
 # ---------------------------------------------------------------------------
 
+_PYMAX_PATCHED = False
+
+
+def _patch_pymax_models() -> None:
+    """Делает опциональным поле ``intent`` в ``CallbackButton`` (PyMax 2.5.0).
+
+    Веб-клиент MAX возвращает в истории чатов inline-кнопки ``CALLBACK`` без поля
+    ``intent``, из-за чего ``LoginResponse`` падает с Pydantic ``ValidationError``.
+    """
+    global _PYMAX_PATCHED
+    if _PYMAX_PATCHED:
+        return
+
+    try:
+        import pymax.types.domain.attachments.keyboards.inline as kb_inline
+        import pymax.types.domain.login  # noqa: F401
+        import pymax.types.domain.message  # noqa: F401
+        import pymax.types.domain.sync  # noqa: F401
+        from pymax.types.domain.base import CamelModel
+    except ImportError:
+        return
+
+    cb_cls = getattr(kb_inline, "CallbackButton", None)
+    if cb_cls is not None and "intent" in cb_cls.model_fields:
+        intent_field = cb_cls.model_fields["intent"]
+        intent_field.annotation = Optional[str]
+        intent_field.default = None
+        cb_cls.model_rebuild(force=True)
+
+        def _rebuild_subclasses(base_cls: type) -> None:
+            for sub in base_cls.__subclasses__():
+                try:
+                    sub.model_rebuild(force=True)
+                except Exception as exc:
+                    logger.debug(f"[MAX Bridge] model_rebuild skip for {sub.__name__}: {exc}")
+                _rebuild_subclasses(sub)
+
+        _rebuild_subclasses(CamelModel)
+        logger.info("[MAX Bridge] Applied PyMax CallbackButton.intent optionality patch")
+
+    _PYMAX_PATCHED = True
+
+
 class TenantMaxSession:
     def __init__(self, tenant: str, base_sessions_dir: Path) -> None:
         self.tenant = tenant
@@ -522,6 +565,7 @@ class TenantMaxSession:
                 logger.error(f"[MAX Bridge:{session.tenant}] Error handling MAX message: {e}", exc_info=True)
 
     def _build_client(self, mode: str, phone: str = "") -> Any:
+        _patch_pymax_models()
         from pymax import Client, ExtraConfig, QrAuthFlow, SmsAuthFlow, WebClient
 
         if mode == "sms":
