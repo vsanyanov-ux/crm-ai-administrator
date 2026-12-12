@@ -1,5 +1,18 @@
 # История изменений (Changelog)
 
+## [4.69.1] — 2026-12-13
+### 🛡️ Укрепление безопасности (Red Team Security Fixes)
+* **Защита отмены и переноса записей (`services/dialog/order_actions.py`, `services/dialog/engine.py`)**:
+  - Запрещена отмена и перенос (`is_reschedule=False`) записей из анонимного `web`-чата, добавлен лимит `WEB_CHAT_MAX_BOOKINGS_PER_SESSION = 2`.
+  - В мессенджерах (WhatsApp/MAX/Telegram) отмена сверяется строго с верифицированным `sender_phone` канала (попытка отменить чужой номер через `cancel_data.phone` блокируется).
+* **Доверие к Docker Proxy и Rate Limiting логина (`Dockerfile`, `api/auth.py`)**:
+  - В `--forwarded-allow-ips` добавлена подсеть Docker bridge (`127.0.0.1,172.16.0.0/12`).
+  - Rate-limit в `/api/auth/login` привязан к паре `(ip, username)` (5 попыток/мин) + общий потолок по IP (30 попыток/мин).
+* **Межтенантная изоляция напоминаний (`api/crm/bookings.py`, `api/reactivation.py`)**:
+  - `POST /api/bookings/check-reminders` и `POST /api/cosmetics/check-reminders` ограничены рамками прав текущего тенанта (`enforce_user_business_type`).
+* **Регрессионные тесты (`tests/test_security_redteam_fixes.py`, `REAL_SITUATIONS_CHECKLIST.md`)**:
+  - Добавлены 9 Golden-тестов и пункт **3.48** в чеклист.
+
 ## [4.69.0] — 2026-12-03
 ### 🧴 Проактивные напоминания (крем 3–4 мес., сыворотка 2,5–3 мес., процедуры) с одобрением в MAX
 * **Новые сроки расхода косметики (`services/proactive_care_service.py`, `core/db/repositories/cosmetics.py`, `services/cosmetic_reminder_service.py`)**:
