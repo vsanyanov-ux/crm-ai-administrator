@@ -4,6 +4,7 @@ from fastapi import APIRouter, Request, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from database import get_store
+from core.tenant import enforce_user_business_type
 from api.dependencies import verify_crm_auth, verify_admin_key, verify_telephony_webhook
 from services.call_bridge_service import handle_incoming_call
 
@@ -175,15 +176,29 @@ async def telephony_webhook_verification():
 # НАСТРОЙКИ И АНАЛИТИКА МОСТА ЗВОНКОВ В CRM
 # ==============================================================================
 
+def _mask_call_bridge_settings(settings: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Маскирует sms_api_key перед отдачей настроек на фронтенд."""
+    if not isinstance(settings, dict):
+        return {}
+    safe = dict(settings)
+    raw_key = str(safe.get("sms_api_key") or "").strip()
+    if raw_key:
+        if len(raw_key) > 8:
+            safe["sms_api_key"] = f"{raw_key[:4]}...{raw_key[-4:]}"
+        else:
+            safe["sms_api_key"] = "***"
+    return safe
+
+
 @router.get("/settings")
 async def get_call_bridge_settings_endpoint(
-    business_type: Optional[str] = Query("gladkaya", description="Тип бизнеса"),
+    business_type: Optional[str] = Query(None, description="Тип бизнеса"),
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Возвращает настройки и статистику моста звонков."""
-    biz = (business_type or "gladkaya").lower().strip()
+    """Возвращает настройки и статистику моста звонков строго для тенанта пользователя."""
+    biz = enforce_user_business_type(current_user, business_type)
     store = get_store(biz)
-    settings = store.get_call_bridge_settings(biz)
+    settings = _mask_call_bridge_settings(store.get_call_bridge_settings(biz))
     stats = store.get_call_bridge_stats(biz)
     
     return {
@@ -204,12 +219,16 @@ async def update_call_bridge_settings_endpoint(
     req: CallBridgeSettingsRequest,
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Сохраняет измененные настройки моста звонков."""
-    biz = (req.business_type or "gladkaya").lower().strip()
+    """Сохраняет измененные настройки моста звонков строго для тенанта пользователя."""
+    biz = enforce_user_business_type(current_user, req.business_type)
     store = get_store(biz)
     
-    update_data = {k: v for k, v in req.dict().items() if v is not None}
-    updated = store.update_call_bridge_settings(biz, update_data)
+    update_data = {k: v for k, v in req.dict().items() if v is not None and k != "business_type"}
+    # Не затираем реальный API-ключ, если фронтенд прислал обратно замаскированное значение
+    raw_api_key = update_data.get("sms_api_key")
+    if isinstance(raw_api_key, str) and (raw_api_key.strip() == "***" or "..." in raw_api_key):
+        update_data.pop("sms_api_key", None)
+    updated = _mask_call_bridge_settings(store.update_call_bridge_settings(biz, update_data))
     
     return {
         "status": "success",
@@ -220,12 +239,12 @@ async def update_call_bridge_settings_endpoint(
 
 @router.get("/events")
 async def get_call_bridge_events_endpoint(
-    business_type: Optional[str] = Query("gladkaya", description="Тип бизнеса"),
+    business_type: Optional[str] = Query(None, description="Тип бизнеса"),
     limit: int = Query(50, ge=1, le=200),
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Возвращает журнал всех пойманных звонков и отправленных сообщений."""
-    biz = (business_type or "gladkaya").lower().strip()
+    """Возвращает журнал всех пойманных звонков и отправленных сообщений строго для тенанта пользователя."""
+    biz = enforce_user_business_type(current_user, business_type)
     store = get_store(biz)
     events = store.get_call_bridge_events(biz, limit=limit)
     return events
@@ -233,11 +252,11 @@ async def get_call_bridge_events_endpoint(
 
 @router.get("/stats")
 async def get_call_bridge_stats_endpoint(
-    business_type: Optional[str] = Query("gladkaya", description="Тип бизнеса"),
+    business_type: Optional[str] = Query(None, description="Тип бизнеса"),
     current_user: dict = Depends(verify_crm_auth)
 ):
-    """Возвращает метрики конверсии звонков в чат и записи."""
-    biz = (business_type or "gladkaya").lower().strip()
+    """Возвращает метрики конверсии звонков в чат и записи строго для тенанта пользователя."""
+    biz = enforce_user_business_type(current_user, business_type)
     store = get_store(biz)
     return store.get_call_bridge_stats(biz)
 
@@ -250,7 +269,7 @@ async def simulate_test_call_endpoint(
     """
     Симулирует пропущенный звонок с указанного номера для мгновенной проверки работы моста.
     """
-    biz = (req.business_type or "gladkaya").lower().strip()
+    biz = enforce_user_business_type(current_user, req.business_type)
     result = handle_incoming_call(
         raw_phone=req.phone,
         provider=req.provider or "manual_test",

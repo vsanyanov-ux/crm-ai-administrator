@@ -298,6 +298,15 @@ def handle_max_session_status_change(status: str, raw_payload: dict = None, busi
     return False
 
 
+def _get_bridge_auth_headers() -> dict:
+    secret = (
+        os.getenv("BRIDGE_WEBHOOK_SECRET", "").strip()
+        or os.getenv("X_BRIDGE_TOKEN", "").strip()
+        or os.getenv("BRIDGE_TOKEN", "").strip()
+    )
+    return {"X-Bridge-Token": secret} if secret else {}
+
+
 def get_max_bridge_status(business_type: str = "test") -> dict:
     """Синхронно запрашивает статус max_bridge (с кэшем 3 секунды)."""
     b_key = _canon_max_tenant(business_type)
@@ -312,7 +321,7 @@ def get_max_bridge_status(business_type: str = "test") -> dict:
 
     bridge_url = get_max_bridge_url(b_key)
     try:
-        res = requests.get(f"{bridge_url}/tenants/{b_key}/status", timeout=1.0)
+        res = requests.get(f"{bridge_url}/tenants/{b_key}/status", headers=_get_bridge_auth_headers(), timeout=1.0)
         if res.status_code == 200:
             data = res.json()
             data["provider"] = "max-personal"
@@ -355,7 +364,7 @@ async def async_get_max_bridge_status(business_type: str = "test") -> dict:
     bridge_url = get_max_bridge_url(b_key)
     try:
         async with httpx.AsyncClient(timeout=1.5) as client:
-            res = await client.get(f"{bridge_url}/tenants/{b_key}/status")
+            res = await client.get(f"{bridge_url}/tenants/{b_key}/status", headers=_get_bridge_auth_headers())
             if res.status_code == 200:
                 data = res.json()
                 data["provider"] = "max-personal"
@@ -389,7 +398,7 @@ async def _post_bridge(path: str, payload: Optional[dict] = None, business_type:
     import httpx
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            res = await client.post(f"{bridge_url}/tenants/{b_key}{path}", json=payload or {})
+            res = await client.post(f"{bridge_url}/tenants/{b_key}{path}", json=payload or {}, headers=_get_bridge_auth_headers())
             try:
                 data = res.json()
             except Exception:
@@ -537,7 +546,7 @@ async def async_send_max_personal_message(
     async with httpx.AsyncClient(timeout=20.0) as client:
         for attempt in range(1, max_retries + 1):
             try:
-                res = await client.post(f"{bridge_url}/tenants/{b_key}/send-message", json=payload)
+                res = await client.post(f"{bridge_url}/tenants/{b_key}/send-message", json=payload, headers=_get_bridge_auth_headers())
                 if res.status_code == 200:
                     breaker.record_success()
                     data = res.json()
@@ -587,7 +596,7 @@ def send_max_personal_message(
     err_msg = ""
     for attempt in range(1, max_retries + 1):
         try:
-            res = requests.post(f"{bridge_url}/tenants/{b_key}/send-message", json=payload, timeout=20.0)
+            res = requests.post(f"{bridge_url}/tenants/{b_key}/send-message", json=payload, headers=_get_bridge_auth_headers(), timeout=20.0)
             if res.status_code == 200:
                 breaker.record_success()
                 data = res.json()

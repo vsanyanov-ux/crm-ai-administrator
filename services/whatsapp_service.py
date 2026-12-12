@@ -14,6 +14,15 @@ _recent_bot_lock = threading.Lock()
 BRIDGE_URL = os.getenv("WHATSAPP_BRIDGE_URL", "http://localhost:3001").rstrip("/")
 
 
+def _get_bridge_auth_headers() -> dict:
+    secret = (
+        os.getenv("BRIDGE_WEBHOOK_SECRET", "").strip()
+        or os.getenv("X_BRIDGE_TOKEN", "").strip()
+        or os.getenv("BRIDGE_TOKEN", "").strip()
+    )
+    return {"X-Bridge-Token": secret} if secret else {}
+
+
 def get_bridge_url(business_type: str = "gladkaya") -> str:
     """
     Возвращает URL WhatsApp Bridge для указанного бизнеса:
@@ -414,7 +423,7 @@ def get_whatsapp_bridge_status(business_type: str = "gladkaya") -> dict:
 
     bridge_url = get_bridge_url(b_key)
     try:
-        res = requests.get(f"{bridge_url}/status", timeout=0.5)
+        res = requests.get(f"{bridge_url}/status", headers=_get_bridge_auth_headers(), timeout=0.5)
         if res.status_code == 200:
             data = res.json()
             data["provider"] = "whatsapp-web"
@@ -466,7 +475,7 @@ async def async_get_whatsapp_bridge_status(business_type: str = "gladkaya") -> d
     bridge_url = get_bridge_url(b_key)
     try:
         async with httpx.AsyncClient(timeout=1.0) as client:
-            res = await client.get(f"{bridge_url}/status", timeout=1.0)
+            res = await client.get(f"{bridge_url}/status", headers=_get_bridge_auth_headers(), timeout=1.0)
             if res.status_code == 200:
                 data = res.json()
                 data["provider"] = "whatsapp-web"
@@ -518,7 +527,7 @@ def reset_whatsapp_bridge_session(business_type: str = "gladkaya") -> dict:
         _current_session_status = "INITIALIZING"
 
     try:
-        res = requests.post(f"{bridge_url}/logout", json={"reason": "Manual web reconnect"}, timeout=5.0)
+        res = requests.post(f"{bridge_url}/logout", json={"reason": "Manual web reconnect"}, headers=_get_bridge_auth_headers(), timeout=5.0)
         if res.status_code == 200:
             return {"status": "ok", "message": f"Сессия сброшена ({b_key}). Генерация нового QR-кода..."}
     except Exception as e:
@@ -547,7 +556,7 @@ async def async_reset_whatsapp_bridge_session(business_type: str = "gladkaya") -
     import httpx
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            res = await client.post(f"{bridge_url}/logout", json={"reason": "Manual web reconnect"}, timeout=5.0)
+            res = await client.post(f"{bridge_url}/logout", json={"reason": "Manual web reconnect"}, headers=_get_bridge_auth_headers(), timeout=5.0)
             if res.status_code == 200:
                 return {"status": "ok", "message": f"Сессия сброшена ({b_key}). Генерация нового QR-кода..."}
     except Exception as e:
@@ -564,7 +573,7 @@ async def async_restart_whatsapp_bridge(business_type: str = "gladkaya") -> dict
     import httpx
     try:
         async with httpx.AsyncClient(timeout=2.0) as client:
-            res = await client.post(f"{bridge_url}/restart", json={"reason": "Manual web restart"}, timeout=2.0)
+            res = await client.post(f"{bridge_url}/restart", json={"reason": "Manual web restart"}, headers=_get_bridge_auth_headers(), timeout=2.0)
             if res.status_code == 200:
                 return {"status": "ok", "message": f"Перезапуск моста ({b_key}) инициирован"}
     except Exception as e:
@@ -584,7 +593,7 @@ async def async_request_whatsapp_pairing_code(phone_number: str, business_type: 
         return {"status": "error", "message": "Номер телефона не передан"}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
-            res = await client.post(f"{bridge_url}/request-code?phone={clean_num}", json={"phoneNumber": clean_num}, timeout=15.0)
+            res = await client.post(f"{bridge_url}/request-code?phone={clean_num}", json={"phoneNumber": clean_num}, headers=_get_bridge_auth_headers(), timeout=15.0)
             if res.status_code == 200:
                 return res.json()
             else:
@@ -687,7 +696,7 @@ async def async_send_whatsapp_message(chat_id: str, text: str, max_retries: int 
             for attempt in range(1, max_retries + 1):
                 try:
                     logger.info(f"[WhatsApp Web {b_key}] Асинхронная отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
-                    res = await client.post(url, json=payload, timeout=20.0)
+                    res = await client.post(url, json=payload, headers=_get_bridge_auth_headers(), timeout=20.0)
                     if res.status_code == 200:
                         res_data = res.json()
                         sent_id = res_data.get("idMessage")
@@ -734,7 +743,7 @@ def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3, busines
         for attempt in range(1, max_retries + 1):
             try:
                 logger.info(f"[WhatsApp Web {b_key}] Отправка в {chat_id} (попытка {attempt}/{max_retries}): {text[:60]}...")
-                res = requests.post(url, json=payload, timeout=20)
+                res = requests.post(url, json=payload, headers=_get_bridge_auth_headers(), timeout=20)
                 if res.status_code == 200:
                     res_data = res.json()
                     sent_id = res_data.get("idMessage")

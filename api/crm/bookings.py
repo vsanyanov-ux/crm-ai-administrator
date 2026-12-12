@@ -124,22 +124,30 @@ async def delete_booking_endpoint(
 @router.post("/bookings/check-reminders", dependencies=[Depends(verify_crm_auth)])
 async def check_booking_reminders_endpoint(
     reminder_type: Optional[str] = Query(None, description="Тип напоминания: '24h', '2h' или 'all'"),
+    business_type: Optional[str] = Query(None, description="Тенант (для админа; мастеру доступен только свой кабинет)"),
+    current_user: dict = Depends(verify_crm_auth),
 ):
-    """Принудительно запускает сканирование записей и отправку напоминаний (24ч и/или 2ч)."""
+    """Принудительно запускает сканирование записей и отправку напоминаний (24ч и/или 2ч) с изоляцией тенантов."""
+    from core.tenant import enforce_user_business_type, is_admin_user
     from services.reminder_service import (
         check_and_send_24h_reminders,
         check_and_send_2h_reminders,
         check_and_send_all_booking_reminders,
     )
 
+    if is_admin_user(current_user):
+        target_biz = enforce_user_business_type(current_user, business_type) if business_type else None
+    else:
+        target_biz = enforce_user_business_type(current_user, None)
+
     try:
         if reminder_type == "24h":
-            count = check_and_send_24h_reminders()
-            return {"status": "success", "sent_count": count, "reminder_type": "24h"}
+            count = check_and_send_24h_reminders(business_type=target_biz)
+            return {"status": "success", "sent_count": count, "reminder_type": "24h", "business_type": target_biz}
         if reminder_type == "2h":
-            count = check_and_send_2h_reminders()
-            return {"status": "success", "sent_count": count, "reminder_type": "2h"}
-        stats = check_and_send_all_booking_reminders()
-        return {"status": "success", **stats}
+            count = check_and_send_2h_reminders(business_type=target_biz)
+            return {"status": "success", "sent_count": count, "reminder_type": "2h", "business_type": target_biz}
+        stats = check_and_send_all_booking_reminders(business_type=target_biz)
+        return {"status": "success", "business_type": target_biz, **stats}
     except Exception as e:
         raise safe_internal_error(logger, "Ошибка при проверке напоминаний о записях", e)

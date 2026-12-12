@@ -453,11 +453,27 @@ async def test_quality_alert_endpoint(
     """
     Тестирует отправку алерта просадки Composite Quality Gate в Telegram и на внешний Webhook.
     """
+    from core.tenant import is_admin_user
+    from services.quality_alert_service import (
+        check_and_send_quality_alert,
+        validate_external_webhook_url,
+    )
+
+    if webhook_url is not None and webhook_url.strip():
+        if not is_admin_user(current_user):
+            raise HTTPException(
+                status_code=403,
+                detail="Указание внешнего webhook_url доступно только администратору.",
+            )
+        try:
+            webhook_url = validate_external_webhook_url(webhook_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     target_biz = enforce_user_business_type(current_user, business_type)
     from services.quality_trends_service import compute_quality_trends
     trends = compute_quality_trends(target_biz)
     summary = trends.get("summary", {})
-    from services.quality_alert_service import check_and_send_quality_alert
     res = check_and_send_quality_alert(
         summary=summary,
         business_type=target_biz,

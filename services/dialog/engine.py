@@ -475,6 +475,7 @@ async def _process_dialog_turn_locked(
             client_name=client_name,
             session_state=session_state,
             active_store=active_store,
+            channel=channel,
         )
 
         return _finalize_turn_and_journey(

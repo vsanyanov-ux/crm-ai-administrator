@@ -30,5 +30,5 @@ USER appuser
 # Открываем порт 8080 (стандарт для Yandex Serverless Containers)
 EXPOSE 8080
 
-# Команда для запуска приложения с помощью uvicorn (с доверием только к локальному reverse proxy)
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips=127.0.0.1"]
+# Команда для запуска приложения с помощью uvicorn (доверие к localhost и Docker bridge reverse proxy)
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips=127.0.0.1,172.16.0.0/12"]

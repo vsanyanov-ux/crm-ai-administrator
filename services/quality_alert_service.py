@@ -5,8 +5,11 @@ Handles real-time alerting to Telegram administrators and external Webhooks
 when Composite Quality Gate drops below the configured threshold.
 """
 
+import ipaddress
+import socket
 import time
 import logging
+from urllib.parse import urlparse
 import requests
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
@@ -105,25 +108,84 @@ def format_quality_alert_telegram_message(
     return msg
 
 
+def validate_external_webhook_url(webhook_url: str) -> str:
+    """
+    Валидирует URL внешнего вебхука (защита от SSRF во внутреннюю Docker-сеть и приватные IP):
+    - Разрешён только HTTPS
+    - Запрещены localhost, однокомпонентные внутренние Docker-имена (например whatsapp-bridge) и .local/.internal
+    - Все разрешённые DNS IP-адреса обязаны быть публичными (не private/loopback/link-local/reserved/multicast)
+    """
+    raw = (webhook_url or "").strip()
+    if not raw:
+        raise ValueError("URL вебхука не может быть пустым.")
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() != "https":
+        raise ValueError("Разрешены только HTTPS-адреса для внешних вебхуков.")
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname:
+        raise ValueError("В URL вебхука отсутствует имя хоста.")
+    if (
+        hostname == "localhost"
+        or hostname.endswith(".local")
+        or hostname.endswith(".internal")
+        or "." not in hostname
+    ):
+        raise ValueError(f"Внутренний или локальный хост запрещён для вебхука: '{hostname}'.")
+
+    # Проверяем прямой IP или резолвим DNS и проверяем все адреса
+    ips_to_check = []
+    try:
+        ips_to_check.append(ipaddress.ip_address(hostname))
+    except ValueError:
+        try:
+            port = parsed.port or 443
+            addrinfos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+            for _, _, _, _, sockaddr in addrinfos:
+                ips_to_check.append(ipaddress.ip_address(sockaddr[0]))
+        except OSError as exc:
+            raise ValueError(f"Не удалось разрешить DNS для хоста вебхука '{hostname}': {exc}") from exc
+
+    if not ips_to_check:
+        raise ValueError(f"Не найдены IP-адреса для хоста вебхука '{hostname}'.")
+
+    for ip in ips_to_check:
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            raise ValueError(f"Запрещённый внутренний/приватный IP-адрес для вебхука: {ip}.")
+
+    return raw
+
+
 def send_external_webhook(
     webhook_url: str,
     payload: Dict[str, Any],
     timeout: int = 5,
 ) -> Dict[str, Any]:
-    """Sends JSON POST alert to an external webhook URL."""
+    """Sends JSON POST alert to a validated external HTTPS webhook URL."""
     if not webhook_url:
         return {"status": "not_configured"}
 
     try:
-        resp = requests.post(webhook_url, json=payload, timeout=timeout)
-        logger.info(f"[QualityAlert] External webhook sent to {webhook_url}: {resp.status_code}")
+        safe_url = validate_external_webhook_url(webhook_url)
+    except ValueError as e:
+        logger.warning(f"[QualityAlert] Blocked unsafe webhook URL '{webhook_url}': {e}")
+        return {"status": "blocked", "error": str(e)}
+
+    try:
+        resp = requests.post(safe_url, json=payload, timeout=timeout, allow_redirects=False)
+        logger.info(f"[QualityAlert] External webhook sent to {safe_url}: {resp.status_code}")
         return {
             "status": "sent",
             "status_code": resp.status_code,
-            "response": resp.text[:200],
         }
     except Exception as e:
-        logger.error(f"[QualityAlert] Error sending external webhook to {webhook_url}: {e}")
+        logger.error(f"[QualityAlert] Error sending external webhook to {safe_url}: {e}")
         return {"status": "error", "error": str(e)}
 
 

@@ -603,11 +603,12 @@ check_external_providers = check_ai_providers
 
 def check_security_and_compliance() -> List[CheckResult]:
     results = []
-    env_name = os.getenv("ENV", "development").lower()
+    env_name = (os.getenv("APP_ENV") or os.getenv("ENV") or os.getenv("ENVIRONMENT") or "development").strip().lower()
+    is_prod = env_name in ("prod", "production")
     session_secret = os.getenv("SESSION_SECRET_KEY", "")
 
     if not session_secret:
-        if env_name == "production":
+        if is_prod:
             results.append(CheckResult(
                 category="Security",
                 name="Session Secret & HMAC Key",
@@ -631,6 +632,33 @@ def check_security_and_compliance() -> List[CheckResult]:
             passed=True,
             severity="INFO",
             detail="Стойкий ключ сессий и HMAC-подписей активен"
+        ))
+
+    admin_pwd = (os.getenv("ADMIN_CRM_PASSWORD") or os.getenv("ADMIN_PASSWORD") or "").strip()
+    weak_defaults = {
+        "admin", "password", "123456", "12345678", "qwerty",
+        "your_admin_password_here", "replace_with_strong_admin_password",
+    }
+    if not admin_pwd or admin_pwd.lower() in weak_defaults or len(admin_pwd) < 8:
+        results.append(CheckResult(
+            category="Security",
+            name="Admin CRM Password",
+            passed=not is_prod,
+            severity="CRITICAL" if is_prod else "WARNING",
+            detail=(
+                "ADMIN_CRM_PASSWORD не задан или использует слабый/дефолтный пароль!"
+                if is_prod
+                else "ADMIN_CRM_PASSWORD не задан или слабый (встроенный вход 'admin' заблокирован)"
+            ),
+            recommendation="Задайте стойкий ADMIN_CRM_PASSWORD (не короче 8 символов) в .env."
+        ))
+    else:
+        results.append(CheckResult(
+            category="Security",
+            name="Admin CRM Password",
+            passed=True,
+            severity="INFO",
+            detail="Стойкий пароль встроенного администратора CRM настроен"
         ))
 
     return results

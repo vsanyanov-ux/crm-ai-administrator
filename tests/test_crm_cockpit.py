@@ -143,10 +143,11 @@ def test_cockpit_forbidden_for_master():
     assert "только администраторам" in res.json().get("detail", "")
 
 
-def test_admin_login_and_cockpit_access():
-    """Проверка входа под учеткой admin:admin и доступа к Cockpit."""
+def test_admin_login_and_cockpit_access(monkeypatch):
+    """Проверка входа под учеткой admin с настроенным стойким паролем и доступа к Cockpit."""
+    monkeypatch.setenv("ADMIN_CRM_PASSWORD", "CockpitStrongPass!2026")
     c = TestClient(app)
-    login_res = c.post("/api/auth/login", json={"username": "admin", "password": "admin"})
+    login_res = c.post("/api/auth/login", json={"username": "admin", "password": "CockpitStrongPass!2026"})
     assert login_res.status_code == 200
     login_data = login_res.json()
     assert login_data["status"] == "success"

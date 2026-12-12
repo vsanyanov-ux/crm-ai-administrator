@@ -386,12 +386,27 @@ async def add_cosmetic_purchase_endpoint(
 
 
 @router.post("/cosmetics/check-reminders", dependencies=[Depends(verify_crm_auth)])
-async def check_cosmetic_reminders_endpoint(target_date: str = None):
-    """Принудительно запускает проверку и отправку напоминаний о косметике."""
+async def check_cosmetic_reminders_endpoint(
+    target_date: str = None,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Принудительно запускает проверку и отправку напоминаний о косметике строго в рамках прав тенанта."""
     from services.cosmetic_reminder_service import check_and_send_cosmetic_reminders
+
+    if is_admin_user(current_user):
+        target_biz = enforce_user_business_type(current_user, business_type) if business_type else None
+    else:
+        target_biz = enforce_user_business_type(current_user, None)
+
     try:
-        sent_count = check_and_send_cosmetic_reminders(target_date=target_date)
-        return {"status": "success", "sent_count": sent_count, "message": f"Отправлено напоминаний: {sent_count}"}
+        sent_count = check_and_send_cosmetic_reminders(target_date=target_date, business_type=target_biz)
+        return {
+            "status": "success",
+            "sent_count": sent_count,
+            "business_type": target_biz,
+            "message": f"Отправлено напоминаний: {sent_count}",
+        }
     except Exception as e:
         raise safe_internal_error(logger, "Ошибка при проверке напоминаний о косметике", e)
 

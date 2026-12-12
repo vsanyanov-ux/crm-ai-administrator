@@ -4,10 +4,13 @@
 import logging
 import re
 
+from core.phone_utils import is_valid_phone, normalize_phone
 from llm import clean_response_text, extract_cancel_json
 from services.order_service import resolve_real_phone, validate_order_data
 
 logger = logging.getLogger("ai_admin")
+
+WEB_CHAT_MAX_BOOKINGS_PER_SESSION = 2
 
 
 def _apply_order_and_cancel_tools(
@@ -21,58 +24,121 @@ def _apply_order_and_cancel_tools(
     client_name: str,
     session_state: dict,
     active_store,
+    channel: str = "",
 ) -> tuple[bool, str]:
     """Выполняет отмену записи или создание лида/заказа в CRM через ADK Tool Dispatcher."""
+    is_web_channel = (str(channel or "").strip().lower() == "web") or str(session_id or "").startswith("web_")
+
     cancel_data = extract_cancel_json(ai_raw_reply)
     if cancel_data:
         logger.info(f"[DialogEngine] Сессия {session_id}. Отмена записи от ИИ: {cancel_data}")
-        resolved_cancel_phone = (
-            cancel_data.get("phone")
-            or sender_phone
-            or (order_data.get("phone") if order_data else None)
-            or session_state.get("real_phone")
-            or session_state.get("phone")
-            or resolve_real_phone(
-                order_phone=cancel_data.get("phone"),
-                sender_phone=sender_phone,
-                chat_id=chat_id,
-                client_name=client_name or cancel_data.get("client_name"),
-                store=active_store,
-                session_id=session_id,
+        if is_web_channel:
+            logger.warning(
+                f"[Security] Blocked unauthenticated web-chat cancellation attempt in session {session_id} ({business_type})"
             )
-        )
-        resolved_client_name = (
-            cancel_data.get("client_name")
-            or client_name
-            or session_state.get("client_name")
-            or session_state.get("name")
-            or "Клиент"
-        )
-        from core.tools import execute_tool_call
+            cleaned_reply = (
+                "В целях безопасности отменить или перенести запись через анонимный веб-чат нельзя. "
+                "Пожалуйста, напишите нам в мессенджер с номера, на который оформлена запись, или свяжитесь с администратором."
+            )
+            if order_data and isinstance(order_data, dict):
+                act_low = str(order_data.get("action", "")).lower()
+                st_low = str(order_data.get("status", "")).lower()
+                if act_low in ("cancel", "cancelled", "отмена", "отменить") or st_low in ("cancelled", "отменен", "отменено"):
+                    order_data = {}
+        else:
+            verified_raw_phone = (
+                sender_phone
+                or session_state.get("real_phone")
+                or session_state.get("phone")
+                or resolve_real_phone(
+                    order_phone=None,
+                    sender_phone=sender_phone,
+                    chat_id=chat_id,
+                    client_name=client_name,
+                    store=active_store,
+                    session_id=session_id,
+                )
+            )
+            verified_phone = normalize_phone(verified_raw_phone) if verified_raw_phone else ""
+            raw_requested_phone = cancel_data.get("phone") or ""
+            requested_phone = normalize_phone(raw_requested_phone) if raw_requested_phone else ""
 
-        execute_tool_call(
-            "cancel_appointment",
-            {
-                "phone": resolved_cancel_phone or "",
-                "client_name": resolved_client_name,
-                "booking_time": cancel_data.get("booking_time", ""),
-                "business_type": business_type,
-                "reason": cancel_data.get("reason", "Отмена по запросу клиента"),
-                "confirmed": True,
-            },
-            session_id=session_id,
-            business_type=business_type,
-        )
-        if order_data and isinstance(order_data, dict):
-            act_low = str(order_data.get("action", "")).lower()
-            st_low = str(order_data.get("status", "")).lower()
-            if act_low in ("cancel", "cancelled", "отмена", "отменить") or st_low in ("cancelled", "отменен", "отменено"):
-                order_data = {}
+            cancel_blocked = False
+            if verified_phone and is_valid_phone(verified_phone):
+                if requested_phone and is_valid_phone(requested_phone) and requested_phone[-10:] != verified_phone[-10:]:
+                    logger.warning(
+                        f"[Security] Blocked cross-client cancellation in session {session_id}: "
+                        f"verified sender tried to cancel another phone"
+                    )
+                    cleaned_reply = (
+                        "В целях безопасности я могу отменить только вашу собственную запись, оформленную на этот номер телефона. "
+                        "Для отмены другой записи напишите с того же номера или обратитесь к администратору."
+                    )
+                    cancel_blocked = True
+                resolved_cancel_phone = verified_phone
+            elif requested_phone and is_valid_phone(requested_phone):
+                logger.warning(
+                    f"[Security] Blocked cancellation by unverified phone in session {session_id} (no verified sender_phone)"
+                )
+                cleaned_reply = (
+                    "В целях безопасности я не могу отменить запись по произвольному номеру без подтверждения владельца. "
+                    "Пожалуйста, напишите с номера, на который оформлена запись, или обратитесь к администратору."
+                )
+                cancel_blocked = True
+                resolved_cancel_phone = ""
+            else:
+                resolved_cancel_phone = ""
+
+            if not cancel_blocked:
+                resolved_client_name = (
+                    cancel_data.get("client_name")
+                    or client_name
+                    or session_state.get("client_name")
+                    or session_state.get("name")
+                    or "Клиент"
+                )
+                from core.tools import execute_tool_call
+
+                execute_tool_call(
+                    "cancel_appointment",
+                    {
+                        "phone": resolved_cancel_phone,
+                        "client_name": resolved_client_name,
+                        "booking_time": cancel_data.get("booking_time", ""),
+                        "business_type": business_type,
+                        "reason": cancel_data.get("reason", "Отмена по запросу клиента"),
+                        "confirmed": True,
+                    },
+                    session_id=session_id,
+                    business_type=business_type,
+                )
+            if order_data and isinstance(order_data, dict):
+                act_low = str(order_data.get("action", "")).lower()
+                st_low = str(order_data.get("status", "")).lower()
+                if act_low in ("cancel", "cancelled", "отмена", "отменить") or st_low in ("cancelled", "отменен", "отменено"):
+                    order_data = {}
 
     order_created = False
     if order_data:
         is_valid, _ = validate_order_data(order_data, business_type)
         if is_valid:
+            web_bookings_count = int(session_state.get("web_bookings_count") or 0) if is_web_channel else 0
+            if is_web_channel:
+                if order_data.get("is_reschedule"):
+                    logger.warning(
+                        f"[Security] Stripped is_reschedule=True in anonymous web-chat session {session_id}"
+                    )
+                    order_data["is_reschedule"] = False
+                if web_bookings_count >= WEB_CHAT_MAX_BOOKINGS_PER_SESSION:
+                    logger.warning(
+                        f"[Security] Web-chat booking limit ({WEB_CHAT_MAX_BOOKINGS_PER_SESSION}) reached for session {session_id}"
+                    )
+                    cleaned_reply = (
+                        "Вы достигли лимита онлайн-записей в одной веб-сессии. "
+                        "Для оформления дополнительной записи или изменения времени обратитесь, пожалуйста, к администратору."
+                    )
+                    return False, cleaned_reply
+
             logger.info(f"[DialogEngine] Сессия {session_id}. Валидный заказ: {order_data}. Отправка в CRM через ADK...")
             from core.tools import execute_tool_call
 
@@ -96,6 +162,9 @@ def _apply_order_and_cancel_tools(
 
             if crm_result.get("result") == "success" or crm_result.get("status") == "success":
                 order_created = True
+                if is_web_channel:
+                    session_state["web_bookings_count"] = web_bookings_count + 1
+                    active_store.save_session_state(session_id, session_state)
                 logger.info(f"[DialogEngine] Сессия {session_id}. Запись успешно создана в CRM через ADK Tool '{tool_name}'!")
                 if session_state.pop("checked_date", None) is not None or session_state.pop("checked_time", None) is not None:
                     active_store.save_session_state(session_id, session_state)

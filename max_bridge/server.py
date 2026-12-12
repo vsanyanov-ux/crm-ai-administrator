@@ -12,6 +12,7 @@ max_bridge/server.py — Multi-tenant self-hosted микросервис-мос�
 import asyncio
 import base64
 import collections
+import hmac
 import io
 import json
 import logging
@@ -26,7 +27,8 @@ from typing import Any, Dict, Optional
 import httpx
 import qrcode
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 load_dotenv()
@@ -926,6 +928,29 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="AIDA Personal MAX Bridge (Multi-Tenant)", lifespan=lifespan)
+
+
+def _get_bridge_auth_secret() -> str:
+    return (
+        os.getenv("BRIDGE_WEBHOOK_SECRET", "").strip()
+        or os.getenv("X_BRIDGE_TOKEN", "").strip()
+        or os.getenv("BRIDGE_TOKEN", "").strip()
+    )
+
+
+@app.middleware("http")
+async def verify_bridge_auth_middleware(request: Request, call_next):
+    if request.url.path == "/health":
+        return await call_next(request)
+    expected = _get_bridge_auth_secret()
+    if expected:
+        provided = (request.headers.get("X-Bridge-Token") or "").strip()
+        if not provided or not hmac.compare_digest(provided, expected):
+            return JSONResponse(
+                status_code=401,
+                content={"status": "error", "detail": "Invalid or missing X-Bridge-Token"},
+            )
+    return await call_next(request)
 
 
 class RequestCodeBody(BaseModel):

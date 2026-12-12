@@ -3,6 +3,7 @@ const { Client, LocalAuth } = require('whatsapp-web.js');
 const qrcodeTerminal = require('qrcode-terminal');
 const QRCode = require('qrcode');
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -924,6 +925,29 @@ setInterval(async () => {
 }, 30000);
 
 // ── API ROUTES ─────────────────────────────────────────────────────────────────
+
+const BRIDGE_AUTH_SECRET = (
+    process.env.BRIDGE_WEBHOOK_SECRET ||
+    process.env.X_BRIDGE_TOKEN ||
+    process.env.BRIDGE_TOKEN ||
+    ''
+).trim();
+
+app.use((req, res, next) => {
+    if (req.path === '/health') {
+        return next();
+    }
+    if (!BRIDGE_AUTH_SECRET) {
+        return next();
+    }
+    const provided = String(req.headers['x-bridge-token'] || '');
+    const expectedBuf = Buffer.from(BRIDGE_AUTH_SECRET, 'utf8');
+    const providedBuf = Buffer.from(provided, 'utf8');
+    if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+        return res.status(401).json({ status: 'error', message: 'Invalid or missing X-Bridge-Token' });
+    }
+    return next();
+});
 
 app.get('/health', async (req, res) => {
     const health = await checkClientHealth();

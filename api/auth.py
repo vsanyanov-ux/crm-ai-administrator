@@ -47,6 +47,25 @@ def _iter_tenant_stores():
     return pairs
 
 
+_WEAK_ADMIN_PASSWORDS = frozenset({
+    "admin",
+    "password",
+    "123456",
+    "12345678",
+    "qwerty",
+    "your_admin_password_here",
+    "replace_with_strong_admin_password",
+})
+
+
+def _get_configured_admin_password() -> str:
+    """Возвращает настроенный в .env пароль администратора или пустую строку, если он не задан/дефолтный."""
+    raw = (os.getenv("ADMIN_CRM_PASSWORD") or os.getenv("ADMIN_PASSWORD") or "").strip()
+    if not raw or raw.lower() in _WEAK_ADMIN_PASSWORDS:
+        return ""
+    return raw
+
+
 def find_user_by_username(username: str):
     """Ищет пользователя во всех изолированных базах данных (включая кастомные тенанты) с поддержкой алиасов."""
     if not username:
@@ -55,9 +74,15 @@ def find_user_by_username(username: str):
     clean_u = username.strip()
     u_lower = clean_u.lower()
 
-    # Встроенный аккаунт администратора с паролем из .env (по умолчанию 'admin')
+    # Встроенный аккаунт администратора доступен только при явно заданном стойком пароле в .env
     if u_lower == "admin":
-        admin_pwd = os.getenv("ADMIN_CRM_PASSWORD") or os.getenv("ADMIN_PASSWORD") or "admin"
+        admin_pwd = _get_configured_admin_password()
+        if not admin_pwd:
+            logger.error(
+                "[Security] Попытка входа под встроенным аккаунтом 'admin' отклонена: "
+                "ADMIN_CRM_PASSWORD не задан или использует небезопасное значение по умолчанию."
+            )
+            return None
         return {
             "id": 99999,
             "username": "admin",
@@ -144,9 +169,11 @@ class RegisterRequest(BaseModel):
 @router.post("/auth/login")
 async def login(req: LoginRequest, request: Request, response: Response):
     client_ip = request.client.host if request.client else "unknown"
+    clean_u = req.username.strip().lower()
+    user_rate_key = f"{client_ip}:{clean_u}"
 
-    if is_rate_limited(client_ip):
-        logger.warning(f"Превышен лимит попыток входа с IP: {client_ip}")
+    if is_rate_limited(user_rate_key, max_attempts=5) or is_rate_limited(client_ip, max_attempts=30):
+        logger.warning(f"Превышен лимит попыток входа для '{clean_u}' с IP: {client_ip}")
         raise HTTPException(
             status_code=429,
             detail="Слишком много неверных попыток входа. Попробуйте повторить через 1 минуту."
@@ -154,14 +181,13 @@ async def login(req: LoginRequest, request: Request, response: Response):
 
     # Поиск пользователя в БД по всем изолированным тенантам
     user = find_user_by_username(req.username)
-    clean_u = req.username.strip().lower()
     is_admin = clean_u == "admin"
-    admin_env_pass = os.getenv("ADMIN_CRM_PASSWORD") or os.getenv("ADMIN_PASSWORD") or "admin"
+    admin_env_pass = _get_configured_admin_password()
 
     password_ok = False
     if is_admin:
         import hmac
-        if hmac.compare_digest(req.password, admin_env_pass):
+        if admin_env_pass and hmac.compare_digest(req.password, admin_env_pass):
             password_ok = True
         elif user and user.get("password_hash") and verify_hashed_password(req.password, user.get("password_hash", "")):
             password_ok = True
@@ -170,6 +196,7 @@ async def login(req: LoginRequest, request: Request, response: Response):
             password_ok = verify_hashed_password(req.password, user.get("password_hash", ""))
 
     if not user or not password_ok:
+        record_failed_attempt(user_rate_key)
         record_failed_attempt(client_ip)
         record_audit_event(
             business_type=user.get("_tenant_slug") if user else None,
