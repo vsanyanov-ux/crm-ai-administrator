@@ -158,6 +158,9 @@ def provision_tenant(
     if clean_chat_id:
         t_store.set_setting("telegram_admin_chat_ids", clean_chat_id)
 
+    if not (t_store.get_setting("reactivation_only_mode", "") or "").strip():
+        t_store.set_setting("reactivation_only_mode", "1")
+
     prompt_path = PROJECT_ROOT / "prompts" / f"{clean_slug}.md"
     if not prompt_path.exists():
         template_prompt = PROJECT_ROOT / "prompts" / "test.md"

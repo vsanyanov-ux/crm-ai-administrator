@@ -228,6 +228,10 @@ def init_test_tenant() -> dict:
         default_max_admin = (os.getenv("MAX_ADMIN_USER_IDS_TEST") or "13649703").strip()
         test_store.set_setting("max_admin_chat_ids", default_max_admin)
 
+    current_reactivation_only = (test_store.get_setting("reactivation_only_mode", "") or "").strip()
+    if not current_reactivation_only:
+        test_store.set_setting("reactivation_only_mode", "1")
+
     with test_store.db.connect() as conn:
         journal_mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
 

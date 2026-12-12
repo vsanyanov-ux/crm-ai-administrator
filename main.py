@@ -250,9 +250,49 @@ if os.path.exists(static_dir):
 templates_dir = os.path.join(os.path.dirname(__file__), "templates")
 templates = Jinja2Templates(directory=templates_dir) if os.path.exists(templates_dir) else None
 
+_ALLOWED_MEDIA_EXTENSIONS = {".webp", ".png", ".jpg", ".jpeg", ".gif"}
 media_dir = os.path.join(os.path.dirname(__file__), "media_29036565")
-if os.path.exists(media_dir):
-    app.mount("/media_29036565", StaticFiles(directory=media_dir), name="media_29036565")
+
+
+@app.get("/media_29036565/{file_path:path}", include_in_schema=False)
+async def serve_protected_media(
+    file_path: str,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Защищённая отдача медиафайлов каталога (только авторизованный доступ, свой тенант и изображения)."""
+    from fastapi import HTTPException
+    from core.tenant import enforce_user_business_type, is_admin_user
+
+    user_tenant = enforce_user_business_type(current_user)
+    if not is_admin_user(current_user) and user_tenant != "gladkaya":
+        raise HTTPException(status_code=403, detail="Доступ к медиафайлам этого кабинета запрещён.")
+
+    raw_rel = (file_path or "").replace("\\", "/").strip()
+    if (
+        not raw_rel
+        or "\x00" in raw_rel
+        or raw_rel.startswith("/")
+        or ":" in raw_rel
+        or ".." in raw_rel.split("/")
+    ):
+        raise HTTPException(status_code=403, detail="Недопустимый путь к файлу.")
+
+    _, ext = os.path.splitext(raw_rel.lower())
+    if ext not in _ALLOWED_MEDIA_EXTENSIONS:
+        raise HTTPException(status_code=403, detail="Доступ к служебным и неграфическим файлам запрещён.")
+
+    media_root = os.path.realpath(media_dir)
+    candidate = os.path.realpath(os.path.join(media_root, raw_rel))
+    if not candidate.startswith(media_root + os.sep) or not os.path.isfile(candidate):
+        raise HTTPException(status_code=404, detail="Файл не найден.")
+
+    return FileResponse(
+        candidate,
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 @app.get("/")
 @app.get("/aida")

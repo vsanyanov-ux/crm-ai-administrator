@@ -269,6 +269,19 @@ class TenantMaxSession:
             except Exception as e:
                 logger.warning(f"[MAX Bridge:{self.tenant}] Failed to load phone_chat_map.json: {e}")
 
+    def _persist_maps(self) -> None:
+        try:
+            self.phone_chat_map_file.write_text(
+                json.dumps(
+                    {"phone_to_chat": self.phone_to_chat, "chat_to_phone": self.chat_to_phone},
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except Exception as e:
+            logger.warning(f"[MAX Bridge:{self.tenant}] Failed to persist phone_chat_map.json: {e}")
+
     def save_mapping(self, phone: str, chat_id: int, target_user_id: Optional[int] = None) -> None:
         """Сохраняет связку телефона и chat_id строго внутри изолированной сессии тенанта."""
         clean = normalize_phone_digits(phone)
@@ -285,17 +298,37 @@ class TenantMaxSession:
                 target_user_id = None
         if target_user_id and target_user_id > 0:
             self.chat_to_phone[str(target_user_id)] = clean
-        try:
-            self.phone_chat_map_file.write_text(
-                json.dumps(
-                    {"phone_to_chat": self.phone_to_chat, "chat_to_phone": self.chat_to_phone},
-                    ensure_ascii=False,
-                    indent=2,
-                ),
-                encoding="utf-8",
-            )
-        except Exception as e:
-            logger.warning(f"[MAX Bridge:{self.tenant}] Failed to persist phone_chat_map.json: {e}")
+        self._persist_maps()
+
+    def invalidate_mapping(self, chat_id: Optional[int] = None, phone: Optional[str] = None) -> None:
+        """Удаляет устаревшую связку chat_id/phone из кэша сессии."""
+        changed = False
+        clean = normalize_phone_digits(phone or "")
+        if chat_id is not None:
+            chat_key = str(chat_id)
+            mapped_phone = self.chat_to_phone.pop(chat_key, None)
+            if mapped_phone is not None:
+                changed = True
+                if not clean:
+                    clean = normalize_phone_digits(mapped_phone)
+            if self.user_id is not None:
+                try:
+                    cand_uid = int(chat_id) ^ int(self.user_id)
+                    if self.chat_to_phone.pop(str(cand_uid), None) is not None:
+                        changed = True
+                except Exception:
+                    pass
+        if clean:
+            existing_chat = self.phone_to_chat.get(clean)
+            if chat_id is None or existing_chat == int(chat_id):
+                if self.phone_to_chat.pop(clean, None) is not None:
+                    changed = True
+            for k in [k for k, v in self.chat_to_phone.items() if v == clean]:
+                if chat_id is None or k == str(chat_id):
+                    self.chat_to_phone.pop(k, None)
+                    changed = True
+        if changed:
+            self._persist_maps()
 
     def save_auth_meta(self, mode: str, phone: str = "") -> None:
         try:
@@ -402,6 +435,13 @@ class TenantMaxSession:
                     self.auth_meta_file.unlink()
                 except Exception:
                     pass
+            if self.phone_chat_map_file.exists():
+                try:
+                    self.phone_chat_map_file.unlink()
+                except Exception:
+                    pass
+            self.phone_to_chat.clear()
+            self.chat_to_phone.clear()
             self.phone = None
             self.user_id = None
             self.name = None
@@ -715,7 +755,12 @@ class TenantMaxSession:
         except Exception as e:
             logger.debug(f"[MAX Bridge:{self.tenant}] sync_existing_chats: {e}")
 
-    async def resolve_target_chat_id(self, chat_id_raw: str, phone_raw: str) -> tuple[int, str]:
+    async def resolve_target_chat_id(
+        self,
+        chat_id_raw: str,
+        phone_raw: str,
+        force_phone_lookup: bool = False,
+    ) -> tuple[int, str]:
         client = self.client
         if client is None or not client.is_connected:
             raise HTTPException(status_code=503, detail="Личный MAX не подключен")
@@ -723,11 +768,12 @@ class TenantMaxSession:
         raw_id = (chat_id_raw or "").strip()
         raw_phone = (phone_raw or "").strip()
 
-        if raw_id and (raw_id in self.chat_to_phone or (raw_id.lstrip("-").isdigit() and not looks_like_phone(raw_id))):
-            return int(raw_id), self.chat_to_phone.get(raw_id, normalize_phone_digits(raw_phone))
+        if not force_phone_lookup:
+            if raw_id and (raw_id in self.chat_to_phone or (raw_id.lstrip("-").isdigit() and not looks_like_phone(raw_id))):
+                return int(raw_id), self.chat_to_phone.get(raw_id, normalize_phone_digits(raw_phone))
 
         phone_cand = normalize_phone_digits(raw_phone or raw_id)
-        if phone_cand and phone_cand in self.phone_to_chat:
+        if not force_phone_lookup and phone_cand and phone_cand in self.phone_to_chat:
             return self.phone_to_chat[phone_cand], phone_cand
 
         if not phone_cand:
@@ -944,6 +990,29 @@ async def _handle_submit_code(sess: TenantMaxSession, body: SubmitCodeBody) -> D
     return sess.to_status_dict()
 
 
+def _is_not_found_send_error(err: Exception) -> bool:
+    low = str(err or "").lower()
+    return any(marker in low for marker in ("not.found", "common.finder", "chat.not.found", "не найдено"))
+
+
+def _build_sent_message_response(
+    sess: TenantMaxSession,
+    sent_msg: Any,
+    chat_id: int,
+    resolved_phone: str,
+) -> Dict[str, Any]:
+    msg_id = getattr(sent_msg, "id", None)
+    if msg_id is not None:
+        sess.recent_api_sent_ids.append(msg_id)
+    return {
+        "status": "ok",
+        "idMessage": str(msg_id) if msg_id is not None else None,
+        "chatId": str(chat_id),
+        "phone": resolved_phone,
+        "tenant": sess.tenant,
+    }
+
+
 async def _handle_send_message(sess: TenantMaxSession, body: SendMessageBody) -> Dict[str, Any]:
     if not body.message or not body.message.strip():
         raise HTTPException(status_code=400, detail="Текст сообщения пуст")
@@ -951,17 +1020,31 @@ async def _handle_send_message(sess: TenantMaxSession, body: SendMessageBody) ->
     target_chat_id, resolved_phone = await sess.resolve_target_chat_id(body.chatId, body.phone)
     try:
         sent_msg = await sess.client.send_message(chat_id=target_chat_id, text=body.message)
-        msg_id = getattr(sent_msg, "id", None)
-        if msg_id is not None:
-            sess.recent_api_sent_ids.append(msg_id)
-        return {
-            "status": "ok",
-            "idMessage": str(msg_id) if msg_id is not None else None,
-            "chatId": str(target_chat_id),
-            "phone": resolved_phone,
-            "tenant": sess.tenant,
-        }
+        return _build_sent_message_response(sess, sent_msg, target_chat_id, resolved_phone)
     except Exception as e:
+        fallback_phone = normalize_phone_digits(
+            body.phone or resolved_phone or sess.chat_to_phone.get(str(target_chat_id), "")
+        )
+        if _is_not_found_send_error(e) and fallback_phone:
+            logger.warning(
+                f"[MAX Bridge:{sess.tenant}] chat_id={target_chat_id} не найден ({e}); "
+                f"пере-резолв по +{fallback_phone}"
+            )
+            sess.invalidate_mapping(chat_id=target_chat_id, phone=fallback_phone)
+            new_chat_id, new_phone = await sess.resolve_target_chat_id(
+                "", fallback_phone, force_phone_lookup=True
+            )
+            if new_chat_id != target_chat_id:
+                try:
+                    sent_msg = await sess.client.send_message(chat_id=new_chat_id, text=body.message)
+                    return _build_sent_message_response(sess, sent_msg, new_chat_id, new_phone)
+                except Exception as retry_err:
+                    logger.error(
+                        f"[MAX Bridge:{sess.tenant}] Send message failed after re-resolve "
+                        f"(chat_id={new_chat_id}): {retry_err}"
+                    )
+                    raise HTTPException(status_code=502, detail=f"Ошибка отправки в MAX: {retry_err}")
+
         logger.error(f"[MAX Bridge:{sess.tenant}] Send message failed (chat_id={target_chat_id}): {e}")
         raise HTTPException(status_code=502, detail=f"Ошибка отправки в MAX: {e}")
 

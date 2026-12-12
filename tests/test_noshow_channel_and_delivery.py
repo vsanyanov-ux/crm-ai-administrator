@@ -83,8 +83,10 @@ def test_maxbot_noshow_webhook_warns_master_when_client_delivery_fails():
     from core.db.store import get_store
 
     store = get_store("test")
+    prev_ids = store.get_setting("max_admin_chat_ids", "")
     b_id = None
     try:
+        store.set_setting("max_admin_chat_ids", "13649703")
         b_id = store.add_booking(
             client_name="Тест Недоставка",
             client_phone="79990001122",
@@ -115,5 +117,6 @@ def test_maxbot_noshow_webhook_warns_master_when_client_delivery_fails():
         assert not booking["reminder_sent_noshow"]
         assert "не доставлено" in mock_notify.call_args[0][1]
     finally:
+        store.set_setting("max_admin_chat_ids", prev_ids)
         if b_id is not None:
             store.bookings.delete_booking(b_id)

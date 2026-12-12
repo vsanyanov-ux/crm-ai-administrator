@@ -66,11 +66,10 @@ def verify_maxbot_webhook(
     request: Request,
     x_max_bot_api_secret: str | None = Header(None),
 ) -> None:
-    """Проверяет секрет вебхука MaxBot (заголовок X-Max-Bot-Api-Secret)."""
+    """Проверяет секрет вебхука MaxBot (заголовок X-Max-Bot-Api-Secret или ?token=...).
+    В production при незаданном MAXBOT_WEBHOOK_SECRET работает fail-closed (503).
+    """
     expected = os.getenv("MAXBOT_WEBHOOK_SECRET", "").strip()
-    if not expected:
-        # Секрет MaxBot опционален: MAX Platform API передает secret только если он был передан при подписке
-        return
     provided = x_max_bot_api_secret or request.query_params.get("token")
     _verify_shared_secret(provided, expected, "MaxBot")
 
@@ -107,7 +106,7 @@ def verify_crm_auth(
     Универсальная зависимость авторизации для CRM.
     Возвращает dict с данными пользователя (user_id, username, role).
     """
-    if ADMIN_API_KEY and x_admin_api_key == ADMIN_API_KEY:
+    if ADMIN_API_KEY and x_admin_api_key and hmac.compare_digest(x_admin_api_key, ADMIN_API_KEY):
         return {"user_id": 1, "username": "gladkaya", "role": "admin"}
 
     token = None

@@ -58,87 +58,99 @@ def test_notify_admins_max_and_telegram_omnichannel():
 
 
 def test_max_notify_webhook_start_and_unpause():
+    from core.security import create_max_notify_bind_token
+
     client = TestClient(app)
     store = get_store("test")
-
-    # 1. /start test binds user_id to test tenant
-    with patch("services.maxbot_service.send_max_notify_message") as mock_welcome:
-        payload_start = {
-            "chat": {"id": "999888"},
-            "from": {"id": "999888", "display_name": "Александра"},
-            "text": "/start test",
-        }
-        res_start = client.post("/api/maxbot/notify/webhook", json=payload_start)
-        assert res_start.status_code == 200
-        data_start = res_start.json()
-        assert data_start["action"] == "bound_tenant"
-        assert data_start["tenant"] == "test"
-        assert "999888" in store.get_setting("max_admin_chat_ids", "")
-        assert mock_welcome.call_count == 1
-
-    # 2. Prepare a paused session in test tenant
+    prev_ids = store.get_setting("max_admin_chat_ids", "")
     session_id = "tg_test_112233"
-    store.save_session_state(session_id, {"ai_paused": True, "session_active": True})
-    assert store.get_session_state(session_id).get("ai_paused") is True
 
-    # 3. /unpause unpauses the session and triggers reply
-    with patch("services.maxbot_service.send_max_notify_message") as mock_confirm, \
-         patch("api.telegram.trigger_telegram_reply", new=AsyncMock()) as mock_trigger:
-        payload_unpause = {
-            "chat": {"id": "999888"},
-            "from": {"id": "999888", "display_name": "Александра"},
-            "text": "/unpause",
-        }
-        res_unpause = client.post("/api/maxbot/notify/webhook", json=payload_unpause)
-        assert res_unpause.status_code == 200
-        data_unpause = res_unpause.json()
-        assert data_unpause["action"] == "unpaused"
-        assert store.get_session_state(session_id).get("ai_paused") is False
-        assert mock_confirm.call_count == 1
-        assert mock_trigger.await_count == 1
+    try:
+        # 1. /start <signed_bind_token> binds user_id to test tenant
+        bind_token = create_max_notify_bind_token("test")
+        with patch("services.maxbot_service.send_max_notify_message") as mock_welcome:
+            payload_start = {
+                "chat": {"id": "999888"},
+                "from": {"id": "999888", "display_name": "Александра"},
+                "text": f"/start {bind_token}",
+            }
+            res_start = client.post("/api/maxbot/notify/webhook", json=payload_start)
+            assert res_start.status_code == 200
+            data_start = res_start.json()
+            assert data_start["action"] == "bound_tenant"
+            assert data_start["tenant"] == "test"
+            assert "999888" in store.get_setting("max_admin_chat_ids", "")
+            assert mock_welcome.call_count == 1
+
+        # 2. Prepare a paused session in test tenant
+        store.save_session_state(session_id, {"ai_paused": True, "session_active": True})
+        assert store.get_session_state(session_id).get("ai_paused") is True
+
+        # 3. /unpause unpauses the session and triggers reply
+        with patch("services.maxbot_service.send_max_notify_message") as mock_confirm, \
+             patch("api.telegram.trigger_telegram_reply", new=AsyncMock()) as mock_trigger:
+            payload_unpause = {
+                "chat": {"id": "999888"},
+                "from": {"id": "999888", "display_name": "Александра"},
+                "text": "/unpause",
+            }
+            res_unpause = client.post("/api/maxbot/notify/webhook", json=payload_unpause)
+            assert res_unpause.status_code == 200
+            data_unpause = res_unpause.json()
+            assert data_unpause["action"] == "unpaused"
+            assert store.get_session_state(session_id).get("ai_paused") is False
+            assert mock_confirm.call_count == 1
+            assert mock_trigger.await_count == 1
+    finally:
+        store.set_setting("max_admin_chat_ids", prev_ids)
 
 
 def test_max_notify_webhook_message_callback_with_message_body_text():
     client = TestClient(app)
     store = get_store("test")
+    prev_ids = store.get_setting("max_admin_chat_ids", "")
     session_id = "maxbot_13649703"
-    store.save_session_state(session_id, {"ai_paused": True, "session_active": True})
-    assert store.get_session_state(session_id).get("ai_paused") is True
+    try:
+        store.set_setting("max_admin_chat_ids", "13649703")
+        store.save_session_state(session_id, {"ai_paused": True, "session_active": True})
+        assert store.get_session_state(session_id).get("ai_paused") is True
 
-    # Имитируем реальный webhook от MAX Bot API при клике по инлайн-кнопке:
-    # update_type=message_callback, есть message.body.text (исходный текст алерта)
-    # и callback.payload с unpause_max_13649703
-    payload_callback = {
-        "update_type": "message_callback",
-        "timestamp": 1795616947000,
-        "callback": {
-            "callback_id": "cb_test_99",
-            "payload": "unpause_max_13649703",
-            "user": {
-                "user_id": 13649703,
-                "name": "Владимир"
-            }
-        },
-        "message": {
-            "body": {
-                "text": "🔔 ВНИМАНИЕ! ИИ передал диалог администратору (MAXBOT)!\n\nКонтекст диалога..."
+        # Имитируем реальный webhook от MAX Bot API при клике по инлайн-кнопке:
+        # update_type=message_callback, есть message.body.text (исходный текст алерта)
+        # и callback.payload с unpause_max_13649703
+        payload_callback = {
+            "update_type": "message_callback",
+            "timestamp": 1795616947000,
+            "callback": {
+                "callback_id": "cb_test_99",
+                "payload": "unpause_max_13649703",
+                "user": {
+                    "user_id": 13649703,
+                    "name": "Владимир"
+                }
+            },
+            "message": {
+                "body": {
+                    "text": "🔔 ВНИМАНИЕ! ИИ передал диалог администратору (MAXBOT)!\n\nКонтекст диалога..."
+                }
             }
         }
-    }
 
-    with patch("services.maxbot_service.send_max_notify_message") as mock_confirm, \
-         patch("api.maxbot.trigger_maxbot_reply", new=AsyncMock()) as mock_trigger, \
-         patch("requests.post") as mock_ans:
-        mock_ans.return_value = MagicMock(status_code=200)
+        with patch("services.maxbot_service.send_max_notify_message") as mock_confirm, \
+             patch("api.maxbot.trigger_maxbot_reply", new=AsyncMock()) as mock_trigger, \
+             patch("requests.post") as mock_ans:
+            mock_ans.return_value = MagicMock(status_code=200)
 
-        res = client.post("/api/maxbot/notify/webhook", json=payload_callback)
-        assert res.status_code == 200
-        data = res.json()
-        assert data["action"] == "unpaused"
-        # Проверяем, что сессия успешно снята с паузы!
-        assert store.get_session_state(session_id).get("ai_paused") is False
-        assert mock_confirm.call_count == 1
-        assert mock_trigger.await_count == 1
+            res = client.post("/api/maxbot/notify/webhook", json=payload_callback)
+            assert res.status_code == 200
+            data = res.json()
+            assert data["action"] == "unpaused"
+            # Проверяем, что сессия успешно снята с паузы!
+            assert store.get_session_state(session_id).get("ai_paused") is False
+            assert mock_confirm.call_count == 1
+            assert mock_trigger.await_count == 1
+    finally:
+        store.set_setting("max_admin_chat_ids", prev_ids)
 
 
 @pytest.mark.asyncio

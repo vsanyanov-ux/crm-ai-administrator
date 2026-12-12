@@ -70,6 +70,13 @@ def test_cosmetics_catalog_contains_all_brands_with_photos():
         
 def test_static_media_serving():
     client = TestClient(app)
-    resp = client.get("/media_29036565/2026-09-07/photo_01.webp")
+    anon_resp = client.get("/media_29036565/2026-09-07/photo_01.webp")
+    assert anon_resp.status_code == 401
+
+    token = create_session_token(1, "gladkaya", role="admin", business_type="gladkaya")
+    resp = client.get(
+        "/media_29036565/2026-09-07/photo_01.webp",
+        cookies={"crm_session": token},
+    )
     assert resp.status_code == 200
     assert len(resp.content) > 1000

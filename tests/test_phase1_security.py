@@ -186,10 +186,13 @@ def test_webhooks_fail_closed_in_production_without_secret(anon_client, monkeypa
     monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
     monkeypatch.delenv("BRIDGE_WEBHOOK_SECRET", raising=False)
     monkeypatch.delenv("TELEPHONY_WEBHOOK_TOKEN", raising=False)
+    monkeypatch.delenv("MAXBOT_WEBHOOK_SECRET", raising=False)
 
     assert anon_client.post("/api/telegram/gladkaya/webhook", json={}).status_code == 503
     assert anon_client.post("/api/whatsapp/gladkaya/webhook", json={}).status_code == 503
     assert anon_client.get("/api/telephony/webhook").status_code == 503
+    assert anon_client.post("/api/maxbot/test/webhook", json={}).status_code == 503
+    assert anon_client.post("/api/maxbot/notify/webhook", json={}).status_code == 503
 
 
 def test_business_type_whitelist_blocks_db_paths_and_unknown_tenants(auth_client):

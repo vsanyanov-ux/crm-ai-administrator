@@ -121,3 +121,64 @@ async def test_outgoing_ignores_non_reactivation_client_without_secretary_spam()
 
     store.save_session_state.assert_not_called()
     mock_notify.assert_not_called()
+
+
+def test_new_tenant_defaults_to_reactivation_only_mode():
+    import os
+    import shutil
+    from pathlib import Path
+    from core.db.store import _STORES_CACHE, get_store
+    from core.tenant import RUNTIME_TENANTS_PATH, invalidate_tenant_cache
+    from scripts.create_tenant import provision_tenant
+
+    project_root = Path(__file__).resolve().parent.parent
+    slug = "new_reactivation_default_test"
+    had_registry = RUNTIME_TENANTS_PATH.exists()
+    prev_registry = RUNTIME_TENANTS_PATH.read_text(encoding="utf-8") if had_registry else None
+
+    info = None
+    try:
+        info = provision_tenant(
+            slug=slug,
+            username="new_react_user",
+            password="new_react_pass_2026",
+            name="Тест Реактивация",
+            subtitle="Косметология",
+            channel="max_personal",
+        )
+        store = get_store(slug)
+        assert store.get_setting("reactivation_only_mode", "0") == "1"
+
+        # Повторный вызов provision_tenant не перезаписывает явно выключенный режим
+        store.set_setting("reactivation_only_mode", "0")
+        provision_tenant(
+            slug=slug,
+            username="new_react_user",
+            password="new_react_pass_2026",
+            name="Тест Реактивация",
+            subtitle="Косметология",
+            channel="max_personal",
+        )
+        assert store.get_setting("reactivation_only_mode", "1") == "0"
+    finally:
+        if had_registry and prev_registry is not None:
+            RUNTIME_TENANTS_PATH.write_text(prev_registry, encoding="utf-8")
+        elif RUNTIME_TENANTS_PATH.exists():
+            RUNTIME_TENANTS_PATH.unlink()
+        invalidate_tenant_cache()
+        if info:
+            db_rel = info["db_file"]
+            _STORES_CACHE.pop(os.path.normpath(db_rel), None)
+            for suffix in ("", "-wal", "-shm"):
+                p = project_root / f"{db_rel}{suffix}"
+                if p.exists():
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+            prompt_file = Path(info["prompt_file"])
+            if prompt_file.exists():
+                prompt_file.unlink()
+            kb_dir = Path(info["kb_dir"])
+            if kb_dir.exists():
+                shutil.rmtree(kb_dir, ignore_errors=True)

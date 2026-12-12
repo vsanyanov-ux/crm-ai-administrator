@@ -3,8 +3,7 @@
 tests/test_maxbot_webhook_auth.py — Регрессионный тест авторизации вебхука MaxBot в production.
 
 Проверяет:
-1. В production-окружении при незаданном MAXBOT_WEBHOOK_SECRET запросы НЕ падают с 503,
-   так как секрет MaxBot опционален в MAX API.
+1. В production-окружении при незаданном MAXBOT_WEBHOOK_SECRET запросы отклоняются с 503 (fail-closed).
 2. При заданном MAXBOT_WEBHOOK_SECRET вебхук требует корректный заголовок X-Max-Bot-Api-Secret (или query token).
 """
 
@@ -19,30 +18,13 @@ def test_client():
     return TestClient(main.app)
 
 
-def test_maxbot_webhook_optional_secret_in_production(test_client, monkeypatch):
-    """В production без MAXBOT_WEBHOOK_SECRET вебхук должен принимать запросы (не 503)."""
+def test_maxbot_webhook_fail_closed_in_production_without_secret(test_client, monkeypatch):
+    """В production без MAXBOT_WEBHOOK_SECRET вебхуки обязаны падать с 503 (fail-closed)."""
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.delenv("MAXBOT_WEBHOOK_SECRET", raising=False)
 
-    fake_turn = AsyncMock()
-    fake_turn.is_handover = False
-    fake_turn.status = "ok"
-    fake_turn.reply_text = "Тестовый ответ"
-
-    with patch("api.maxbot.process_dialog_turn", new=AsyncMock(return_value=fake_turn)), \
-         patch("api.maxbot.send_maxbot_message", return_value={"status": "sent"}):
-        res = test_client.post(
-            "/api/maxbot/test/webhook",
-            json={
-                "update_type": "message_created",
-                "message": {
-                    "sender": {"user_id": 12345, "first_name": "Test"},
-                    "recipient": {"chat_type": "dialog"},
-                    "body": {"mid": "mid-1", "text": "Привет"},
-                },
-            },
-        )
-        assert res.status_code == 200, f"Expected 200, got {res.status_code}: {res.text}"
+    assert test_client.post("/api/maxbot/test/webhook", json={}).status_code == 503
+    assert test_client.post("/api/maxbot/notify/webhook", json={}).status_code == 503
 
 
 def test_maxbot_webhook_enforces_secret_when_configured(test_client, monkeypatch):

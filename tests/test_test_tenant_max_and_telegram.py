@@ -185,72 +185,77 @@ def test_max_personal_webhook_pause_unpause_and_alerts():
     fake_turn.status = "ok"
     fake_turn.reply_text = "Здравствуйте! Свободно завтра в 15:00."
 
-    with (
-        patch("api.max_personal.process_dialog_turn", new=AsyncMock(return_value=fake_turn)) as mock_turn,
-        patch("api.max_personal.async_send_max_personal_message", new=AsyncMock(return_value={"status": "sent"})) as mock_send,
-    ):
-        in_res = client.post(
-            "/api/max-personal/test/webhook",
-            json={
-                "typeWebhook": "incomingMessageReceived",
-                "idMessage": "in-max-1001",
-                "senderData": {
-                    "chatId": "79005550111",
-                    "senderPhoneNumber": "79005550111",
-                    "senderName": "Александра",
+    prev_reactivation_only = t_store.get_setting("reactivation_only_mode", "")
+    t_store.set_setting("reactivation_only_mode", "0")
+    try:
+        with (
+            patch("api.max_personal.process_dialog_turn", new=AsyncMock(return_value=fake_turn)) as mock_turn,
+            patch("api.max_personal.async_send_max_personal_message", new=AsyncMock(return_value={"status": "sent"})) as mock_send,
+        ):
+            in_res = client.post(
+                "/api/max-personal/test/webhook",
+                json={
+                    "typeWebhook": "incomingMessageReceived",
+                    "idMessage": "in-max-1001",
+                    "senderData": {
+                        "chatId": "79005550111",
+                        "senderPhoneNumber": "79005550111",
+                        "senderName": "Александра",
+                    },
+                    "messageData": {
+                        "typeMessage": "textMessage",
+                        "textMessageData": {"textMessage": "Сколько стоит чистка лица?"},
+                    },
                 },
-                "messageData": {
-                    "typeMessage": "textMessage",
-                    "textMessageData": {"textMessage": "Сколько стоит чистка лица?"},
-                },
-            },
-        )
-        assert in_res.status_code == 200
-        assert mock_turn.await_count == 1
-        turn_kwargs = mock_turn.call_args.kwargs
-        assert turn_kwargs["business_type"] == "test"
-        assert turn_kwargs["channel"] == "max_personal"
-        assert mock_send.await_count == 1
-        assert mock_send.call_args.kwargs["business_type"] == "test"
+            )
+            assert in_res.status_code == 200
+            assert mock_turn.await_count == 1
+            turn_kwargs = mock_turn.call_args.kwargs
+            assert turn_kwargs["business_type"] == "test"
+            assert turn_kwargs["channel"] == "max_personal"
+            assert mock_send.await_count == 1
+            assert mock_send.call_args.kwargs["business_type"] == "test"
 
-    # Outgoing own bot message must NOT pause AI
-    from services.max_personal_service import register_recent_max_bot_message
+        # Outgoing own bot message must NOT pause AI
+        from services.max_personal_service import register_recent_max_bot_message
 
-    register_recent_max_bot_message("79005550112", "Ответ бота MAX", id_message="bot-own-99")
-    own_res = client.post(
-        "/api/max-personal/test/webhook",
-        json={
-            "typeWebhook": "outgoingMessageReceived",
-            "idMessage": "bot-own-99",
-            "senderData": {"chatId": "79005550112", "senderPhoneNumber": "79005550112"},
-            "messageData": {"typeMessage": "textMessage", "textMessageData": {"textMessage": "Ответ бота MAX"}},
-        },
-    )
-    assert own_res.status_code == 200
-    assert own_res.json().get("reason") == "bot_own_message"
-    assert not t_store.get_session_state("max_personal_79005550112").get("ai_paused")
-
-    # Manual outgoing message from owner phone MUST pause AI and notify only `test` Telegram
-    with patch("api.max_personal.notify_admins_telegram", return_value=[504826449]) as mock_notify:
-        op_res = client.post(
+        register_recent_max_bot_message("79005550112", "Ответ бота MAX", id_message="bot-own-99")
+        own_res = client.post(
             "/api/max-personal/test/webhook",
             json={
                 "typeWebhook": "outgoingMessageReceived",
-                "idMessage": "op-manual-101",
-                "senderData": {"chatId": "79005550113", "senderPhoneNumber": "79005550113"},
-                "messageData": {
-                    "typeMessage": "textMessage",
-                    "textMessageData": {"textMessage": "Добрый день, я ответила вручную!"},
-                },
+                "idMessage": "bot-own-99",
+                "senderData": {"chatId": "79005550112", "senderPhoneNumber": "79005550112"},
+                "messageData": {"typeMessage": "textMessage", "textMessageData": {"textMessage": "Ответ бота MAX"}},
             },
         )
-        assert op_res.status_code == 200
-        paused_state = t_store.get_session_state("max_personal_79005550113")
-        assert paused_state.get("ai_paused") is True
-        assert mock_notify.call_count == 1
-        assert mock_notify.call_args.kwargs["business_type"] == "test"
-        kb = mock_notify.call_args.kwargs["reply_markup"]["inline_keyboard"]
-        assert kb[0][0]["callback_data"].startswith("unpause_maxp_")
+        assert own_res.status_code == 200
+        assert own_res.json().get("reason") == "bot_own_message"
+        assert not t_store.get_session_state("max_personal_79005550112").get("ai_paused")
+
+        # Manual outgoing message from owner phone MUST pause AI and notify only `test` Telegram
+        with patch("api.max_personal.notify_admins_telegram", return_value=[504826449]) as mock_notify:
+            op_res = client.post(
+                "/api/max-personal/test/webhook",
+                json={
+                    "typeWebhook": "outgoingMessageReceived",
+                    "idMessage": "op-manual-101",
+                    "senderData": {"chatId": "79005550113", "senderPhoneNumber": "79005550113"},
+                    "messageData": {
+                        "typeMessage": "textMessage",
+                        "textMessageData": {"textMessage": "Добрый день, я ответила вручную!"},
+                    },
+                },
+            )
+            assert op_res.status_code == 200
+            paused_state = t_store.get_session_state("max_personal_79005550113")
+            assert paused_state.get("ai_paused") is True
+            assert mock_notify.call_count == 1
+            assert mock_notify.call_args.kwargs["business_type"] == "test"
+            kb = mock_notify.call_args.kwargs["reply_markup"]["inline_keyboard"]
+            assert kb[0][0]["callback_data"].startswith("unpause_maxp_")
+    finally:
+        t_store.set_setting("reactivation_only_mode", prev_reactivation_only or "")
 
     # Session disconnect alert fires strictly for business_type="test"
     from services import max_personal_service

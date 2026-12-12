@@ -207,42 +207,63 @@ def verify_hashed_password(password: str, hashed_password: str) -> bool:
         logger.warning(f"Ошибка проверки хеша пароля: {e}")
         return False
 
+def _hmac_sign_token(purpose: str, b64_payload: str) -> str:
+    """Подписывает токен с доменным разделением ключа и префикса по purpose."""
+    derived_key = hmac.new(
+        SESSION_SECRET_KEY.encode(),
+        f"aida-token-key:{purpose}".encode(),
+        hashlib.sha256,
+    ).digest()
+    return hmac.new(
+        derived_key,
+        f"{purpose}.{b64_payload}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 def create_session_token(user_id: int, username: str, role: str = "master", ttl_seconds: int = 86400, business_type: Optional[str] = None) -> str:
     """Создает HMAC-подписанный токен сессии с информацией о пользователе."""
     expiry = int(time.time()) + ttl_seconds
-    data = {"user_id": user_id, "username": username, "role": role, "exp": expiry}
+    data = {
+        "purpose": "crm_session",
+        "user_id": user_id,
+        "username": username,
+        "role": role,
+        "exp": expiry,
+    }
     if business_type:
         data["business_type"] = business_type
     payload = json.dumps(data)
     b64_payload = base64.urlsafe_b64encode(payload.encode()).decode()
-    signature = hmac.new(
-        SESSION_SECRET_KEY.encode(),
-        b64_payload.encode(),
-        hashlib.sha256
-    ).hexdigest()
+    signature = _hmac_sign_token("crm_session", b64_payload)
     return f"{b64_payload}.{signature}"
 
 def verify_session_token(token: str) -> Optional[dict]:
-    """Проверяет токен сессии и возвращает payload пользователя при успехе."""
+    """Проверяет токен сессии CRM (строго purpose='crm_session') и возвращает payload пользователя."""
     if not token or "." not in token:
         return None
     try:
         b64_payload, signature = token.split(".", 1)
-        expected_signature = hmac.new(
-            SESSION_SECRET_KEY.encode(),
-            b64_payload.encode(),
-            hashlib.sha256
-        ).hexdigest()
-        
+        expected_signature = _hmac_sign_token("crm_session", b64_payload)
+
         if not hmac.compare_digest(signature, expected_signature):
             return None
-        
+
         payload_bytes = base64.urlsafe_b64decode(b64_payload.encode())
         payload = json.loads(payload_bytes.decode())
-        
+
+        if not isinstance(payload, dict):
+            return None
+        if payload.get("purpose") != "crm_session":
+            return None
+        if payload.get("user_id") is None:
+            return None
+        username = payload.get("username")
+        if not isinstance(username, str) or not username.strip():
+            return None
         if time.time() > payload.get("exp", 0):
             return None
-            
+
         return payload
     except Exception as e:
         logger.warning(f"Ошибка проверки токена сессии: {e}")
@@ -265,11 +286,7 @@ def create_web_chat_token(
     }
     payload = json.dumps(data, separators=(",", ":"))
     b64_payload = base64.urlsafe_b64encode(payload.encode()).decode()
-    signature = hmac.new(
-        SESSION_SECRET_KEY.encode(),
-        b64_payload.encode(),
-        hashlib.sha256,
-    ).hexdigest()
+    signature = _hmac_sign_token("web_chat", b64_payload)
     return f"{b64_payload}.{signature}"
 
 
@@ -279,11 +296,7 @@ def verify_web_chat_token(token: Optional[str]) -> Optional[dict]:
         return None
     try:
         b64_payload, signature = token.split(".", 1)
-        expected_signature = hmac.new(
-            SESSION_SECRET_KEY.encode(),
-            b64_payload.encode(),
-            hashlib.sha256,
-        ).hexdigest()
+        expected_signature = _hmac_sign_token("web_chat", b64_payload)
         if not hmac.compare_digest(signature, expected_signature):
             return None
 
@@ -319,11 +332,7 @@ def create_max_qr_token(tenant: str, ttl_seconds: int = 86400) -> str:
     }
     payload = json.dumps(data, separators=(",", ":"))
     b64_payload = base64.urlsafe_b64encode(payload.encode()).decode()
-    signature = hmac.new(
-        SESSION_SECRET_KEY.encode(),
-        b64_payload.encode(),
-        hashlib.sha256,
-    ).hexdigest()
+    signature = _hmac_sign_token("max_qr", b64_payload)
     return f"{b64_payload}.{signature}"
 
 
@@ -336,11 +345,7 @@ def verify_max_qr_token(
         return None
     try:
         b64_payload, signature = token.split(".", 1)
-        expected_signature = hmac.new(
-            SESSION_SECRET_KEY.encode(),
-            b64_payload.encode(),
-            hashlib.sha256,
-        ).hexdigest()
+        expected_signature = _hmac_sign_token("max_qr", b64_payload)
         if not hmac.compare_digest(signature, expected_signature):
             return None
 
@@ -362,6 +367,62 @@ def verify_max_qr_token(
         return {"tenant": clean_tenant, "exp": payload.get("exp")}
     except Exception as e:
         logger.warning(f"Ошибка проверки токена MAX QR: {e}")
+        return None
+
+
+def create_max_notify_bind_token(tenant: str, ttl_seconds: int = 900) -> str:
+    """Создаёт одноразовый HMAC-подписанный токен для привязки мастера к боту оповещений MAX."""
+    clean_tenant = (tenant or "").strip().lower()
+    if not clean_tenant:
+        raise ValueError("Tenant slug must not be empty")
+    expiry = int(time.time()) + int(ttl_seconds)
+    data = {
+        "purpose": "max_notify_bind",
+        "t": clean_tenant,
+        "exp": expiry,
+        "n": secrets.token_hex(6),
+    }
+    payload = json.dumps(data, separators=(",", ":"))
+    b64_payload = base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
+    sig = _hmac_sign_token("max_notify_bind", b64_payload)[:32]
+    return f"bind_{b64_payload}_{sig}"
+
+
+def verify_max_notify_bind_token(token: Optional[str]) -> Optional[dict]:
+    """Проверяет одноразовый подписанный токен привязки к боту оповещений MAX."""
+    raw = (token or "").strip()
+    if not raw.startswith("bind_"):
+        return None
+    body = raw[5:]
+    if "_" not in body:
+        return None
+    try:
+        b64_payload, signature = body.rsplit("_", 1)
+        if not b64_payload or not signature:
+            return None
+        expected_sig = _hmac_sign_token("max_notify_bind", b64_payload)[:32]
+        if not hmac.compare_digest(signature, expected_sig):
+            return None
+
+        padded = b64_payload + "=" * (-len(b64_payload) % 4)
+        payload_bytes = base64.urlsafe_b64decode(padded.encode())
+        payload = json.loads(payload_bytes.decode())
+        if not isinstance(payload, dict):
+            return None
+        if payload.get("purpose") != "max_notify_bind":
+            return None
+        exp = payload.get("exp", 0)
+        if time.time() > exp:
+            return None
+        tenant = payload.get("t")
+        nonce = payload.get("n")
+        if not isinstance(tenant, str) or not tenant.strip():
+            return None
+        if not isinstance(nonce, str) or not nonce.strip():
+            return None
+        return {"tenant": tenant.strip().lower(), "exp": int(exp), "nonce": nonce.strip()}
+    except Exception as e:
+        logger.warning(f"Ошибка проверки токена привязки MAX Notify: {e}")
         return None
 
 

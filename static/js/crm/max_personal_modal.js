@@ -770,10 +770,9 @@ async function openTenantChannelsSettingsModal() {
     const modal = document.getElementById('tenantChannelsSettingsModal');
     if (modal) modal.classList.add('active');
 
-    const tenant = (typeof detectUserTenant === 'function' ? detectUserTenant() : '') || 'gladkaya';
     const startCmdEl = document.getElementById('settings-notify-start-cmd');
     if (startCmdEl) {
-        startCmdEl.textContent = `/start ${tenant}`;
+        startCmdEl.textContent = 'Загрузка одноразовой команды...';
     }
 
     await refreshChannelsSettingsModalUI();
@@ -790,6 +789,10 @@ async function refreshChannelsSettingsModalUI() {
     // 1. MAX-бот
     try {
         const botData = await checkTenantMaxBotConfig();
+        const startCmdEl = document.getElementById('settings-notify-start-cmd');
+        if (startCmdEl && botData?.bind_command) {
+            startCmdEl.textContent = botData.bind_command;
+        }
         const descEl = document.getElementById('settings-maxbot-status-desc');
         const alertBtn = document.getElementById('settingsMaxBotAlertBtn');
         if (descEl) {

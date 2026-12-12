@@ -1,4 +1,5 @@
 import collections
+import json
 import os
 import uuid
 import httpx
@@ -13,9 +14,16 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
 from core.config import (
-    YANDEX_API_KEY, YANDEX_FOLDER_ID, APP_PUBLIC_URL, get_maxbot_token, get_maxbot_bot_name
+    YANDEX_API_KEY, YANDEX_FOLDER_ID, APP_PUBLIC_URL, get_maxbot_token, get_maxbot_bot_name, get_admin_max_chat_ids
 )
-from core.tenant import resolve_business_type, enforce_user_business_type, is_strictly_isolated_tenant
+from core.security import create_max_notify_bind_token, verify_max_notify_bind_token
+from core.tenant import (
+    resolve_business_type,
+    enforce_user_business_type,
+    is_strictly_isolated_tenant,
+    get_all_tenants,
+    InvalidTenantError,
+)
 from core.utils import (
     extract_last_operator_message,
     extract_unanswered_user_messages,
@@ -51,6 +59,66 @@ _notify_dedup_lock = threading.Lock()
 _processed_notify_events = collections.deque(maxlen=500)
 _processed_notify_events_set = set()
 _booking_action_lock = threading.Lock()
+_bind_nonce_lock = threading.Lock()
+
+
+def _get_authorized_tenants_for_max_user(user_id) -> list[str]:
+    """Возвращает список тенантов, где user_id точно присутствует в max_admin_chat_ids (без substring-совпадений)."""
+    uid_str = str(user_id or "").strip()
+    if not uid_str:
+        return []
+    authorized = []
+    for t_candidate in get_all_tenants():
+        try:
+            admin_ids = [str(x).strip() for x in get_admin_max_chat_ids(t_candidate)]
+        except Exception:
+            admin_ids = []
+        if uid_str in admin_ids:
+            authorized.append(t_candidate)
+    return authorized
+
+
+def _consume_max_notify_bind_nonce(tenant_store, nonce: str, exp: int) -> bool:
+    """Атомарно помечает одноразовый nonce токена привязки как использованный."""
+    now_ts = int(time.time())
+    with _bind_nonce_lock:
+        raw_json = tenant_store.get_setting("max_notify_used_bind_nonces", "{}") or "{}"
+        try:
+            used = json.loads(raw_json)
+            if not isinstance(used, dict):
+                used = {}
+        except Exception:
+            used = {}
+        used = {
+            str(k): int(v)
+            for k, v in used.items()
+            if isinstance(v, (int, float)) and int(v) >= now_ts
+        }
+        if nonce in used:
+            return False
+        used[nonce] = int(exp)
+        tenant_store.set_setting(
+            "max_notify_used_bind_nonces",
+            json.dumps(used, separators=(",", ":")),
+        )
+        return True
+
+
+def _answer_max_callback(query_id, ack_text: str) -> None:
+    if not query_id:
+        return
+    try:
+        from core.config import get_max_notify_token
+        import requests
+        t_notif = get_max_notify_token()
+        requests.post(
+            f"https://platform-api.max.ru/answers?callback_id={query_id}",
+            headers={"Authorization": t_notif, "Content-Type": "application/json; charset=utf-8"},
+            json={"text": ack_text},
+            timeout=3,
+        )
+    except Exception:
+        pass
 
 @observe(name="maxbot-webhook")
 async def maxbot_webhook_inner(business_type: str, update: dict, background_tasks: BackgroundTasks = None):
@@ -284,57 +352,53 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
                 _processed_notify_events_set.discard(oldest)
             _processed_notify_events.append(event_key)
             _processed_notify_events_set.add(event_key)
-    if query_id:
-        try:
-            from core.config import get_max_notify_token
-            import requests
-            t_notif = get_max_notify_token()
-            ack_text = "🟢 Действие принято!"
-            if "booking_done" in cmd or cb_payload.startswith("booking_done"):
-                ack_text = "✅ Визит подтвержден!"
-            elif "booking_noshow" in cmd or cb_payload.startswith("booking_noshow"):
-                ack_text = "❌ Неявка зафиксирована"
-            elif "unpause" in clean_cmd or cb_payload.startswith("unpause"):
-                ack_text = "🟢 ИИ включен обратно!"
-            elif cb_payload.startswith("proactive_send"):
-                ack_text = "✅ Отправляем в MAX!"
-            elif cb_payload.startswith("proactive_skip"):
-                ack_text = "⏭️ Пропущено"
-
-            # В MAX Bot API ответ на callback отправляется через POST /answers?callback_id=...
-            # Передаем {"text": ack_text}, а НЕ {"message": ...}, чтобы не плодить лишний пузырь-дубликат в чате уведомлений
-            requests.post(
-                f"https://platform-api.max.ru/answers?callback_id={query_id}",
-                headers={"Authorization": t_notif, "Content-Type": "application/json; charset=utf-8"},
-                json={"text": ack_text},
-                timeout=3
-            )
-        except Exception:
-            pass
+    default_ack_text = "🟢 Действие принято!"
+    if "booking_done" in cmd or cb_payload.startswith("booking_done"):
+        default_ack_text = "✅ Визит подтвержден!"
+    elif "booking_noshow" in cmd or cb_payload.startswith("booking_noshow"):
+        default_ack_text = "❌ Неявка зафиксирована"
+    elif "unpause" in clean_cmd or cb_payload.startswith("unpause"):
+        default_ack_text = "🟢 ИИ включен обратно!"
+    elif cb_payload.startswith("proactive_send"):
+        default_ack_text = "✅ Отправляем в MAX!"
+    elif cb_payload.startswith("proactive_skip"):
+        default_ack_text = "⏭️ Пропущено"
 
     from services.maxbot_service import send_max_notify_message
 
-    # 1. Привязка мастера к тенанту по /start [tenant] (поддерживает /start test, start-тест, старт тест)
+    # 1. Привязка мастера к тенанту строго по одноразовому подписанному bind-токену (/start bind_...)
     if clean_cmd.startswith("start") or clean_cmd.startswith("старт") or update.get("update_type") == "bot_started":
-        parts = clean_cmd.split()
-        target_tenant = "test"
-        if len(parts) > 1 and parts[1].strip():
-            candidate = parts[1].strip().lower()
-            if candidate in ("тест", "test"):
-                target_tenant = "test"
-            elif candidate in ("гладкая", "gladkaya"):
-                target_tenant = "gladkaya"
-            elif candidate in ("форма", "forma"):
-                target_tenant = "forma"
-            else:
-                from core.tenant import get_all_tenants
-                if candidate in get_all_tenants():
-                    target_tenant = candidate
+        raw_parts = raw_text.split(maxsplit=1)
+        raw_token = raw_parts[1].strip() if len(raw_parts) > 1 else str(update.get("payload") or "").strip()
+        bind_data = verify_max_notify_bind_token(raw_token)
+        if not bind_data:
+            send_max_notify_message(
+                user_id,
+                "⛔ <b>Недействительная или устаревшая команда привязки.</b>\n\n"
+                "Получите актуальную одноразовую команду вида <code>/start bind_...</code> "
+                "в личном кабинете CRM (раздел «Каналы и оповещения»).",
+                is_user=True,
+            )
+            return {"status": "forbidden", "reason": "invalid_or_missing_bind_token"}
+
+        try:
+            target_tenant = resolve_business_type(business_type=bind_data["tenant"])
+        except InvalidTenantError:
+            return {"status": "forbidden", "reason": "invalid_tenant"}
 
         tenant_store = get_store(target_tenant)
+        if not _consume_max_notify_bind_nonce(tenant_store, bind_data["nonce"], bind_data["exp"]):
+            send_max_notify_message(
+                user_id,
+                "⛔ <b>Эта ссылка привязки уже была использована.</b>\n\n"
+                "Сгенерируйте новую одноразовую команду в личном кабинете CRM.",
+                is_user=True,
+            )
+            return {"status": "forbidden", "reason": "bind_token_already_used"}
+
         existing = tenant_store.get_setting("max_admin_chat_ids", "") or ""
         u_list = [p.strip() for p in existing.replace(";", ",").split(",") if p.strip()]
-        u_str = str(user_id)
+        u_str = str(user_id).strip()
         if u_str not in u_list:
             u_list.append(u_str)
             tenant_store.set_setting("max_admin_chat_ids", ",".join(u_list))
@@ -353,6 +417,11 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
     parsed_proactive = parse_proactive_callback_data(cb_payload or raw_text)
     if parsed_proactive:
         action, target_tenant, draft_id = parsed_proactive
+        authorized_tenants = _get_authorized_tenants_for_max_user(user_id)
+        if target_tenant not in authorized_tenants:
+            _answer_max_callback(query_id, "⛔ Нет доступа")
+            return {"status": "forbidden", "reason": "unauthorized_admin_user"}
+        _answer_max_callback(query_id, default_ack_text)
         with _booking_action_lock:
             tenant_store = get_store(target_tenant)
             ok, status_msg = handle_proactive_draft_callback(
@@ -371,28 +440,23 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         or clean_cmd.startswith("booking done")
         or clean_cmd.startswith("booking noshow")
     ):
+        authorized_tenants = _get_authorized_tenants_for_max_user(user_id)
+        if not authorized_tenants:
+            _answer_max_callback(query_id, "⛔ Нет доступа")
+            return {"status": "forbidden", "reason": "unauthorized_admin_user"}
+        _answer_max_callback(query_id, default_ack_text)
+
         import re
         m_id = re.search(r"(\d+)", raw_text)
         b_id = int(m_id.group(1)) if m_id else None
         is_done = "done" in cmd or cb_payload.startswith("booking_done") or "booking done" in clean_cmd
 
         with _booking_action_lock:
-            # Находим тенант мастера
-            target_tenant = "test"
-            from core.tenant import get_all_tenants
-            for t_candidate in get_all_tenants():
-                t_s = get_store(t_candidate)
-                configured = t_s.get_setting("max_admin_chat_ids", "") or ""
-                if str(user_id) in configured:
-                    target_tenant = t_candidate
-                    break
-
+            target_tenant = authorized_tenants[0]
             tenant_store = get_store(target_tenant)
-            booking = tenant_store.get_booking_by_id(b_id) if b_id else None
-
-            # Если не найден в определенном тенанте мастера, ищем по всем зарегистрированным тенантам
-            if not booking and b_id:
-                for t_candidate in get_all_tenants():
+            booking = None
+            if b_id:
+                for t_candidate in authorized_tenants:
                     candidate_store = get_store(t_candidate)
                     b_cand = candidate_store.get_booking_by_id(b_id)
                     if b_cand:
@@ -404,7 +468,7 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
             if not booking:
                 send_max_notify_message(
                     user_id,
-                    f"⚠️ Запись №{b_id or ''} не найдена в базе данных.",
+                    f"⚠️ Запись №{b_id or ''} не найдена в вашем кабинете.",
                     is_user=True,
                 )
                 return {"status": "error", "reason": "booking_not_found"}
@@ -461,6 +525,12 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         or update.get("update_type") == "message_callback"
         or cb_payload.startswith("unpause")
     ):
+        authorized_tenants = _get_authorized_tenants_for_max_user(user_id)
+        if not authorized_tenants:
+            _answer_max_callback(query_id, "⛔ Нет доступа")
+            return {"status": "forbidden", "reason": "unauthorized_admin_user"}
+        _answer_max_callback(query_id, default_ack_text)
+
         parts = raw_text.split(maxsplit=1)
         cb_data = ""
         if len(parts) > 1 and parts[1].strip():
@@ -470,40 +540,32 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         elif cb_payload:
             cb_data = cb_payload
 
-        # Определяем тенант мастера (ищем в каком тенанте зарегистрирован этот user_id)
-        target_tenant = "test"
-        from core.tenant import get_all_tenants
-        for t_candidate in get_all_tenants():
-            t_s = get_store(t_candidate)
-            configured = t_s.get_setting("max_admin_chat_ids", "") or ""
-            if str(user_id) in configured:
-                target_tenant = t_candidate
-                break
+        target_tenant = authorized_tenants[0]
+        logger.info(f"[MaxNotifyWebhook] Снятие с паузы: cb_data='{cb_data}', user_id={user_id}, authorized_tenants={authorized_tenants}")
 
-        logger.info(f"[MaxNotifyWebhook] Снятие с паузы: cb_data='{cb_data}', user_id={user_id}, target_tenant={target_tenant}")
-
-        tenant_store = get_store(target_tenant)
-
-        # Если конкретный ID сессии не передан, ищем последнюю сессию на паузе в этом тенанте
+        # Если конкретный ID сессии не передан, ищем последнюю сессию на паузе строго среди кабинетов мастера
         if not cb_data or cb_data == "unpause":
             paused_sid = None
-            try:
-                with tenant_store.db.connect() as conn:
-                    rows = conn.execute(
-                        "SELECT session_id, session_state_json FROM sessions ORDER BY updated_at DESC LIMIT 20"
-                    ).fetchall()
-                    import json
-                    for sid, st_json in rows:
-                        st = json.loads(st_json) if isinstance(st_json, str) else (st_json or {})
-                        if st.get("ai_paused"):
-                            paused_sid = sid
-                            break
-            except Exception as e_find:
-                logger.warning(f"[MaxNotifyWebhook] Ошибка поиска сессии на паузе: {e_find}")
+            for t_candidate in authorized_tenants:
+                candidate_store = get_store(t_candidate)
+                try:
+                    with candidate_store.db.connect() as conn:
+                        rows = conn.execute(
+                            "SELECT session_id, session_state_json FROM sessions ORDER BY updated_at DESC LIMIT 20"
+                        ).fetchall()
+                        for sid, st_json in rows:
+                            st = json.loads(st_json) if isinstance(st_json, str) else (st_json or {})
+                            if st.get("ai_paused"):
+                                paused_sid = sid
+                                target_tenant = t_candidate
+                                break
+                except Exception as e_find:
+                    logger.warning(f"[MaxNotifyWebhook] Ошибка поиска сессии на паузе ({t_candidate}): {e_find}")
+                if paused_sid:
+                    break
 
             if paused_sid:
                 if paused_sid.startswith("tg_"):
-                    # tg_{business_type}_{chat_id}
                     parts_tg = paused_sid.split("_")
                     chat_id_tg = parts_tg[-1]
                     cb_data = f"unpause_tg_{chat_id_tg}"
@@ -515,14 +577,17 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
                     cb_data = f"unpause_maxp_{paused_sid.replace('max_personal_', '')}"
 
         if cb_data:
-            success, channel_name = await execute_unpause_for_channel(cb_data, business_type=target_tenant)
-            if success:
-                send_max_notify_message(
-                    user_id,
-                    f"🟢 <b>ИИ включен обратно ({channel_name})!</b>\n\nАссистент возобновил автоответы и ответит на последнее сообщение клиента.",
-                    is_user=True,
-                )
-                return {"status": "ok", "action": "unpaused", "channel": channel_name}
+            for t_candidate in ([target_tenant] if target_tenant in authorized_tenants else []) + [
+                t for t in authorized_tenants if t != target_tenant
+            ]:
+                success, channel_name = await execute_unpause_for_channel(cb_data, business_type=t_candidate)
+                if success:
+                    send_max_notify_message(
+                        user_id,
+                        f"🟢 <b>ИИ включен обратно ({channel_name})!</b>\n\nАссистент возобновил автоответы и ответит на последнее сообщение клиента.",
+                        is_user=True,
+                    )
+                    return {"status": "ok", "action": "unpaused", "channel": channel_name}
 
         send_max_notify_message(
             user_id,
@@ -536,8 +601,7 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         "🤖 <b>AIDA Alert</b> — бот уведомлений для мастеров.\n\n"
         "Доступные команды:\n"
         "• <code>/unpause</code> — включить ИИ для последнего клиента на паузе\n"
-        "• <code>/start test</code> — привязать кабинет к тенанту 'test'\n"
-        "• <code>/start gladkaya</code> — привязать кабинет к тенанту 'gladkaya'"
+        "• Для привязки кабинета отправьте одноразовую команду <code>/start bind_...</code> из панели CRM («Каналы и оповещения»)"
     )
     send_max_notify_message(user_id, help_text, is_user=True)
     return {"status": "ok", "action": "help"}
@@ -726,6 +790,7 @@ def _build_tenant_maxbot_status(b_type: str) -> dict:
     else:
         alerts_enabled = is_max_disconnect_alerts_enabled(b_type)
 
+    bind_token = create_max_notify_bind_token(b_type, ttl_seconds=900)
     return {
         "business_type": b_type,
         "configured": bool(effective_token and "your_maxbot" not in effective_token),
@@ -737,6 +802,8 @@ def _build_tenant_maxbot_status(b_type: str) -> dict:
         "admin_chat_ids_str": admin_chat_ids_str,
         "alerts_enabled": alerts_enabled,
         "notify_bot_name": get_max_notify_bot_name(),
+        "bind_token": bind_token,
+        "bind_command": f"/start {bind_token}",
     }
 
 
@@ -828,6 +895,9 @@ async def register_max_notify_webhook():
         "url": webhook_url,
         "update_types": ["message_created", "bot_started", "message_callback"],
     }
+    maxbot_secret = os.getenv("MAXBOT_WEBHOOK_SECRET", "").strip()
+    if maxbot_secret:
+        payload["secret"] = maxbot_secret
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             await client.post(api_url, json=payload, headers=headers)
@@ -924,8 +994,8 @@ async def send_tenant_maxbot_test(
         raise HTTPException(
             status_code=400,
             detail=(
-                f"Получатели в MAX не найдены. Отправьте команду '/start {b_type}' "
-                f"боту @{notify_bot} в MAX или укажите ваш ID в настройках."
+                f"Получатели в MAX не найдены. Отправьте одноразовую команду '/start bind_...' "
+                f"из панели CRM боту @{notify_bot} в MAX или укажите ваш ID в настройках."
             ),
         )
     return {
@@ -933,6 +1003,23 @@ async def send_tenant_maxbot_test(
         "business_type": b_type,
         "sent_to": [str(c) for c in sent],
         "message": f"Тестовое сообщение успешно отправлено в MAX (получатели: {', '.join(str(c) for c in sent)})",
+    }
+
+
+@router.post("/maxbot/tenant-bind-token")
+async def create_tenant_maxbot_bind_token(
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Генерирует одноразовый подписанный токен привязки для бота оповещений MAX."""
+    b_type = enforce_user_business_type(current_user, business_type)
+    bind_token = create_max_notify_bind_token(b_type, ttl_seconds=900)
+    return {
+        "status": "success",
+        "business_type": b_type,
+        "bind_token": bind_token,
+        "bind_command": f"/start {bind_token}",
+        "expires_in_seconds": 900,
     }
 
 
