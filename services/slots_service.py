@@ -204,15 +204,27 @@ def get_local_crm_slots(
     except Exception as e:
         logger.error(f"[SlotsService] Error querying local CRM bookings for {date_str}: {e}")
 
-    # Дедупликация и сортировка с учётом длительности запрашиваемой услуги
+    # Дедупликация и сортировка с учётом длительности запрашиваемой услуги и публичных слотов YClients
     req_dur = max(30, int(requested_duration_min or 60))
     busy_set = set(busy_slots)
+
+    from services.yclients_slots import fetch_yclients_bookable_times
+
+    yclients_free = fetch_yclients_bookable_times(date_str, business_type=business_type)
+    candidate_slots = yclients_free if yclients_free is not None else all_slots
+
+    if yclients_free is not None:
+        yc_set = set(yclients_free)
+        for grid_slot in all_slots:
+            if grid_slot not in yc_set:
+                busy_set.add(grid_slot)
+
     free_slots = []
-    for s in all_slots:
+    for s in candidate_slots:
         if s in busy_set:
             continue
         s_min = _time_to_minutes(s)
-        if s_min is not None and req_dur > 60:
+        if s_min is not None:
             s_end = s_min + req_dur
             if any(b_start < s_end and s_min < b_end for b_start, b_end in busy_intervals):
                 continue
@@ -302,7 +314,7 @@ def get_slots_for_business(business_type: str, date_str: str, store = None, excl
         if not store:
             from database import get_store
             store = get_store(biz)
-        free_slots, busy_slots, _ = get_local_crm_slots(store, date_str, exclude_phone=exclude_phone)
+        free_slots, busy_slots, _ = get_local_crm_slots(store, date_str, exclude_phone=exclude_phone, business_type=biz)
         return free_slots, busy_slots
 
     # Фолбек на AlfaCRM для IT-школы
@@ -377,7 +389,7 @@ def get_multiple_free_slots(dates: list[str], business_type: str = "gladkaya", s
             store = get_store(biz)
         results = {}
         for d in dates:
-            free_slots, _, _ = get_local_crm_slots(store, d)
+            free_slots, _, _ = get_local_crm_slots(store, d, business_type=biz)
             results[d] = free_slots
         return results
 

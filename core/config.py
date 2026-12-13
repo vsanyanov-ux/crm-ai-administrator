@@ -165,6 +165,20 @@ MAX_CONCURRENT_LESSONS = int(os.getenv("MAX_CONCURRENT_LESSONS", "1") or "1")
 # Настройки Bitrix24
 BITRIX24_WEBHOOK_URL = os.getenv("BITRIX24_WEBHOOK_URL", "")
 
+# Настройки публичного виджета YClients (чтение свободных слотов без Partner Token)
+YCLIENTS_SLOTS_ENABLED = os.getenv("YCLIENTS_SLOTS_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+YCLIENTS_LOCATION_ID = int(os.getenv("YCLIENTS_LOCATION_ID", "0") or "0")
+YCLIENTS_STAFF_ID = int(os.getenv("YCLIENTS_STAFF_ID", "0") or "0")
+YCLIENTS_SERVICE_ID = int(os.getenv("YCLIENTS_SERVICE_ID", "0") or "0")
+YCLIENTS_WIDGET_ORIGIN = os.getenv("YCLIENTS_WIDGET_ORIGIN", "https://n583295.yclients.ru").strip().rstrip("/")
+YCLIENTS_WIDGET_BEARER = os.getenv("YCLIENTS_WIDGET_BEARER", "").strip()
+YCLIENTS_BUSINESS_TYPES = tuple(
+    b.strip().lower()
+    for b in os.getenv("YCLIENTS_BUSINESS_TYPES", "gladkaya").replace(";", ",").split(",")
+    if b.strip()
+)
+YCLIENTS_SLOTS_CACHE_TTL = int(os.getenv("YCLIENTS_SLOTS_CACHE_TTL", "120") or "120")
+
 # Настройки алертинга Composite Quality Gate
 QUALITY_GATE_ALERT_THRESHOLD = float(os.getenv("QUALITY_GATE_ALERT_THRESHOLD", "85.0"))
 PILLAR_ALERT_THRESHOLD = float(os.getenv("PILLAR_ALERT_THRESHOLD", "80.0"))
