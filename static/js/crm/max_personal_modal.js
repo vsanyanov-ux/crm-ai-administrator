@@ -661,8 +661,14 @@ function _renderTenantMaxBotInfo(data) {
     const notifyBotLine = data.notify_bot_name ? `@${_escapeMaxHtml(data.notify_bot_name)}` : 'общий бот платформы';
 
     const bindCmdText = data.bind_command || '/start bind_...';
-    const deepLinkHtml = (data.notify_bot_name && data.bind_token)
-        ? ` · <a href="https://max.ru/${encodeURIComponent(data.notify_bot_name)}?start=${encodeURIComponent(data.bind_token)}" target="_blank" rel="noopener noreferrer" style="color: #38bdf8; text-decoration: underline;">Открыть и привязать в MAX</a>`
+    const deepLinkUrl = (data.notify_bot_name && data.bind_token)
+        ? `https://max.ru/${encodeURIComponent(data.notify_bot_name)}?start=${encodeURIComponent(data.bind_token)}`
+        : '';
+    const deepLinkHtml = deepLinkUrl
+        ? `<div style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+               <a href="${deepLinkUrl}" target="_blank" rel="noopener noreferrer" class="btn-primary" style="font-size: 0.76rem; padding: 5px 10px; text-decoration: none;"><i class="fas fa-external-link-alt"></i> Привязать в MAX в 1 клик</a>
+               <button type="button" onclick="copyTextWithFallback('${deepLinkUrl.replace(/'/g, "\\'")}')" class="btn-secondary" style="font-size: 0.76rem; padding: 5px 10px;"><i class="fas fa-copy"></i> Скопировать ссылку</button>
+           </div>`
         : '';
 
     infoEl.innerHTML = `
@@ -671,8 +677,10 @@ function _renderTenantMaxBotInfo(data) {
         <div><strong>Имя бота:</strong> ${_escapeMaxHtml(data.bot_name || '—')}</div>
         <div><strong>Получатели алертов (MAX ID):</strong> ${_escapeMaxHtml(chatsDisplay)}</div>
         <div><strong>Оповещение о ненастроенном боте:</strong> ${alertStatusText}</div>
-        <div><strong>Бот оповещений платформы:</strong> <code>${notifyBotLine}</code> (одноразовая команда: <code>${_escapeMaxHtml(bindCmdText)}</code>${deepLinkHtml})</div>
-        <div><strong>Webhook:</strong> <span style="word-break: break-all;">${_escapeMaxHtml(data.webhook_url || '')}</span></div>
+        <div><strong>Бот оповещений платформы:</strong> <code>${notifyBotLine}</code></div>
+        <div style="margin-top: 4px; color: #94a3b8; font-size: 0.74rem;">Одноразовая команда: <code style="word-break: break-all; overflow-wrap: anywhere; color: #38bdf8;">${_escapeMaxHtml(bindCmdText)}</code></div>
+        ${deepLinkHtml}
+        <div style="margin-top: 4px;"><strong>Webhook:</strong> <span style="word-break: break-all; overflow-wrap: anywhere;">${_escapeMaxHtml(data.webhook_url || '')}</span></div>
     `;
 }
 
@@ -788,16 +796,20 @@ function closeTenantChannelsSettingsModal() {
     if (modal) modal.classList.remove('active');
 }
 
+async function copyTextWithFallback(text) {
+    if (!text) return;
+    try {
+        await navigator.clipboard.writeText(text);
+        if (typeof showToast === 'function') showToast('Ссылка для привязки скопирована', 'success');
+    } catch (_) {
+        window.prompt('Скопируйте ссылку для привязки MAX:', text);
+    }
+}
+
 async function copyNotifyBindLink() {
     const btn = document.getElementById('settings-notify-copy-link-btn');
     const url = btn?.dataset?.bindUrl || '';
-    if (!url) return;
-    try {
-        await navigator.clipboard.writeText(url);
-        if (typeof showToast === 'function') showToast('Ссылка для привязки скопирована', 'success');
-    } catch (_) {
-        window.prompt('Скопируйте ссылку для привязки MAX:', url);
-    }
+    await copyTextWithFallback(url);
 }
 
 async function refreshChannelsSettingsModalUI() {
