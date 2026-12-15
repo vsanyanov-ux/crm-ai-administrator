@@ -1,5 +1,15 @@
 # История изменений (Changelog)
 
+## [4.69.2] — 2026-12-15
+### 🔔 Привязка бота-секретаря MAX в 1 клик (`bot_started` + диплинк в CRM)
+* **Обработка `bot_started` в `max_notify_webhook` (`api/maxbot.py`)**:
+  - Добавлено извлечение `user_id` и `user_name` из событий `bot_started` (`update.user.user_id`, `update.user.id`, `update.user_id`, `update.chat_id`), а также нормализация `payload` с префиксом `/start `.
+  - Нажатие «Начать» по одноразовому диплинку `?start=bind_...` теперь сразу привязывает личный MAX мастера/администратора; нажатие «Начать» без токена отвечает понятной инструкцией вместо тихого `no_user_id`.
+* **Кнопка привязки в 1 клик в CRM (`templates/crm/modals/system_modals.html`, `static/js/crm/max_personal_modal.js`)**:
+  - В окне «Настройки каналов связи & Оповещения» добавлены кнопка **«Привязать в MAX в 1 клик»** и кнопка **«Скопировать ссылку»**; в модалке MAX-бота устаревшая команда `/start <tenant>` заменена на актуальную одноразовую `bind_command` и диплинк.
+* **Регрессионные тесты (`tests/test_max_admin_notify.py`, `REAL_SITUATIONS_CHECKLIST.md`)**:
+  - Добавлен тест `test_max_notify_webhook_bot_started_deep_link_and_missing_token` (9/9 passed) и запись **3.50** в чеклист.
+
 ## [4.69.1] — 2026-12-13
 ### 🛡️ Укрепление безопасности (Red Team Security Fixes)
 * **Защита отмены и переноса записей (`services/dialog/order_actions.py`, `services/dialog/engine.py`)**:

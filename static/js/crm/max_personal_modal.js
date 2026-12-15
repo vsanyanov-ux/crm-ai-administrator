@@ -660,13 +660,18 @@ function _renderTenantMaxBotInfo(data) {
     const chatsDisplay = data.admin_chat_ids_str || 'не задан (отправьте /start в бот оповещений)';
     const notifyBotLine = data.notify_bot_name ? `@${_escapeMaxHtml(data.notify_bot_name)}` : 'общий бот платформы';
 
+    const bindCmdText = data.bind_command || '/start bind_...';
+    const deepLinkHtml = (data.notify_bot_name && data.bind_token)
+        ? ` · <a href="https://max.ru/${encodeURIComponent(data.notify_bot_name)}?start=${encodeURIComponent(data.bind_token)}" target="_blank" rel="noopener noreferrer" style="color: #38bdf8; text-decoration: underline;">Открыть и привязать в MAX</a>`
+        : '';
+
     infoEl.innerHTML = `
         <div><strong>Статус бота:</strong> ${data.configured ? 'Настроен' : 'Ожидает токен'} (${_escapeMaxHtml(data.source || 'none')})</div>
         <div><strong>Токен:</strong> ${_escapeMaxHtml(data.token_masked || 'не задан')}</div>
         <div><strong>Имя бота:</strong> ${_escapeMaxHtml(data.bot_name || '—')}</div>
         <div><strong>Получатели алертов (MAX ID):</strong> ${_escapeMaxHtml(chatsDisplay)}</div>
         <div><strong>Оповещение о ненастроенном боте:</strong> ${alertStatusText}</div>
-        <div><strong>Бот оповещений платформы:</strong> <code>${notifyBotLine}</code> (команда: <code>/start ${data.business_type || 'test'}</code>)</div>
+        <div><strong>Бот оповещений платформы:</strong> <code>${notifyBotLine}</code> (одноразовая команда: <code>${_escapeMaxHtml(bindCmdText)}</code>${deepLinkHtml})</div>
         <div><strong>Webhook:</strong> <span style="word-break: break-all;">${_escapeMaxHtml(data.webhook_url || '')}</span></div>
     `;
 }
@@ -783,6 +788,18 @@ function closeTenantChannelsSettingsModal() {
     if (modal) modal.classList.remove('active');
 }
 
+async function copyNotifyBindLink() {
+    const btn = document.getElementById('settings-notify-copy-link-btn');
+    const url = btn?.dataset?.bindUrl || '';
+    if (!url) return;
+    try {
+        await navigator.clipboard.writeText(url);
+        if (typeof showToast === 'function') showToast('Ссылка для привязки скопирована', 'success');
+    } catch (_) {
+        window.prompt('Скопируйте ссылку для привязки MAX:', url);
+    }
+}
+
 async function refreshChannelsSettingsModalUI() {
     const tenant = (typeof detectUserTenant === 'function' ? detectUserTenant() : '') || 'gladkaya';
 
@@ -792,6 +809,22 @@ async function refreshChannelsSettingsModalUI() {
         const startCmdEl = document.getElementById('settings-notify-start-cmd');
         if (startCmdEl && botData?.bind_command) {
             startCmdEl.textContent = botData.bind_command;
+        }
+        const deepLinkBtn = document.getElementById('settings-notify-deeplink-btn');
+        const copyLinkBtn = document.getElementById('settings-notify-copy-link-btn');
+        if (botData?.notify_bot_name && botData?.bind_token) {
+            const deepLinkUrl = `https://max.ru/${encodeURIComponent(botData.notify_bot_name)}?start=${encodeURIComponent(botData.bind_token)}`;
+            if (deepLinkBtn) {
+                deepLinkBtn.href = deepLinkUrl;
+                deepLinkBtn.style.display = 'inline-flex';
+            }
+            if (copyLinkBtn) {
+                copyLinkBtn.dataset.bindUrl = deepLinkUrl;
+                copyLinkBtn.style.display = 'inline-flex';
+            }
+        } else {
+            if (deepLinkBtn) deepLinkBtn.style.display = 'none';
+            if (copyLinkBtn) copyLinkBtn.style.display = 'none';
         }
         const descEl = document.getElementById('settings-maxbot-status-desc');
         const alertBtn = document.getElementById('settingsMaxBotAlertBtn');

@@ -466,7 +466,18 @@
                     </button>
                 </div>
                 <div style="font-size: 0.76rem; color: #cbd5e1; line-height: 1.45;">
-                    Присылает вам уведомления о новых записях, заказах и паузах ИИ. Для привязки откройте бота в MAX и отправьте: <code id="settings-notify-start-cmd" style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px; color: #38bdf8;">Загрузка одноразовой команды...</code>
+                    Присылает вам уведомления о новых записях, заказах и паузах ИИ.
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;">
+                        <a id="settings-notify-deeplink-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn-primary" style="display: none; font-size: 0.78rem; padding: 6px 12px; text-decoration: none;">
+                            <i class="fas fa-external-link-alt"></i> Привязать в MAX в 1 клик
+                        </a>
+                        <button type="button" id="settings-notify-copy-link-btn" onclick="copyNotifyBindLink()" class="btn-secondary" style="display: none; font-size: 0.78rem; padding: 6px 10px;" title="Скопировать одноразовую ссылку для мастера">
+                            <i class="fas fa-copy"></i> Скопировать ссылку
+                        </button>
+                    </div>
+                    <div style="margin-top: 6px; color: #94a3b8; font-size: 0.72rem;">
+                        Или отправьте боту вручную: <code id="settings-notify-start-cmd" style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px; color: #38bdf8; word-break: break-all;">Загрузка одноразовой команды...</code>
+                    </div>
                 </div>
             </div>
 
