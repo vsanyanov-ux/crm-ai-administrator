@@ -371,25 +371,19 @@ def verify_max_qr_token(
 
 
 def create_max_notify_bind_token(tenant: str, ttl_seconds: int = 900) -> str:
-    """Создаёт одноразовый HMAC-подписанный токен для привязки мастера к боту оповещений MAX."""
+    """Создаёт компактный одноразовый HMAC-подписанный токен (<=80 символов для диплинка MAX <=128)."""
     clean_tenant = (tenant or "").strip().lower()
     if not clean_tenant:
         raise ValueError("Tenant slug must not be empty")
     expiry = int(time.time()) + int(ttl_seconds)
-    data = {
-        "purpose": "max_notify_bind",
-        "t": clean_tenant,
-        "exp": expiry,
-        "n": secrets.token_hex(6),
-    }
-    payload = json.dumps(data, separators=(",", ":"))
-    b64_payload = base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
-    sig = _hmac_sign_token("max_notify_bind", b64_payload)[:32]
+    compact = f"{clean_tenant}:{expiry:x}:{secrets.token_hex(4)}"
+    b64_payload = base64.urlsafe_b64encode(compact.encode()).decode().rstrip("=")
+    sig = _hmac_sign_token("max_notify_bind", b64_payload)[:24]
     return f"bind_{b64_payload}_{sig}"
 
 
 def verify_max_notify_bind_token(token: Optional[str]) -> Optional[dict]:
-    """Проверяет одноразовый подписанный токен привязки к боту оповещений MAX."""
+    """Проверяет одноразовый подписанный токен привязки к боту оповещений MAX (compact v2 и legacy JSON)."""
     raw = (token or "").strip()
     if not raw.startswith("bind_"):
         return None
@@ -400,13 +394,29 @@ def verify_max_notify_bind_token(token: Optional[str]) -> Optional[dict]:
         b64_payload, signature = body.rsplit("_", 1)
         if not b64_payload or not signature:
             return None
-        expected_sig = _hmac_sign_token("max_notify_bind", b64_payload)[:32]
-        if not hmac.compare_digest(signature, expected_sig):
-            return None
-
+        full_sig = _hmac_sign_token("max_notify_bind", b64_payload)
         padded = b64_payload + "=" * (-len(b64_payload) % 4)
-        payload_bytes = base64.urlsafe_b64decode(padded.encode())
-        payload = json.loads(payload_bytes.decode())
+        decoded_str = base64.urlsafe_b64decode(padded.encode()).decode()
+
+        # Compact v2 format: "<tenant>:<exp_hex>:<nonce_hex>" (24-char HMAC prefix)
+        if not decoded_str.startswith("{"):
+            if not hmac.compare_digest(signature, full_sig[:24]):
+                return None
+            parts = decoded_str.split(":")
+            if len(parts) != 3:
+                return None
+            tenant, exp_hex, nonce = parts
+            exp = int(exp_hex, 16)
+            if time.time() > exp:
+                return None
+            if not tenant.strip() or not nonce.strip():
+                return None
+            return {"tenant": tenant.strip().lower(), "exp": exp, "nonce": nonce.strip()}
+
+        # Legacy v1 JSON format (32-char HMAC prefix)
+        if not hmac.compare_digest(signature, full_sig[:32]):
+            return None
+        payload = json.loads(decoded_str)
         if not isinstance(payload, dict):
             return None
         if payload.get("purpose") != "max_notify_bind":

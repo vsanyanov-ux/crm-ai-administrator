@@ -473,6 +473,7 @@ def test_max_notify_webhook_bot_started_deep_link_and_missing_token():
     try:
         store.set_setting("max_admin_chat_ids", "")
         bind_token = create_max_notify_bind_token("test")
+        assert len(bind_token) <= 80, f"MAX deep-link payload limit is 128 chars, got {len(bind_token)}"
 
         # 1. Реальный кейс: нажатие «Начать» по диплинку ?start=bind_...
         payload_bot_started_bind = {
