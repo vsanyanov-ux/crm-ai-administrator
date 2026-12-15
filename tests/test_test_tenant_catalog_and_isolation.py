@@ -58,12 +58,17 @@ def test_test_tenant_catalog_api_returns_alexandra_procedures():
     assert services_res.status_code == 200
     services = services_res.json()
 
-    assert len(services) >= 18
+    assert len(services) >= 23
     assert all(s.get("business_type") == "test" for s in services)
     names = [s.get("name") for s in services]
     assert "Комбинированная чистка лица на космецевтике Gigi" in names
     assert "Желтый (ретиноловый) пилинг срединный" in names
     assert "Увеличение губ (препарат Корея)" in names
+    assert "Ботулотоксин (ботокс, за 1 единицу)" in names
+    assert "Филлеры (контурная пластика)" in names
+    assert "Мадеротерапия" in names
+    assert "Антицеллюлитный массаж" in names
+    assert "Массаж спины" in names
 
     # Процедуры Гладки не должны подмешиваться в каталог Александры
     assert "Подбор ухода за кожей лица" not in names

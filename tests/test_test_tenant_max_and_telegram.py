@@ -424,7 +424,7 @@ def test_whatsapp_status_blocked_and_bookings_isolated_for_test():
     services_res = client.get("/api/services")
     assert services_res.status_code == 200
     services_data = services_res.json()
-    assert len(services_data) == 18
+    assert len(services_data) >= 23
     assert all(s.get("business_type") == "test" for s in services_data)
     service_names = [s.get("name") for s in services_data]
     assert "Комбинированная чистка лица на космецевтике Gigi" in service_names

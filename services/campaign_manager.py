@@ -44,7 +44,7 @@ def _get_campaign_state_for_tenant(biz: str) -> dict:
         }
     return _campaign_states[biz]
 
-DEFAULT_DAILY_LIMIT = 35
+DEFAULT_DAILY_LIMIT = 15
 
 
 def get_daily_campaign_sent(store, date_str: str = None) -> int:
@@ -77,7 +77,7 @@ def increment_daily_campaign_sent(store, date_str: str = None) -> int:
 
 
 def get_tenant_daily_limit(store, business_type: str = "gladkaya") -> int:
-    """Возвращает суточный лимит рассылки для тенанта (по умолчанию 35)."""
+    """Возвращает суточный лимит рассылки для тенанта (по умолчанию 15)."""
     if store is not None:
         try:
             val = store.get_setting("campaign_daily_limit", "")
@@ -138,9 +138,12 @@ def _compute_campaign_delay(primary_channel: str, delay_sec: float, is_test: boo
     """Вычисляет безопасную задержку между отправками рассылки с учётом антиспам-лимитов канала."""
     if is_test:
         return max(0.01, float(delay_sec or 60.0))
-    min_safe_delay = 5.0 if primary_channel in _OFFICIAL_BOT_CHANNELS else 45.0
-    base_delay = max(min_safe_delay, float(delay_sec or 60.0))
-    return base_delay + random.uniform(2.0, 18.0)
+    if primary_channel in _OFFICIAL_BOT_CHANNELS:
+        base_delay = max(5.0, float(delay_sec or 10.0))
+        return base_delay + random.uniform(2.0, 18.0)
+    # Для личных аккаунтов (MAX Personal, WhatsApp и др.) — 3–4 минуты со случайным джиттером
+    base_delay = max(180.0, float(delay_sec or 180.0))
+    return base_delay + random.uniform(15.0, 60.0)
 
 
 def _compute_max_check_delay(delay_sec: float, is_test: bool) -> float:
@@ -829,7 +832,7 @@ def _run_campaign_thread(
 
 def launch_campaign_async(
     prompt: str = "",
-    delay_sec: float = 60.0,
+    delay_sec: float = 180.0,
     limit: int = 0,
     target_phones: list = None,
     business_type: str = "gladkaya",

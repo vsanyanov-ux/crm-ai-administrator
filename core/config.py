@@ -188,7 +188,7 @@ QUALITY_ALERT_COOLDOWN_HOURS = int(os.getenv("QUALITY_ALERT_COOLDOWN_HOURS", "6"
 # Публичный URL приложения для внешних ссылок и вебхуков (сканирование QR, CRM)
 APP_PUBLIC_URL = os.getenv(
     "APP_PUBLIC_URL", 
-    os.getenv("CRM_PUBLIC_URL", os.getenv("PUBLIC_URL", "https://156-67-63-13.nip.io"))
+    os.getenv("CRM_PUBLIC_URL", os.getenv("PUBLIC_URL", "https://aida-platform.ru"))
 ).rstrip("/")
 
 def _parse_telegram_chat_ids(raw_sources: list) -> list:
