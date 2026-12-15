@@ -303,3 +303,242 @@ def test_max_notify_webhook_booking_done_and_noshow():
             store.bookings.delete_booking(b_id)
         if b_id2 is not None:
             store.bookings.delete_booking(b_id2)
+
+
+def test_max_notify_webhook_unpause_multi_tenant_targets_paused_tenant():
+    """
+    Регрессионный тест: если мастер привязан к нескольким тенантам (gladkaya и test),
+    нажатие кнопки '▶️ Включить ИИ обратно' (unpause_maxp_<phone>) в [test]
+    должно снимать паузу именно в тенанте test, а не глотаться в gladkaya.
+    """
+    client = TestClient(app)
+    store_gladkaya = get_store("gladkaya")
+    store_test = get_store("test")
+    prev_gladkaya_ids = store_gladkaya.get_setting("max_admin_chat_ids", "")
+    prev_test_ids = store_test.get_setting("max_admin_chat_ids", "")
+    session_id = "max_personal_79001312982"
+
+    try:
+        store_gladkaya.set_setting("max_admin_chat_ids", "13649703")
+        store_test.set_setting("max_admin_chat_ids", "13649703")
+        store_test.save_session_state(session_id, {"ai_paused": True, "session_active": True, "client_name": "Владимир"})
+
+        # Кейс 1: реальный callback с подсказкой [test] в тексте сообщения
+        payload_with_hint = {
+            "update_type": "message_callback",
+            "callback": {
+                "callback_id": "cb_multi_1",
+                "payload": "unpause_maxp_79001312982",
+                "user": {"user_id": 13649703, "name": "Владимир"},
+            },
+            "message": {
+                "body": {
+                    "text": "⚠️ ИИ отключен для клиента в личном MAX! [test]\n\n👤 Клиент: Владимир"
+                }
+            },
+        }
+
+        with patch("services.maxbot_service.send_max_notify_message") as mock_confirm, \
+             patch("api.max_personal.trigger_max_personal_reply", new=AsyncMock()) as mock_trigger, \
+             patch("requests.post") as mock_ans:
+            mock_ans.return_value = MagicMock(status_code=200)
+            res = client.post("/api/maxbot/notify/webhook", json=payload_with_hint)
+            assert res.status_code == 200
+            assert res.json()["action"] == "unpaused"
+            assert store_test.get_session_state(session_id).get("ai_paused") is False
+            assert mock_trigger.await_count == 1
+            assert mock_trigger.await_args.kwargs.get("business_type") == "test"
+            assert mock_confirm.call_count == 1
+
+        # Кейс 2: граничный — без текста исходного сообщения (без [test] в body.text)
+        store_test.save_session_state(session_id, {"ai_paused": True, "session_active": True, "client_name": "Владимир"})
+        payload_no_hint = {
+            "update_type": "message_callback",
+            "callback": {
+                "callback_id": "cb_multi_2",
+                "payload": "unpause_maxp_79001312982",
+                "user": {"user_id": 13649703, "name": "Владимир"},
+            },
+        }
+        with patch("services.channel_pause_service._unpause_last_ts", {}), \
+             patch("services.maxbot_service.send_max_notify_message"), \
+             patch("api.max_personal.trigger_max_personal_reply", new=AsyncMock()) as mock_trigger2, \
+             patch("requests.post") as mock_ans:
+            mock_ans.return_value = MagicMock(status_code=200)
+            res2 = client.post("/api/maxbot/notify/webhook", json=payload_no_hint)
+            assert res2.status_code == 200
+            assert res2.json()["action"] == "unpaused"
+            assert store_test.get_session_state(session_id).get("ai_paused") is False
+            assert mock_trigger2.await_args.kwargs.get("business_type") == "test"
+
+        # Кейс 3: негативный — неавторизованный пользователь не может снять паузу
+        payload_unauth = {
+            "update_type": "message_callback",
+            "callback": {
+                "callback_id": "cb_multi_unauth",
+                "payload": "unpause_maxp_79001312982",
+                "user": {"user_id": 999999999, "name": "Чужак"},
+            },
+        }
+        with patch("requests.post") as mock_ans:
+            mock_ans.return_value = MagicMock(status_code=200)
+            res3 = client.post("/api/maxbot/notify/webhook", json=payload_unauth)
+            assert res3.status_code == 200
+            assert res3.json()["status"] == "forbidden"
+    finally:
+        store_gladkaya.set_setting("max_admin_chat_ids", prev_gladkaya_ids)
+        store_test.set_setting("max_admin_chat_ids", prev_test_ids)
+        store_test.save_session_state(session_id, {"ai_paused": False})
+
+
+@pytest.mark.asyncio
+async def test_register_max_notify_webhook_cleans_stale_subscriptions(monkeypatch):
+    """
+    Регрессионный тест: register_max_notify_webhook должен удалять устаревшие подписки
+    (которые могли остаться без secret или со старым доменом), прежде чем регистрировать актуальную.
+    """
+    from api.maxbot import register_max_notify_webhook
+
+    monkeypatch.setenv("MAXBOT_WEBHOOK_SECRET", "test_secret_123")
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, status_code=200, data=None):
+            self.status_code = status_code
+            self._data = data or {}
+            self.text = str(self._data)
+
+        def json(self):
+            return self._data
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, headers=None):
+            calls.append(("GET", url, None))
+            return FakeResponse(
+                200,
+                {
+                    "subscriptions": [
+                        {"url": "https://old-host.example/api/maxbot/notify/webhook"},
+                        {"url": "https://aida-platform.ru/api/maxbot/notify/webhook"},
+                    ]
+                },
+            )
+
+        async def delete(self, url, params=None, headers=None):
+            calls.append(("DELETE", url, params))
+            return FakeResponse(200, {"success": True})
+
+        async def post(self, url, json=None, headers=None):
+            calls.append(("POST", url, json))
+            return FakeResponse(200, {"success": True})
+
+    with patch("core.config.get_max_notify_token", return_value="notify_tok_test"), \
+         patch("core.config.APP_PUBLIC_URL", "https://aida-platform.ru"), \
+         patch("httpx.AsyncClient", FakeAsyncClient):
+        await register_max_notify_webhook()
+
+    delete_urls = [c[2]["url"] for c in calls if c[0] == "DELETE" and c[2]]
+    post_calls = [c for c in calls if c[0] == "POST"]
+    assert "https://old-host.example/api/maxbot/notify/webhook" in delete_urls
+    assert "https://aida-platform.ru/api/maxbot/notify/webhook" in delete_urls
+    assert len(post_calls) == 1
+    assert post_calls[0][2]["secret"] == "test_secret_123"
+    assert "message_callback" in post_calls[0][2]["update_types"]
+
+
+def test_max_notify_webhook_bot_started_deep_link_and_missing_token():
+    """
+    Регрессионный тест: нажатие кнопки «Начать» (update_type=bot_started) в боте-секретаре MAX:
+    1) С payload=<bind_token> (диплинк ?start=bind_...) — привязывает user_id (приоритет над chat_id) и шлёт приветствие.
+    2) Без payload (просто нажали «Начать») — не глотается молча с no_user_id, а отвечает инструкцией с /start bind_...
+    3) Повторное использование того же bind_token через bot_started — отклоняется как bind_token_already_used;
+       top-level user_id без вложенного объекта user — тоже корректно привязывается.
+    """
+    from core.security import create_max_notify_bind_token
+
+    client = TestClient(app)
+    store = get_store("test")
+    prev_ids = store.get_setting("max_admin_chat_ids", "")
+    prev_nonces = store.get_setting("max_notify_used_bind_nonces", "{}")
+
+    try:
+        store.set_setting("max_admin_chat_ids", "")
+        bind_token = create_max_notify_bind_token("test")
+
+        # 1. Реальный кейс: нажатие «Начать» по диплинку ?start=bind_...
+        payload_bot_started_bind = {
+            "update_type": "bot_started",
+            "timestamp": 1795617000000,
+            "chat_id": 999000,
+            "user": {
+                "user_id": 777888,
+                "first_name": "Александра",
+                "name": "Александра",
+            },
+            "payload": bind_token,
+        }
+        with patch("services.maxbot_service.send_max_notify_message") as mock_send:
+            res = client.post("/api/maxbot/notify/webhook", json=payload_bot_started_bind)
+            assert res.status_code == 200
+            data = res.json()
+            assert data["status"] == "ok"
+            assert data["action"] == "bound_tenant"
+            assert data["tenant"] == "test"
+            assert str(data["user_id"]) == "777888"
+            assert "777888" in store.get_setting("max_admin_chat_ids", "")
+            assert mock_send.call_count == 1
+            assert str(mock_send.call_args.args[0]) == "777888"
+            assert "Александра" in mock_send.call_args.args[1]
+
+        # 2. Негативный кейс: нажатие «Начать» без payload (просто зашли в бота)
+        payload_bot_started_empty = {
+            "update_type": "bot_started",
+            "timestamp": 1795617001000,
+            "chat_id": 999001,
+            "user": {
+                "user_id": 777889,
+                "first_name": "Александра",
+            },
+        }
+        with patch("services.maxbot_service.send_max_notify_message") as mock_send_err:
+            res_empty = client.post("/api/maxbot/notify/webhook", json=payload_bot_started_empty)
+            assert res_empty.status_code == 200
+            data_empty = res_empty.json()
+            assert data_empty["status"] == "forbidden"
+            assert data_empty["reason"] == "invalid_or_missing_bind_token"
+            assert mock_send_err.call_count == 1
+            assert str(mock_send_err.call_args.args[0]) == "777889"
+            assert "/start bind_" in mock_send_err.call_args.args[1]
+
+        # 3. Граничный кейс: повторный bot_started с тем же токеном + top-level user_id с новым токеном
+        with patch("services.maxbot_service.send_max_notify_message") as mock_send_dup:
+            res_dup = client.post("/api/maxbot/notify/webhook", json=payload_bot_started_bind)
+            assert res_dup.status_code == 200
+            assert res_dup.json()["reason"] == "bind_token_already_used"
+            assert mock_send_dup.call_count == 1
+
+        bind_token2 = create_max_notify_bind_token("test")
+        payload_top_level_uid = {
+            "update_type": "bot_started",
+            "timestamp": 1795617002000,
+            "user_id": 555444,
+            "payload": f"/start {bind_token2}",
+        }
+        with patch("services.maxbot_service.send_max_notify_message") as mock_send_top:
+            res_top = client.post("/api/maxbot/notify/webhook", json=payload_top_level_uid)
+            assert res_top.status_code == 200
+            assert res_top.json()["action"] == "bound_tenant"
+            assert "555444" in store.get_setting("max_admin_chat_ids", "")
+            assert mock_send_top.call_count == 1
+    finally:
+        store.set_setting("max_admin_chat_ids", prev_ids)
+        store.set_setting("max_notify_used_bind_nonces", prev_nonces)

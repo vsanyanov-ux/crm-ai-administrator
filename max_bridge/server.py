@@ -968,6 +968,11 @@ class SendMessageBody(BaseModel):
     message: str
 
 
+class CheckPhoneBody(BaseModel):
+    phone: str = ""
+    chatId: str = ""
+
+
 async def _handle_start_qr(sess: TenantMaxSession) -> Dict[str, Any]:
     await sess.start_qr_flow(wipe_old=True)
     for _ in range(25):
@@ -1036,6 +1041,33 @@ def _build_sent_message_response(
         "phone": resolved_phone,
         "tenant": sess.tenant,
     }
+
+
+async def _handle_check_phone(sess: TenantMaxSession, body: CheckPhoneBody) -> Dict[str, Any]:
+    """Проверяет, зарегистрирован ли номер телефона в MAX, без отправки сообщения."""
+    try:
+        target_chat_id, resolved_phone = await sess.resolve_target_chat_id(body.chatId, body.phone)
+        return {
+            "status": "ok",
+            "exists": True,
+            "chatId": str(target_chat_id),
+            "phone": resolved_phone or normalize_phone_digits(body.phone or body.chatId),
+            "tenant": sess.tenant,
+        }
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return {
+                "status": "ok",
+                "exists": False,
+                "chatId": None,
+                "phone": normalize_phone_digits(body.phone or body.chatId),
+                "tenant": sess.tenant,
+                "detail": str(exc.detail),
+            }
+        raise
+    except Exception as e:
+        logger.error(f"[MAX Bridge:{sess.tenant}] Check phone failed: {e}")
+        raise HTTPException(status_code=502, detail=f"Ошибка проверки номера в MAX: {e}")
 
 
 async def _handle_send_message(sess: TenantMaxSession, body: SendMessageBody) -> Dict[str, Any]:
@@ -1136,6 +1168,11 @@ async def submit_tenant_sms_code(tenant: str, body: SubmitCodeBody):
     return await _handle_submit_code(manager.get(tenant), body)
 
 
+@app.post("/tenants/{tenant}/check-phone")
+async def check_tenant_phone(tenant: str, body: CheckPhoneBody):
+    return await _handle_check_phone(manager.get(tenant), body)
+
+
 @app.post("/tenants/{tenant}/send-message")
 async def send_tenant_message(tenant: str, body: SendMessageBody):
     return await _handle_send_message(manager.get(tenant), body)
@@ -1171,6 +1208,11 @@ async def request_sms_code(body: RequestCodeBody):
 @app.post("/auth/submit-code")
 async def submit_sms_code(body: SubmitCodeBody):
     return await _handle_submit_code(manager.get(DEFAULT_TENANT), body)
+
+
+@app.post("/check-phone")
+async def check_phone(body: CheckPhoneBody):
+    return await _handle_check_phone(manager.get(DEFAULT_TENANT), body)
 
 
 @app.post("/send-message")

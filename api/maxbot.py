@@ -104,6 +104,53 @@ def _consume_max_notify_bind_nonce(tenant_store, nonce: str, exp: int) -> bool:
         return True
 
 
+def _resolve_unpause_tenant_candidates(
+    cb_data: str,
+    authorized_tenants: list[str],
+    message_text: str = "",
+) -> list[str]:
+    """Определяет порядок тенантов для снятия паузы: приоритет подсказке [tenant] и тенантам с активной паузой."""
+    if len(authorized_tenants) <= 1:
+        return list(authorized_tenants)
+
+    from services.channel_pause_service import _collect_matching_sessions, parse_unpause_callback
+
+    hinted: list[str] = []
+    lower_msg = (message_text or "").lower()
+    for t in authorized_tenants:
+        if f"[{t.lower()}]" in lower_msg:
+            hinted.append(t)
+
+    ordered = hinted + [t for t in authorized_tenants if t not in hinted]
+    exact_paused_tenants: list[str] = []
+    linked_paused_tenants: list[str] = []
+    for t_candidate in ordered:
+        parsed = parse_unpause_callback(cb_data, business_type=t_candidate)
+        if not parsed:
+            continue
+        _, _, target_id, session_id = parsed
+        try:
+            candidate_store = get_store(t_candidate)
+            exact_state = candidate_store.get_session_state(session_id) or {}
+            if exact_state.get("ai_paused"):
+                exact_paused_tenants.append(t_candidate)
+                continue
+            matching_sids = _collect_matching_sessions(candidate_store, session_id, target_id=target_id)
+            for sid in matching_sids:
+                st = candidate_store.get_session_state(sid) or {}
+                if st.get("ai_paused"):
+                    linked_paused_tenants.append(t_candidate)
+                    break
+        except Exception as exc:
+            logger.debug(f"[MaxNotifyWebhook] Ошибка проверки паузы в тенанте {t_candidate}: {exc}")
+
+    if exact_paused_tenants:
+        return exact_paused_tenants
+    if linked_paused_tenants:
+        return linked_paused_tenants
+    return hinted if hinted else ordered
+
+
 def _answer_max_callback(query_id, ack_text: str) -> None:
     if not query_id:
         return
@@ -291,6 +338,7 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
     body_obj = message_obj.get("body") or {}
     sender_obj = message_obj.get("sender") or update.get("from") or {}
     recipient_obj = message_obj.get("recipient") or update.get("chat") or {}
+    top_user_obj = update.get("user") or {}
 
     callback_obj = update.get("callback_query") or update.get("callback") or {}
     user_id = (
@@ -301,8 +349,12 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         or (callback_obj.get("from") or {}).get("user_id")
         or sender_obj.get("user_id")
         or sender_obj.get("id")
+        or top_user_obj.get("user_id")
+        or top_user_obj.get("id")
+        or update.get("user_id")
         or recipient_obj.get("chat_id")
         or recipient_obj.get("id")
+        or update.get("chat_id")
     )
     if not user_id:
         return {"status": "ignored", "reason": "no_user_id"}
@@ -312,6 +364,9 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
         or sender_obj.get("first_name")
         or sender_obj.get("display_name")
         or sender_obj.get("name")
+        or top_user_obj.get("first_name")
+        or top_user_obj.get("display_name")
+        or top_user_obj.get("name")
         or "Мастер"
     )
     cb_payload = (
@@ -370,6 +425,8 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
     if clean_cmd.startswith("start") or clean_cmd.startswith("старт") or update.get("update_type") == "bot_started":
         raw_parts = raw_text.split(maxsplit=1)
         raw_token = raw_parts[1].strip() if len(raw_parts) > 1 else str(update.get("payload") or "").strip()
+        if raw_token.lower().startswith("/start "):
+            raw_token = raw_token.split(maxsplit=1)[1].strip()
         bind_data = verify_max_notify_bind_token(raw_token)
         if not bind_data:
             send_max_notify_message(
@@ -577,9 +634,13 @@ async def max_notify_webhook(request: Request, background_tasks: BackgroundTasks
                     cb_data = f"unpause_maxp_{paused_sid.replace('max_personal_', '')}"
 
         if cb_data:
-            for t_candidate in ([target_tenant] if target_tenant in authorized_tenants else []) + [
-                t for t in authorized_tenants if t != target_tenant
-            ]:
+            orig_msg_text = str(body_obj.get("text") or "")
+            candidate_tenants = _resolve_unpause_tenant_candidates(
+                cb_data,
+                authorized_tenants,
+                message_text=orig_msg_text,
+            )
+            for t_candidate in candidate_tenants:
                 success, channel_name = await execute_unpause_for_channel(cb_data, business_type=t_candidate)
                 if success:
                     send_max_notify_message(
@@ -900,8 +961,30 @@ async def register_max_notify_webhook():
         payload["secret"] = maxbot_secret
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            await client.post(api_url, json=payload, headers=headers)
-            logger.info(f"[MaxNotify] Зарегистрирован вебхук оповещений {webhook_url} с message_callback")
+            # Удаляем все старые/неактуальные подписки (включая старые без secret),
+            # чтобы MAX API гарантированно пересоздал подписку с актуальным secret и update_types.
+            try:
+                subs_res = await client.get(api_url, headers=headers)
+                if subs_res.status_code == 200:
+                    subs_list = subs_res.json().get("subscriptions", [])
+                    for sub in subs_list:
+                        s_url = sub.get("url")
+                        if s_url:
+                            try:
+                                await client.delete(api_url, params={"url": s_url}, headers=headers)
+                                logger.info(f"[MaxNotify] Удалена устаревшая подписка вебхука: {s_url}")
+                            except Exception as del_err:
+                                logger.warning(f"[MaxNotify] Не удалось удалить подписку {s_url}: {del_err}")
+            except Exception as e_clean:
+                logger.warning(f"[MaxNotify] Не удалось проверить старые подписки: {e_clean}")
+
+            post_res = await client.post(api_url, json=payload, headers=headers)
+            if post_res.status_code in (200, 201):
+                logger.info(f"[MaxNotify] Зарегистрирован вебхук оповещений {webhook_url} с message_callback")
+            else:
+                logger.warning(
+                    f"[MaxNotify] Ошибка регистрации вебхука {webhook_url}: {post_res.status_code} {post_res.text}"
+                )
     except Exception as e:
         logger.warning(f"[MaxNotify] Ошибка регистрации вебхука оповещений: {e}")
 

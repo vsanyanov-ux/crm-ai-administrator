@@ -57,17 +57,16 @@ def test_campaign_manager_handles_max_error_honestly():
         mock_inc.assert_not_called()
 
 
-def test_campaign_manager_max_to_whatsapp_fallback():
-    """Проверяет, что при ошибке МАКС и активном WhatsApp происходит автоматический fallback."""
+def test_campaign_manager_no_whatsapp_fallback_on_max_error():
+    """Проверяет, что при ошибке MAX рассылка не делает fallback на WhatsApp."""
     mock_client = [{"name": "Владимир", "phone": "79001312982", "balance": "0"}]
 
     with patch("services.campaign_manager.load_salon_clients", return_value=mock_client), \
          patch("services.campaign_manager.resolve_campaign_channel", return_value="max_personal"), \
          patch("services.campaign_manager.get_tenant_daily_limit", return_value=50), \
          patch("services.campaign_manager.get_daily_campaign_sent", return_value=0), \
-         patch("services.whatsapp_service.get_whatsapp_bridge_status", return_value={"authenticated": True}), \
          patch("services.max_personal_service.send_max_personal_message", return_value={"status": "error", "error": "not found"}), \
-         patch("services.whatsapp_service.send_whatsapp_message", return_value={"status": "ok", "chatId": "79001312982@c.us"}) as mock_wa, \
+         patch("services.whatsapp_service.send_whatsapp_message") as mock_wa, \
          patch("services.campaign_manager.increment_daily_campaign_sent") as mock_inc:
 
         _run_campaign_thread(
@@ -80,10 +79,10 @@ def test_campaign_manager_max_to_whatsapp_fallback():
         )
 
         c_state = _get_campaign_state_for_tenant("test")
-        assert c_state["sent"] == 1
-        assert c_state["failed"] == 0
-        mock_wa.assert_called_once()
-        mock_inc.assert_called_once()
+        assert c_state["sent"] == 0
+        assert c_state["failed"] == 1
+        mock_wa.assert_not_called()
+        mock_inc.assert_not_called()
 
 
 def test_send_max_personal_message_no_retry_on_restricted_error():
@@ -244,3 +243,156 @@ def test_max_personal_rate_limiter_enforces_min_interval():
         assert d1 == 0.0
         assert 1.5 <= d2 <= 2.1
     _max_send_next_ts.pop("test", None)
+
+
+def test_max_bridge_handle_check_phone_found_and_not_found(tmp_path):
+    """Проверяет эндпоинт проверки номера в max_bridge: не отправляет сообщение, возвращает exists=True/False."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from max_bridge.server import CheckPhoneBody, TenantMaxSession, _handle_check_phone
+
+    sess = TenantMaxSession("test", tmp_path)
+    sess.user_id = 164738467
+
+    client = SimpleNamespace()
+    client.is_connected = True
+    client.chats = []
+    client.me = SimpleNamespace(contact=SimpleNamespace(id=164738467))
+    client.get_chat_id = lambda uid, mid: 719738580
+
+    async def _search_by_phone(phone_str: str):
+        if "79001312982" in phone_str:
+            return SimpleNamespace(id=555000111)
+        return None
+
+    client.search_by_phone = AsyncMock(side_effect=_search_by_phone)
+    client.import_contacts = AsyncMock(return_value=[])
+    client.send_message = AsyncMock()
+    sess.client = client
+
+    res_found = asyncio.run(_handle_check_phone(sess, CheckPhoneBody(phone="79001312982")))
+    assert res_found["status"] == "ok"
+    assert res_found["exists"] is True
+    assert res_found["chatId"] == "719738580"
+    client.send_message.assert_not_called()
+
+    res_missing = asyncio.run(_handle_check_phone(sess, CheckPhoneBody(phone="79990001122")))
+    assert res_missing["status"] == "ok"
+    assert res_missing["exists"] is False
+    assert res_missing["chatId"] is None
+    client.send_message.assert_not_called()
+
+
+def test_check_max_personal_phone_and_rate_limiter():
+    """Проверяет check_max_personal_phone (exists=False/True) и паузу _reserve_max_check_delay."""
+    from services.max_personal_service import (
+        _max_check_next_ts,
+        _reserve_max_check_delay,
+        check_max_personal_phone,
+    )
+
+    _max_check_next_ts.pop("test", None)
+    with patch.dict("os.environ", {"MAX_PERSONAL_MIN_CHECK_INTERVAL_SEC": "15.0"}, clear=False):
+        d1 = _reserve_max_check_delay("test")
+        d2 = _reserve_max_check_delay("test")
+        assert d1 == 0.0
+        assert 14.5 <= d2 <= 15.1
+    _max_check_next_ts.pop("test", None)
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"status": "ok", "exists": False, "chatId": None, "phone": "79990001122"}
+
+    with patch("requests.post", return_value=mock_resp) as mock_post, \
+         patch.dict(
+             "os.environ",
+             {
+                 "TEST_MODE": "0",
+                 "PYTEST_CURRENT_TEST": "",
+                 "MAX_PERSONAL_BRIDGE_URL_TEST": "http://mock-bridge:3005",
+                 "MAX_PERSONAL_MIN_CHECK_INTERVAL_SEC": "0",
+             },
+             clear=False,
+         ):
+        res = check_max_personal_phone("79990001122", business_type="test")
+        assert res["status"] == "ok"
+        assert res["exists"] is False
+        assert mock_post.call_count == 1
+        assert mock_post.call_args[0][0].endswith("/tenants/test/check-phone")
+
+
+def test_campaign_skips_max_send_when_phone_not_registered_and_uses_check_pause():
+    """Если номера нет в MAX и WhatsApp отключён: send_max_personal_message не вызывается, пауза 15–30с."""
+    from services.campaign_manager import _compute_max_check_delay
+
+    prod_check_delay = _compute_max_check_delay(60.0, is_test=False)
+    assert 15.0 <= prod_check_delay <= 30.0
+
+    mock_clients = [
+        {"name": "Нет в MAX", "phone": "79990001122", "balance": "0"},
+        {"name": "Есть в MAX", "phone": "79001312982", "balance": "0"},
+    ]
+
+    def _fake_check(phone, chat_id="", business_type="test"):
+        if phone == "79990001122":
+            return {"status": "ok", "exists": False, "chatId": None, "phone": phone}
+        return {"status": "ok", "exists": True, "chatId": "719738580", "phone": phone}
+
+    with patch("services.campaign_manager.load_salon_clients", return_value=mock_clients), \
+         patch("services.campaign_manager.resolve_campaign_channel", return_value="max_personal"), \
+         patch("services.campaign_manager.get_tenant_daily_limit", return_value=50), \
+         patch("services.campaign_manager.get_daily_campaign_sent", return_value=0), \
+         patch("services.whatsapp_service.get_whatsapp_bridge_status", return_value={"authenticated": False}), \
+         patch("services.max_personal_service.check_max_personal_phone", side_effect=_fake_check) as mock_check, \
+         patch("services.max_personal_service.send_max_personal_message", return_value={"status": "ok", "chatId": "719738580"}) as mock_send, \
+         patch("services.campaign_manager._compute_max_check_delay", return_value=0.01) as mock_check_delay, \
+         patch("services.campaign_manager.increment_daily_campaign_sent") as mock_inc:
+
+        _run_campaign_thread(
+            prompt="Тестовая акция",
+            delay_sec=0.01,
+            limit=2,
+            target_phones=["79990001122", "79001312982"],
+            business_type="test",
+            channel="max_personal",
+        )
+
+        c_state = _get_campaign_state_for_tenant("test")
+        assert mock_check.call_count == 2
+        mock_send.assert_called_once()
+        assert mock_send.call_args[0][0] == "719738580"
+        mock_check_delay.assert_called_once()
+        assert c_state["failed"] == 1
+        assert c_state["sent"] == 1
+        mock_inc.assert_called_once()
+
+
+def test_campaign_precheck_not_in_max_skips_without_whatsapp_fallback():
+    """Если предварительная проверка показала, что номера нет в MAX, отправка пропускается без fallback на WhatsApp."""
+    mock_client = [{"name": "Владимир", "phone": "79990001122", "balance": "0"}]
+
+    with patch("services.campaign_manager.load_salon_clients", return_value=mock_client), \
+         patch("services.campaign_manager.resolve_campaign_channel", return_value="max_personal"), \
+         patch("services.campaign_manager.get_tenant_daily_limit", return_value=50), \
+         patch("services.campaign_manager.get_daily_campaign_sent", return_value=0), \
+         patch("services.max_personal_service.check_max_personal_phone", return_value={"status": "ok", "exists": False, "chatId": None}), \
+         patch("services.max_personal_service.send_max_personal_message") as mock_max_send, \
+         patch("services.whatsapp_service.send_whatsapp_message") as mock_wa, \
+         patch("services.campaign_manager.increment_daily_campaign_sent") as mock_inc:
+
+        _run_campaign_thread(
+            prompt="Тестовая акция",
+            delay_sec=0.01,
+            limit=1,
+            target_phones=["79990001122"],
+            business_type="test",
+            channel="max_personal",
+        )
+
+        c_state = _get_campaign_state_for_tenant("test")
+        mock_max_send.assert_not_called()
+        mock_wa.assert_not_called()
+        assert c_state["sent"] == 0
+        assert c_state["failed"] == 1
+        mock_inc.assert_not_called()

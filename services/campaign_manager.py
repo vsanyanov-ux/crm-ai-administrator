@@ -143,6 +143,13 @@ def _compute_campaign_delay(primary_channel: str, delay_sec: float, is_test: boo
     return base_delay + random.uniform(2.0, 18.0)
 
 
+def _compute_max_check_delay(delay_sec: float, is_test: bool) -> float:
+    """Пауза (15–30 сек) между проверками контактов в MAX, чтобы не спамить резолв-запросами."""
+    if is_test:
+        return max(0.01, min(float(delay_sec or 0.01), 0.05))
+    return random.uniform(15.0, 30.0)
+
+
 def is_out_of_town(row_text: str) -> bool:
     if not row_text:
         return False
@@ -531,20 +538,13 @@ def _run_campaign_thread(
     channel: Optional[str] = None,
 ):
     from services.whatsapp_service import send_whatsapp_message
-    from services.max_personal_service import send_max_personal_message
+    from services.max_personal_service import check_max_personal_phone, send_max_personal_message
     from services.maxbot_service import send_maxbot_message
     from core.tenant import resolve_business_type
     from database import get_store
 
     business_type = resolve_business_type(business_type=business_type)
     primary_channel = resolve_campaign_channel(business_type=business_type, requested_channel=channel)
-    wa_connected = False
-    try:
-        from services.whatsapp_service import get_whatsapp_bridge_status
-        wa_st = get_whatsapp_bridge_status(business_type)
-        wa_connected = bool(wa_st.get("authenticated") or str(wa_st.get("status", "")).upper() in ("READY", "CONNECTED", "AUTHENTICATED"))
-    except Exception:
-        pass
     target_store = get_store(business_type)
     clients = load_salon_clients(business_type=business_type)
     if target_phones:
@@ -664,22 +664,29 @@ def _run_campaign_thread(
             if business_type == "gladkaya":
                 _campaign_state.update(t_state)
 
+        did_check_only = False
         try:
             if primary_channel == "max_personal":
-                target_max_chat = str(state.get("max_chat_id") or norm_phone)
+                cached_max_chat = str(state.get("max_chat_id") or "")
+                check_res = check_max_personal_phone(
+                    norm_phone,
+                    chat_id=cached_max_chat,
+                    business_type=business_type,
+                )
+                if isinstance(check_res, dict) and check_res.get("status") == "error":
+                    err_text = str(check_res.get("error") or "Ошибка проверки номера в MAX")
+                    if not _is_account_restriction_error(err_text):
+                        did_check_only = True
+                    raise RuntimeError(err_text)
+                if isinstance(check_res, dict) and check_res.get("exists") is False:
+                    did_check_only = True
+                    raise RuntimeError(f"Номер +{norm_phone} не зарегистрирован в MAX")
+
+                resolved_chat_id = check_res.get("chatId") if isinstance(check_res, dict) else None
+                target_max_chat = str(resolved_chat_id or cached_max_chat or norm_phone)
                 res = send_max_personal_message(target_max_chat, message, phone=norm_phone, business_type=business_type)
                 if isinstance(res, dict) and res.get("status") == "error":
-                    err_text = str(res.get("error") or "Пользователь не найден в личном MAX")
-                    if _is_account_restriction_error(err_text):
-                        raise RuntimeError(err_text)
-                    if wa_connected:
-                        logger.warning(f"[Campaign {business_type}] MAX недоступен для +{norm_phone} ({err_text}). Fallback на WhatsApp...")
-                        res_wa = send_whatsapp_message(f"{norm_phone}@c.us", message, business_type=business_type)
-                        if isinstance(res_wa, dict) and res_wa.get("status") == "error":
-                            raise RuntimeError(f"MAX: {err_text}; WhatsApp: {res_wa.get('error')}")
-                        res = res_wa
-                    else:
-                        raise RuntimeError(err_text)
+                    raise RuntimeError(str(res.get("error") or "Пользователь не найден в личном MAX"))
                 if isinstance(res, dict) and res.get("chatId"):
                     state["max_chat_id"] = str(res["chatId"])
                     state["chat_id"] = str(res["chatId"])
@@ -805,7 +812,11 @@ def _run_campaign_thread(
         # Задержка с рандомизацией (Human-like cadence для защиты от обнаружения ботов Meta / MAX)
         if idx < len(clients):
             is_test = os.environ.get("ENV") == "test" or os.environ.get("TESTING") == "1" or "pytest" in sys.modules
-            actual_delay = _compute_campaign_delay(primary_channel, delay_sec, is_test)
+            actual_delay = (
+                _compute_max_check_delay(delay_sec, is_test)
+                if did_check_only
+                else _compute_campaign_delay(primary_channel, delay_sec, is_test)
+            )
             time.sleep(actual_delay)
 
     with _campaign_lock:

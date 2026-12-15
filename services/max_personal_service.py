@@ -41,6 +41,9 @@ _max_bridge_breakers_lock = threading.Lock()
 _max_send_next_ts: Dict[str, float] = {}
 _max_send_rate_lock = threading.Lock()
 
+_max_check_next_ts: Dict[str, float] = {}
+_max_check_rate_lock = threading.Lock()
+
 
 def _is_test_runtime() -> bool:
     return (os.getenv("TEST_MODE") == "1") or bool(os.getenv("PYTEST_CURRENT_TEST"))
@@ -80,6 +83,31 @@ def _reserve_max_send_delay(business_type: str) -> float:
         next_allowed = _max_send_next_ts.get(b_key, 0.0)
         scheduled = max(now, next_allowed)
         _max_send_next_ts[b_key] = scheduled + min_interval
+    return max(0.0, scheduled - now)
+
+
+def _reserve_max_check_delay(business_type: str) -> float:
+    """Резервирует слот проверки контакта в MAX (15-30 сек по умолчанию), чтобы не спамить резолв-запросами."""
+    import random
+
+    raw_interval = os.getenv("MAX_PERSONAL_MIN_CHECK_INTERVAL_SEC")
+    if raw_interval is not None and raw_interval.strip() != "":
+        try:
+            min_interval = max(0.0, float(raw_interval))
+        except ValueError:
+            min_interval = 0.0 if _is_test_runtime() else random.uniform(15.0, 30.0)
+    else:
+        min_interval = 0.0 if _is_test_runtime() else random.uniform(15.0, 30.0)
+
+    if min_interval <= 0.0:
+        return 0.0
+
+    b_key = _canon_max_tenant(business_type)
+    now = time.monotonic()
+    with _max_check_rate_lock:
+        next_allowed = _max_check_next_ts.get(b_key, 0.0)
+        scheduled = max(now, next_allowed)
+        _max_check_next_ts[b_key] = scheduled + min_interval
     return max(0.0, scheduled - now)
 
 
@@ -521,6 +549,171 @@ def _finalize_max_send_failure(b_key: str, target: str, text: str, err_msg: str)
         return {"status": "mock", "chatId": target, "business_type": b_key}
     logger.error(f"[MAX Personal {b_key}] Ошибка доставки в {target}: {err_msg}")
     return {"status": "error", "error": err_msg or "Ошибка отправки в личный MAX", "chatId": target, "business_type": b_key}
+
+
+def _prepare_max_check(
+    phone: str,
+    chat_id: str,
+    business_type: str,
+) -> tuple[str, str, str, dict, CircuitBreaker, Optional[dict]]:
+    """Готовит запрос проверки регистрации номера в MAX и проверяет Circuit Breaker."""
+    b_key = _canon_max_tenant(business_type)
+    target = str(phone or chat_id or "").strip()
+    breaker = _get_max_bridge_breaker(b_key)
+    if breaker.state == CircuitState.OPEN:
+        err_msg = f"Мост личного MAX ({b_key}) временно изолирован (Circuit OPEN)"
+        logger.warning(f"[MAX Personal {b_key}] {err_msg} при проверке {target}")
+        if _is_test_runtime():
+            return b_key, target, get_max_bridge_url(b_key), {}, breaker, {
+                "status": "mock",
+                "exists": True,
+                "chatId": str(chat_id or phone),
+                "phone": str(phone or ""),
+                "business_type": b_key,
+            }
+        return b_key, target, get_max_bridge_url(b_key), {}, breaker, {
+            "status": "error",
+            "exists": None,
+            "error": err_msg,
+            "phone": str(phone or ""),
+            "business_type": b_key,
+        }
+
+    bridge_url = get_max_bridge_url(b_key)
+    payload = {"phone": str(phone or ""), "chatId": str(chat_id or "")}
+    return b_key, target, bridge_url, payload, breaker, None
+
+
+def _parse_max_check_response(
+    status_code: int,
+    body_text: str,
+    json_data: Optional[dict],
+    b_key: str,
+    phone: str,
+    breaker: CircuitBreaker,
+) -> dict:
+    """Обрабатывает HTTP-ответ эндпоинта /check-phone от max_bridge."""
+    if status_code == 200 and isinstance(json_data, dict):
+        breaker.record_success()
+        return json_data
+    if status_code == 404:
+        breaker.record_success()
+        return {
+            "status": "ok",
+            "exists": False,
+            "chatId": None,
+            "phone": str(phone or ""),
+            "business_type": b_key,
+        }
+    err_msg = f"Код {status_code}: {(body_text or '')[:150]}"
+    if _is_bridge_transport_failure(status_code, body_text):
+        breaker.record_failure(RuntimeError(err_msg))
+    if _is_test_runtime():
+        return {
+            "status": "mock",
+            "exists": True,
+            "chatId": str(phone or ""),
+            "phone": str(phone or ""),
+            "business_type": b_key,
+        }
+    return {
+        "status": "error",
+        "exists": None,
+        "error": err_msg,
+        "phone": str(phone or ""),
+        "business_type": b_key,
+    }
+
+
+async def async_check_max_personal_phone(
+    phone: str,
+    chat_id: str = "",
+    business_type: str = "test",
+) -> dict:
+    """Асинхронно проверяет наличие номера в личном MAX без отправки сообщения."""
+    b_key, target, bridge_url, payload, breaker, short_circuit = _prepare_max_check(
+        phone, chat_id, business_type
+    )
+    if short_circuit is not None:
+        return short_circuit
+
+    wait_sec = _reserve_max_check_delay(b_key)
+    if wait_sec > 0.0:
+        await asyncio.sleep(wait_sec)
+
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            res = await client.post(
+                f"{bridge_url}/tenants/{b_key}/check-phone",
+                json=payload,
+                headers=_get_bridge_auth_headers(),
+            )
+            data = res.json() if res.status_code == 200 else None
+            return _parse_max_check_response(res.status_code, res.text, data, b_key, phone, breaker)
+    except Exception as e:
+        breaker.record_failure(e)
+        if _is_test_runtime():
+            return {
+                "status": "mock",
+                "exists": True,
+                "chatId": str(chat_id or phone),
+                "phone": str(phone or ""),
+                "business_type": b_key,
+            }
+        logger.warning(f"[MAX Personal {b_key}] Исключение при проверке номера {target}: {e}")
+        return {
+            "status": "error",
+            "exists": None,
+            "error": str(e),
+            "phone": str(phone or ""),
+            "business_type": b_key,
+        }
+
+
+def check_max_personal_phone(
+    phone: str,
+    chat_id: str = "",
+    business_type: str = "test",
+) -> dict:
+    """Синхронно проверяет наличие номера в личном MAX без отправки сообщения."""
+    b_key, target, bridge_url, payload, breaker, short_circuit = _prepare_max_check(
+        phone, chat_id, business_type
+    )
+    if short_circuit is not None:
+        return short_circuit
+
+    wait_sec = _reserve_max_check_delay(b_key)
+    if wait_sec > 0.0:
+        time.sleep(wait_sec)
+
+    try:
+        res = requests.post(
+            f"{bridge_url}/tenants/{b_key}/check-phone",
+            json=payload,
+            headers=_get_bridge_auth_headers(),
+            timeout=15.0,
+        )
+        data = res.json() if res.status_code == 200 else None
+        return _parse_max_check_response(res.status_code, res.text, data, b_key, phone, breaker)
+    except Exception as e:
+        breaker.record_failure(e)
+        if _is_test_runtime():
+            return {
+                "status": "mock",
+                "exists": True,
+                "chatId": str(chat_id or phone),
+                "phone": str(phone or ""),
+                "business_type": b_key,
+            }
+        logger.warning(f"[MAX Personal {b_key}] Исключение при проверке номера {target}: {e}")
+        return {
+            "status": "error",
+            "exists": None,
+            "error": str(e),
+            "phone": str(phone or ""),
+            "business_type": b_key,
+        }
 
 
 async def async_send_max_personal_message(
