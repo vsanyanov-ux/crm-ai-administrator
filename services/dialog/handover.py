@@ -5,12 +5,13 @@ import logging
 import re
 import time
 
-from core.phone_utils import format_display_phone
+from core.phone_utils import format_display_phone, is_valid_phone
 from core.tenant import get_tenant_specialist_name
 from core.utils import sanitize_user_input
 from services.dialog._compat import get_notify_admins_telegram
 from services.dialog.locks import DialogResult, get_unpause_callback_data
 from services.journey_service import track_journey_event
+from services.order_service import resolve_real_phone
 
 logger = logging.getLogger("ai_admin")
 
@@ -66,6 +67,14 @@ def _handle_human_handover(
     """Обрабатывает явный запрос человека: ставит сессию на паузу, шлёт уведомление в Telegram и фиксирует эскалацию."""
     logger.info(f"[DialogEngine] Сессия {session_id}. Запрос человека в тексте: '{user_message}'. Переводим на паузу.")
 
+    disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
+    if not sender_phone or not is_valid_phone(sender_phone):
+        resolved_p = resolve_real_phone(client_name=disp_name, store=active_store, session_id=session_id)
+        if resolved_p and is_valid_phone(resolved_p):
+            sender_phone = resolved_p
+            session_state["phone"] = resolved_p
+            session_state["client_phone"] = resolved_p
+
     session_messages = active_store.get_session_messages(session_id)
     sanitized_text = sanitize_user_input(user_message)
     user_msgs = [m.get("text") for m in session_messages if m.get("role") == "user"]
@@ -93,7 +102,6 @@ def _handle_human_handover(
     active_store.save_session_state(session_id, session_state)
 
     disp_phone = format_display_phone(sender_phone, chat_id)
-    disp_name = client_name or session_state.get("name") or session_state.get("client_name") or "Клиент"
     cb_data = get_unpause_callback_data(channel, chat_id)
 
     notify_text = (

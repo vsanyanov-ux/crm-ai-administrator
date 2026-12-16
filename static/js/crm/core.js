@@ -188,9 +188,28 @@
             };
         }
 
+        function _getTenantIdentityKey(user) {
+            if (!user) return null;
+            return String(user.business_type || user.username || _resolveClientUiConfig(user).slug || '').toLowerCase() || null;
+        }
+
         function applyTenantUI(user) {
+            const prevTenantKey = _getTenantIdentityKey(currentTenantUser);
+            const nextTenantKey = _getTenantIdentityKey(user);
             currentTenantUser = user;
             window.currentUser = user;
+
+            if (prevTenantKey !== nextTenantKey) {
+                if (typeof resetCampaignTerminal === 'function') {
+                    resetCampaignTerminal();
+                }
+                if (typeof selectedBroadcastPhones !== 'undefined' && selectedBroadcastPhones.clear) {
+                    selectedBroadcastPhones.clear();
+                }
+                if (typeof updateBroadcastSelectionUI === 'function') {
+                    updateBroadcastSelectionUI();
+                }
+            }
 
             const masterNameEl = document.getElementById('master-name-text');
             if (masterNameEl && user) {
@@ -458,6 +477,17 @@
                 try {
                     await originalFetch('/api/auth/logout', { method: 'POST' });
                 } catch (e) {}
+                currentTenantUser = null;
+                window.currentUser = null;
+                if (typeof resetCampaignTerminal === 'function') {
+                    resetCampaignTerminal();
+                }
+                if (typeof selectedBroadcastPhones !== 'undefined' && selectedBroadcastPhones.clear) {
+                    selectedBroadcastPhones.clear();
+                }
+                if (typeof updateBroadcastSelectionUI === 'function') {
+                    updateBroadcastSelectionUI();
+                }
                 showLoginModal();
             }
         }

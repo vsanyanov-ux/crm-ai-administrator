@@ -139,7 +139,17 @@
         }
 
         function selectCockpitTenant(tenant) {
+            const prevTenant = currentCockpitTenant;
             currentCockpitTenant = tenant;
+            if (prevTenant !== tenant) {
+                resetCampaignTerminal();
+                if (typeof selectedBroadcastPhones !== 'undefined' && selectedBroadcastPhones.clear) {
+                    selectedBroadcastPhones.clear();
+                }
+                if (typeof updateBroadcastSelectionUI === 'function') {
+                    updateBroadcastSelectionUI();
+                }
+            }
             ['all', 'gladkaya', 'test'].forEach(t => {
                 const btn = document.getElementById(`pilot-t-${t}`);
                 if (!btn) return;
@@ -774,9 +784,29 @@
         }
 
         let lastLogCount = 0;
+        function resetCampaignTerminal() {
+            if (typeof campaignPollIntervalId !== 'undefined' && campaignPollIntervalId) {
+                clearInterval(campaignPollIntervalId);
+                campaignPollIntervalId = null;
+            }
+            lastLogCount = 0;
+            const body = document.getElementById('terminal-body');
+            if (body) {
+                body.innerHTML = '<div class="terminal-row system">> Готов к запуску рассылки...</div>';
+            }
+        }
+        window.resetCampaignTerminal = resetCampaignTerminal;
+
         async function pollCampaignStatus() {
             try {
-                const res = await fetch('/api/reactivation/campaign_status');
+                let url = '/api/reactivation/campaign_status';
+                const biz = (currentCockpitTenant && currentCockpitTenant !== 'all')
+                    ? currentCockpitTenant
+                    : (window.currentUser?.business_type || '');
+                if (biz) {
+                    url += `?business_type=${encodeURIComponent(biz)}`;
+                }
+                const res = await fetch(url);
                 if (!res.ok) return;
                 const data = await res.json();
                 updateCampaignQuotaBadge(data);

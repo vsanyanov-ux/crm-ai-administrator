@@ -273,6 +273,17 @@ async def test_combined_service_and_product_clarification_escalation():
     session_id = "test_combined_service_product_session"
     store.clear_session(session_id)
     test_phone = "79001312984"
+    from datetime import timedelta
+    from core.utils import get_msk_now
+    months_gen = {
+        1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня",
+        7: "июля", 8: "августа", 9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"
+    }
+    future_dt = get_msk_now() + timedelta(days=5)
+    future_booking_time = f"{future_dt.day} {months_gen[future_dt.month]} в 11:00"
+    with store._get_conn() as conn:
+        conn.execute("DELETE FROM bookings WHERE client_phone LIKE ?", (f"%{test_phone[-10:]}%",))
+        conn.commit()
 
     # Turn 1: Создание брони на процедуру
     from core.tools import execute_tool_call
@@ -280,7 +291,7 @@ async def test_combined_service_and_product_clarification_escalation():
         "client_name": "Владимир",
         "phone": test_phone,
         "service": "Азелаиновый пилинг",
-        "booking_time": "31 августа в 11:00",
+        "booking_time": future_booking_time,
         "address": "🏢 Кабинет: пр. Строителей, 8",
         "business_type": "gladkaya"
     }
@@ -291,7 +302,7 @@ async def test_combined_service_and_product_clarification_escalation():
         "client_name": "Владимир",
         "phone": test_phone,
         "service": "Увлажняющий крем для лица (Celimax / AIVA)",
-        "booking_time": "31 августа в 11:00",
+        "booking_time": future_booking_time,
         "address": "🏢 Кабинет: пр. Строителей, 8",
         "delivery_type": "Самовывоз: пр. Строителей, 8"
     }
@@ -351,12 +362,21 @@ def test_order_deduplication_and_telegram_alert_prevention():
         conn.execute("DELETE FROM bookings WHERE client_phone LIKE ?", (f"%{test_phone[-10:]}%",))
         conn.commit()
 
+    from datetime import timedelta
+    from core.utils import get_msk_now
+    months_gen = {
+        1: "января", 2: "февраля", 3: "марта", 4: "апреля", 5: "мая", 6: "июня",
+        7: "июля", 8: "августа", 9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"
+    }
+    future_dt = get_msk_now() + timedelta(days=6)
+    future_booking_time = f"{future_dt.day} {months_gen[future_dt.month]} в 11:00"
+
     # 1. Первая фиксация заявки
     order_1 = {
         "client_name": "Владимир",
         "phone": test_phone,
         "service": "Чистка лица + крем для век",
-        "booking_time": "1 сентября в 11:00",
+        "booking_time": future_booking_time,
         "address": "🏢 Кабинет: пр. Строителей, 8",
         "descr": "Услуга: Чистка лица + крем для век",
         "business_type": "gladkaya"
@@ -371,7 +391,7 @@ def test_order_deduplication_and_telegram_alert_prevention():
         "client_name": "Владимир",
         "phone": test_phone,
         "service": "Чистка лица + крем для век (увлажняющий)",
-        "booking_time": "1 сентября в 11:00",
+        "booking_time": future_booking_time,
         "address": "🏢 Кабинет: пр. Строителей, 8",
         "descr": "Услуга: Чистка лица + крем для век (увлажняющий)",
         "business_type": "gladkaya"
