@@ -100,6 +100,10 @@ class LaunchCampaignRequest(BaseModel):
     raw_mode: bool = False
     include_footer: bool = True
     include_name: bool = True
+    skill_id: Optional[str] = None
+    stage: int = 1
+    only_unanswered: bool = False
+    min_hours_since_stage1: float = 0.0
 
 
 class AIComposeRequest(BaseModel):
@@ -329,7 +333,11 @@ async def launch_reactivation_campaign_endpoint(
         channel=req.channel,
         raw_mode=req.raw_mode,
         include_footer=req.include_footer,
-        include_name=req.include_name
+        include_name=req.include_name,
+        skill_id=req.skill_id,
+        stage=req.stage,
+        only_unanswered=req.only_unanswered,
+        min_hours_since_stage1=req.min_hours_since_stage1,
     )
 
 

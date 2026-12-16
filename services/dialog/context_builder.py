@@ -579,5 +579,14 @@ def _assemble_turn_context(
     if few_shot_ctx:
         context_parts.append(few_shot_ctx)
 
+    try:
+        from services.reactivation.skills import build_active_skill_feedback
+
+        skill_ctx = build_active_skill_feedback(session_state)
+        if skill_ctx:
+            context_parts.append(skill_ctx)
+    except Exception:
+        pass
+
     additional_context = "\n\n".join(context_parts) if context_parts else None
     return additional_context, sender_phone, client_name

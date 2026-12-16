@@ -529,6 +529,17 @@ def resolve_campaign_channel(business_type: str = "gladkaya", requested_channel:
     return base_channel
 
 
+def _has_client_replied_since_broadcast(target_store, session_id: str, state: dict) -> bool:
+    """Проверяет, отвечал ли клиент после точки отсчёта последней рассылки."""
+    try:
+        msgs = target_store.get_session_messages(session_id) or []
+    except Exception:
+        return False
+    reset_idx = int((state or {}).get("broadcast_reset_index") or 0)
+    tail = msgs[reset_idx:] if 0 < reset_idx < len(msgs) else msgs
+    return any(isinstance(m, dict) and m.get("role") == "user" for m in tail)
+
+
 def _run_campaign_thread(
     prompt: str,
     delay_sec: float,
@@ -539,6 +550,10 @@ def _run_campaign_thread(
     include_footer: bool = True,
     include_name: bool = True,
     channel: Optional[str] = None,
+    skill_id: Optional[str] = None,
+    stage: int = 1,
+    only_unanswered: bool = False,
+    min_hours_since_stage1: float = 0.0,
 ):
     from services.whatsapp_service import send_whatsapp_message
     from services.max_personal_service import check_max_personal_phone, send_max_personal_message
@@ -632,6 +647,35 @@ def _run_campaign_thread(
                     _campaign_state.update(t_state)
             continue
 
+        if only_unanswered:
+            if _has_client_replied_since_broadcast(target_store, session_id, state):
+                skip_entry = f"[{idx}/{len(clients)}] Пропуск {name} (+{norm_phone}): клиент уже ответил на Этап 1."
+                logger.info(skip_entry)
+                with _campaign_lock:
+                    t_state = _get_campaign_state_for_tenant(business_type)
+                    t_state["logs"].append(skip_entry)
+                    t_state["processed"] = idx
+                    t_state["last_updated"] = time.time()
+                    if business_type == "gladkaya":
+                        _campaign_state.update(t_state)
+                continue
+            if min_hours_since_stage1 > 0 and state.get("last_campaign_send"):
+                elapsed_hours = (time.time() - float(state["last_campaign_send"])) / 3600.0
+                if elapsed_hours < min_hours_since_stage1:
+                    skip_entry = (
+                        f"[{idx}/{len(clients)}] Пропуск {name} (+{norm_phone}): "
+                        f"прошло {elapsed_hours:.1f}ч < {min_hours_since_stage1:.1f}ч после Этапа 1."
+                    )
+                    logger.info(skip_entry)
+                    with _campaign_lock:
+                        t_state = _get_campaign_state_for_tenant(business_type)
+                        t_state["logs"].append(skip_entry)
+                        t_state["processed"] = idx
+                        t_state["last_updated"] = time.time()
+                        if business_type == "gladkaya":
+                            _campaign_state.update(t_state)
+                    continue
+
         # Если задан текст/промпт в рассылке — форматируем персонально для клиента на его основе
         if user_prompt_clean:
             message = generate_personal_message(
@@ -710,6 +754,12 @@ def _run_campaign_thread(
             state["ai_paused"] = False # Бот ответит если клиент напишет
             state["is_reactivation_target"] = True
             state["last_campaign_send"] = time.time()
+            state["campaign_stage"] = int(stage or 1)
+            if int(stage or 1) == 1:
+                state["campaign_stage_1_at"] = state["last_campaign_send"]
+            if skill_id:
+                from services.reactivation.skills import normalize_skill_id
+                state["active_skill"] = normalize_skill_id(skill_id)
             state["reactivation_message"] = message
             state["real_phone"] = norm_phone
             state["phone"] = norm_phone
@@ -839,7 +889,11 @@ def launch_campaign_async(
     channel: Optional[str] = None,
     raw_mode: bool = False,
     include_footer: bool = True,
-    include_name: bool = True
+    include_name: bool = True,
+    skill_id: Optional[str] = None,
+    stage: int = 1,
+    only_unanswered: bool = False,
+    min_hours_since_stage1: float = 0.0,
 ) -> dict:
     from core.tenant import resolve_business_type
     from database import get_store
@@ -872,7 +926,21 @@ def launch_campaign_async(
 
     t = threading.Thread(
         target=_run_campaign_thread,
-        args=(prompt, delay_sec, limit, target_phones, biz, raw_mode, include_footer, include_name, channel),
+        args=(
+            prompt,
+            delay_sec,
+            limit,
+            target_phones,
+            biz,
+            raw_mode,
+            include_footer,
+            include_name,
+            channel,
+            skill_id,
+            stage,
+            only_unanswered,
+            min_hours_since_stage1,
+        ),
         daemon=True
     )
     t.start()
