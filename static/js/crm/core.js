@@ -532,7 +532,7 @@
                 'quality': { title: 'Маховик качества', subtitle: 'Quality Gates, аудит диалогов и метрики ИИ' },
                 'models': { title: 'AI Модели & Роутер', subtitle: 'Конфигурация нейросетей и стоимости токенов' },
                 'telephony': { title: 'Мост Звонки ➡️ Чат', subtitle: 'Интеграция входящих вызовов и мессенджеров' },
-                'kb': { title: 'База Знаний & Регламенты', subtitle: 'Инструкции, RAG-поиск и симулятор диалогов' }
+                'kb': { title: 'Обучение ИИ', subtitle: 'Мозг и поведение ИИ-администратора' }
             };
 
             const titleEl = document.getElementById('topBarTitle');
@@ -586,7 +586,8 @@
                 if (typeof loadRouterConfiguration === 'function') loadRouterConfiguration();
             }
             if (tabName === 'kb') {
-                if (typeof fetchRegulations === 'function') fetchRegulations();
+                if (typeof initKbSection === 'function') initKbSection();
+                else if (typeof fetchRegulations === 'function') fetchRegulations();
             }
         }
 

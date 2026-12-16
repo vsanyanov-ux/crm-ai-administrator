@@ -6,11 +6,27 @@
 let allRegulations = [];
 let currentFilter = 'all';
 let currentLoadedFile = null;
+let currentPersonaFile = null;
 let playgroundSessionId = null;
 
 // ====================================================================
-// SUB-TAB NAVIGATION
+// SUB-TAB NAVIGATION & INITIALIZATION
 // ====================================================================
+function initKbSection() {
+    const activeTab = document.querySelector('#kbSubTabs .sub-tab.active');
+    const subTabName = activeTab?.dataset?.subtab || 'persona';
+    const businessType = getEffectiveBusinessType();
+    if (subTabName === 'persona') {
+        loadPersonaPrompt(businessType);
+    } else if (subTabName === 'regulations') {
+        fetchRegulations(businessType);
+    } else if (subTabName === 'files') {
+        loadKbFiles(businessType);
+    } else if (subTabName === 'skills') {
+        fetchKbSkills();
+    }
+}
+
 function switchKbSubTab(subTabName, btnEl) {
     document.querySelectorAll('#kbSubTabs .sub-tab').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.kb-subtab-content').forEach(pane => {
@@ -27,13 +43,124 @@ function switchKbSubTab(subTabName, btnEl) {
 
     const businessType = getEffectiveBusinessType();
 
-    if (subTabName === 'regulations') {
+    if (subTabName === 'persona') {
+        loadPersonaPrompt(businessType);
+    } else if (subTabName === 'regulations') {
         fetchRegulations(businessType);
     } else if (subTabName === 'skills') {
         fetchKbSkills();
     } else if (subTabName === 'files') {
         loadKbFiles(businessType);
     }
+}
+
+// ====================================================================
+// 0. PERSONA & STYLE (SYSTEM PROMPT)
+// ====================================================================
+async function loadPersonaPrompt(businessType) {
+    businessType = businessType || getEffectiveBusinessType();
+    const editor = document.getElementById('kb-persona-editor');
+    const filenameBadge = document.getElementById('kb-persona-filename');
+    const sizeBadge = document.getElementById('kb-persona-size');
+    if (!editor || !filenameBadge) return;
+
+    filenameBadge.textContent = 'Загрузка системного промпта...';
+    editor.value = '';
+
+    try {
+        const listRes = await fetch(`/api/kb/files?business_type=${businessType}`);
+        if (!listRes.ok) throw new Error('Не удалось загрузить список промптов');
+        const files = await listRes.json();
+        const promptFile = files.find(f => f.is_prompt);
+        if (!promptFile) {
+            filenameBadge.textContent = 'Системный промпт не найден';
+            if (sizeBadge) sizeBadge.textContent = '';
+            return;
+        }
+
+        const res = await fetch(`/api/kb/file?filename=${encodeURIComponent(promptFile.filename)}&is_prompt=true&business_type=${businessType}`);
+        if (!res.ok) throw new Error('Не удалось прочитать системный промпт');
+        const data = await res.json();
+
+        currentPersonaFile = {
+            filename: data.filename,
+            originalContent: data.content
+        };
+        filenameBadge.textContent = `${data.filename} (Системный промпт)`;
+        if (sizeBadge) sizeBadge.textContent = `${data.content.length} симв.`;
+        editor.value = data.content;
+    } catch (e) {
+        filenameBadge.textContent = 'Ошибка загрузки';
+        showToast(e.message, 'error');
+    }
+}
+
+function reloadPersonaPrompt() {
+    if (currentPersonaFile) {
+        const editor = document.getElementById('kb-persona-editor');
+        if (editor) editor.value = currentPersonaFile.originalContent || '';
+        showToast('Изменения сброшены');
+    } else {
+        loadPersonaPrompt();
+    }
+}
+
+async function savePersonaPrompt() {
+    if (!currentPersonaFile) {
+        showToast('Системный промпт не загружен', 'error');
+        return;
+    }
+    const editor = document.getElementById('kb-persona-editor');
+    const saveBtn = document.getElementById('kb-save-persona-btn');
+    const businessType = getEffectiveBusinessType();
+    const newContent = editor.value;
+
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Сохранение...';
+    try {
+        const res = await fetch('/api/kb/file', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                filename: currentPersonaFile.filename,
+                content: newContent,
+                is_prompt: true,
+                business_type: businessType
+            })
+        });
+        if (!res.ok) throw new Error('Ошибка сохранения системного промпта');
+        const result = await res.json();
+        currentPersonaFile.originalContent = newContent;
+        const sizeBadge = document.getElementById('kb-persona-size');
+        if (sizeBadge) sizeBadge.textContent = `${newContent.length} симв.`;
+        showToast(result.message || 'Личность и стиль сохранены!');
+    } catch (e) {
+        showToast(e.message, 'error');
+    } finally {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<i class="fas fa-save"></i> Сохранить личность и стиль';
+    }
+}
+
+function toggleKbRagPanel() {
+    const panel = document.getElementById('kb-rag-panel');
+    const btn = document.getElementById('kb-rag-toggle-btn');
+    if (!panel) return;
+    const isHidden = panel.style.display === 'none' || !panel.style.display;
+    panel.style.display = isHidden ? 'block' : 'none';
+    if (btn) btn.classList.toggle('active', isHidden);
+    if (isHidden) {
+        const input = document.getElementById('kb-rag-input');
+        if (input) input.focus();
+    }
+}
+
+function togglePlaygroundDebug() {
+    const layout = document.getElementById('kb-playground-layout');
+    const btn = document.getElementById('kb-xray-toggle-btn');
+    if (!layout) return;
+    const isOff = layout.classList.toggle('debug-off');
+    if (btn) btn.classList.toggle('active', !isOff);
 }
 
 function getEffectiveBusinessType() {
@@ -424,10 +551,11 @@ async function loadKbFiles(businessType) {
     try {
         const res = await fetch(`/api/kb/files?business_type=${businessType}`);
         if (!res.ok) throw new Error('Не удалось загрузить файлы базы знаний');
-        const files = await res.json();
+        const allFiles = await res.json();
+        const files = allFiles.filter(f => !f.is_prompt);
 
         if (files.length === 0) {
-            listEl.innerHTML = '<div style="padding: 1rem; color: var(--text-muted); font-size: 13px;">Файлы не найдены</div>';
+            listEl.innerHTML = '<div style="padding: 1rem; color: var(--text-muted); font-size: 13px;">Файлы базы знаний не найдены</div>';
             return;
         }
 

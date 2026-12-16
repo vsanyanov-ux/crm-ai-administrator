@@ -73,3 +73,49 @@ def test_list_reactivation_skills_catalog():
         assert s["stage1_template"]
         assert s["stage2_template"]
         assert s["content"]
+
+
+def test_reactivation_skills_endpoint_and_ui_cache_busting():
+    import re
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    import main
+    from api.dependencies import verify_crm_auth
+
+    client = TestClient(main.app)
+
+    # Без авторизации эндпоинт должен возвращать 401
+    unauth_resp = client.get("/api/reactivation/skills")
+    assert unauth_resp.status_code == 401
+
+    # С авторизацией должен возвращать каталог навыков
+    main.app.dependency_overrides[verify_crm_auth] = lambda: {"username": "test", "business_type": "test"}
+    try:
+        auth_resp = client.get("/api/reactivation/skills")
+        assert auth_resp.status_code == 200
+        data = auth_resp.json()
+        assert {s["id"] for s in data["skills"]} == {"reactivation_choice", "reactivation_checkin"}
+    finally:
+        main.app.dependency_overrides.pop(verify_crm_auth, None)
+
+    # Проверка, что в layout.html сброшен кеш для kb.js и reactivator.js
+    root = Path(__file__).resolve().parents[1]
+    layout_html = (root / "templates" / "crm" / "layout.html").read_text(encoding="utf-8")
+    kb_js_match = re.search(r"/static/js/crm/kb\.js\?v=([0-9.]+)", layout_html)
+    react_js_match = re.search(r"/static/js/crm/reactivator\.js\?v=([0-9.]+)", layout_html)
+    assert kb_js_match and kb_js_match.group(1) not in ("4.46.0", "4.47.0", "4.48.0")
+    assert react_js_match and react_js_match.group(1) not in ("4.48.0",)
+
+    kb_js = (root / "static" / "js" / "crm" / "kb.js").read_text(encoding="utf-8")
+    assert "subTabName === 'skills'" in kb_js
+    assert "fetchKbSkills()" in kb_js
+    assert "loadPersonaPrompt" in kb_js
+    assert "toggleKbRagPanel" in kb_js
+    assert "togglePlaygroundDebug" in kb_js
+
+    kb_html = (root / "templates" / "crm" / "sections" / "kb.html").read_text(encoding="utf-8")
+    for expected in ("Личность и стиль", "Ограничения", "База знаний", "Навыки", "Песочница", "Проверка поиска (RAG)", "Рентген ответа"):
+        assert expected in kb_html
+    assert "Обучение ИИ" in layout_html

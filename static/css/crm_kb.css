@@ -577,6 +577,32 @@
             gap: 1.25rem;
             min-height: 520px;
         }
+        .kb-playground-layout.debug-off {
+            grid-template-columns: 1fr;
+        }
+        .kb-playground-layout.debug-off .kb-playground-inspector {
+            display: none;
+        }
+        .btn-sm-xray {
+            margin-left: auto;
+            padding: 6px 12px;
+            font-size: 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-sm-xray.active {
+            background: rgba(139, 92, 246, 0.22);
+            border-color: rgba(139, 92, 246, 0.55);
+            color: #e9d5ff;
+        }
+        .kb-rag-inline-panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.25rem;
+            margin-bottom: 1.25rem;
+        }
         .kb-playground-chat {
             background: var(--bg-card);
             border: 1px solid var(--border-color);
