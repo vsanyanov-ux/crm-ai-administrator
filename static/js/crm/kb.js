@@ -204,10 +204,8 @@ async function fetchRegulations(businessType) {
 function updateRegulationCounters() {
     const all = allRegulations.length;
     const sop = allRegulations.filter(r => r.category === 'sop').length;
-    const critical = allRegulations.filter(r => r.category === 'prohibition' || r.severity === 'critical').length;
+    const critical = allRegulations.filter(r => r.category === 'prohibition').length;
     const booking = allRegulations.filter(r => r.category === 'booking').length;
-    const care = allRegulations.filter(r => r.category === 'care').length;
-    const tov = allRegulations.filter(r => r.category === 'tov').length;
 
     const setVal = (id, val) => {
         const el = document.getElementById(id);
@@ -217,8 +215,16 @@ function updateRegulationCounters() {
     setVal('kb-count-sop', sop);
     setVal('kb-count-critical', critical);
     setVal('kb-count-booking', booking);
-    setVal('kb-count-care', care);
-    setVal('kb-count-tov', tov);
+
+    const sopChip = document.getElementById('kb-chip-sop');
+    if (sopChip) {
+        sopChip.style.display = sop > 0 ? '' : 'none';
+        if (sop === 0 && currentFilter === 'sop') {
+            currentFilter = 'all';
+            const allChip = document.querySelector('.kb-filter-chips .kb-chip');
+            if (allChip) allChip.classList.add('active');
+        }
+    }
 }
 
 function filterRegulations(filter, btnEl) {
@@ -236,13 +242,9 @@ function renderRegulationsGrid() {
     if (currentFilter === 'sop') {
         list = list.filter(r => r.category === 'sop');
     } else if (currentFilter === 'critical') {
-        list = list.filter(r => r.category === 'prohibition' || r.severity === 'critical');
+        list = list.filter(r => r.category === 'prohibition');
     } else if (currentFilter === 'booking') {
         list = list.filter(r => r.category === 'booking');
-    } else if (currentFilter === 'care') {
-        list = list.filter(r => r.category === 'care');
-    } else if (currentFilter === 'tov') {
-        list = list.filter(r => r.category === 'tov');
     }
 
     if (list.length === 0) {
@@ -435,13 +437,13 @@ function handleKbCategoryChange(cat) {
 
 function openCreateRegulationModal() {
     document.getElementById('kbRegId').value = '';
-    document.getElementById('kbRegModalTitle').textContent = 'Новый регламент или SOP';
+    document.getElementById('kbRegModalTitle').textContent = 'Новое ограничение';
     document.getElementById('kbRegName').value = '';
     document.getElementById('kbRegRuleText').value = '';
-    document.getElementById('kbRegCategory').value = 'sop';
-    document.getElementById('kbRegSeverity').value = 'warning';
+    document.getElementById('kbRegCategory').value = 'prohibition';
+    document.getElementById('kbRegSeverity').value = 'critical';
     currentSopSteps = [];
-    handleKbCategoryChange('sop');
+    handleKbCategoryChange('prohibition');
     document.getElementById('kbRegulationModal').classList.add('active');
 }
 
@@ -449,14 +451,17 @@ function editRegulation(regId) {
     const reg = allRegulations.find(r => r.id === regId);
     if (!reg) return;
 
+    const allowedCategories = ['prohibition', 'booking', 'sop'];
+    const effectiveCategory = allowedCategories.includes(reg.category) ? reg.category : 'prohibition';
+
     document.getElementById('kbRegId').value = reg.id;
-    document.getElementById('kbRegModalTitle').textContent = reg.category === 'sop' ? 'Редактирование SOP сценария' : 'Редактирование регламента';
+    document.getElementById('kbRegModalTitle').textContent = effectiveCategory === 'sop' ? 'Редактирование SOP сценария' : 'Редактирование ограничения';
     document.getElementById('kbRegName').value = reg.title;
     document.getElementById('kbRegRuleText').value = reg.rule_text;
-    document.getElementById('kbRegCategory').value = reg.category;
+    document.getElementById('kbRegCategory').value = effectiveCategory;
     document.getElementById('kbRegSeverity').value = reg.severity;
 
-    if (reg.category === 'sop') {
+    if (effectiveCategory === 'sop') {
         currentSopSteps = parseSopSteps(reg.rule_text);
         if (currentSopSteps.length === 0 && reg.rule_text) {
             currentSopSteps = [reg.rule_text];
@@ -465,7 +470,7 @@ function editRegulation(regId) {
         currentSopSteps = [];
     }
 
-    handleKbCategoryChange(reg.category);
+    handleKbCategoryChange(effectiveCategory);
     document.getElementById('kbRegulationModal').classList.add('active');
 }
 

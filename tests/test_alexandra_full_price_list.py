@@ -108,13 +108,12 @@ def test_rag_retrieval_preserves_section_and_matches_price_query():
 
 
 def test_regulations_and_prompt_allow_full_price_list():
-    """Проверяет, что регламент и промпт содержат исключение для полного списка услуг (без искусственного урезания)."""
+    """Проверяет, что регламенты test чистые (без TOV-дублей), а промпт содержит исключение для полного списка услуг."""
     store = get_store("test")
     regs = store.regulations.list_regulations("test", active_only=True)
-    tov_reg = next((r for r in regs if r.get("category") == "tov"), None)
-
-    assert tov_reg is not None, "Регламент TOV для test должен существовать"
-    assert "при прямом запросе полного списка услуг" in tov_reg["rule_text"]
+    assert all(r.get("category") in ("prohibition", "booking") for r in regs), (
+        "В ограничениях test должны оставаться только запреты и правила записи"
+    )
 
     prompt_path = os.path.join(PROJECT_ROOT, "prompts", "test.md")
     with open(prompt_path, "r", encoding="utf-8") as f:

@@ -63,11 +63,9 @@
                 <div class="kb-reg-controls">
                     <div class="kb-filter-chips">
                         <button class="kb-chip active" onclick="filterRegulations('all', this)">Все (<span id="kb-count-all">0</span>)</button>
-                        <button class="kb-chip" onclick="filterRegulations('sop', this)">🎯 Скрипты продаж (<span id="kb-count-sop">0</span>)</button>
                         <button class="kb-chip" onclick="filterRegulations('critical', this)">🛑 Запреты (<span id="kb-count-critical">0</span>)</button>
                         <button class="kb-chip" onclick="filterRegulations('booking', this)">📅 Правила записи (<span id="kb-count-booking">0</span>)</button>
-                        <button class="kb-chip" onclick="filterRegulations('care', this)">🧴 Уход и продажа (<span id="kb-count-care">0</span>)</button>
-                        <button class="kb-chip" onclick="filterRegulations('tov', this)">💬 Тон общения (<span id="kb-count-tov">0</span>)</button>
+                        <button class="kb-chip" id="kb-chip-sop" style="display: none;" onclick="filterRegulations('sop', this)">🎯 Скрипты продаж (<span id="kb-count-sop">0</span>)</button>
                     </div>
                     <button class="btn-primary" onclick="openCreateRegulationModal()">
                         <i class="fas fa-plus"></i> Добавить ограничение
