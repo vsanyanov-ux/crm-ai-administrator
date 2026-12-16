@@ -494,6 +494,32 @@
             autoResizeTextarea(textarea);
         }
 
+        const REACTIVATION_SKILL_TEMPLATES = {
+            reactivation_choice: {
+                stage1: '{имя}, здравствуйте! Это студия Александры. Вы были у нас около года назад — сейчас формируем расписание и закрытые условия для постоянных гостей. Подскажите, что для вас сейчас актуальнее, если выбирать для себя: больше хочется расслабиться (массаж/уход) или освежить образ (губы/косметология)?',
+                stage2: '{имя}, добрый день! Не буду отвлекать, просто чтобы не потерялось: для тех, кто был у нас в прошлом году, Александра до конца недели оставила спеццену на скульптурный массаж (2 500 ₽) и губы (6 000 ₽). Если интересно — напишите «+», скину детали и свободные окошки.'
+            },
+            reactivation_checkin: {
+                stage1: '{имя}, добрый день! Это студия Александры. Мы наводим порядок в базе — вы были у нас примерно год назад. Подскажите, пожалуйста, вы сейчас ходите на процедуры или пока на паузе? Можно просто цифрой:\n1 — хожу регулярно\n2 — на паузе, но планирую вернуться\n3 — пока неактуально',
+                stage2: '{имя}, добрый день! Не буду отвлекать, просто чтобы не потерялось: для тех, кто был у нас в прошлом году, Александра до конца недели оставила спеццену на скульптурный массаж (2 500 ₽) и губы (6 000 ₽). Если интересно — напишите «+», скину детали и свободные окошки.'
+            }
+        };
+
+        function onCampaignSkillChange() {
+            const skillId = document.getElementById('campaign-skill-id')?.value || '';
+            const isStage2 = document.getElementById('campaign-stage-2')?.checked || false;
+            if (!skillId || !REACTIVATION_SKILL_TEMPLATES[skillId]) return;
+
+            const tpl = isStage2
+                ? REACTIVATION_SKILL_TEMPLATES[skillId].stage2
+                : REACTIVATION_SKILL_TEMPLATES[skillId].stage1;
+            const textarea = document.getElementById('campaign-prompt');
+            if (textarea) {
+                textarea.value = tpl;
+                autoResizeTextarea(textarea);
+            }
+        }
+
         function insertVariable(varTag) {
             const textarea = document.getElementById('campaign-prompt');
             const start = textarea.selectionStart || textarea.value.length;
@@ -657,6 +683,8 @@
             const inclName = document.getElementById('broadcast-opt-name')?.checked !== false;
             const delay = Math.max(45.0, parseFloat(document.getElementById('campaign-delay').value) || 45.0);
             const limit = parseInt(document.getElementById('campaign-limit').value) || 0;
+            const skillId = document.getElementById('campaign-skill-id')?.value || null;
+            const isStage2 = document.getElementById('campaign-stage-2')?.checked || false;
             const target_phones = Array.from(selectedBroadcastPhones);
 
             if (target_phones.length === 0) {
@@ -665,7 +693,7 @@
             }
 
             document.getElementById('terminal-section').style.display = 'block';
-            addLog(`Инициализация целевой рассылки по ${target_phones.length} контактам (пауза ${delay}с)...`, 'system');
+            addLog(`Инициализация целевой рассылки по ${target_phones.length} контактам (пауза ${delay}с${skillId ? `, навык: ${skillId}, этап ${isStage2 ? 2 : 1}` : ''})...`, 'system');
 
             const payload = {
                 prompt,
@@ -674,7 +702,11 @@
                 target_phones,
                 raw_mode: isRaw,
                 include_footer: inclFooter,
-                include_name: inclName
+                include_name: inclName,
+                skill_id: skillId,
+                stage: isStage2 ? 2 : 1,
+                only_unanswered: isStage2,
+                min_hours_since_stage1: isStage2 ? 48.0 : 0.0
             };
             if (currentCockpitTenant && currentCockpitTenant !== 'all') {
                 payload.business_type = currentCockpitTenant;

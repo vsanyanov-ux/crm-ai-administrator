@@ -4,6 +4,7 @@
 from services.campaign_manager import _has_client_replied_since_broadcast
 from services.reactivation.skills import (
     build_active_skill_feedback,
+    list_reactivation_skills,
     load_reactivation_skill_prompt,
     normalize_skill_id,
 )
@@ -61,3 +62,14 @@ def test_has_client_replied_since_broadcast():
     replied_history = old_history + [{"role": "user", "text": "2"}]
     store_replied = _DummyStore(replied_history)
     assert _has_client_replied_since_broadcast(store_replied, "s1", {"broadcast_reset_index": 2})
+
+
+def test_list_reactivation_skills_catalog():
+    skills = list_reactivation_skills()
+    ids = {s["id"] for s in skills}
+    assert ids == {"reactivation_choice", "reactivation_checkin"}
+    for s in skills:
+        assert s["title"]
+        assert s["stage1_template"]
+        assert s["stage2_template"]
+        assert s["content"]

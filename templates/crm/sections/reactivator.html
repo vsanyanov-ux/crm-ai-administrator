@@ -68,6 +68,22 @@
                     </button>
                 </div>
 
+                <!-- Skill & Stage 2 Selector -->
+                <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; padding: 0.55rem 0.75rem; background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.25); border-radius: 10px; font-size: 0.82rem;">
+                    <div style="display: flex; align-items: center; gap: 0.45rem; flex: 1; min-width: 240px;">
+                        <span style="color: #d8b4fe; font-weight: 600; white-space: nowrap;"><i class="fas fa-bolt"></i> Навык ИИ:</span>
+                        <select id="campaign-skill-id" onchange="onCampaignSkillChange()" style="flex: 1; background: rgba(15, 23, 42, 0.7); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 6px; padding: 5px 8px; font-size: 0.82rem;">
+                            <option value="">Без навыка (обычная рассылка)</option>
+                            <option value="reactivation_choice">🎯 Навык 1: Выбор (массаж vs губы)</option>
+                            <option value="reactivation_checkin">💬 Навык 2: Чекин (1 / 2 / 3)</option>
+                        </select>
+                    </div>
+                    <label style="display: flex; align-items: center; gap: 0.4rem; cursor: pointer; user-select: none; color: #34d399; font-weight: 500;" title="Отправить только тем, кто НЕ ответил на Этап 1 (прошло >= 48ч)">
+                        <input type="checkbox" id="campaign-stage-2" onchange="onCampaignSkillChange()">
+                        <span>Этап 2: только молчунам (≥48ч)</span>
+                    </label>
+                </div>
+
                 <textarea id="campaign-prompt" class="campaign-prompt-textarea" placeholder="Введите или вставьте свой текст для рассылки (например: Привет, {имя}! Дарим скидку 20% на все услуги до конца недели...) или выберите шаблон выше..." oninput="updateDraftTipVisibility()"></textarea>
 
                 <!-- Variable helper chips & options -->

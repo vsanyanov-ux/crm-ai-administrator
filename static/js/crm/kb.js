@@ -29,6 +29,8 @@ function switchKbSubTab(subTabName, btnEl) {
 
     if (subTabName === 'regulations') {
         fetchRegulations(businessType);
+    } else if (subTabName === 'skills') {
+        fetchKbSkills();
     } else if (subTabName === 'files') {
         loadKbFiles(businessType);
     }
@@ -682,4 +684,69 @@ function escapeHtml(str) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
+}
+
+// ====================================================================
+// 5. REACTIVATION SKILLS CATALOG
+// ====================================================================
+let cachedKbSkills = [];
+
+async function fetchKbSkills() {
+    const grid = document.getElementById('kb-skills-grid');
+    if (!grid) return;
+    try {
+        const res = await fetch('/api/reactivation/skills');
+        if (!res.ok) throw new Error('Ошибка загрузки навыков');
+        const data = await res.json();
+        cachedKbSkills = Array.isArray(data.skills) ? data.skills : [];
+        window.__cachedReactivationSkills = cachedKbSkills;
+        renderKbSkillsGrid();
+    } catch (e) {
+        grid.innerHTML = `<div style="grid-column: 1 / -1; color: #f87171; padding: 1.5rem;">${escapeHtml(e.message)}</div>`;
+    }
+}
+
+function renderKbSkillsGrid() {
+    const grid = document.getElementById('kb-skills-grid');
+    if (!grid) return;
+    if (!cachedKbSkills.length) {
+        grid.innerHTML = '<div style="grid-column: 1 / -1; color: var(--text-muted); padding: 2rem; text-align: center;">Навыки не найдены</div>';
+        return;
+    }
+    grid.innerHTML = cachedKbSkills.map(skill => `
+        <div class="kb-reg-card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem;">
+            <div>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem;">
+                    <span class="kb-reg-badge" style="background: rgba(168, 85, 247, 0.18); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35);">
+                        <i class="fas fa-bolt"></i> ${escapeHtml(skill.badge || skill.id)}
+                    </span>
+                    <code style="font-size: 11px; color: var(--text-muted);">${escapeHtml(skill.id)}</code>
+                </div>
+                <h4 style="margin: 0 0 0.4rem 0; font-size: 15px;">${escapeHtml(skill.title)}</h4>
+                <p style="margin: 0 0 0.75rem 0; font-size: 13px; color: var(--text-muted); line-height: 1.45;">${escapeHtml(skill.description)}</p>
+                <div style="background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.65rem; font-size: 12px; margin-bottom: 0.5rem;">
+                    <div style="font-weight: 600; color: #93c5fd; margin-bottom: 0.25rem;">Этап 1 (Старт):</div>
+                    <div style="white-space: pre-wrap; color: var(--text-secondary);">${escapeHtml(skill.stage1_template)}</div>
+                </div>
+                <div style="background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.65rem; font-size: 12px;">
+                    <div style="font-weight: 600; color: #34d399; margin-bottom: 0.25rem;">Этап 2 (Дожим молчунов):</div>
+                    <div style="white-space: pre-wrap; color: var(--text-secondary);">${escapeHtml(skill.stage2_template)}</div>
+                </div>
+            </div>
+            <button class="btn-primary" style="width: 100%; justify-content: center;" onclick="applySkillInReactivator('${escapeHtml(skill.id)}')">
+                <i class="fas fa-paper-plane"></i> Использовать в пульте рассылки
+            </button>
+        </div>
+    `).join('');
+}
+
+function applySkillInReactivator(skillId) {
+    const navBtn = document.querySelector('[data-section="reactivator"], [onclick*="reactivator"]');
+    if (navBtn) navBtn.click();
+    const sel = document.getElementById('campaign-skill-id');
+    if (sel) {
+        sel.value = skillId;
+        if (typeof onCampaignSkillChange === 'function') onCampaignSkillChange();
+    }
+    showToast('Навык выбран в пульте рассылки');
 }

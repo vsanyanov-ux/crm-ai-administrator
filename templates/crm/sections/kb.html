@@ -16,6 +16,9 @@
                         <button class="sub-tab active" onclick="switchKbSubTab('regulations', this)">
                             <i class="fas fa-shield-alt"></i> Регламенты и Запреты
                         </button>
+                        <button class="sub-tab" onclick="switchKbSubTab('skills', this)">
+                            <i class="fas fa-bolt"></i> Навыки (Skills)
+                        </button>
                         <button class="sub-tab" onclick="switchKbSubTab('files', this)">
                             <i class="fas fa-file-alt"></i> Статьи и Файлы БЗ
                         </button>
@@ -48,6 +51,21 @@
                     <div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 3rem;">
                         <i class="fas fa-spinner fa-spin" style="font-size: 24px; margin-bottom: 8px;"></i>
                         <p>Загрузка регламентов...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Subtab 1.5: Skills -->
+            <div id="kb-subtab-skills" class="kb-subtab-content" style="display: none;">
+                <div class="kb-reg-controls" style="margin-bottom: 1rem;">
+                    <div style="font-size: 13px; color: var(--text-muted);">
+                        Подключаемые сценарии ИИ-ассистента (активируются при запуске рассылки в «Пульте реактивации» и подгружаются в диалог автоматически).
+                    </div>
+                </div>
+                <div id="kb-skills-grid" class="kb-regulations-grid">
+                    <div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 3rem;">
+                        <i class="fas fa-spinner fa-spin" style="font-size: 24px; margin-bottom: 8px;"></i>
+                        <p>Загрузка навыков...</p>
                     </div>
                 </div>
             </div>

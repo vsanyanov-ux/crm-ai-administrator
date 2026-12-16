@@ -316,6 +316,15 @@ async def set_client_status(
 
 
 
+@router.get("/reactivation/skills")
+def get_reactivation_skills_endpoint(
+    current_user: dict = Depends(verify_crm_auth)
+):
+    """Возвращает список доступных навыков реактивации для интерфейса кабинета."""
+    from services.reactivation.skills import list_reactivation_skills
+    return {"skills": list_reactivation_skills()}
+
+
 @router.post("/reactivation/launch")
 async def launch_reactivation_campaign_endpoint(
     req: LaunchCampaignRequest,
