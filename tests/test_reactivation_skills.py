@@ -110,12 +110,108 @@ def test_reactivation_skills_endpoint_and_ui_cache_busting():
 
     kb_js = (root / "static" / "js" / "crm" / "kb.js").read_text(encoding="utf-8")
     assert "subTabName === 'skills'" in kb_js
-    assert "fetchKbSkills()" in kb_js
+    assert "fetchKbSkills(" in kb_js
+    assert "openCreateSkillModal" in kb_js
+    assert "openEditSkillModal" in kb_js
+    assert "deleteKbSkill" in kb_js
     assert "loadPersonaPrompt" in kb_js
     assert "toggleKbRagPanel" in kb_js
     assert "togglePlaygroundDebug" in kb_js
 
     kb_html = (root / "templates" / "crm" / "sections" / "kb.html").read_text(encoding="utf-8")
-    for expected in ("Личность и стиль", "Ограничения", "База знаний", "Навыки", "Песочница", "Проверка поиска (RAG)", "Рентген ответа"):
+    for expected in ("Личность и стиль", "Ограничения и акции", "🔥 Акции", "База знаний", "Навыки", "Добавить навык", "Песочница", "Проверка поиска (RAG)", "Рентген ответа"):
         assert expected in kb_html
+
+    modals_html = (root / "templates" / "crm" / "modals" / "system_modals.html").read_text(encoding="utf-8")
+    assert 'id="kbSkillModal"' in modals_html
     assert "Обучение ИИ" in layout_html
+
+
+def test_skills_crud_and_cabinet_isolation(tmp_path, monkeypatch):
+    """Проверяет, что добавление, редактирование и удаление навыка изолированы строго по кабинетам."""
+    import importlib
+    from fastapi.testclient import TestClient
+
+    import main
+    from api.dependencies import verify_crm_auth
+    from core.db.store import SQLiteStore
+
+    db_store = importlib.import_module("core.db.store")
+
+    stores = {
+        "gladkaya": SQLiteStore(str(tmp_path / "gladkaya.db")),
+        "test": SQLiteStore(str(tmp_path / "test.db")),
+    }
+    monkeypatch.setattr(db_store, "get_store", lambda business_type=None: stores.get(business_type or "gladkaya", stores["gladkaya"]))
+
+    client = TestClient(main.app)
+
+    # 1. Пользователь кабинета 'test' добавляет новый навык
+    main.app.dependency_overrides[verify_crm_auth] = lambda: {"username": "test", "business_type": "test", "role": "master"}
+    try:
+        create_resp = client.post(
+            "/api/reactivation/skills",
+            json={
+                "business_type": "test",
+                "title": "Навык только для test",
+                "badge": "TestBadge",
+                "description": "Описание для test",
+                "stage1_template": "Привет из test!",
+                "stage2_template": "Дожим из test!",
+                "content": "Сценарий test",
+            },
+        )
+        assert create_resp.status_code == 200
+        created_skill = create_resp.json()["skill"]
+        created_id = created_skill["id"]
+        assert create_resp.json()["business_type"] == "test"
+
+        # В кабинете 'test' навык присутствует
+        test_list = client.get("/api/reactivation/skills?business_type=test").json()["skills"]
+        assert any(s["id"] == created_id for s in test_list)
+
+        # Редактирование навыка в кабинете 'test'
+        upd_resp = client.put(
+            f"/api/reactivation/skills/{created_id}",
+            json={"business_type": "test", "title": "Обновлённый навык test"},
+        )
+        assert upd_resp.status_code == 200
+        assert upd_resp.json()["skill"]["title"] == "Обновлённый навык test"
+    finally:
+        main.app.dependency_overrides.pop(verify_crm_auth, None)
+
+    # 2. Пользователь кабинета 'gladkaya' НЕ видит навык из 'test'
+    main.app.dependency_overrides[verify_crm_auth] = lambda: {"username": "gladkaya", "business_type": "gladkaya", "role": "master"}
+    try:
+        gladkaya_list = client.get("/api/reactivation/skills?business_type=gladkaya").json()["skills"]
+        assert not any(s["id"] == created_id for s in gladkaya_list)
+        assert not any(s["title"] == "Обновлённый навык test" for s in gladkaya_list)
+
+        # Попытка удалить навык из 'test' от имени 'gladkaya' возвращает 404
+        del_foreign = client.delete(f"/api/reactivation/skills/{created_id}?business_type=gladkaya")
+        assert del_foreign.status_code == 404
+    finally:
+        main.app.dependency_overrides.pop(verify_crm_auth, None)
+
+    # 3. Удаление навыка в кабинете 'test' удаляет его только из 'test' (и удалённый базовый не воскресает)
+    main.app.dependency_overrides[verify_crm_auth] = lambda: {"username": "test", "business_type": "test", "role": "master"}
+    try:
+        del_resp = client.delete(f"/api/reactivation/skills/{created_id}?business_type=test")
+        assert del_resp.status_code == 200
+        test_list_after = client.get("/api/reactivation/skills?business_type=test").json()["skills"]
+        assert not any(s["id"] == created_id for s in test_list_after)
+
+        # Удаляем базовый навык в 'test' и проверяем, что он не возвращается и остаётся в 'gladkaya'
+        del_base = client.delete("/api/reactivation/skills/reactivation_choice?business_type=test")
+        assert del_base.status_code == 200
+        test_list_after_base = client.get("/api/reactivation/skills?business_type=test").json()["skills"]
+        assert not any(s["id"] == "reactivation_choice" for s in test_list_after_base)
+    finally:
+        main.app.dependency_overrides.pop(verify_crm_auth, None)
+
+    main.app.dependency_overrides[verify_crm_auth] = lambda: {"username": "gladkaya", "business_type": "gladkaya", "role": "master"}
+    try:
+        gladkaya_list_after = client.get("/api/reactivation/skills?business_type=gladkaya").json()["skills"]
+        assert any(s["id"] == "reactivation_choice" for s in gladkaya_list_after)
+    finally:
+        main.app.dependency_overrides.pop(verify_crm_auth, None)

@@ -341,11 +341,7 @@ async def _process_dialog_turn_locked(
                         session_state["pause_eta_replied"] = True
                         active_store.save_session_state(session_id, session_state)
                         spec = get_tenant_specialist_name(business_type)
-                        if business_type == "gladkaya":
-                            master_dat = "Татьяне"
-                        elif business_type == "forma":
-                            master_dat = "Ольге"
-                        elif spec:
+                        if spec:
                             master_dat = f"специалисту ({spec})"
                         else:
                             master_dat = "мастеру"

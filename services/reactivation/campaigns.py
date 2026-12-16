@@ -259,7 +259,7 @@ def start_reactivation_drafts(
         except Exception as e:
             logger.error(f"Error saving draft message for {phone} ({b_type}): {e}")
 
-        prev_serv = client.get("previous_service") or ("Салон «Форма»" if b_type == "forma" else "Консультация косметолога")
+        prev_serv = client.get("previous_service") or "Консультация косметолога"
         reactivated_clients.append(
             {
                 "name": client.get("name", ""),
@@ -282,8 +282,6 @@ def start_reactivation_drafts(
 def compose_ai_message(task: str, b_type: str) -> str:
     """Генерирует текст рассылки с помощью нейросети."""
     biz_names = {
-        "forma": "салона красоты и центра подологии «Форма»",
-        "it_school": "детской IT-школы программирования KIBERone",
         "gladkaya": "кабинета косметологии Татьяны Гладкой",
         "test": "кабинета эстетической косметологии",
     }

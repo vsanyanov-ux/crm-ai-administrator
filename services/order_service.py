@@ -203,11 +203,29 @@ def validate_order_data(order_data: dict, business_type: str) -> tuple[bool, str
             except ValueError:
                 return False, rule.get("error_msg", f"Поле {field} должно быть числом.")
                 
+    # Обязательность даты/времени для записи на процедуру (не розничная доставка косметики)
+    from core.tenant import requires_booking_time_for_tenant
+    raw_date_time = f"{order_data.get('date') or ''} {order_data.get('time') or ''}".strip()
+    time_val = (
+        order_data.get("booking_time")
+        or order_data.get("appointment_time")
+        or order_data.get("trial_time")
+        or raw_date_time
+    )
+    if requires_booking_time_for_tenant(business_type):
+        from services.slots_service import _is_non_blocking_retail_delivery
+        is_retail = _is_non_blocking_retail_delivery({
+            "service_name": order_data.get("service") or "",
+            "notes": f"{order_data.get('address') or ''} {order_data.get('delivery_type') or ''}",
+        })
+        if not is_retail and not str(time_val or "").strip():
+            return False, "Дата и время записи отсутствуют. Пожалуйста, уточните удобный день и время визита."
+
     # Календарная валидация даты записи (прошедшие даты / даты за пределами горизонта из регламентов)
     from core.utils import validate_booking_date_range
-    time_val = order_data.get("booking_time") or order_data.get("trial_time")
-    if time_val:
-        is_date_valid, date_err, _ = validate_booking_date_range(str(time_val), business_type=business_type)
+    booking_range_val = order_data.get("booking_time") or order_data.get("trial_time")
+    if booking_range_val:
+        is_date_valid, date_err, _ = validate_booking_date_range(str(booking_range_val), business_type=business_type)
         if not is_date_valid:
             return False, date_err
 
@@ -334,39 +352,28 @@ def normalize_order_keys(order_data: dict, business_type: str) -> dict:
     if "phone" in order_data:
         order_data["phone"] = normalize_phone(order_data["phone"])
     
-    if business_type in ("cyberschool", "new_generation", "it_school", "school"):
-        if "name" in order_data and "parent_name" not in order_data:
-            order_data["parent_name"] = order_data["name"]
-        if "street" in order_data and "trial_time" not in order_data:
-            order_data["trial_time"] = order_data["street"]
-        if "home" in order_data and "child_age" not in order_data:
-            order_data["child_age"] = order_data["home"]
-        if "apart" in order_data and "child_name" not in order_data:
-            order_data["child_name"] = order_data["apart"]
-            
-    else:
-        if "name" in order_data and "client_name" not in order_data:
-            order_data["client_name"] = order_data["name"]
-        if "street" in order_data and "booking_time" not in order_data:
-            order_data["booking_time"] = order_data["street"]
-        if "home" in order_data and "service" not in order_data:
-            order_data["service"] = order_data["home"]
+    if "name" in order_data and "client_name" not in order_data:
+        order_data["client_name"] = order_data["name"]
+    if "street" in order_data and "booking_time" not in order_data:
+        order_data["booking_time"] = order_data["street"]
+    if "home" in order_data and "service" not in order_data:
+        order_data["service"] = order_data["home"]
 
-        # Нормализация товаров / позиций
-        if "items" in order_data and not order_data.get("service"):
-            items = order_data["items"]
-            order_data["service"] = ", ".join(items) if isinstance(items, list) else str(items)
-        elif "service" in order_data and not order_data.get("items"):
-            serv = str(order_data["service"])
-            order_data["items"] = [s.strip() for s in serv.split(",") if s.strip()]
+    # Нормализация товаров / позиций
+    if "items" in order_data and not order_data.get("service"):
+        items = order_data["items"]
+        order_data["service"] = ", ".join(items) if isinstance(items, list) else str(items)
+    elif "service" in order_data and not order_data.get("items"):
+        serv = str(order_data["service"])
+        order_data["items"] = [s.strip() for s in serv.split(",") if s.strip()]
 
-        # Нормализация адреса / доставки
-        if "delivery_address" in order_data and "address" not in order_data:
-            order_data["address"] = order_data["delivery_address"]
-        if "delivery_type" in order_data and "address" not in order_data:
-            order_data["address"] = order_data["delivery_type"]
-        if "address" in order_data and "delivery_type" not in order_data:
-            order_data["delivery_type"] = order_data["address"]
+    # Нормализация адреса / доставки
+    if "delivery_address" in order_data and "address" not in order_data:
+        order_data["address"] = order_data["delivery_address"]
+    if "delivery_type" in order_data and "address" not in order_data:
+        order_data["address"] = order_data["delivery_type"]
+    if "address" in order_data and "delivery_type" not in order_data:
+        order_data["delivery_type"] = order_data["address"]
             
     # НОРМАЛИЗУЕМ ДАТУ И ВРЕМЯ ЗАПИСИ
     if "booking_time" in order_data and isinstance(order_data["booking_time"], str):

@@ -236,16 +236,16 @@ async def trigger_whatsapp_reply(chat_id: str, sender_name: str = None, business
         else:
             last_op_msg = extract_last_operator_message(session_messages)
             if last_op_msg:
-                master_name = "Ольга (эксперт/мастер)" if business_type == "forma" else "Татьяна (эксперт/мастер)"
-                master_short = "Ольга" if business_type == "forma" else "Татьяна"
-                master_dat = "Ольге" if business_type == "forma" else "Татьяне"
+                from core.tenant import get_tenant_specialist_name
+                master_short = get_tenant_specialist_name(business_type) or "Специалист"
+                master_name = f"{master_short} (эксперт/мастер)"
                 last_msg_text = (
-                    f"<system_feedback>{master_name} только что лично ответила клиенту {sender_name}: \"{last_op_msg}\". "
+                    f"<system_feedback>{master_name} только что лично ответил(а) клиенту {sender_name}: \"{last_op_msg}\". "
                     f"Управление диалогом передано вам. "
                     f"СТРОГИЕ ПРАВИЛА: "
                     f"1. Категорически ЗАПРЕЩЕНО здороваться заново ('Здравствуйте', 'Добрый день')! "
-                    f"2. Категорически ЗАПРЕЩЕНО писать, что '{master_short} скоро ответит' или 'передаю вопрос {master_dat}' — {master_short} УЖЕ ответила клиенту! "
-                    f"3. Опираясь на ответ {master_short} (\"{last_op_msg}\"), сразу продолжите диалог с клиентом и предложите целевое действие: "
+                    f"2. Категорически ЗАПРЕЩЕНО писать, что '{master_short} скоро ответит' или 'передаю вопрос специалисту' — {master_short} УЖЕ ответил(а) клиенту! "
+                    f"3. Опираясь на ответ ({master_short}: \"{last_op_msg}\"), сразу продолжите диалог с клиентом и предложите целевое действие: "
                     f"предложите свободные дни/время для записи на процедуру либо консультацию.</system_feedback>"
                 )
             else:
@@ -336,8 +336,10 @@ async def async_process_whatsapp_outgoing(update: dict, business_type: str = "gl
             tenant_store.save_session_state(alt_sid, alt_state)
         tenant_store.save_session_state(session_id, session_state)
 
+    from core.tenant import get_tenant_config
     display_phone = format_display_phone(real_phone, chat_id)
-    tenant_title = f" [{'Салон «Форма» (Ольга Потапова)' if business_type == 'forma' else 'Татьяна Гладкая'}]"
+    tenant_name = get_tenant_config(business_type).get("display_name") or business_type
+    tenant_title = f" [{tenant_name}]"
     notify_text = (
         f"⚠️ <b>ИИ отключен для клиента!{tenant_title}</b>\n\n"
         f"👤 <b>Клиент:</b> {client_name}\n"
@@ -646,7 +648,7 @@ async def whatsapp_tenant_webhook(
     request: Request,
     background_tasks: BackgroundTasks = None
 ):
-    """Эндпоинт вебхука для конкретного тенанта (gladkaya, forma)."""
+    """Эндпоинт вебхука для конкретного кабинета."""
     return await _handle_whatsapp_webhook_payload(update, request, background_tasks, business_type=business_type)
 
 
@@ -713,12 +715,13 @@ async def whatsapp_qr_page(
         logger.error(f"Не удалось прочитать {static_file_path}: {e}")
         return HTMLResponse(content=f"<h1>WhatsApp Bridge</h1><p>Ошибка загрузки шаблона: {e}</p>", status_code=500)
 
-    is_forma = b_type == "forma"
-    glad_bg = "transparent; color: #8b949e;" if is_forma else "var(--card-bg); color: #f0f6fc;"
-    forma_bg = "var(--card-bg); color: #f0f6fc;" if is_forma else "transparent; color: #8b949e;"
-    glad_active = "" if is_forma else "active"
-    forma_active = "active" if is_forma else ""
-    subtitle = "Канал WhatsApp для <strong>Салона «Форма» (Ольга Потапова)</strong>" if is_forma else "Канал WhatsApp для <strong>Татьяны Гладкой (Косметология)</strong>"
+    from core.tenant import get_tenant_config
+    display_name = get_tenant_config(b_type).get("display_name") or b_type
+    glad_bg = "var(--card-bg); color: #f0f6fc;"
+    forma_bg = "transparent; color: #8b949e;"
+    glad_active = "active"
+    forma_active = ""
+    subtitle = f"Канал WhatsApp для <strong>{display_name}</strong>"
 
     html = (
         html.replace("{{STATUS_TEXT}}", status_text)

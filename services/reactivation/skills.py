@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Загрузка и инъекция навыков реактивации (Skill Injection) в контекст диалога."""
+"""Загрузка, управление и инъекция навыков реактивации (Skill Injection) с изоляцией по кабинетам."""
 
 import functools
 import logging
 import re
+import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("ai_admin")
 
@@ -35,8 +36,8 @@ def normalize_skill_id(skill_id: Optional[str]) -> str:
 
 
 @functools.lru_cache(maxsize=16)
-def load_reactivation_skill_prompt(skill_id: str) -> str:
-    """Читает текст навыка из SKILL.md и удаляет YAML-фронтматтер."""
+def _load_builtin_skill_file(skill_id: str) -> str:
+    """Читает текст встроенного навыка из SKILL.md и удаляет YAML-фронтматтер."""
     if not skill_id:
         return ""
     key = str(skill_id).strip().lower()
@@ -46,14 +47,48 @@ def load_reactivation_skill_prompt(skill_id: str) -> str:
         return ""
     try:
         raw_text = path.read_text(encoding="utf-8")
-        cleaned = _FRONTMATTER_RE.sub("", raw_text).strip()
-        return cleaned
+        return _FRONTMATTER_RE.sub("", raw_text).strip()
     except Exception as e:
         logger.error(f"[Skills] Ошибка чтения навыка '{skill_id}': {e}")
         return ""
 
 
-def build_active_skill_feedback(session_state: Optional[Dict[str, Any]]) -> str:
+def _resolve_bt(business_type: Optional[str]) -> str:
+    from core.tenant import resolve_business_type
+
+    return resolve_business_type(None, business_type)
+
+
+def _get_seeded_skills_repo(norm_bt: str):
+    from core.db.store import get_store
+
+    store = get_store(norm_bt)
+    store.skills.ensure_default_seeds(norm_bt, _load_builtin_skill_file)
+    return store.skills
+
+
+def load_reactivation_skill_prompt(skill_id: str, business_type: Optional[str] = None) -> str:
+    """Читает текст навыка с учётом изоляции кабинета (или из встроенного файла без business_type)."""
+    if not skill_id:
+        return ""
+    if business_type:
+        norm_bt = _resolve_bt(business_type)
+        repo = _get_seeded_skills_repo(norm_bt)
+        norm_id = normalize_skill_id(skill_id)
+        skill = repo.get_skill(norm_bt, norm_id) or repo.get_skill(norm_bt, str(skill_id).strip().lower())
+        if skill is not None:
+            if not skill.get("is_active", 1):
+                return ""
+            return skill.get("content") or ""
+        if norm_id in ("reactivation_choice", "reactivation_checkin"):
+            return ""
+    return _load_builtin_skill_file(skill_id)
+
+
+def build_active_skill_feedback(
+    session_state: Optional[Dict[str, Any]],
+    business_type: Optional[str] = None,
+) -> str:
     """Формирует <system_feedback> для активного навыка реактивации в текущей сессии."""
     if not isinstance(session_state, dict):
         return ""
@@ -63,7 +98,8 @@ def build_active_skill_feedback(session_state: Optional[Dict[str, Any]]) -> str:
     if not skill_id:
         return ""
 
-    skill_body = load_reactivation_skill_prompt(str(skill_id))
+    effective_bt = business_type or session_state.get("business_type")
+    skill_body = load_reactivation_skill_prompt(str(skill_id), business_type=effective_bt)
     if not skill_body:
         return ""
 
@@ -78,53 +114,66 @@ def build_active_skill_feedback(session_state: Optional[Dict[str, Any]]) -> str:
     )
 
 
-_SKILL_UI_CATALOG = [
-    {
-        "id": "reactivation_choice",
-        "title": "Навык 1: Реактивация через выбор",
-        "badge": "Массаж vs Губы",
-        "description": "Мягкое первое касание с выбором приоритета без продажи в лоб. Агент сам переводит ответ в нужную акцию (2 500 ₽ или 6 000 ₽).",
-        "stage1_template": (
-            "{имя}, здравствуйте! Это студия Александры. Вы были у нас около года назад — "
-            "сейчас формируем расписание и закрытые условия для постоянных гостей. "
-            "Подскажите, что для вас сейчас актуальнее, если выбирать для себя: "
-            "больше хочется расслабиться (массаж/уход) или освежить образ (губы/косметология)?"
-        ),
-        "stage2_template": (
-            "{имя}, добрый день! Не буду отвлекать, просто чтобы не потерялось: для тех, кто был у нас "
-            "в прошлом году, Александра до конца недели оставила спеццену на скульптурный массаж (2 500 ₽) "
-            "и губы (6 000 ₽). Если интересно — напишите «+», скину детали и свободные окошки."
-        ),
-    },
-    {
-        "id": "reactivation_checkin",
-        "title": "Навык 2: Реактивация через чекин",
-        "badge": "Цифры 1 / 2 / 3",
-        "description": "Сверхлёгкий вход ответом 1/2/3 для максимального % откликов. Сегментирует базу на готовых, на паузе и неактуальных.",
-        "stage1_template": (
-            "{имя}, добрый день! Это студия Александры. Мы наводим порядок в базе — вы были у нас примерно год назад. "
-            "Подскажите, пожалуйста, вы сейчас ходите на процедуры или пока на паузе? Можно просто цифрой:\n"
-            "1 — хожу регулярно\n"
-            "2 — на паузе, но планирую вернуться\n"
-            "3 — пока неактуально"
-        ),
-        "stage2_template": (
-            "{имя}, добрый день! Не буду отвлекать, просто чтобы не потерялось: для тех, кто был у нас "
-            "в прошлом году, Александра до конца недели оставила спеццену на скульптурный массаж (2 500 ₽) "
-            "и губы (6 000 ₽). Если интересно — напишите «+», скину детали и свободные окошки."
-        ),
-    },
-]
+def list_reactivation_skills(business_type: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Возвращает каталог навыков реактивации строго для указанного кабинета."""
+    norm_bt = _resolve_bt(business_type)
+    repo = _get_seeded_skills_repo(norm_bt)
+    return repo.list_skills(norm_bt, active_only=True)
 
 
-def list_reactivation_skills() -> list[Dict[str, Any]]:
-    """Возвращает каталог навыков реактивации для отображения в интерфейсе кабинета."""
-    result = []
-    for item in _SKILL_UI_CATALOG:
-        result.append(
-            {
-                **item,
-                "content": load_reactivation_skill_prompt(item["id"]),
-            }
-        )
-    return result
+def create_reactivation_skill(
+    business_type: str,
+    title: str,
+    stage1_template: str,
+    stage2_template: str = "",
+    badge: str = "",
+    description: str = "",
+    content: str = "",
+    skill_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Создаёт новый навык строго в БД указанного кабинета."""
+    norm_bt = _resolve_bt(business_type)
+    repo = _get_seeded_skills_repo(norm_bt)
+    raw_id = skill_id or f"custom_{int(time.time() * 1000)}"
+    return repo.create_skill(
+        business_type=norm_bt,
+        skill_id=raw_id,
+        title=title,
+        badge=badge,
+        description=description,
+        stage1_template=stage1_template,
+        stage2_template=stage2_template,
+        content=content or description or title,
+    )
+
+
+def update_reactivation_skill(
+    business_type: str,
+    skill_id: str,
+    title: Optional[str] = None,
+    badge: Optional[str] = None,
+    description: Optional[str] = None,
+    stage1_template: Optional[str] = None,
+    stage2_template: Optional[str] = None,
+    content: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Обновляет навык строго в БД указанного кабинета."""
+    norm_bt = _resolve_bt(business_type)
+    repo = _get_seeded_skills_repo(norm_bt)
+    return repo.update_skill(
+        business_type=norm_bt,
+        skill_id=skill_id,
+        title=title,
+        badge=badge,
+        description=description,
+        stage1_template=stage1_template,
+        stage2_template=stage2_template,
+        content=content,
+    )
+
+
+def delete_reactivation_skill(business_type: str, skill_id: str) -> bool:
+    """Удаляет навык строго из БД указанного кабинета."""
+    norm_bt = _resolve_bt(business_type)
+    repo = _get_seeded_skills_repo(norm_bt)
+    return repo.delete_skill(norm_bt, skill_id)

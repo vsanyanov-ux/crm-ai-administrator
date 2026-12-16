@@ -123,8 +123,29 @@ class AddCosmeticPurchaseRequest(BaseModel):
 
 
 class SetClientStatusRequest(BaseModel):
-    status: str  # "active", "paused", "reactivated", "sleeping"
+    status: str
     business_type: Optional[str] = None
+
+
+class SkillCreateRequest(BaseModel):
+    business_type: Optional[str] = None
+    skill_id: Optional[str] = None
+    title: str
+    badge: str = ""
+    description: str = ""
+    stage1_template: str
+    stage2_template: str = ""
+    content: str = ""
+
+
+class SkillUpdateRequest(BaseModel):
+    business_type: Optional[str] = None
+    title: Optional[str] = None
+    badge: Optional[str] = None
+    description: Optional[str] = None
+    stage1_template: Optional[str] = None
+    stage2_template: Optional[str] = None
+    content: Optional[str] = None
 
 
 # --------------------------------------------------------------------------
@@ -318,11 +339,80 @@ async def set_client_status(
 
 @router.get("/reactivation/skills")
 def get_reactivation_skills_endpoint(
-    current_user: dict = Depends(verify_crm_auth)
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
 ):
-    """Возвращает список доступных навыков реактивации для интерфейса кабинета."""
+    """Возвращает список доступных навыков реактивации строго для текущего кабинета."""
+    b_type = enforce_user_business_type(current_user, business_type)
     from services.reactivation.skills import list_reactivation_skills
-    return {"skills": list_reactivation_skills()}
+
+    return {"skills": list_reactivation_skills(b_type), "business_type": b_type}
+
+
+@router.post("/reactivation/skills")
+def create_reactivation_skill_endpoint(
+    req: SkillCreateRequest,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Создаёт новый навык реактивации строго в кабинете пользователя."""
+    b_type = enforce_user_business_type(current_user, req.business_type)
+    if not req.title.strip() or not req.stage1_template.strip():
+        raise HTTPException(status_code=400, detail="Название и шаблон Этапа 1 обязательны")
+    from services.reactivation.skills import create_reactivation_skill
+
+    skill = create_reactivation_skill(
+        business_type=b_type,
+        skill_id=req.skill_id,
+        title=req.title,
+        badge=req.badge,
+        description=req.description,
+        stage1_template=req.stage1_template,
+        stage2_template=req.stage2_template,
+        content=req.content,
+    )
+    return {"status": "success", "skill": skill, "business_type": b_type}
+
+
+@router.put("/reactivation/skills/{skill_id}")
+def update_reactivation_skill_endpoint(
+    skill_id: str,
+    req: SkillUpdateRequest,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Обновляет навык реактивации строго в кабинете пользователя."""
+    b_type = enforce_user_business_type(current_user, req.business_type or business_type)
+    from services.reactivation.skills import update_reactivation_skill
+
+    updated = update_reactivation_skill(
+        business_type=b_type,
+        skill_id=skill_id,
+        title=req.title,
+        badge=req.badge,
+        description=req.description,
+        stage1_template=req.stage1_template,
+        stage2_template=req.stage2_template,
+        content=req.content,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Навык не найден в текущем кабинете")
+    return {"status": "success", "skill": updated, "business_type": b_type}
+
+
+@router.delete("/reactivation/skills/{skill_id}")
+def delete_reactivation_skill_endpoint(
+    skill_id: str,
+    business_type: Optional[str] = None,
+    current_user: dict = Depends(verify_crm_auth),
+):
+    """Удаляет навык реактивации строго из текущего кабинета."""
+    b_type = enforce_user_business_type(current_user, business_type)
+    from services.reactivation.skills import delete_reactivation_skill
+
+    deleted = delete_reactivation_skill(business_type=b_type, skill_id=skill_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Навык не найден в текущем кабинете")
+    return {"status": "success", "deleted": True, "skill_id": skill_id, "business_type": b_type}
 
 
 @router.post("/reactivation/launch")

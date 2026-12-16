@@ -72,6 +72,7 @@
 
         async function fetchReactivationStats(tenant = currentCockpitTenant) {
             fetchCampaignQuota(tenant);
+            fetchReactivatorSkills(tenant);
             try {
                 let url = '/api/reactivation/stats';
                 if (tenant) {
@@ -494,7 +495,7 @@
             autoResizeTextarea(textarea);
         }
 
-        const REACTIVATION_SKILL_TEMPLATES = {
+        let REACTIVATION_SKILL_TEMPLATES = {
             reactivation_choice: {
                 stage1: '{имя}, здравствуйте! Это студия Александры. Вы были у нас около года назад — сейчас формируем расписание и закрытые условия для постоянных гостей. Подскажите, что для вас сейчас актуальнее, если выбирать для себя: больше хочется расслабиться (массаж/уход) или освежить образ (губы/косметология)?',
                 stage2: '{имя}, добрый день! Не буду отвлекать, просто чтобы не потерялось: для тех, кто был у нас в прошлом году, Александра до конца недели оставила спеццену на скульптурный массаж (2 500 ₽) и губы (6 000 ₽). Если интересно — напишите «+», скину детали и свободные окошки.'
@@ -505,13 +506,50 @@
             }
         };
 
+        async function fetchReactivatorSkills(tenant = currentCockpitTenant) {
+            const sel = document.getElementById('campaign-skill-id');
+            if (!sel) return;
+            try {
+                const biz = (tenant && tenant !== 'all') ? tenant : (window.currentUser?.business_type || '');
+                let url = '/api/reactivation/skills';
+                if (biz) {
+                    url += `?business_type=${encodeURIComponent(biz)}`;
+                }
+                const res = await fetch(url);
+                if (!res.ok) return;
+                const data = await res.json();
+                const skills = Array.isArray(data.skills) ? data.skills : [];
+                const prevVal = sel.value;
+
+                const newTemplates = {};
+                const opts = ['<option value="">Без навыка (обычная рассылка)</option>'];
+                skills.forEach(s => {
+                    newTemplates[s.id] = {
+                        stage1: s.stage1_template || '',
+                        stage2: s.stage2_template || ''
+                    };
+                    const badge = s.badge ? ` (${s.badge})` : '';
+                    const escId = String(s.id).replace(/"/g, '&quot;');
+                    const escTitle = String(s.title || s.id).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    opts.push(`<option value="${escId}">🎯 ${escTitle}${badge}</option>`);
+                });
+                REACTIVATION_SKILL_TEMPLATES = newTemplates;
+                sel.innerHTML = opts.join('');
+                if (prevVal && newTemplates[prevVal]) {
+                    sel.value = prevVal;
+                }
+            } catch (e) {
+                console.error('fetchReactivatorSkills error:', e);
+            }
+        }
+
         function onCampaignSkillChange() {
             const skillId = document.getElementById('campaign-skill-id')?.value || '';
             const isStage2 = document.getElementById('campaign-stage-2')?.checked || false;
             if (!skillId || !REACTIVATION_SKILL_TEMPLATES[skillId]) return;
 
             const tpl = isStage2
-                ? REACTIVATION_SKILL_TEMPLATES[skillId].stage2
+                ? (REACTIVATION_SKILL_TEMPLATES[skillId].stage2 || REACTIVATION_SKILL_TEMPLATES[skillId].stage1)
                 : REACTIVATION_SKILL_TEMPLATES[skillId].stage1;
             const textarea = document.getElementById('campaign-prompt');
             if (textarea) {

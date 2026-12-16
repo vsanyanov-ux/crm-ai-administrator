@@ -8,7 +8,7 @@
                     <div class="kb-header-badge"><i class="fas fa-brain"></i></div>
                     <div>
                         <h2>Мозг и поведение ИИ-администратора</h2>
-                        <p>Личность и стиль, ограничения (Guardrails), база знаний и сценарии работы ассистента</p>
+                        <p>Личность и стиль, ограничения и акции (Guardrails &amp; Promo), база знаний и сценарии работы ассистента</p>
                     </div>
                 </div>
                 <div class="kb-header-actions" style="flex: 1;">
@@ -17,7 +17,7 @@
                             <i class="fas fa-user-astronaut"></i> Личность и стиль
                         </button>
                         <button class="sub-tab" data-subtab="regulations" onclick="switchKbSubTab('regulations', this)">
-                            <i class="fas fa-shield-alt"></i> Ограничения
+                            <i class="fas fa-shield-alt"></i> Ограничения и акции
                         </button>
                         <button class="sub-tab" data-subtab="files" onclick="switchKbSubTab('files', this)">
                             <i class="fas fa-book"></i> База знаний
@@ -65,10 +65,11 @@
                         <button class="kb-chip active" onclick="filterRegulations('all', this)">Все (<span id="kb-count-all">0</span>)</button>
                         <button class="kb-chip" onclick="filterRegulations('critical', this)">🛑 Запреты (<span id="kb-count-critical">0</span>)</button>
                         <button class="kb-chip" onclick="filterRegulations('booking', this)">📅 Правила записи (<span id="kb-count-booking">0</span>)</button>
+                        <button class="kb-chip" onclick="filterRegulations('promo', this)">🔥 Акции (<span id="kb-count-promo">0</span>)</button>
                         <button class="kb-chip" id="kb-chip-sop" style="display: none;" onclick="filterRegulations('sop', this)">🎯 Скрипты продаж (<span id="kb-count-sop">0</span>)</button>
                     </div>
                     <button class="btn-primary" onclick="openCreateRegulationModal()">
-                        <i class="fas fa-plus"></i> Добавить ограничение
+                        <i class="fas fa-plus"></i> Добавить правило / акцию
                     </button>
                 </div>
                 <div id="kb-regulations-grid" class="kb-regulations-grid">
@@ -83,7 +84,7 @@
             <div id="kb-subtab-files" class="kb-subtab-content" style="display: none;">
                 <div class="kb-reg-controls" style="margin-bottom: 1rem;">
                     <div style="font-size: 13px; color: var(--text-muted);">
-                        Прайс-листы, услуги, противопоказания, адреса и акции («Сколько стоит, какие акции и противопоказания?»).
+                        Прайс-листы, услуги, противопоказания и адреса («Сколько стоит, какие услуги и противопоказания?»).
                     </div>
                     <button class="btn-secondary" id="kb-rag-toggle-btn" onclick="toggleKbRagPanel()">
                         <i class="fas fa-search"></i> Проверка поиска (RAG)
@@ -145,6 +146,9 @@
                     <div style="font-size: 13px; color: var(--text-muted);">
                         Пошаговые сценарии и ветки диалога под конкретную задачу (активируются при запуске рассылки или по триггеру <code>active_skill</code>).
                     </div>
+                    <button class="btn-primary" onclick="openCreateSkillModal()">
+                        <i class="fas fa-plus"></i> Добавить навык
+                    </button>
                 </div>
                 <div id="kb-skills-grid" class="kb-regulations-grid">
                     <div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 3rem;">

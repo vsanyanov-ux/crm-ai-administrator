@@ -24,7 +24,7 @@ class FeedbackCreateRequest(BaseModel):
     correction_text: Optional[str] = Field(None, description="Исправленный эталонный текст ответа от оператора")
     comment: Optional[str] = Field(None, description="Текстовый комментарий оператора")
     operator_id: Optional[str] = Field(None, description="Имя или ID оператора")
-    business_type: str = Field("gladkaya", description="Тип бизнеса: gladkaya / forma / it_school")
+    business_type: str = Field("gladkaya", description="Идентификатор кабинета (например, gladkaya или test)")
     channel: str = Field("web", description="Канал коммуникации: web / whatsapp / telegram / maxbot / telephony")
     message_id: Optional[str] = Field(None, description="Идентификатор конкретного сообщения")
     dialog_context: Optional[str] = Field(None, description="Контекст диалога (предыдущие реплики)")
@@ -32,7 +32,7 @@ class FeedbackCreateRequest(BaseModel):
 
 
 class FewShotCreateRequest(BaseModel):
-    business_type: str = Field("gladkaya", description="Тип бизнеса: gladkaya / forma / it_school")
+    business_type: str = Field("gladkaya", description="Идентификатор кабинета (например, gladkaya или test)")
     category: str = Field("general", description="Категория диалога")
     user_query: str = Field(..., description="Вопрос клиента")
     ideal_response: str = Field(..., description="Эталонный ответ")
@@ -43,7 +43,7 @@ class FewShotCreateRequest(BaseModel):
 
 
 class FewShotUpdateRequest(BaseModel):
-    business_type: str = Field("gladkaya", description="Тип бизнеса: gladkaya / forma / it_school")
+    business_type: str = Field("gladkaya", description="Идентификатор кабинета (например, gladkaya или test)")
     category: Optional[str] = Field(None, description="Категория диалога")
     user_query: Optional[str] = Field(None, description="Вопрос клиента")
     ideal_response: Optional[str] = Field(None, description="Эталонный ответ")

@@ -90,18 +90,6 @@ def _has_opt_out_footer(text: str) -> bool:
 
 def _get_tenant_footer_parts(b_type: str) -> Tuple[str, str, str]:
     b_low = (b_type or "gladkaya").lower().strip()
-    if b_low in ("forma", "salon", "potapova", "forma_potapova"):
-        return (
-            "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼",
-            "📍 Центр красоты и подологии «Форма» | г. Волгодонск, ул. Молодёжная, 7 и Ленина, 111",
-            STOP_OPT_OUT_FOOTER,
-        )
-    if b_low in ("it_school", "school", "new_generation", "cyberschool"):
-        return (
-            "📩 Записаться на бесплатный пробный урок можно прямо в ответном сообщении! 💻",
-            "📍 Международная КиберШкола KIBERone",
-            STOP_OPT_OUT_FOOTER,
-        )
     if b_low in ("test", "test_max", "alexandra_rehearsal"):
         return (
             "📩 Записаться или задать вопрос можно прямо в ответном сообщении! ☝🏼",
@@ -169,23 +157,7 @@ def _generate_default_salon_message(
     if has_deposit(balance):
         deposit_reminder = f"💡 Кстати! У вас на балансе есть {balance}. Вы можете использовать их при оплате услуг или косметики! 🥰\n\n"
 
-    if b_type in ("forma", "salon", "potapova", "forma_potapova"):
-        body = (
-            "Сентябрьский сезон обновления в «Форме»! ❤️✨\n\n"
-            "🍀 Холодное восстановление волос — 3 400 ₽ + в ПОДАРОК ровный срез и кондиционер 250 мл! 💇‍♀️🎁\n"
-            "🍀 Осеннее комбо: Маникюр «все включено» + брови — 1 999 ₽! 💅👁️\n"
-            "🍀 Курс из 10 посещений трона Кегеля — 13 000 ₽ (ул. Молодёжная, 7)! 🪑⚡️\n"
-            "🍀 Здоровье стоп к осени: комплексный подологический педикюр! 🦶\n\n"
-            "☝🏻 Количество свободных окошек ограничено!\n\n"
-        )
-    elif b_type in ("it_school", "school", "new_generation", "cyberschool"):
-        body = (
-            "Приглашаем вашего ребенка на практический мастер-класс по программированию и цифровому творчеству! 🚀\n\n"
-            "🍀 Создание первой 3D-игры в Roblox / Minecraft 🎮\n"
-            "🍀 Основы искусственного интеллекта и кибербезопасности 🤖\n"
-            "🍀 Бесплатный пробный урок для новых учеников! 🎁\n\n"
-        )
-    elif b_type in ("test", "test_max", "alexandra_rehearsal"):
+    if b_type in ("test", "test_max", "alexandra_rehearsal"):
         body = (
             "Специальное предложение для заботы о вашей коже! ✨\n\n"
             "🍀 Атравматичная чистка или всесезонный биоревитализирующий уход в комфортном протоколе 🌸\n"

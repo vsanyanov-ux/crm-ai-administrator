@@ -397,18 +397,13 @@ def load_salon_clients(business_type: str = "gladkaya") -> list:
     target_biz = resolve_business_type(business_type=business_type)
 
     prev_service = "Косметология / Уход за кожей"
-    if target_biz == "forma":
-        prev_service = "Салон красоты / Подология «Форма»"
-    elif target_biz == "it_school":
-        prev_service = "Программирование / IT-курсы"
-    else:
-        try:
-            from core.tenant import get_tenant_config
-            cfg = get_tenant_config(target_biz)
-            if cfg and (cfg.get("subtitle") or cfg.get("display_name")):
-                prev_service = cfg.get("subtitle") or cfg.get("display_name")
-        except Exception:
-            pass
+    try:
+        from core.tenant import get_tenant_config
+        cfg = get_tenant_config(target_biz)
+        if cfg and (cfg.get("subtitle") or cfg.get("display_name")):
+            prev_service = cfg.get("subtitle") or cfg.get("display_name")
+    except Exception:
+        pass
 
     clients_by_phone = {}
     try:
@@ -480,7 +475,8 @@ def is_client_in_database(phone: str, business_type: str = None) -> bool:
         if os.path.exists(db_dir):
             businesses = [d for d in os.listdir(db_dir) if os.path.isdir(os.path.join(db_dir, d))]
         else:
-            businesses = ["forma", "gladkaya", "new_generation"]
+            from core.tenant import get_all_tenants
+            businesses = list(get_all_tenants().keys())
 
     for b in businesses:
         clients = load_salon_clients(business_type=b)

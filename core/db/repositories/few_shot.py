@@ -47,27 +47,6 @@ DEFAULT_FEW_SHOT_SEEDS = [
         "quality_score": 1.0,
         "is_verified": 1,
         "source": "seed"
-    },
-    # Forma (Профессиональная косметика и доставка)
-    {
-        "business_type": "forma",
-        "category": "order_creation",
-        "user_query": "Хочу заказать крем Bioderma Atoderm 500мл и гель для умывания",
-        "ideal_response": "Отличный выбор для бережного ухода! Bioderma Atoderm (500 мл) — 2100 ₽, гель Sensibio (200 мл) — 1450 ₽. Итого: 3550 ₽. Уточните, пожалуйста, адрес доставки и контактный номер телефона для подтверждения.",
-        "tool_calls_json": json.dumps([{"name": "extract_order_json", "args": {"products": ["Bioderma Atoderm 500ml", "Sensibio Gel"]}}], ensure_ascii=False),
-        "quality_score": 1.0,
-        "is_verified": 1,
-        "source": "seed"
-    },
-    {
-        "business_type": "forma",
-        "category": "delivery_terms",
-        "user_query": "Сколько стоит доставка по городу и от какой суммы бесплатно?",
-        "ideal_response": "Доставка по городу курьером стоит 300 ₽. При заказе косметики от 3000 ₽ доставка бесплатная! В какой район города требуется доставить заказ?",
-        "tool_calls_json": "[]",
-        "quality_score": 1.0,
-        "is_verified": 1,
-        "source": "seed"
     }
 ]
 

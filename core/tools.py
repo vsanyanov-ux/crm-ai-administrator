@@ -266,35 +266,31 @@ def get_agent_tool_declarations(business_type: str = "gladkaya") -> List[Dict[st
     """
     declarations = [
         {
+            "name": "create_cosmetic_order",
+            "description": "Оформить заказ на подбор и покупку уходовой косметики и поставить на 45-дневный контроль расхода.",
+            "parameters": CosmeticOrderInput.model_json_schema()
+        },
+        {
             "name": "book_cabinet_appointment",
-            "description": "Записать клиента на процедуру, бьюти-услугу или пробный урок в расписание.",
+            "description": "Записать клиента на процедуру, бьюти-услугу или консультацию в расписание.",
             "parameters": AppointmentBookingInput.model_json_schema()
         },
         {
             "name": "request_human_handover",
-            "description": "Передать диалог человеку (оператору или Татьяне) при сложных вопросах или прямой просьбе.",
+            "description": "Передать диалог человеку (оператору или специалисту) при сложных вопросах или прямой просьбе.",
             "parameters": HumanHandoverInput.model_json_schema()
         },
         {
             "name": "cancel_appointment",
             "description": "Отменить существующую запись клиента по его номеру телефона.",
             "parameters": CancelBookingInput.model_json_schema()
-        }
-    ]
-
-    if business_type in ("gladkaya", "salon", "cosmetology"):
-        declarations.insert(0, {
-            "name": "create_cosmetic_order",
-            "description": "Оформить заказ на подбор и покупку уходовой косметики и поставить на 45-дневный контроль расхода.",
-            "parameters": CosmeticOrderInput.model_json_schema()
-        })
-
-    if business_type in ("new_generation", "forma"):
-        declarations.append({
+        },
+        {
             "name": "check_schedule_slots",
-            "description": "Проверить актуальные свободные слоты в календаре мастера/школы.",
+            "description": "Проверить актуальные свободные слоты в календаре специалиста.",
             "parameters": SlotCheckInput.model_json_schema()
-        })
+        },
+    ]
 
     return declarations
 

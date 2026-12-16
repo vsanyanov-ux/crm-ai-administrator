@@ -363,7 +363,7 @@ def test_kb_regulations_and_crm_ui_smoke():
     reg_list = regs.json()
     assert len(reg_list) >= 2
     assert all(r["business_type"] == "test" for r in reg_list)
-    assert all(r["category"] in ("prohibition", "booking") for r in reg_list)
+    assert all(r["category"] in ("prohibition", "booking", "promo") for r in reg_list)
 
     crm_page = client.get("/crm")
     assert crm_page.status_code == 200

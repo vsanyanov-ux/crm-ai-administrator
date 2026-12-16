@@ -236,7 +236,7 @@ async def test_dialog_turn_autoresponder_and_paused_eta_ack():
                 client_name="Марина",
             )
             assert res_eta.status == "paused_ack"
-            assert "татьяне" in res_eta.reply_text.lower()
+            assert "татьяна" in res_eta.reply_text.lower()
             assert mock_tg.called
 
             # Повторный уточняющий вопрос в паузе не спамит автоответом, но пересылается мастеру

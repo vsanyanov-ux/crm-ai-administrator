@@ -304,29 +304,15 @@ def get_busy_and_free_slots(lessons: list, date_str: str = "") -> list[str]:
 
 def get_slots_for_business(business_type: str, date_str: str, store = None, exclude_phone: str = None) -> tuple[list[str], list[str]]:
     """
-    Универсальный диспетчер получения свободных и занятых слотов:
-    - Для gladkaya / forma / salon: читает напрямую из локальной базы SQLite (bookings)
-    - Для new_generation / it_school: запрашивает через AlfaCRM
+    Получает свободные и занятые слоты из локальной базы SQLite (bookings) активного кабинета.
     Возвращает (free_slots, busy_slots).
     """
     biz = (business_type or "gladkaya").lower().strip()
-    if biz not in ("it_school", "school", "cyberschool", "new_generation"):
-        if not store:
-            from database import get_store
-            store = get_store(biz)
-        free_slots, busy_slots, _ = get_local_crm_slots(store, date_str, exclude_phone=exclude_phone, business_type=biz)
-        return free_slots, busy_slots
-
-    # Фолбек на AlfaCRM для IT-школы
-    if date_str in _slots_cache:
-        cached_time, slots = _slots_cache[date_str]
-        all_slots = get_slots_for_date(date_str, biz)
-        busy_slots = [s for s in all_slots if s not in slots]
-        return slots, busy_slots
-
-    start_background_slots_fetch([date_str])
-    all_slots = get_slots_for_date(date_str, biz)
-    return all_slots, []
+    if not store:
+        from database import get_store
+        store = get_store(biz)
+    free_slots, busy_slots, _ = get_local_crm_slots(store, date_str, exclude_phone=exclude_phone, business_type=biz)
+    return free_slots, busy_slots
 
 
 def start_background_slots_fetch(dates: list[str]):
@@ -383,33 +369,13 @@ def get_free_slots_cached(date_str: str) -> list[str]:
 def get_multiple_free_slots(dates: list[str], business_type: str = "gladkaya", store = None) -> dict[str, list[str]]:
     """Получает свободные слоты для нескольких дат мгновенно."""
     biz = (business_type or "gladkaya").lower().strip()
-    if biz not in ("it_school", "school", "cyberschool", "new_generation"):
-        if not store:
-            from database import get_store
-            store = get_store(biz)
-        results = {}
-        for d in dates:
-            free_slots, _, _ = get_local_crm_slots(store, d, business_type=biz)
-            results[d] = free_slots
-        return results
-
-    now = time.time()
-    needs_update = False
+    if not store:
+        from database import get_store
+        store = get_store(biz)
     results = {}
-    
     for d in dates:
-        if d in _slots_cache:
-            cached_time, slots = _slots_cache[d]
-            results[d] = slots
-            if now - cached_time >= CACHE_TTL_SECONDS:
-                needs_update = True
-        else:
-            results[d] = []
-            needs_update = True
-            
-    if needs_update:
-        start_background_slots_fetch(dates)
-        
+        free_slots, _, _ = get_local_crm_slots(store, d, business_type=biz)
+        results[d] = free_slots
     return results
 
 

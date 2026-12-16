@@ -107,6 +107,7 @@
                     <select id="kbRegCategory" onchange="handleKbCategoryChange(this.value)" style="width: 100%; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem; color: white; outline: none;">
                         <option value="prohibition">🛑 Критический запрет / Противопоказание</option>
                         <option value="booking">📅 Регламент записи и слотов</option>
+                        <option value="promo">🔥 Горячая акция / Фокус внимания</option>
                         <option value="sop">🎯 Скрипт продаж и SOP доведения до записи</option>
                     </select>
                 </div>
@@ -149,6 +150,53 @@
                     </button>
                     <button type="submit" class="btn-primary" style="flex: 1; justify-content: center;">
                         Сохранить правило
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- MODAL: CREATE / EDIT SKILL (PER CABINET)                             -->
+    <!-- ==================================================================== -->
+    <div class="modal-overlay" id="kbSkillModal">
+        <div class="modal" style="max-width: 600px;">
+            <div class="modal-header">
+                <h3 id="kbSkillModalTitle">Новый навык ИИ</h3>
+                <button class="modal-close" onclick="closeKbSkillModal()">&times;</button>
+            </div>
+            <form id="kbSkillForm" onsubmit="handleSaveSkill(event)">
+                <input type="hidden" id="kbSkillEditId" value="" />
+                <div class="form-group">
+                    <label>Название навыка <span style="color:#ef4444;">*</span></label>
+                    <input type="text" id="kbSkillTitle" placeholder="Например: Навык 3: Возврат на уход" required />
+                </div>
+                <div class="form-group">
+                    <label>Метка / Бейдж</label>
+                    <input type="text" id="kbSkillBadge" placeholder="Например: Уход / Консультация" />
+                </div>
+                <div class="form-group">
+                    <label>Краткое описание</label>
+                    <input type="text" id="kbSkillDescription" placeholder="Для чего используется навык и как работает" />
+                </div>
+                <div class="form-group">
+                    <label>Шаблон Этапа 1 (старт рассылки) <span style="color:#ef4444;">*</span></label>
+                    <textarea id="kbSkillStage1" rows="3" placeholder="{имя}, здравствуйте! ..." required></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Шаблон Этапа 2 (дожим молчунов)</label>
+                    <textarea id="kbSkillStage2" rows="3" placeholder="{имя}, добрый день! Не буду отвлекать..."></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Сценарий и инструкция для ИИ в диалоге</label>
+                    <textarea id="kbSkillContent" rows="4" placeholder="Как ИИ должен вести диалог, когда клиент ответит на рассылку..."></textarea>
+                </div>
+                <div style="display: flex; gap: 10px; margin-top: 1.25rem;">
+                    <button type="button" class="btn-secondary" onclick="closeKbSkillModal()" style="flex: 1; justify-content: center;">
+                        Отмена
+                    </button>
+                    <button type="submit" class="btn-primary" style="flex: 1; justify-content: center;">
+                        Сохранить навык
                     </button>
                 </div>
             </form>

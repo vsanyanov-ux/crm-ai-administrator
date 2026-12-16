@@ -405,7 +405,8 @@ def process_telegram_callback_bg(business_type: str, callback_query: dict):
         is_mute = data.startswith("wa_mute_alerts_")
         b_key = data.replace("wa_mute_alerts_", "").replace("wa_unmute_alerts_", "")
         set_whatsapp_disconnect_alerts_enabled(not is_mute, business_type=b_key)
-        tenant_label = "Салон «Форма»" if b_key == "forma" else "Татьяна Гладкая"
+        from core.tenant import get_tenant_config
+        tenant_label = get_tenant_config(b_key).get("display_name") or b_key
         if is_mute:
             answer_callback_query(
                 token,

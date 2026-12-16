@@ -64,8 +64,6 @@ def load_prompt_from_file(business_type: str) -> str:
         logger.debug(f"Ошибка проверки изоляции тенанта для промпта {b_norm}: {e}")
 
     default_path = PROMPTS_DIR / "gladkaya.md"
-    if not default_path.exists():
-        default_path = PROMPTS_DIR / "forma.md"
     if default_path.exists():
         try:
             return default_path.read_text(encoding="utf-8")
@@ -85,7 +83,8 @@ def format_regulations_block(business_type: str) -> str:
             return ""
 
         sop_rules = [r for r in rules if r.get("category") == "sop"]
-        standard_rules = [r for r in rules if r.get("category") != "sop"]
+        promo_rules = [r for r in rules if r.get("category") == "promo"]
+        standard_rules = [r for r in rules if r.get("category") not in ("sop", "promo")]
 
         lines = [
             "\n\n## 🛡️ АКТУАЛЬНЫЕ БИЗНЕС-РЕГЛАМЕНТЫ (ИЗ ЛИЧНОГО КАБИНЕТА CRM):",
@@ -95,6 +94,12 @@ def format_regulations_block(business_type: str) -> str:
         for r in standard_rules:
             sev_icon = "🛑" if r.get("severity") == "critical" else ("⚠️" if r.get("severity") == "warning" else "ℹ️")
             lines.append(f"- {sev_icon} **{r.get('title')}:** {r.get('rule_text')}")
+
+        if promo_rules:
+            lines.append("\n### 🔥 АКТУАЛЬНЫЕ ГОРЯЧИЕ АКЦИИ (ФОКУС ВНИМАНИЯ ИЗ ЛК):")
+            lines.append("> 💡 Предлагайте ТОЛЬКО перечисленные ниже актуальные акции (никаких устаревших акций не упоминайте!):\n")
+            for r in promo_rules:
+                lines.append(f"- 🔥 **{r.get('title')}:** {r.get('rule_text')}")
 
         if sop_rules:
             lines.append("\n### 🎯 ПОШАГОВЫЕ СТАНДАРТЫ И SOP ДОВЕДЕНИЯ ДО ЗАПИСИ (ИЗ ЛК):")

@@ -111,8 +111,8 @@ def test_regulations_and_prompt_allow_full_price_list():
     """Проверяет, что регламенты test чистые (без TOV-дублей), а промпт содержит исключение для полного списка услуг."""
     store = get_store("test")
     regs = store.regulations.list_regulations("test", active_only=True)
-    assert all(r.get("category") in ("prohibition", "booking") for r in regs), (
-        "В ограничениях test должны оставаться только запреты и правила записи"
+    assert all(r.get("category") in ("prohibition", "booking", "promo") for r in regs), (
+        "В ограничениях и акциях test должны оставаться только запреты, правила записи и акции"
     )
 
     prompt_path = os.path.join(PROJECT_ROOT, "prompts", "test.md")

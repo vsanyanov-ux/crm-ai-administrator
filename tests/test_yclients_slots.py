@@ -33,8 +33,8 @@ def test_fetch_yclients_ignores_other_business_types():
         patch.object(yclients_slots, "YCLIENTS_WIDGET_BEARER", "test-token"),
         patch.object(yclients_slots, "YCLIENTS_BUSINESS_TYPES", ("gladkaya",)),
     ):
-        assert yclients_slots.is_yclients_slots_configured("forma") is False
-        assert yclients_slots.fetch_yclients_bookable_times("2026-12-14", "forma") is None
+        assert yclients_slots.is_yclients_slots_configured("test") is False
+        assert yclients_slots.fetch_yclients_bookable_times("2026-12-14", "test") is None
 
 
 def test_fetch_yclients_parses_and_caches_slots():

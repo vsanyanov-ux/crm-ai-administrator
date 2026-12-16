@@ -108,14 +108,9 @@ def get_booking_address(booking: dict, target_store=None) -> str:
                 user = all_u[0]
         if user:
             salon_addr = (user.get("salon_address") or "").strip()
-            full_name = (user.get("full_name") or "").strip()
 
             if salon_addr and len(salon_addr) > 5:
                 return salon_addr
-            if "форма" in full_name.lower():
-                return "г. Волгодонск, ул. Молодёжная, 7 / ул. Ленина, 111 (салон «Форма»)"
-            if "ит" in full_name.lower() or "school" in full_name.lower():
-                return "г. Волгодонск, пр-т Строителей, 2Б (IT-Центр)"
     except Exception as e:
         logger.debug(f"[AutoReminder] Ошибка получения адреса филиала {tenant_id}: {e}")
 
@@ -123,11 +118,7 @@ def get_booking_address(booking: dict, target_store=None) -> str:
     if cab and cab != "Кабинет":
         return cab
 
-    if tenant_id == 2 or b_type == "forma":
-        return "г. Волгодонск, ул. Молодёжная, 7 / ул. Ленина, 111 (салон «Форма»)"
-    elif tenant_id == 3 or b_type == "it_school":
-        return "г. Волгодонск, пр-т Строителей, 2Б (IT-Центр)"
-    elif b_type == "gladkaya":
+    if b_type == "gladkaya":
         return "г. Волгодонск, проспект Строителей, 8 (салон «Мята»)"
 
     return "Кабинет"

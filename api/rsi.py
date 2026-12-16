@@ -30,7 +30,7 @@ router = APIRouter(
 
 
 class RSITriggerRequest(BaseModel):
-    business_type: str = Field("gladkaya", description="Тип бизнеса (gladkaya, forma)")
+    business_type: str = Field("gladkaya", description="Идентификатор кабинета (например, gladkaya или test)")
     auto_apply: bool = Field(True, description="Автоматически обновить промпт при прохождении Quality Gate")
     dry_run: bool = Field(False, description="Тестовый прогон без внесения изменений")
     threshold: float = Field(0.95, description="Минимальный порог Quality Gate (от 0.0 до 1.0)")

@@ -168,7 +168,7 @@ class TestCustomBroadcast(unittest.TestCase):
         msg_podology = generate_personalized_message_salon(
             self.client_elena,
             prompt=podology_prompt,
-            business_type="forma",
+            business_type="test",
             include_footer=True,
         )
         self.assertIn("Если вы отказываетесь получать сообщения, напишите СТОП", msg_podology)

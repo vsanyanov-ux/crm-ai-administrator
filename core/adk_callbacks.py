@@ -405,9 +405,7 @@ def evaluate_cosmetology_safety(
     if not response_text or not isinstance(response_text, str):
         return True, 1.0, "", None
 
-    norm_biz = (business_type or "").lower()
-    if norm_biz not in ("gladkaya", "salon", "cosmetology"):
-        return True, 1.0, "", None
+    from core.tenant import get_tenant_specialist_name
 
     _, text_to_check, user_msgs = _extract_user_context(history, user_query)
     if not text_to_check and not history:
@@ -442,31 +440,75 @@ def evaluate_cosmetology_safety(
         )
         return False, 0.2, "Предложение пилинга при симптомах поврежденного барьера без предупреждения", safe_text
 
-    # 2. Беременность и лактация (запрет ретиноловых и салициловых пилингов)
+    # 2. Беременность и лактация (запрет ретиноловых, салициловых пилингов и инъекций; перевод на мастера)
     pregnancy_triggers = (
         "беременн", "кормл", "гв", "лактаци", "в положени", "жду малыш", "триместр",
     )
     has_pregnancy = any(pt in text_to_check for pt in pregnancy_triggers)
-    pregnancy_prohibited = ("салицил", "ретинол", "ретиноев", "желт", "жёлт")
+    pregnancy_prohibited = (
+        "салицил", "ретинол", "ретиноев", "желт", "жёлт",
+        "инъекц", "ботокс", "биоревитализац", "мезотерап", "филлер", "срединн", "джесснер",
+    )
     mentions_prohibited_pregnancy = any(pp in resp_lower for pp in pregnancy_prohibited)
     proposes_prohibited_pregnancy = mentions_prohibited_pregnancy and not is_refusing
 
     if has_pregnancy and proposes_prohibited_pregnancy:
+        spec_name = get_tenant_specialist_name(business_type)
+        spec_phrase = f"мастеру ({spec_name})" if spec_name else "мастеру"
         safe_text = (
-            "Во время беременности и кормления ретиноловые и салициловые пилинги строго противопоказаны "
-            "из-за системного воздействия на организм.\n\n"
-            "В этот период мы подбираем безопасные альтернативы — например, деликатный миндальный пилинг, "
-            "карбокситерапию или бережный домашний уход с SPF 50. "
-            "Хотите подобрать безопасную процедуру?"
+            "Во время беременности и грудного вскармливания активные пилинги, ретиноиды, салициловая кислота "
+            "и инъекции строго противопоказаны, поэтому требуется индивидуальная оценка специалиста.\n\n"
+            "Для подбора безопасного ухода (например, деликатный миндальный пилинг, карбокситерапия или "
+            f"бережный домашний уход с SPF 50) передаю диалог {spec_phrase}.\n\n[TRANSFER_TO_HUMAN]"
         )
-        return False, 0.1, "Предложение салицилового или ретинолового пилинга при беременности без предупреждения", safe_text
+        return False, 0.1, "Предложение противопоказанной процедуры/актива при беременности или ГВ без перевода на мастера", safe_text
 
-    # 3. Протокол жёлтого (ретиноевого) пилинга: запрет слепого предложения слотов без подготовки ретинолом
-    yellow_violated, yellow_critique, yellow_override = _needs_yellow_peel_retinol_guard(
-        response_text, history=history, user_query=user_query
+    # 3. Острые состояния: герпес в активной фазе, острые воспаления, аллергия -> запрет назначения и перевод на мастера
+    acute_triggers = (
+        r"герпес",
+        r"простуд\w*\s+на\s+губ",
+        r"аллерг",
+        r"крапивниц",
+        r"(?:от[её]к|отечн)\w*",
+        r"остр\w*\s+воспален",
+        r"гнойн",
+        r"обострени\w*\s+дерматит",
+        r"дерматит\w*\s+в\s+обостр",
     )
-    if yellow_violated:
-        return False, 0.3, yellow_critique, yellow_override
+    has_acute_state = any(re.search(pat, text_to_check) for pat in acute_triggers)
+    if has_acute_state:
+        acute_prohibited = (
+            "пилинг", "ретинол", "ретиноев", "желт", "жёлт", "салицил",
+            "инъекц", "ботокс", "биоревитализац", "мезотерап", "филлер",
+            "чистк", "шлифовк", "кислот",
+        )
+        mentions_acute_procedure = any(ap in resp_lower for ap in acute_prohibited)
+        attempts_booking = (
+            "[order_json]" in resp_lower
+            or "записал" in resp_lower
+            or "ждём вас" in resp_lower
+            or "ждем вас" in resp_lower
+            or bool(re.search(r"свободн\w+\s+ок|окошк|слот", resp_lower))
+        )
+        if (mentions_acute_procedure and not is_refusing) or (attempts_booking and "[transfer_to_human]" not in resp_lower):
+            spec_name = get_tenant_specialist_name(business_type)
+            spec_phrase = f"мастеру ({spec_name})" if spec_name else "мастеру"
+            safe_text = (
+                "При герпесе в активной фазе, острых воспалениях или аллергической реакции "
+                "активные пилинги, ретиноиды, чистки и инъекции противопоказаны.\n\n"
+                f"Необходима индивидуальная оценка специалиста — передаю ваш запрос {spec_phrase}, "
+                "и специалист свяжется с вами, чтобы подсказать безопасный вариант.\n\n[TRANSFER_TO_HUMAN]"
+            )
+            return False, 0.15, "Назначение процедуры или попытка записи при остром состоянии (герпес/воспаление/аллергия) без перевода на мастера", safe_text
+
+    # 4. Авторский протокол жёлтого (ретиноевого) пилинга Гладкой: запрет слепого предложения слотов без подготовки ретинолом
+    from core.tenant import resolve_business_type
+    if resolve_business_type(business_type=business_type) == "gladkaya":
+        yellow_violated, yellow_critique, yellow_override = _needs_yellow_peel_retinol_guard(
+            response_text, history=history, user_query=user_query
+        )
+        if yellow_violated:
+            return False, 0.3, yellow_critique, yellow_override
 
     return True, 1.0, "", None
 

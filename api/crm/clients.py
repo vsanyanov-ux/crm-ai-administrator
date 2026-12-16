@@ -17,7 +17,7 @@ router = APIRouter()
 @router.get("/clients")
 async def get_clients_endpoint(
     request: Request,
-    business_type: Optional[str] = Query(None, description="Тип бизнеса: forma, it_school или gladkaya"),
+    business_type: Optional[str] = Query(None, description="Идентификатор кабинета (например, gladkaya или test)"),
     current_user: dict = Depends(verify_crm_auth),
 ):
     """Возвращает список клиентов из изолированной базы данных бизнеса."""

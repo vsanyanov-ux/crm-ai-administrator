@@ -67,11 +67,11 @@ def test_generate_personalized_message():
     # 2. Без текста (стандартный шаблон с подвалом)
     msg_default = generate_personalized_message_salon(
         client,
-        business_type="forma",
+        business_type="test",
         include_footer=True
     )
     assert "Здравствуйте, Анна!" in msg_default
-    assert "Центр красоты и подологии «Форма»" in msg_default
+    assert "Кабинет эстетической косметологии (тестовый контур)" in msg_default
 
 
 def test_calculate_reactivation_stats(store):

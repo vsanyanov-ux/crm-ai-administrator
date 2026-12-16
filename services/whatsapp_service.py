@@ -23,31 +23,40 @@ def _get_bridge_auth_headers() -> dict:
     return {"X-Bridge-Token": secret} if secret else {}
 
 
+def _resolve_wa_tenant_key(business_type: str = "gladkaya") -> str:
+    """Нормализует идентификатор кабинета для WhatsApp Bridge через реестр тенантов."""
+    try:
+        from core.tenant import resolve_business_type
+        return resolve_business_type(business_type=business_type)
+    except Exception:
+        return (business_type or "gladkaya").lower().strip() or "gladkaya"
+
+
+def _get_wa_tenant_display_name(b_key: str) -> str:
+    """Возвращает человекочитаемое название кабинета из реестра тенантов."""
+    try:
+        from core.tenant import get_tenant_config
+        return str(get_tenant_config(b_key).get("display_name") or b_key).strip()
+    except Exception:
+        return b_key
+
+
 def get_bridge_url(business_type: str = "gladkaya") -> str:
     """
-    Возвращает URL WhatsApp Bridge для указанного бизнеса:
+    Возвращает URL WhatsApp Bridge для указанного кабинета:
     1. Переменная окружения `WHATSAPP_BRIDGE_URL_<SLUG>` (например, `WHATSAPP_BRIDGE_URL_ELENA`)
     2. Поле `whatsapp_bridge_url` из конфига тенанта (`config/tenants.yaml` / `tenants/registry.yaml`)
-    3. Обратная совместимость для `forma` / `potapova` и `gladkaya`
-    4. В Docker для новых динамических тенантов — изолированный `http://whatsapp-bridge-<slug>:3001`
-       (исключает случайную отправку сообщений нового клиента через чужой мост Гладкой).
+    3. В Docker для новых динамических тенантов — изолированный `http://whatsapp-bridge-<slug>:3001`
+       (исключает случайную отправку сообщений нового клиента через чужой мост).
     """
     raw = (business_type or "gladkaya").lower().strip()
-    if raw in ("forma", "potapova", "forma_potapova"):
-        return os.getenv(
-            "WHATSAPP_BRIDGE_URL_FORMA",
-            "http://whatsapp-bridge-forma:3001" if os.getenv("DOCKER_CONTAINER") else "http://localhost:3003",
-        ).rstrip("/")
-
-    slug = raw or "gladkaya"
+    slug = _resolve_wa_tenant_key(raw)
     tenant_cfg = {}
     try:
-        from core.tenant import get_tenant_config, resolve_business_type
-
-        slug = resolve_business_type(business_type=raw)
+        from core.tenant import get_tenant_config
         tenant_cfg = get_tenant_config(slug) or {}
-    except Exception:
-        slug = raw or "gladkaya"
+    except Exception as e:
+        logger.debug(f"[WhatsApp] Failed to load tenant config for {slug}: {e}")
 
     env_slug = re.sub(r"[^a-z0-9]+", "_", slug).strip("_").upper()
     if env_slug:
@@ -147,7 +156,7 @@ def is_whatsapp_disconnect_alerts_enabled(business_type: str = "gladkaya") -> bo
     Проверяет, включены ли Telegram-оповещения об отключении WhatsApp для указанного тенанта.
     По умолчанию оповещения включены (True).
     """
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     if b_key in _whatsapp_alerts_enabled_cache:
         return _whatsapp_alerts_enabled_cache[b_key]
 
@@ -169,7 +178,7 @@ def set_whatsapp_disconnect_alerts_enabled(enabled: bool, business_type: str = "
     Сохраняет настройку в БД и сбрасывает кэш статуса моста.
     """
     global _last_bridge_check_ts
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     val_str = "1" if enabled else "0"
     try:
         from core.db.store import get_store
@@ -198,12 +207,6 @@ _tenant_session_states = {
         "last_disconnect_alert_ts": 0.0,
         "last_alert_status": None,
         "was_authenticated": False,
-    },
-    "forma": {
-        "current_status": "INITIALIZING",
-        "last_disconnect_alert_ts": 0.0,
-        "last_alert_status": None,
-        "was_authenticated": False,
     }
 }
 
@@ -214,7 +217,7 @@ def get_qr_scan_url(business_type: str = None) -> str:
     """
     from core.config import APP_PUBLIC_URL
     base_url = os.getenv("APP_PUBLIC_URL", APP_PUBLIC_URL).rstrip("/")
-    b_key = "forma" if (business_type or "").lower() in ("forma", "potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     return f"{base_url}/whatsapp/qr?tenant={b_key}"
 
 def send_whatsapp_session_disconnect_alert(status: str = "QR_READY", details: str = "", qr_data_url: str = None, business_type: str = "gladkaya") -> list:
@@ -223,14 +226,14 @@ def send_whatsapp_session_disconnect_alert(status: str = "QR_READY", details: st
     «Внимание, WhatsApp отключен, перейдите по ссылке для повторного сканирования QR»
     """
     from services.telegram_service import broadcast_telegram_alert
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     if not is_whatsapp_disconnect_alerts_enabled(b_key):
         logger.info(f"[WhatsApp Session Detector] 🔕 Оповещения об отключении WhatsApp ({b_key}) отключены. Алерт {status} пропущен.")
         return []
 
     qr_url = get_qr_scan_url(b_key)
     
-    tenant_name = "Салон «Форма» (Ольга Потапова)" if b_key == "forma" else "Татьяна Гладкая"
+    tenant_name = _get_wa_tenant_display_name(b_key)
     tenant_title = f" [{tenant_name}]"
     status_label = {
         "QR_READY": "Сброшена авторизация (требуется сканирование QR-кода)",
@@ -274,8 +277,8 @@ def send_whatsapp_session_recovered_alert(phone: str = None, business_type: str 
     from services.telegram_service import broadcast_telegram_alert
     from core.config import APP_PUBLIC_URL
     
-    b_key = "forma" if business_type in ("forma", "potapova") else "gladkaya"
-    tenant_name = "Салон «Форма» (Ольга Потапова)" if b_key == "forma" else "Татьяна Гладкая"
+    b_key = _resolve_wa_tenant_key(business_type)
+    tenant_name = _get_wa_tenant_display_name(b_key)
     tenant_title = f" [{tenant_name}]"
     phone_str = f"+{phone}" if phone and not phone.startswith("+") else (phone or "Авторизован")
     notify_text = (
@@ -298,7 +301,7 @@ def handle_whatsapp_session_status_change(status: str, raw_payload: dict = None,
     now = time.time()
     raw_payload = raw_payload or {}
     
-    b_key = "forma" if business_type in ("forma", "potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     status_upper = (status or "").upper()
 
     with _alert_lock:
@@ -379,7 +382,12 @@ async def whatsapp_session_monitor_loop(interval_seconds: int = 30):
     await asyncio.sleep(5)
     
     while True:
-        for b_type in ("gladkaya", "forma"):
+        try:
+            from core.tenant import get_all_tenants, is_tenant_whatsapp_enabled
+            wa_tenants = [slug for slug in get_all_tenants().keys() if is_tenant_whatsapp_enabled(slug)]
+        except Exception:
+            wa_tenants = ["gladkaya"]
+        for b_type in wa_tenants:
             try:
                 status_data = get_whatsapp_bridge_status(business_type=b_type)
                 current_status = status_data.get("status", "UNKNOWN")
@@ -411,7 +419,7 @@ def get_whatsapp_bridge_status(business_type: str = "gladkaya") -> dict:
     Кэширует ответ на 3 секунды для предотвращения блокировок event loop.
     """
     global _last_bridge_status, _last_bridge_check_ts
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     now = time.time()
     alerts_enabled = is_whatsapp_disconnect_alerts_enabled(b_key)
     
@@ -461,7 +469,7 @@ async def async_get_whatsapp_bridge_status(business_type: str = "gladkaya") -> d
     Кэширует ответ на 3 секунды.
     """
     global _last_bridge_status, _last_bridge_check_ts
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     now = time.time()
     alerts_enabled = is_whatsapp_disconnect_alerts_enabled(b_key)
 
@@ -513,7 +521,7 @@ def reset_whatsapp_bridge_session(business_type: str = "gladkaya") -> dict:
     для привязки нового аккаунта или переподключения.
     """
     global _last_bridge_status, _last_bridge_check_ts, _current_session_status, _was_authenticated
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     bridge_url = get_bridge_url(b_key)
 
     _tenant_bridge_status[b_key] = None
@@ -540,7 +548,7 @@ async def async_reset_whatsapp_bridge_session(business_type: str = "gladkaya") -
     Асинхронно отправляет команду на сброс авторизации (logout) в WhatsApp Web bridge через httpx.AsyncClient.
     """
     global _last_bridge_status, _last_bridge_check_ts, _current_session_status, _was_authenticated
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     bridge_url = get_bridge_url(b_key)
 
     _tenant_bridge_status[b_key] = None
@@ -568,7 +576,7 @@ async def async_restart_whatsapp_bridge(business_type: str = "gladkaya") -> dict
     """
     Асинхронно отправляет команду на перезапуск процесса моста WhatsApp через httpx.AsyncClient.
     """
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     bridge_url = get_bridge_url(b_key)
     import httpx
     try:
@@ -585,7 +593,7 @@ async def async_request_whatsapp_pairing_code(phone_number: str, business_type: 
     """
     Асинхронно запрашивает 8-значный код привязки устройства WhatsApp по номеру телефона.
     """
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     bridge_url = get_bridge_url(b_key)
     import httpx
     clean_num = re.sub(r"[^0-9]", "", str(phone_number))
@@ -631,9 +639,9 @@ def notify_undelivered_whatsapp_message(chat_id: str, text: str, reason: str = "
     """
     from core.config import APP_PUBLIC_URL
     from services.telegram_service import broadcast_telegram_alert
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     qr_url = get_qr_scan_url(b_key if b_key != "gladkaya" else None)
-    tenant_title = f" [{ 'Салон «Форма» (Ольга Потапова)' if b_key == 'forma' else 'Татьяна Гладкая' }]" if b_key == "forma" else ""
+    tenant_title = f" [{_get_wa_tenant_display_name(b_key)}]" if b_key != "gladkaya" else ""
     clean_phone = str(chat_id).split("@")[0]
     
     # Проверяем реальное состояние сессии моста
@@ -682,7 +690,7 @@ async def async_send_whatsapp_message(chat_id: str, text: str, max_retries: int 
     """
     Асинхронно отправляет текстовое сообщение в WhatsApp через httpx.AsyncClient.
     """
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     provider = get_whatsapp_provider()
     text = convert_markdown_to_whatsapp(text)
     register_recent_bot_message(chat_id, text)
@@ -730,7 +738,7 @@ def send_whatsapp_message(chat_id: str, text: str, max_retries: int = 3, busines
     """
     Отправляет текстовое сообщение в WhatsApp через активный провайдер (WhatsApp Web Bridge / Mock).
     """
-    b_key = "forma" if (business_type or "").lower().strip() in ("forma", "potapova", "forma_potapova") else "gladkaya"
+    b_key = _resolve_wa_tenant_key(business_type)
     provider = get_whatsapp_provider()
     text = convert_markdown_to_whatsapp(text)
     register_recent_bot_message(chat_id, text)

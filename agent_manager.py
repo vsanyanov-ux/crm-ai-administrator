@@ -47,8 +47,6 @@ class AgentManager:
         if business_type in ("salon", "cosmetology"):
             if "gladkaya" in self.agents:
                 return self.agents["gladkaya"]
-            if "forma" in self.agents:
-                return self.agents["forma"]
         try:
             from core.tenant import get_all_tenants, resolve_business_type
             canon = resolve_business_type(business_type=business_type)
@@ -65,13 +63,16 @@ class AgentManager:
                         "Помогу подобрать услугу и удобное время для записи. Чем могу помочь?"
                     ),
                     "status_text_new": f"Новая заявка ({display_name})",
+                    "validation": [
+                        {"field": "client_name", "min_length": 2, "error_msg": "Имя контакта отсутствует или слишком короткое."},
+                        {"field": "phone", "min_length": 10, "error_msg": "Номер телефона отсутствует или введен некорректно."},
+                        {"field": "service", "min_length": 2, "error_msg": "Услуга или выбранные средства отсутствуют."},
+                    ],
                 })
         except Exception as e:
             logger.debug(f"[AgentManager] Registry synthesis fallback failed for {business_type}: {e}")
         if "gladkaya" in self.agents:
             return self.agents["gladkaya"]
-        if "forma" in self.agents:
-            return self.agents["forma"]
         if self.agents:
             return next(iter(self.agents.values()))
         return AgentConfig({})

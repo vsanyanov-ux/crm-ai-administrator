@@ -56,12 +56,7 @@ def build_proactive_schedule_context(
         today_str = today_dt.strftime("%Y-%m-%d")
         tomorrow_str = (today_dt + timedelta(days=1)).strftime("%Y-%m-%d")
         biz = (business_type or "gladkaya").lower().strip()
-        is_local_crm = biz not in ("it_school", "school", "cyberschool", "new_generation")
-
-        if is_local_crm:
-            dates_to_fetch = [(today_dt + timedelta(days=offset)).strftime("%Y-%m-%d") for offset in range(7)]
-        else:
-            dates_to_fetch = [today_str, tomorrow_str]
+        dates_to_fetch = [(today_dt + timedelta(days=offset)).strftime("%Y-%m-%d") for offset in range(7)]
 
         if user_message:
             for req_date in extract_all_dates_from_text(user_message):
@@ -80,11 +75,6 @@ def build_proactive_schedule_context(
                     if hist_date and hist_date >= today_str and hist_date not in dates_to_fetch:
                         dates_to_fetch.append(hist_date)
 
-        if not is_local_crm and today_dt.weekday() not in (4, 5):
-            sat_str = get_upcoming_saturday_str(today_dt)
-            if sat_str not in dates_to_fetch:
-                dates_to_fetch.append(sat_str)
-
         dates_to_fetch = sorted(dates_to_fetch)
 
         weekdays_ru = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
@@ -101,35 +91,26 @@ def build_proactive_schedule_context(
             except Exception:
                 d_label = d_str
 
-            if is_local_crm:
-                if biz in ("gladkaya", "salon", "cosmetology") and dt_obj and dt_obj.weekday() == 6:
-                    day_line = (
-                        f"- {d_label}: Индивидуальное согласование (НЕ выходной!). "
-                        f"Связаться с {spec_name}, возможно, получится принять."
-                    )
-                    lines.append(day_line)
-                    continue
-
-                free_slots, busy_slots, active_bookings = get_local_crm_slots(store, d_str)
-                if not free_slots and d_str == today_str:
-                    free_desc = "на сегодня свободных окон больше нет (запись на сегодня завершена)"
-                else:
-                    free_desc = ", ".join(free_slots) if free_slots else "нет свободных окон"
-
-                day_line = f"- {d_label}: Свободные окна: {free_desc}"
-                if busy_slots:
-                    busy_details = [f"{ab['time']} ({ab['client_name']})" for ab in active_bookings]
-                    busy_desc = ", ".join(busy_details) if busy_details else ", ".join(busy_slots)
-                    day_line += f" | ЗАНЯТЫЕ ОКНА: {busy_desc}"
+            if biz in ("gladkaya", "salon", "cosmetology") and dt_obj and dt_obj.weekday() == 6:
+                day_line = (
+                    f"- {d_label}: Индивидуальное согласование (НЕ выходной!). "
+                    f"Связаться с {spec_name}, возможно, получится принять."
+                )
                 lines.append(day_line)
+                continue
+
+            free_slots, busy_slots, active_bookings = get_local_crm_slots(store, d_str)
+            if not free_slots and d_str == today_str:
+                free_desc = "на сегодня свободных окон больше нет (запись на сегодня завершена)"
             else:
-                slots_map = get_multiple_free_slots([d_str], business_type=business_type, store=store)
-                slots_d = slots_map.get(d_str, [])
-                if not slots_d and d_str == today_str:
-                    free_desc = "на сегодня свободных окон больше нет (запись на сегодня завершена)"
-                else:
-                    free_desc = ", ".join(slots_d) if slots_d else "нет свободных окон"
-                lines.append(f"- {d_label}: {free_desc}")
+                free_desc = ", ".join(free_slots) if free_slots else "нет свободных окон"
+
+            day_line = f"- {d_label}: Свободные окна: {free_desc}"
+            if busy_slots:
+                busy_details = [f"{ab['time']} ({ab['client_name']})" for ab in active_bookings]
+                busy_desc = ", ".join(busy_details) if busy_details else ", ".join(busy_slots)
+                day_line += f" | ЗАНЯТЫЕ ОКНА: {busy_desc}"
+            lines.append(day_line)
 
         is_yellow_peel_ctx = _is_yellow_peel_context_active(
             user_message, session_messages=session_messages, session_state=session_state, business_type=biz
@@ -242,8 +223,6 @@ def build_cosmetics_catalog_context(store, business_type: str = "gladkaya", user
         return ""
 
     biz = (business_type or "gladkaya").lower().strip()
-    if biz in ("it_school", "school", "cyberschool", "new_generation"):
-        return ""
 
     try:
         catalog = store.cosmetics.get_catalog(business_type=biz, in_stock_only=True)
@@ -582,7 +561,7 @@ def _assemble_turn_context(
     try:
         from services.reactivation.skills import build_active_skill_feedback
 
-        skill_ctx = build_active_skill_feedback(session_state)
+        skill_ctx = build_active_skill_feedback(session_state, business_type=business_type)
         if skill_ctx:
             context_parts.append(skill_ctx)
     except Exception:

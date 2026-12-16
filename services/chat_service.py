@@ -64,51 +64,20 @@ def check_and_process_slot_request(session_id: str, ai_raw_reply: str, business_
             
             is_past = False
             is_sunday_coord = False
-            if biz not in ("it_school", "school", "cyberschool", "new_generation"):
-                from services.slots_service import get_local_crm_slots
-                from core.utils import get_msk_now
-                from datetime import datetime as _dt
-                now_msk = get_msk_now()
-                today_str = now_msk.strftime("%Y-%m-%d")
-                now_time_str = now_msk.strftime("%H:%M")
-                try:
-                    if biz in ("gladkaya", "salon", "cosmetology") and _dt.strptime(req_date, "%Y-%m-%d").weekday() == 6:
-                        is_sunday_coord = True
-                except Exception:
-                    pass
-                free_slots, busy_slots, _ = get_local_crm_slots(target_store, req_date, business_type=biz)
-                is_past = req_date < today_str or (req_date == today_str and req_time_norm <= now_time_str)
-                is_free = (not is_past) and (not is_sunday_coord) and (req_time_norm not in busy_slots) and (req_time_norm in free_slots)
-            else:
-                # Только для IT-школы («Новое поколение»)
-                lessons = get_lessons_for_date(
-                    hostname=ALFACRM_HOSTNAME,
-                    email=ALFACRM_EMAIL,
-                    api_key=ALFACRM_API_KEY,
-                    branch_id=ALFACRM_BRANCH_ID,
-                    date_str=req_date
-                )
-                
-                try:
-                    h, m = map(int, req_time_norm.split(":"))
-                    req_end = f"{h+1:02d}:{m:02d}"
-                except Exception:
-                    req_end = req_time_norm
-                    
-                count = 0
-                for lesson in lessons:
-                    time_from_raw = lesson.get("time_from", "")
-                    time_to_raw = lesson.get("time_to", "")
-                    if not time_from_raw or not time_to_raw:
-                        continue
-                    t_from = ":".join(time_from_raw.split()[-1].split(":")[:2])
-                    t_to = ":".join(time_to_raw.split()[-1].split(":")[:2])
-                    
-                    if t_from < req_end and req_time_norm < t_to:
-                        count += 1
-                        
-                is_free = count < MAX_CONCURRENT_LESSONS
-                free_slots = get_busy_and_free_slots(lessons, req_date)
+            from services.slots_service import get_local_crm_slots
+            from core.utils import get_msk_now
+            from datetime import datetime as _dt
+            now_msk = get_msk_now()
+            today_str = now_msk.strftime("%Y-%m-%d")
+            now_time_str = now_msk.strftime("%H:%M")
+            try:
+                if _dt.strptime(req_date, "%Y-%m-%d").weekday() == 6:
+                    is_sunday_coord = True
+            except Exception:
+                pass
+            free_slots, busy_slots, _ = get_local_crm_slots(target_store, req_date, business_type=biz)
+            is_past = req_date < today_str or (req_date == today_str and req_time_norm <= now_time_str)
+            is_free = (not is_past) and (not is_sunday_coord) and (req_time_norm not in busy_slots) and (req_time_norm in free_slots)
             
             if is_free:
                 system_feedback = f"<system_feedback>Результат проверки расписания: выбранное время {req_time} на дату {req_date} свободно. Пожалуйста, сообщи об этом клиенту и предложи продолжить запись.</system_feedback>"
@@ -365,8 +334,8 @@ def _check_alfacrm_slot(req_date: str, req_time_norm: str) -> tuple[bool, str | 
 
 def check_booking_slot_availability(session_id: str, order_data: dict, business_type: str) -> tuple[bool, str | None]:
     """
-    Проверяет, свободно ли время в заказе/записи перед окончательным оформлением.
-    Работает как с локальной базой SQLite (gladkaya, forma), так и с AlfaCRM (new_generation).
+    Проверяет, свободно ли время в заказе/записи перед окончательным оформлением
+    в локальной базе SQLite активного кабинета.
     Возвращает (is_free, system_feedback_if_busy).
     """
     agent = agent_manager.get_agent(business_type)
@@ -402,7 +371,4 @@ def check_booking_slot_availability(session_id: str, order_data: dict, business_
     biz = (business_type or "gladkaya").lower().strip()
     logger.info(f"check_booking_slot_availability: biz={biz}, time_val='{time_val}', req_date={req_date}, req_time={req_time_norm}")
 
-    if biz not in ("it_school", "school", "cyberschool", "new_generation"):
-        return _check_local_crm_slot(active_store, order_data, state, req_date, req_time_norm, business_type=biz)
-
-    return _check_alfacrm_slot(req_date, req_time_norm)
+    return _check_local_crm_slot(active_store, order_data, state, req_date, req_time_norm, business_type=biz)

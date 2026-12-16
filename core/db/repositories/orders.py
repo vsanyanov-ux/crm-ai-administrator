@@ -35,8 +35,6 @@ class OrdersRepository:
                 if cab:
                     if cab.startswith("🏢"):
                         return cab
-                    if b_type == "it_school":
-                        return f"🏢 IT-Центр: {cab}"
                     if cab == "Кабинет":
                         return "🏢 Кабинет"
                     return f"🏢 Кабинет: {cab}"

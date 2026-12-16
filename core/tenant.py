@@ -153,6 +153,7 @@ def _normalize_tenant_entry(slug: str, raw: Dict[str, Any]) -> Dict[str, Any]:
     )
     entry["aliases"] = [str(a).lower().strip() for a in (entry.get("aliases") or []) if str(a).strip()]
     entry["usernames"] = [str(u).lower().strip() for u in (entry.get("usernames") or []) if str(u).strip()]
+    entry["requires_booking_time"] = bool(entry.get("requires_booking_time", True))
     return entry
 
 
@@ -452,3 +453,9 @@ def get_tenant_specialist_name(business_type: Optional[str] = None) -> str:
     if b_type == "gladkaya":
         return "Татьяна"
     return ""
+
+
+def requires_booking_time_for_tenant(business_type: Optional[str] = None) -> bool:
+    """Проверяет по реестру тенантов, обязательна ли дата/время при записи на услугу."""
+    cfg = get_tenant_config(business_type)
+    return bool(cfg.get("requires_booking_time", True))

@@ -161,7 +161,7 @@ def get_system_health_stats(
     return status_code, response_payload
 
 
-def test_telegram_connectivity(business_type: str = "cyberschool") -> dict:
+def test_telegram_connectivity(business_type: str = "gladkaya") -> dict:
     """
     Тестирует доступность внешних ресурсов (Google, Telegram Webhook, локальная БД сессий).
     """

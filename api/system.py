@@ -12,7 +12,7 @@ async def debug_sessions():
     return store.get_all_sessions()
 
 @router.get("/test-telegram")
-def test_telegram_endpoint(business_type: str = "cyberschool"):
+def test_telegram_endpoint(business_type: str = "gladkaya"):
     """Проверяет подключение к интернету, Telegram Bot API и БД сессий."""
     return test_telegram_connectivity(business_type=business_type)
 

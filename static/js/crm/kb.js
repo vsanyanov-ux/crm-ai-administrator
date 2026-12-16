@@ -23,7 +23,7 @@ function initKbSection() {
     } else if (subTabName === 'files') {
         loadKbFiles(businessType);
     } else if (subTabName === 'skills') {
-        fetchKbSkills();
+        fetchKbSkills(businessType);
     }
 }
 
@@ -48,7 +48,7 @@ function switchKbSubTab(subTabName, btnEl) {
     } else if (subTabName === 'regulations') {
         fetchRegulations(businessType);
     } else if (subTabName === 'skills') {
-        fetchKbSkills();
+        fetchKbSkills(businessType);
     } else if (subTabName === 'files') {
         loadKbFiles(businessType);
     }
@@ -206,6 +206,7 @@ function updateRegulationCounters() {
     const sop = allRegulations.filter(r => r.category === 'sop').length;
     const critical = allRegulations.filter(r => r.category === 'prohibition').length;
     const booking = allRegulations.filter(r => r.category === 'booking').length;
+    const promo = allRegulations.filter(r => r.category === 'promo').length;
 
     const setVal = (id, val) => {
         const el = document.getElementById(id);
@@ -215,6 +216,7 @@ function updateRegulationCounters() {
     setVal('kb-count-sop', sop);
     setVal('kb-count-critical', critical);
     setVal('kb-count-booking', booking);
+    setVal('kb-count-promo', promo);
 
     const sopChip = document.getElementById('kb-chip-sop');
     if (sopChip) {
@@ -245,6 +247,8 @@ function renderRegulationsGrid() {
         list = list.filter(r => r.category === 'prohibition');
     } else if (currentFilter === 'booking') {
         list = list.filter(r => r.category === 'booking');
+    } else if (currentFilter === 'promo') {
+        list = list.filter(r => r.category === 'promo');
     }
 
     if (list.length === 0) {
@@ -259,12 +263,13 @@ function renderRegulationsGrid() {
 
     grid.innerHTML = list.map(r => {
         const isActive = r.is_active === 1;
-        const severityClass = r.category === 'sop' ? 'badge-sop' : (r.severity === 'critical' ? 'badge-critical' : (r.severity === 'warning' ? 'badge-warning' : 'badge-info'));
-        const severityLabel = r.category === 'sop' ? '🎯 SOP Скрипт' : (r.severity === 'critical' ? '🛑 Запрет' : (r.severity === 'warning' ? '⚠️ Важно' : 'ℹ️ Стиль'));
+        const severityClass = r.category === 'sop' ? 'badge-sop' : (r.category === 'promo' ? 'badge-warning' : (r.severity === 'critical' ? 'badge-critical' : (r.severity === 'warning' ? 'badge-warning' : 'badge-info')));
+        const severityLabel = r.category === 'sop' ? '🎯 SOP Скрипт' : (r.category === 'promo' ? '🔥 Акция' : (r.severity === 'critical' ? '🛑 Запрет' : (r.severity === 'warning' ? '⚠️ Важно' : 'ℹ️ Стиль')));
         
         let catIcon = 'fa-shield-alt';
         if (r.category === 'sop') catIcon = 'fa-route';
         else if (r.category === 'booking') catIcon = 'fa-calendar-check';
+        else if (r.category === 'promo') catIcon = 'fa-fire';
         else if (r.category === 'care') catIcon = 'fa-pump-soap';
         else if (r.category === 'tov') catIcon = 'fa-comment-dots';
 
@@ -437,7 +442,7 @@ function handleKbCategoryChange(cat) {
 
 function openCreateRegulationModal() {
     document.getElementById('kbRegId').value = '';
-    document.getElementById('kbRegModalTitle').textContent = 'Новое ограничение';
+    document.getElementById('kbRegModalTitle').textContent = 'Новое правило / акция';
     document.getElementById('kbRegName').value = '';
     document.getElementById('kbRegRuleText').value = '';
     document.getElementById('kbRegCategory').value = 'prohibition';
@@ -451,11 +456,11 @@ function editRegulation(regId) {
     const reg = allRegulations.find(r => r.id === regId);
     if (!reg) return;
 
-    const allowedCategories = ['prohibition', 'booking', 'sop'];
+    const allowedCategories = ['prohibition', 'booking', 'promo', 'sop'];
     const effectiveCategory = allowedCategories.includes(reg.category) ? reg.category : 'prohibition';
 
     document.getElementById('kbRegId').value = reg.id;
-    document.getElementById('kbRegModalTitle').textContent = effectiveCategory === 'sop' ? 'Редактирование SOP сценария' : 'Редактирование ограничения';
+    document.getElementById('kbRegModalTitle').textContent = effectiveCategory === 'sop' ? 'Редактирование SOP сценария' : (effectiveCategory === 'promo' ? 'Редактирование акции' : 'Редактирование ограничения');
     document.getElementById('kbRegName').value = reg.title;
     document.getElementById('kbRegRuleText').value = reg.rule_text;
     document.getElementById('kbRegCategory').value = effectiveCategory;
@@ -820,15 +825,16 @@ function escapeHtml(str) {
 }
 
 // ====================================================================
-// 5. REACTIVATION SKILLS CATALOG
+// 5. REACTIVATION SKILLS CATALOG (PER-CABINET CRUD)
 // ====================================================================
 let cachedKbSkills = [];
 
-async function fetchKbSkills() {
+async function fetchKbSkills(businessType) {
+    businessType = businessType || getEffectiveBusinessType();
     const grid = document.getElementById('kb-skills-grid');
     if (!grid) return;
     try {
-        const res = await fetch('/api/reactivation/skills');
+        const res = await fetch(`/api/reactivation/skills?business_type=${encodeURIComponent(businessType)}`);
         if (!res.ok) throw new Error('Ошибка загрузки навыков');
         const data = await res.json();
         cachedKbSkills = Array.isArray(data.skills) ? data.skills : [];
@@ -843,7 +849,7 @@ function renderKbSkillsGrid() {
     const grid = document.getElementById('kb-skills-grid');
     if (!grid) return;
     if (!cachedKbSkills.length) {
-        grid.innerHTML = '<div style="grid-column: 1 / -1; color: var(--text-muted); padding: 2rem; text-align: center;">Навыки не найдены</div>';
+        grid.innerHTML = '<div style="grid-column: 1 / -1; color: var(--text-muted); padding: 2rem; text-align: center;">Навыки не найдены. Нажмите «Добавить навык», чтобы создать первый сценарий для этого кабинета.</div>';
         return;
     }
     grid.innerHTML = cachedKbSkills.map(skill => `
@@ -853,24 +859,128 @@ function renderKbSkillsGrid() {
                     <span class="kb-reg-badge" style="background: rgba(168, 85, 247, 0.18); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35);">
                         <i class="fas fa-bolt"></i> ${escapeHtml(skill.badge || skill.id)}
                     </span>
-                    <code style="font-size: 11px; color: var(--text-muted);">${escapeHtml(skill.id)}</code>
+                    <div style="display: flex; align-items: center; gap: 0.35rem;">
+                        <code style="font-size: 11px; color: var(--text-muted);">${escapeHtml(skill.id)}</code>
+                        <button class="btn-icon-rule" onclick="openEditSkillModal('${escapeHtml(skill.id)}')" title="Редактировать навык">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button class="btn-icon-rule delete" onclick="deleteKbSkill('${escapeHtml(skill.id)}')" title="Удалить навык">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </div>
                 </div>
                 <h4 style="margin: 0 0 0.4rem 0; font-size: 15px;">${escapeHtml(skill.title)}</h4>
-                <p style="margin: 0 0 0.75rem 0; font-size: 13px; color: var(--text-muted); line-height: 1.45;">${escapeHtml(skill.description)}</p>
+                <p style="margin: 0 0 0.75rem 0; font-size: 13px; color: var(--text-muted); line-height: 1.45;">${escapeHtml(skill.description || '')}</p>
                 <div style="background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.65rem; font-size: 12px; margin-bottom: 0.5rem;">
                     <div style="font-weight: 600; color: #93c5fd; margin-bottom: 0.25rem;">Этап 1 (Старт):</div>
-                    <div style="white-space: pre-wrap; color: var(--text-secondary);">${escapeHtml(skill.stage1_template)}</div>
+                    <div style="white-space: pre-wrap; color: var(--text-secondary);">${escapeHtml(skill.stage1_template || '')}</div>
                 </div>
+                ${skill.stage2_template ? `
                 <div style="background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.65rem; font-size: 12px;">
                     <div style="font-weight: 600; color: #34d399; margin-bottom: 0.25rem;">Этап 2 (Дожим молчунов):</div>
                     <div style="white-space: pre-wrap; color: var(--text-secondary);">${escapeHtml(skill.stage2_template)}</div>
-                </div>
+                </div>` : ''}
             </div>
             <button class="btn-primary" style="width: 100%; justify-content: center;" onclick="applySkillInReactivator('${escapeHtml(skill.id)}')">
                 <i class="fas fa-paper-plane"></i> Использовать в пульте рассылки
             </button>
         </div>
     `).join('');
+}
+
+function openCreateSkillModal() {
+    document.getElementById('kbSkillModalTitle').textContent = 'Новый навык ИИ';
+    document.getElementById('kbSkillEditId').value = '';
+    document.getElementById('kbSkillTitle').value = '';
+    document.getElementById('kbSkillBadge').value = '';
+    document.getElementById('kbSkillDescription').value = '';
+    document.getElementById('kbSkillStage1').value = '';
+    document.getElementById('kbSkillStage2').value = '';
+    document.getElementById('kbSkillContent').value = '';
+    document.getElementById('kbSkillModal').classList.add('active');
+}
+
+function openEditSkillModal(skillId) {
+    const skill = cachedKbSkills.find(s => s.id === skillId);
+    if (!skill) return;
+    document.getElementById('kbSkillModalTitle').textContent = 'Редактировать навык ИИ';
+    document.getElementById('kbSkillEditId').value = skill.id;
+    document.getElementById('kbSkillTitle').value = skill.title || '';
+    document.getElementById('kbSkillBadge').value = skill.badge || '';
+    document.getElementById('kbSkillDescription').value = skill.description || '';
+    document.getElementById('kbSkillStage1').value = skill.stage1_template || '';
+    document.getElementById('kbSkillStage2').value = skill.stage2_template || '';
+    document.getElementById('kbSkillContent').value = skill.content || '';
+    document.getElementById('kbSkillModal').classList.add('active');
+}
+
+function closeKbSkillModal() {
+    const modal = document.getElementById('kbSkillModal');
+    if (modal) modal.classList.remove('active');
+}
+
+async function handleSaveSkill(e) {
+    e.preventDefault();
+    const businessType = getEffectiveBusinessType();
+    const editId = document.getElementById('kbSkillEditId').value.trim();
+    const payload = {
+        business_type: businessType,
+        title: document.getElementById('kbSkillTitle').value.trim(),
+        badge: document.getElementById('kbSkillBadge').value.trim(),
+        description: document.getElementById('kbSkillDescription').value.trim(),
+        stage1_template: document.getElementById('kbSkillStage1').value.trim(),
+        stage2_template: document.getElementById('kbSkillStage2').value.trim(),
+        content: document.getElementById('kbSkillContent').value.trim()
+    };
+
+    if (!payload.title || !payload.stage1_template) {
+        showToast('Заполните название и шаблон Этапа 1', 'error');
+        return;
+    }
+
+    try {
+        const url = editId
+            ? `/api/reactivation/skills/${encodeURIComponent(editId)}?business_type=${encodeURIComponent(businessType)}`
+            : '/api/reactivation/skills';
+        const res = await fetch(url, {
+            method: editId ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.detail || 'Ошибка сохранения навыка');
+        }
+        closeKbSkillModal();
+        showToast(editId ? 'Навык обновлён' : 'Навык добавлен в кабинет');
+        await fetchKbSkills(businessType);
+        if (typeof fetchReactivatorSkills === 'function') {
+            fetchReactivatorSkills();
+        }
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function deleteKbSkill(skillId) {
+    const skill = cachedKbSkills.find(s => s.id === skillId);
+    const title = skill ? skill.title : skillId;
+    if (!confirm(`Удалить навык «${title}» из этого кабинета?`)) return;
+
+    const businessType = getEffectiveBusinessType();
+    try {
+        const res = await fetch(`/api/reactivation/skills/${encodeURIComponent(skillId)}?business_type=${encodeURIComponent(businessType)}`, {
+            method: 'DELETE'
+        });
+        if (!res.ok) throw new Error('Ошибка удаления навыка');
+        showToast('Навык удалён из кабинета');
+        await fetchKbSkills(businessType);
+        if (typeof fetchReactivatorSkills === 'function') {
+            fetchReactivatorSkills();
+        }
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
 }
 
 function applySkillInReactivator(skillId) {

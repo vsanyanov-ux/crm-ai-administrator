@@ -16,9 +16,22 @@ def test_test_tenant_prompt_has_no_expired_promos():
     assert "3 800" not in low
     assert "владимир" in low
     assert "виртуальн" in low
-    assert "6 000" in low
-    assert "2 500" in low
-    assert "сияние" in low
+    assert "ограничения и акции" in low
+
+
+def test_test_tenant_promo_regulation_seed():
+    from core.db.repositories.regulations import DEFAULT_REGULATIONS_SEEDS
+
+    promo_seeds = [
+        s for s in DEFAULT_REGULATIONS_SEEDS
+        if s["business_type"] == "test" and s["category"] == "promo"
+    ]
+    assert len(promo_seeds) == 1
+    rule_low = promo_seeds[0]["rule_text"].lower()
+    assert "6 000" in rule_low
+    assert "2 500" in rule_low
+    assert "сияние" in rule_low
+    assert "3 800" not in rule_low
 
 
 def test_test_tenant_kb_has_no_expired_promos():

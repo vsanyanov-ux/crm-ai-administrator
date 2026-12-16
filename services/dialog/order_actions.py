@@ -147,14 +147,12 @@ def _apply_order_and_cancel_tools(
                 kw in srv_name_lower
                 for kw in ("чистк", "пилинг", "карбокси", "консультац", "диагностик", "разбор", "урок", "стрижк", "массаж", "прием")
             )
-            biz_check = (business_type or "gladkaya").lower().strip()
             cosm_kw = (
                 "крем", "сыворотк", "бальзам", "шампунь", "маск", "тоник", "лосьон", "флюид",
                 "ute", "myrica", "virgin", "aiva", "celimax", "sesderma", "angio", "bioderma", "доставка", "покупк", "товар",
             )
             is_cosmetic = (
                 not is_proc
-                and biz_check not in ("it_school", "school", "cyberschool", "new_generation")
                 and any(kw in srv_name_lower for kw in cosm_kw)
             )
             tool_name = "create_cosmetic_order" if is_cosmetic else "book_cabinet_appointment"
@@ -172,7 +170,7 @@ def _apply_order_and_cancel_tools(
                 from core.tenant import get_tenant_cabinet_address, resolve_business_type
 
                 biz_slug = resolve_business_type(business_type=business_type)
-                if biz_slug not in ("it_school", "school") and not is_cosmetic:
+                if not is_cosmetic:
                     srv_str = str(order_data.get("service", "")).lower()
                     rep_low = cleaned_reply.lower()
 
